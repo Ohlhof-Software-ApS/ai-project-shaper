@@ -36,13 +36,17 @@ class OpenAiDataSource implements AiDataSource {
         {
           'role': 'user',
           'content': [
-            {'type': 'input_text', 'text': 'Rate this input for planning:\n$prompt'}
-          ]
+            {
+              'type': 'input_text',
+              'text': 'Rate this input for planning:\n$prompt',
+            }
+          ],
         }
       ],
-      'response_format': {
-        'type': 'json_schema',
-        'json_schema': {
+      // Structured output: moved under `text.format`
+      'text': {
+        'format': {
+          'type': 'json_schema',
           'name': 'Rating',
           'schema': {
             'type': 'object',
@@ -109,33 +113,36 @@ class OpenAiDataSource implements AiDataSource {
           ]
         }
       ],
-      'response_format': {
-        'type': 'json_schema',
-        'json_schema': {
-          'name': 'Summary',
-          'schema': {
-            'type': 'object',
-            'additionalProperties': false,
-            'properties': {
-              'optimizedDescription': {'type': 'string', 'maxLength': 1500},
-              'markdownDescription': {'type': 'string', 'maxLength': 2000},
-              'features': {
-                'type': 'array',
-                'items': {
-                  'type': 'object',
-                  'additionalProperties': false,
-                  'properties': {
-                    'name': {'type': 'string', 'maxLength': 120},
-                    'description': {'type': 'string', 'maxLength': 400}
+      // Structured output: moved under `text.format`
+      'text': {
+        'format': {
+          'type': 'json_schema',
+          'json_schema': {
+            'name': 'Summary',
+            'schema': {
+              'type': 'object',
+              'additionalProperties': false,
+              'properties': {
+                'optimizedDescription': {'type': 'string', 'maxLength': 1500},
+                'markdownDescription': {'type': 'string', 'maxLength': 2000},
+                'features': {
+                  'type': 'array',
+                  'items': {
+                    'type': 'object',
+                    'additionalProperties': false,
+                    'properties': {
+                      'name': {'type': 'string', 'maxLength': 120},
+                      'description': {'type': 'string', 'maxLength': 400}
+                    },
+                    'required': ['name', 'description']
                   },
-                  'required': ['name', 'description']
-                },
-                'maxItems': 30
-              }
+                  'maxItems': 30
+                }
+              },
+              'required': ['optimizedDescription', 'markdownDescription', 'features']
             },
-            'required': ['optimizedDescription', 'markdownDescription', 'features']
-          },
-          'strict': true
+            'strict': true
+          }
         }
       }
     };
@@ -171,23 +178,26 @@ class OpenAiDataSource implements AiDataSource {
           ]
         }
       ],
-      'response_format': {
-        'type': 'json_schema',
-        'json_schema': {
-          'name': 'InspirationIdeas',
-          'schema': {
-            'type': 'object',
-            'additionalProperties': false,
-            'properties': {
-              'ideas': {
-                'type': 'array',
-                'items': {'type': 'string'},
-                'maxItems': 8
-              }
+      // Structured output: moved under `text.format`
+      'text': {
+        'format': {
+          'type': 'json_schema',
+          'json_schema': {
+            'name': 'InspirationIdeas',
+            'schema': {
+              'type': 'object',
+              'additionalProperties': false,
+              'properties': {
+                'ideas': {
+                  'type': 'array',
+                  'items': {'type': 'string'},
+                  'maxItems': 8
+                }
+              },
+              'required': ['ideas']
             },
-            'required': ['ideas']
-          },
-          'strict': true
+            'strict': true
+          }
         }
       }
     };
@@ -235,7 +245,7 @@ class OpenAiDataSource implements AiDataSource {
     }
   }
 
-  // The Responses API returns: { output: [ { content: [ {type: 'output_json', json: {...}} ] } ] }
+  // The Responses API returns: { output: [ { content: [ { type: 'output_json', json: {...} } ] } ] }
   // Extract the first JSON content part.
   Map<String, dynamic>? _extractFirstJson(Map<String, dynamic> resp) {
     final output = resp['output'];
