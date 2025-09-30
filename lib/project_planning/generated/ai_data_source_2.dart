@@ -1,4 +1,7 @@
 // Models are imported from their own files
+import 'package:ai_project_shaper/project_planning/code_result_new/code_results.dart';
+import 'package:ai_project_shaper/project_planning/generated/code_result.dart';
+
 import 'rating.dart';
 import 'summary.dart';
 
@@ -19,4 +22,8 @@ abstract class AiDataSource {
   /// Performs a web search for inspiration and ideas given a project description.
   /// Returns up to N distilled ideas.
   Future<List<String>> searchForInspiration(String description);
+
+  Future<CodeResult> codeUi(String prompt);
+  Future<CodeResult> codeFunctionality(String prompt);
+  Future<CodeRefactoringResult> askForRefactoring(String prompt);
 }

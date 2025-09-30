@@ -41,9 +41,9 @@ class _ProjectPlanningPageState extends State<ProjectPlanningPage> {
     }
     addAiAnswerToChat('Answering these additional questions might help: $questionListAsString');
     await wait();
-    addAiAnswerToChat('Now let me craft a first summary based on your input...');
-    final summaryResult = await openAiDatasource.createSummary(newPrompt: prompt);
-    addAiAnswerToChat('My summary based on just your input: ${summaryResult.optimizedDescription}');
+    // addAiAnswerToChat('Now let me craft a first summary based on your input...');
+    // final summaryResult = await openAiDatasource.createSummary(newPrompt: prompt);
+    // addAiAnswerToChat('My summary based on just your input: ${summaryResult.optimizedDescription}');
 
     // String originalPromptFeedback = '';
     // for (int i = 0; i < ratingResult.feedback.length; i++) {
@@ -116,7 +116,8 @@ class _ProjectPlanningPageState extends State<ProjectPlanningPage> {
     _chatController.clear();
   }
 
-  void addAiAnswerToChat(String text) {
+  void addAiAnswerToChat(String text) async {
+    await Future.delayed(Durations.extralong4);
     setState(() {
       _chatHistory.add({'role': 'bot', 'message': text});
     });
