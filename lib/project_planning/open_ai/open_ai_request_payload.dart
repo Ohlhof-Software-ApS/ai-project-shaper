@@ -1,3 +1,4 @@
+import 'package:ai_project_shaper/project_planning/code_results_new/code_update_result.dart';
 import 'package:ai_project_shaper/project_planning/open_ai/open_ai_json_property.dart';
 
 abstract class OpenAiRequestPayload {
@@ -145,8 +146,8 @@ class OptimizeFileGameOnlyRequestPayload extends OpenAiRequestPayload {
         );
 }
 
-class OptimizeFileRequestPayload extends OpenAiRequestPayload {
-  OptimizeFileRequestPayload({required super.input})
+class ContinueCodingRequestPayload extends OpenAiRequestPayload {
+  ContinueCodingRequestPayload({required super.input})
       : super(
           instructions:
               '''You are an expert Flutter developer. You are given existing input with one or more TODO comments. The input usually comes from multiple files put into a single input string. Hence it usually will have multiple import statements etc. Your job is to do the jobs described in the comments mostly implement or change functionality, refactor and restructure where appropriate. Always try to make them as readable and understandable as possible for both human and ai. classes contain the code of all class files you create and the corresponding names go in the fileNames output. The order of both must match. a / in the file name results in an extra folder in case you want to structure it that way. leave the code result propery empty.
@@ -170,11 +171,7 @@ class CraftNewFeatureLogicRequestPayload extends OpenAiRequestPayload {
           Your job is to create the code all needed use cases, the abstract business logic orchestrators and the business logic implementation + the abstract data sources definining their interfaces. You must not create any code for the actual implementation details of data sources as well as any Ui related elements.''',
           outputName: 'flutter_artifacts',
           outputObjectDescription: 'structured_code',
-          properties: [
-            ArrayPropery('classes',
-                itemsType: JsonPropertyType.string, maxItems: 999, itemsMaxLength: 9999999),
-            ArrayPropery('fileNames', itemsType: JsonPropertyType.string, maxItems: 99, itemsMaxLength: 300)
-          ],
+          properties: CodeUpdateResult.payloadProperties(),
         );
 }
 
@@ -186,5 +183,18 @@ class ImplementFunctionalityRequestPayload extends OpenAiRequestPayload {
           outputName: 'flutter_artifacts',
           outputObjectDescription: 'structured_code',
           properties: [StringPropery('implementation', maxLength: 9999999)],
+        );
+}
+
+class CodeAllInOneRequestPayload extends OpenAiRequestPayload {
+  CodeAllInOneRequestPayload({required super.input})
+      : super(
+          instructions:
+              '''You are an expert Flutter and Dart developer. You are given a description of a desired feature/page/widget, could be basically anything in Dart/Flutter to be coded. The output must follow clean code, clean architecture and domain driven design guidelines to be understandable and well structured for both humans and ai to work on it. The project you are working on distinguishes between three layers structured as folders inside a feature folder. presentation layer containing BlOC state management classes and all Flutter level UI widgets and pure UI logic. The domain layer contains all data entities and the business logic definitions and explicit use cases exposed to the UI. Use cases are classes BlOC classes depend on and are the only way to interact with the implemented business logic. Use cases generally just forward the call and inputs to the business logic class which is named accordingly to the domain and it's responsibility for example a bank class could deal with currency exchanges or investment use cases in a finance domain etc. Last is the data layer. Here we implement the logic for the previously defined abstract business logic class as well as defining and implementing so called data sources which ultimately contain concrete logic. The business logic implementation only orchestrates various functionality from the data sources into the needed logic to meet the domain/business requirements but does not implement functionality it self. Functionality, external dependencies belong in data layer. This is just the general context. Leave out anything that is not relevant for your given input.
+              Any class you create goes into the 'classes' output propery and the corresponding file name goes into the fileNames array, values of the same intext must match.
+          The given input is assumed to be small enough to create in one go, if for some reason it does not fit or quality would be compromised doing it n one go, instead leave a comment starting with //TODO and describe a task for either human or ai to finish.''',
+          outputName: 'flutter_artifacts',
+          outputObjectDescription: 'structured_code',
+          properties: CodeUpdateResult.payloadProperties(),
         );
 }

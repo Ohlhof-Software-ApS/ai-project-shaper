@@ -1,11 +1,15 @@
+import 'dart:io';
+
+import 'package:ai_project_shaper/ai_output/202510011304/lib/features/editor_browser/presentation/widgets/editor_file_picker_button.dart';
 import 'package:ai_project_shaper/main.dart';
-import 'package:ai_project_shaper/project_planning/code_result_old/code_results.dart';
+import 'package:ai_project_shaper/project_planning/code_results_new/code_result.dart';
+import 'package:ai_project_shaper/project_planning/code_results_new/code_update_result.dart';
 import 'package:ai_project_shaper/project_planning/generated/ai_data_source_2.dart';
 import 'package:ai_project_shaper/project_planning/generated/openai_data_source.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:ai_project_shaper/ai_output/202509291948/original_updated.dart' as ai;
-import 'package:ai_project_shaper/ai_output/202509301702/code.dart' as ai_2;
+// import 'package:ai_project_shaper/ai_output/202509291948/original_updated.dart' as ai;
+// import 'package:ai_project_shaper/ai_output/202509301702/code.dart' as ai_2;
 import 'package:ai_project_shaper/ai_output/202509301859_used/code.dart' as ai_3;
 
 /// Page: prompt input + "Generate code" button beside it; shows copy buttons when done.
@@ -13,17 +17,20 @@ class AiCodeAssistantPage extends StatefulWidget {
   /// Provide your async code generator. It receives the prompt and returns two strings.
   ///
   /// Replace the default with your implementation, or keep this and implement inside `_generateCode`.
-  const AiCodeAssistantPage(
-      {super.key,
-      this.onGenerateUi = _uiGenerator,
-      this.onGenerateFunctionality = _functionalityGenerator,
-      this.onGenerateRefactoring = _refactoringGenerator,
-      this.onGenerateUpdatedCode = _updateCodeGenerator});
+  const AiCodeAssistantPage({
+    super.key,
+    this.onGenerateUi = _uiGenerator,
+    this.onGenerateFunctionality = _functionalityGenerator,
+    this.onGenerateRefactoring = _refactoringGenerator,
+    this.onGenerateUpdatedCode = _updateCodeGenerator,
+    this.onGenerateAllInOne = _allInOneCodeGenerator,
+  });
 
   final Future<CodeResult> Function(String prompt) onGenerateUi;
   final Future<CodeResult> Function(String prompt) onGenerateFunctionality;
-  final Future<CodeRefactoringResult> Function(String prompt) onGenerateRefactoring;
-  final Future<CodeRefactoringResult> Function(String prompt) onGenerateUpdatedCode;
+  final Future<CodeUpdateResult> Function(String prompt) onGenerateRefactoring;
+  final Future<CodeUpdateResult> Function(String prompt) onGenerateUpdatedCode;
+  final Future<CodeUpdateResult> Function(String prompt) onGenerateAllInOne;
 
   static Future<CodeResult> _uiGenerator(String prompt) async {
     final AiDataSource ds = OpenAiDataSource(apiKey: kOpenAiApiKey);
@@ -37,15 +44,21 @@ class AiCodeAssistantPage extends StatefulWidget {
     return result;
   }
 
-  static Future<CodeRefactoringResult> _refactoringGenerator(String prompt) async {
+  static Future<CodeUpdateResult> _refactoringGenerator(String prompt) async {
     final AiDataSource ds = OpenAiDataSource(apiKey: kOpenAiApiKey);
     final result = await ds.askForRefactoring(prompt);
     return result;
   }
 
-  static Future<CodeRefactoringResult> _updateCodeGenerator(String prompt) async {
+  static Future<CodeUpdateResult> _updateCodeGenerator(String prompt) async {
     final AiDataSource ds = OpenAiDataSource(apiKey: kOpenAiApiKey);
     final result = await ds.continueCode(prompt);
+    return result;
+  }
+
+  static Future<CodeUpdateResult> _allInOneCodeGenerator(String prompt) async {
+    final AiDataSource ds = OpenAiDataSource(apiKey: kOpenAiApiKey);
+    final result = await ds.codeAllInOne(prompt);
     return result;
   }
 
@@ -71,6 +84,20 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
       await res.saveToDisk();
       if (!mounted) return;
       setState(() => _result = res);
+    } finally {
+      if (mounted) setState(() => _isGenerating = false);
+    }
+  }
+
+  Future<void> _generateAllInOne(String prompt) async {
+    setState(() {
+      _isGenerating = true;
+      _result = null;
+    });
+    try {
+      final res = await widget.onGenerateAllInOne(prompt);
+      await res.saveToDisk();
+      if (!mounted) return;
     } finally {
       if (mounted) setState(() => _isGenerating = false);
     }
@@ -166,6 +193,30 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                         child: CircularProgressIndicator(strokeWidth: 2),
                                       )
                                     : const Icon(Icons.auto_awesome),
+                                label: Text(_isGenerating ? 'Generating code…' : 'Generate All in One'),
+                                onPressed: _isGenerating
+                                    ? null
+                                    : () {
+                                        final p = _controller.text.trim();
+                                        if (p.isNotEmpty) _generateAllInOne(p);
+                                      },
+                                style: ElevatedButton.styleFrom(
+                                  padding: const EdgeInsets.symmetric(vertical: 14),
+                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            SizedBox(
+                              width: double.infinity,
+                              child: ElevatedButton.icon(
+                                icon: _isGenerating
+                                    ? const SizedBox(
+                                        width: 18,
+                                        height: 18,
+                                        child: CircularProgressIndicator(strokeWidth: 2),
+                                      )
+                                    : const Icon(Icons.auto_awesome),
                                 label: Text(_isGenerating ? 'Generating code…' : 'Generate UI'),
                                 onPressed: _isGenerating
                                     ? null
@@ -251,6 +302,47 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                 ),
                               ),
                             ),
+                            const SizedBox(height: 8),
+                            SizedBox(
+                              width: double.infinity,
+                              child: ElevatedButton.icon(
+                                icon: _isGenerating
+                                    ? const SizedBox(
+                                        width: 18,
+                                        height: 18,
+                                        child: CircularProgressIndicator(strokeWidth: 2),
+                                      )
+                                    : const Icon(Icons.auto_awesome),
+                                label: Text(_isGenerating ? 'Generating code…' : 'Continue Files'),
+                                onPressed: _isGenerating
+                                    ? null
+                                    : () {
+                                        // if (p.isNotEmpty) _generateUpdatedCode(p);
+                                      },
+                                style: ElevatedButton.styleFrom(
+                                  padding: const EdgeInsets.symmetric(vertical: 14),
+                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            EditorFilePickerButton(
+                              onFilesPicked: (List<String> filePaths) async {
+                                String generatedPrompt = '';
+
+                                print(filePaths);
+                                for (final filePath in filePaths) {
+                                  final file = File(filePath);
+                                  final content = await file.readAsString();
+                                  generatedPrompt += '//BEGINNING OF NEW FILE :\n//filePath: $filePath'
+                                      '\n\n'
+                                      '$content'
+                                      '\n\n//END OF FILE/n/n';
+                                }
+                                _generateUpdatedCode(generatedPrompt);
+                              },
+                              isGenerating: _isGenerating,
+                            )
                           ],
                         ),
                       ),

@@ -1,3 +1,5 @@
+import 'package:ai_project_shaper/project_planning/open_ai/open_ai_json_property.dart';
+
 import 'persistable_result.dart';
 import 'persistant_file_helper.dart';
 
@@ -12,6 +14,11 @@ class CodeUpdateResult extends PersistableResult {
     required this.classes,
     required this.fileNames,
   });
+
+  static List<JsonPropery> payloadProperties() => [
+        ArrayPropery('classes', itemsType: JsonPropertyType.string, maxItems: 999, itemsMaxLength: 9999999),
+        ArrayPropery('fileNames', itemsType: JsonPropertyType.string, maxItems: 999, itemsMaxLength: 500),
+      ];
 
   factory CodeUpdateResult.fromJson(Map<String, dynamic> json) {
     return CodeUpdateResult(
