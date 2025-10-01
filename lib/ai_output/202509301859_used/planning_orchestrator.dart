@@ -4,7 +4,6 @@ import 'dart:async';
 
 import 'ai_data_source.dart';
 
-import 'feature_deduplicator.dart';
 import 'id_generator.dart';
 import 'markdown_sanitizer.dart';
 import 'planning_models.dart';
@@ -12,7 +11,6 @@ import 'planning_models.dart';
 class PlanningOrchestrator {
   final AiDataSource ai;
   final MarkdownSanitizer _sanitizer = MarkdownSanitizer();
-  final FeatureDeduplicator _dedupe = FeatureDeduplicator();
 
   PlanningOrchestrator({required this.ai});
 
@@ -49,12 +47,9 @@ class PlanningOrchestrator {
         .where((f) => f.name.isNotEmpty)
         .toList();
 
-    var deduped = _dedupe.dedupeByName(mapped);
-    deduped = _dedupe.ensureBalancedSplit(deduped);
-
     return UpdateResult(
       updatedDescription: updatedDesc.isEmpty ? safeDesc : updatedDesc,
-      updatedFeatures: deduped.isEmpty ? List<FeatureItem>.from(features) : deduped,
+      updatedFeatures: mapped,
     );
   }
 
@@ -115,12 +110,9 @@ class PlanningOrchestrator {
         .where((f) => f.name.isNotEmpty)
         .toList();
 
-    var deduped = _dedupe.dedupeByName(mapped);
-    deduped = _dedupe.ensureBalancedSplit(deduped);
-
     return UpdateResult(
       updatedDescription: updatedDesc.isEmpty ? _sanitizer.stripMarkdown(description) : updatedDesc,
-      updatedFeatures: deduped.isEmpty ? List<FeatureItem>.from(features) : deduped,
+      updatedFeatures: mapped,
     );
   }
 

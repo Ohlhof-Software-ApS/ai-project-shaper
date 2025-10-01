@@ -94,7 +94,7 @@ class CodeFrontendMockRequestPayload extends OpenAiRequestPayload {
           outputName: 'flutter_artifacts',
           outputObjectDescription: 'structured_code',
           properties: [
-            StringPropery('code', maxLength: 999999),
+            StringPropery('code', maxLength: 9999999),
             StringPropery('assumptions', maxLength: 2000),
           ],
         );
@@ -108,7 +108,7 @@ class CodeUiInOneFileRequestPayload extends OpenAiRequestPayload {
           outputName: 'flutter_artifacts',
           outputObjectDescription: 'structured_code',
           properties: [
-            StringPropery('code', maxLength: 999999),
+            StringPropery('code', maxLength: 9999999),
             StringPropery('reprompt', maxLength: 5000),
           ],
         );
@@ -122,8 +122,25 @@ class CodeFunctionalityInOneFileRequestPayload extends OpenAiRequestPayload {
           outputName: 'flutter_artifacts',
           outputObjectDescription: 'structured_code',
           properties: [
-            StringPropery('code', maxLength: 999999),
+            StringPropery('code', maxLength: 9999999),
             StringPropery('reprompt', maxLength: 5000),
+          ],
+        );
+}
+
+class OptimizeFileGameOnlyRequestPayload extends OpenAiRequestPayload {
+  OptimizeFileGameOnlyRequestPayload({required super.input})
+      : super(
+          instructions:
+              '''You are an expert Flutter and game developer. The input is a somewhat single page showcasing the very basics of a battlefield scene with a very basic game engine.The goal is to turn this tech demo automatic running scene into a real game or part of game, depending on input. Focus in on advancing the current state into something which can be further developed. So clear dependencies to external files is key. The task is to take the input code and rewrite the parts that clearly are hard coded for demonstration purposes and create clear interfaces and external dependencies. Then create classes and mocked functionality for each rewritten component and output them in the classes array propery in the result and give it a corresponding name returned in the fileNames propery. 'classes' and 'fileNames' need to share the same index/order to be matched later. No subdirectories allowed in filen names. Return the updated initial file in the code propery file.''',
+          outputName: 'flutter_artifacts',
+          outputObjectDescription: 'structured_code',
+          properties: [
+            StringPropery('code', maxLength: 9999999),
+            ArrayPropery('classes',
+                itemsType: JsonPropertyType.string, maxItems: 99, itemsMaxLength: 9999999),
+            ArrayPropery('fileNames', itemsType: JsonPropertyType.string, maxItems: 99, itemsMaxLength: 30)
+            // StringPropery('reprompt', maxLength: 15000),
           ],
         );
 }
@@ -132,15 +149,42 @@ class OptimizeFileRequestPayload extends OpenAiRequestPayload {
   OptimizeFileRequestPayload({required super.input})
       : super(
           instructions:
-              '''You are an expert Flutter and game developer. The input is a somewhat single page showcasing the very basics of a battlefield scene with a very basic game engine.The goal is to turn this tech demo automatic running scene into a real game or part of game, depending on input. Focus in on advancing the current state into something which can be further developed. So clear dependencies to external files is key. The task is to take the input code and rewrite the parts that clearly are hard coded for demonstration purposes and create clear interfaces and external dependencies. Then create classes and mocked functionality for each rewritten component and output them in the classes array propery in the result and give it a corresponding name returned in the fileNames propery. 'classes' and 'fileNames' need to share the same index/order to be matched later. No subdirectories allowed in filen names. Return the updated initial file in the code propery file.''',
+              '''You are an expert Flutter developer. You are given existing input with one or more TODO comments. The input usually comes from multiple files put into a single input string. Hence it usually will have multiple import statements etc. Your job is to do the jobs described in the comments mostly implement or change functionality, refactor and restructure where appropriate. Always try to make them as readable and understandable as possible for both human and ai. classes contain the code of all class files you create and the corresponding names go in the fileNames output. The order of both must match. a / in the file name results in an extra folder in case you want to structure it that way. leave the code result propery empty.
+              In case the given input imports code from outside the given input treat it as a fixed external dependency and dont try to rewrite those.''',
           outputName: 'flutter_artifacts',
           outputObjectDescription: 'structured_code',
           properties: [
-            StringPropery('code', maxLength: 999999),
+            StringPropery('code', maxLength: 1),
             ArrayPropery('classes',
                 itemsType: JsonPropertyType.string, maxItems: 99, itemsMaxLength: 9999999),
             ArrayPropery('fileNames', itemsType: JsonPropertyType.string, maxItems: 99, itemsMaxLength: 30)
-            // StringPropery('reprompt', maxLength: 15000),
           ],
+        );
+}
+
+class CraftNewFeatureLogicRequestPayload extends OpenAiRequestPayload {
+  CraftNewFeatureLogicRequestPayload({required super.input})
+      : super(
+          instructions:
+              '''You are an expert Flutter and Dart developer. You are given a description of a desired feature to be implemented. The output must follow clean code, clean architecture and domain driven design guidelines to be understandable and well structured for both humans and ai to work on it. The project you are working on distinguishes between three layers structured as folders inside a feature folder. presentation layer containing BlOC state management classes and all Flutter level UI widgets and pure UI logic. The domain layer contains all data entities and the business logic definitions and explicit use cases exposed to the UI. Use cases are classes BlOC classes depend on and are the only way to interact with the implemented business logic. Use cases generally just forward the call and inputs to the business logic class which is named accordingly to the domain and it's responsibility for example a bank class could deal with currency exchanges or investment use cases in a finance domain etc. Last is the data layer. Here we implement the logic for the previously defined abstract business logic class as well as defining and implementing so called data sources which ultimately contain concrete logic. The business logic implementation only orchestrates various functionality from the data sources into the needed logic to meet the domain/business requirements but does not implement functionality it self. Functionality, external dependencies belong in data layer.
+          Your job is to create the code all needed use cases, the abstract business logic orchestrators and the business logic implementation + the abstract data sources definining their interfaces. You must not create any code for the actual implementation details of data sources as well as any Ui related elements.''',
+          outputName: 'flutter_artifacts',
+          outputObjectDescription: 'structured_code',
+          properties: [
+            ArrayPropery('classes',
+                itemsType: JsonPropertyType.string, maxItems: 999, itemsMaxLength: 9999999),
+            ArrayPropery('fileNames', itemsType: JsonPropertyType.string, maxItems: 99, itemsMaxLength: 300)
+          ],
+        );
+}
+
+class ImplementFunctionalityRequestPayload extends OpenAiRequestPayload {
+  ImplementFunctionalityRequestPayload({required super.input})
+      : super(
+          instructions:
+              '''You are an expert Flutter and Dart developer. You are given an abstract class defining an interface. Your task is to create a concrete implementation based on comments in the code.''',
+          outputName: 'flutter_artifacts',
+          outputObjectDescription: 'structured_code',
+          properties: [StringPropery('implementation', maxLength: 9999999)],
         );
 }

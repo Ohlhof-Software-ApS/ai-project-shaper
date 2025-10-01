@@ -1,5 +1,5 @@
 import 'dart:convert';
-import 'package:ai_project_shaper/project_planning/code_result_new/code_results.dart';
+import 'package:ai_project_shaper/project_planning/code_result_old/code_results.dart';
 import 'package:ai_project_shaper/project_planning/generated/code_result.dart';
 import 'package:ai_project_shaper/project_planning/open_ai/open_ai_request_payload.dart';
 import 'package:http/http.dart' as http;
@@ -404,6 +404,7 @@ class OpenAiDataSource implements AiDataSource {
     return _codeRequest(CodeUiInOneFileRequestPayload(input: input));
   }
 
+//TODO redesing payload
   @override
   Future<CodeRefactoringResult> askForRefactoring(String prompt) async {
     final resp = await _post(OptimizeFileRequestPayload(input: prompt));
@@ -421,5 +422,15 @@ class OpenAiDataSource implements AiDataSource {
       throw UnexpectedResponseException(200, 'Structured JSON not found in response.');
     }
     return CodeResult.fromJson(jsonOut);
+  }
+
+  @override
+  Future<CodeRefactoringResult> continueCode(String input) async {
+    final resp = await _post(OptimizeFileRequestPayload(input: input));
+    final jsonOut = _extractFirstJson(resp);
+    if (jsonOut == null) {
+      throw UnexpectedResponseException(200, 'Structured JSON not found in response.');
+    }
+    return CodeRefactoringResult.fromJson(jsonOut);
   }
 }

@@ -1,12 +1,12 @@
 import 'package:ai_project_shaper/main.dart';
-import 'package:ai_project_shaper/project_planning/code_result_new/code_results.dart';
+import 'package:ai_project_shaper/project_planning/code_result_old/code_results.dart';
 import 'package:ai_project_shaper/project_planning/generated/ai_data_source_2.dart';
 import 'package:ai_project_shaper/project_planning/generated/openai_data_source.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:ai_project_shaper/ai_output/202509291948/original_updated.dart' as ai;
 import 'package:ai_project_shaper/ai_output/202509301702/code.dart' as ai_2;
-import 'package:ai_project_shaper/ai_output/202509301859/code.dart' as ai_3;
+import 'package:ai_project_shaper/ai_output/202509301859_used/code.dart' as ai_3;
 
 /// Page: prompt input + "Generate code" button beside it; shows copy buttons when done.
 class AiCodeAssistantPage extends StatefulWidget {
@@ -17,11 +17,13 @@ class AiCodeAssistantPage extends StatefulWidget {
       {super.key,
       this.onGenerateUi = _uiGenerator,
       this.onGenerateFunctionality = _functionalityGenerator,
-      this.onGenerateRefactoring = _refactoringGenerator});
+      this.onGenerateRefactoring = _refactoringGenerator,
+      this.onGenerateUpdatedCode = _updateCodeGenerator});
 
   final Future<CodeResult> Function(String prompt) onGenerateUi;
   final Future<CodeResult> Function(String prompt) onGenerateFunctionality;
   final Future<CodeRefactoringResult> Function(String prompt) onGenerateRefactoring;
+  final Future<CodeRefactoringResult> Function(String prompt) onGenerateUpdatedCode;
 
   static Future<CodeResult> _uiGenerator(String prompt) async {
     final AiDataSource ds = OpenAiDataSource(apiKey: kOpenAiApiKey);
@@ -38,6 +40,12 @@ class AiCodeAssistantPage extends StatefulWidget {
   static Future<CodeRefactoringResult> _refactoringGenerator(String prompt) async {
     final AiDataSource ds = OpenAiDataSource(apiKey: kOpenAiApiKey);
     final result = await ds.askForRefactoring(prompt);
+    return result;
+  }
+
+  static Future<CodeRefactoringResult> _updateCodeGenerator(String prompt) async {
+    final AiDataSource ds = OpenAiDataSource(apiKey: kOpenAiApiKey);
+    final result = await ds.continueCode(prompt);
     return result;
   }
 
@@ -89,6 +97,19 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
     });
     try {
       final res = await widget.onGenerateRefactoring(prompt);
+      await res.saveToDisk();
+      if (!mounted) return;
+    } finally {
+      if (mounted) setState(() => _isGenerating = false);
+    }
+  }
+
+  Future<void> _generateUpdatedCode(String input) async {
+    setState(() {
+      _isGenerating = true;
+    });
+    try {
+      final res = await widget.onGenerateUpdatedCode(input);
       await res.saveToDisk();
       if (!mounted) return;
     } finally {
@@ -199,6 +220,30 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                     : () {
                                         final p = _controller.text.trim();
                                         if (p.isNotEmpty) _generateRefactoring(p);
+                                      },
+                                style: ElevatedButton.styleFrom(
+                                  padding: const EdgeInsets.symmetric(vertical: 14),
+                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            SizedBox(
+                              width: double.infinity,
+                              child: ElevatedButton.icon(
+                                icon: _isGenerating
+                                    ? const SizedBox(
+                                        width: 18,
+                                        height: 18,
+                                        child: CircularProgressIndicator(strokeWidth: 2),
+                                      )
+                                    : const Icon(Icons.auto_awesome),
+                                label: Text(_isGenerating ? 'Generating code…' : 'Continue implementation'),
+                                onPressed: _isGenerating
+                                    ? null
+                                    : () {
+                                        final p = _controller.text.trim();
+                                        if (p.isNotEmpty) _generateUpdatedCode(p);
                                       },
                                 style: ElevatedButton.styleFrom(
                                   padding: const EdgeInsets.symmetric(vertical: 14),
