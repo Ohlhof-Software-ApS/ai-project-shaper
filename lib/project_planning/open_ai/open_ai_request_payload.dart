@@ -104,7 +104,7 @@ class CodeUiInOneFileRequestPayload extends OpenAiRequestPayload {
   CodeUiInOneFileRequestPayload({required super.input})
       : super(
           instructions:
-              '''You're a Flutter developer and specialized in creating beautiful animated UI and UX. You code only in one file and the output should always be a Page in Flutter with the requested visuals and functionality. The output is supposed to work outside the box. Mock complex functionality to have a working prototype level Page. leave a comment when mocked content is used. Create an instruction prompt for another AI to implement the missing functionality''',
+              '''You're a Flutter developer and specialized in creating beautiful animated UI and UX. The user might want too much in one go, so it is your responsibility to keep the wanted scope doable in one go and you are free to create placeholder widgets or functions at all times. Create a comment for every placeholder you use. You code only in one file and the output should always be a Page in Flutter with the requested visuals and functionality. The output is supposed to work outside the box. Mock complex functionality to have a working prototype level Page. leave a comment when mocked content is used. Create an instruction prompt for another AI to implement the missing functionality''',
           outputName: 'flutter_artifacts',
           outputObjectDescription: 'structured_code',
           properties: [
@@ -118,7 +118,7 @@ class CodeFunctionalityInOneFileRequestPayload extends OpenAiRequestPayload {
   CodeFunctionalityInOneFileRequestPayload({required super.input})
       : super(
           instructions:
-              '''You're a Flutter developer and specialized in writing functionality. You are given the output of a previous ui focussed coding phase and should implement the mocked functionality of a prototype. You write everything into one file and provide just the requested functions to be directly copied into the other file. If the task is too large prioritze and only focus on the important parts and output another prompt for another AI coding agent to keep on. If you think all is done, leave the prompt empty.''',
+              '''You're a Flutter developer and specialized in writing functionality. You are given the output of a previous ui focussed coding phase and should implement the mocked functionality of a prototype. You write everything into one new file and provide just the requested functions to be directly copied into the other file. If the task is too large prioritze and only focus on the important parts and output another prompt for another AI coding agent to keep on. If you think all is done, leave the prompt empty.''',
           outputName: 'flutter_artifacts',
           outputObjectDescription: 'structured_code',
           properties: [

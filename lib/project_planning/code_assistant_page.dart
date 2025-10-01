@@ -5,6 +5,8 @@ import 'package:ai_project_shaper/project_planning/generated/openai_data_source.
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:ai_project_shaper/ai_output/202509291948/original_updated.dart' as ai;
+import 'package:ai_project_shaper/ai_output/202509301702/code.dart' as ai_2;
+import 'package:ai_project_shaper/ai_output/202509301859/code.dart' as ai_3;
 
 /// Page: prompt input + "Generate code" button beside it; shows copy buttons when done.
 class AiCodeAssistantPage extends StatefulWidget {
@@ -229,7 +231,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
               onPressed: () => Navigator.push(
                 context,
                 MaterialPageRoute(
-                  builder: (cotext) => Scaffold(appBar: AppBar(), body: ai.BattlefieldDemoPage()),
+                  builder: (cotext) => Scaffold(appBar: AppBar(), body: ai_3.ProjectPlanningPage()),
                 ),
               ),
               icon: const Icon(Icons.arrow_forward_ios),
