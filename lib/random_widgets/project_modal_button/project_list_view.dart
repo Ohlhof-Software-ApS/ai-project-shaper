@@ -1,4 +1,4 @@
-import 'package:ai_project_shaper/ai_output/attempt_project_button_1/lib/random_widgets/project_.dart';
+import 'package:ai_project_shaper/random_widgets/project_modal_button/project_info.dart';
 import 'package:flutter/material.dart';
 import 'package:markdown_widget/config/all.dart';
 import 'package:markdown_widget/widget/all.dart';
@@ -103,9 +103,11 @@ class ProjectListViewState extends State<ProjectListView> {
                         ? 'No summary provided'
                         : p.summaryMarkdown!;
                     final widgets = _buildMarkdownWidgets(md);
-                    final titleWidget = widgets.isNotEmpty ? widgets.first : const Text('No summary provided');
+                    final titleWidget =
+                        widgets.isNotEmpty ? widgets.first : const Text('No summary provided');
                     final descWidgets = widgets.length > 1 ? widgets.sublist(1) : const <Widget>[];
-                    final isSelected = widget.selectedProjectPath != null && widget.selectedProjectPath == p.path;
+                    final isSelected =
+                        widget.selectedProjectPath != null && widget.selectedProjectPath == p.path;
 
                     return ExpandableProjectTile(
                       leading: const Icon(Icons.folder_open),
