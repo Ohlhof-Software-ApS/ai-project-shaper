@@ -13,7 +13,7 @@ abstract class AiDataSource {
   Future<Rating> rateInput(String prompt);
 
   /// Creates or updates a project summary from a new prompt and an optional existing summary.
-  /// Returns a structured Summary with optimized and markdown descriptions and features.
+  /// Returns a structured Summary with optimized and markdown descriptions and modules.
   Future<Summary> createSummary({
     required String newPrompt,
     String? existingSummary,

@@ -1,4 +1,4 @@
-/// Defines how the features list should be presented to the user.
+/// Defines how the modules list should be presented to the user.
 enum ModalPresentation {
   /// A traditional modal bottom sheet with a fixed height.
   bottomSheet,

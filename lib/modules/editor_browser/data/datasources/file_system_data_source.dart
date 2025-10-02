@@ -1,4 +1,3 @@
-// lib/features/editor_browser/data/datasources/file_system_data_source.dart
 import 'dart:io';
 
 import '../../domain/entities/fs_node.dart';

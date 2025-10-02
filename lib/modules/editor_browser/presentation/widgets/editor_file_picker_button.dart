@@ -1,4 +1,3 @@
-// lib/features/editor_browser/presentation/widgets/editor_file_picker_button.dart
 import 'package:flutter/material.dart';
 
 import '../pages/editor_file_picker_modal_page.dart';

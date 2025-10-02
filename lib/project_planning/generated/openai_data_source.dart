@@ -4,7 +4,7 @@ import 'package:ai_project_shaper/project_planning/code_results_new/code_update_
 import 'package:ai_project_shaper/project_planning/open_ai/open_ai_request_payload.dart';
 import 'package:http/http.dart' as http;
 
-import 'ai_data_source_2.dart';
+import 'ai_data_source.dart';
 import 'rating.dart';
 import 'summary.dart';
 import 'ai_exceptions.dart';

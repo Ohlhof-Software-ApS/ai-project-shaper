@@ -1,16 +1,16 @@
 import 'dart:io';
 
 import 'package:ai_project_shaper/random_widgets/project_modal_button/project_picker_model_button.dart';
-import 'package:ai_project_shaper/features/editor_browser/presentation/widgets/editor_file_picker_button.dart';
+import 'package:ai_project_shaper/modules/editor_browser/presentation/widgets/editor_file_picker_button.dart';
 import 'package:ai_project_shaper/main.dart';
 import 'package:ai_project_shaper/project_planning/code_results_new/code_result.dart';
 import 'package:ai_project_shaper/project_planning/code_results_new/code_update_result.dart';
-import 'package:ai_project_shaper/project_planning/generated/ai_data_source_2.dart';
+import 'package:ai_project_shaper/project_planning/generated/ai_data_source.dart';
 import 'package:ai_project_shaper/project_planning/generated/openai_data_source.dart';
-import 'package:ai_project_shaper/random_widgets/feature_modal_button/planning_widget.dart';
+import 'package:ai_project_shaper/random_widgets/module_modal_button/planning_widget.dart';
 import 'package:flutter/material.dart';
 
-import '../random_widgets/feature_modal_button/modal_presentation.dart';
+import '../random_widgets/module_modal_button/modal_presentation.dart';
 
 /// Page: prompt input + "Generate code" button beside it; shows copy buttons when done.
 class AiCodeAssistantPage extends StatefulWidget {
@@ -157,7 +157,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
       appBar: AppBar(
         backgroundColor: Theme.of(context).colorScheme.secondaryContainer,
         // leading: ProjectPickerButton(),
-        title: ProjectPickerButtonByAi1(
+        title: ProjectPickerButton(
           presentation: ModalPresentation.fullScreen,
         ),
       ),
@@ -367,7 +367,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                 SizedBox(
                   width: 16,
                 ),
-                AiShowfeaturesButton2(
+                AiShowModulesButton(
                   presentation: ModalPresentation.fullScreen,
                 ),
               ],

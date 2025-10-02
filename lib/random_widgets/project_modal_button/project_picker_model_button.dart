@@ -4,7 +4,7 @@ import 'package:ai_project_shaper/random_widgets/project_modal_button/project_in
 import 'package:ai_project_shaper/random_widgets/project_modal_button/project_list_page.dart';
 import 'package:ai_project_shaper/random_widgets/project_modal_button/project_list_view.dart';
 import 'package:ai_project_shaper/constants.dart';
-import 'package:ai_project_shaper/random_widgets/feature_modal_button/modal_presentation.dart';
+import 'package:ai_project_shaper/random_widgets/module_modal_button/modal_presentation.dart';
 import 'package:flutter/material.dart';
 
 // Path to the AI projects root directory
@@ -16,8 +16,8 @@ const aiProjectsFolderpath = kAiProjectsFolderPath;
 /// - Reads projects as folders and their summaries from `summary.md`.
 /// - When a project is chosen it updates local selection state and
 ///   calls [onProjectSelected].
-class ProjectPickerButtonByAi1 extends StatefulWidget {
-  const ProjectPickerButtonByAi1({
+class ProjectPickerButton extends StatefulWidget {
+  const ProjectPickerButton({
     super.key,
     this.presentation = ModalPresentation.draggableBottomSheet,
     this.rootPath = aiProjectsFolderpath,
@@ -42,10 +42,10 @@ class ProjectPickerButtonByAi1 extends StatefulWidget {
   final ValueChanged<ProjectInfo>? onProjectSelected;
 
   @override
-  State<ProjectPickerButtonByAi1> createState() => _ProjectPickerButtonByAi1State();
+  State<ProjectPickerButton> createState() => _ProjectPickerButtonState();
 }
 
-class _ProjectPickerButtonByAi1State extends State<ProjectPickerButtonByAi1> {
+class _ProjectPickerButtonState extends State<ProjectPickerButton> {
   ProjectInfo? _selected;
 
   @override

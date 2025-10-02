@@ -68,6 +68,7 @@ abstract class OpenAiRequestPayload {
   }
 }
 
+//TODO needs rephrasing based on new modules terminology
 class RateInputRequestPayload extends OpenAiRequestPayload {
   RateInputRequestPayload({required super.input})
       : super(
@@ -157,6 +158,7 @@ class ContinueCodingRequestPayload extends OpenAiRequestPayload {
         );
 }
 
+//Needs rephrasing based on new modules terminology
 class CraftNewFeatureLogicRequestPayload extends OpenAiRequestPayload {
   CraftNewFeatureLogicRequestPayload({required super.input})
       : super(
@@ -184,7 +186,7 @@ class CodeAllInOneRequestPayload extends OpenAiRequestPayload {
   CodeAllInOneRequestPayload({required super.input})
       : super(
           instructions:
-              '''You are an expert Flutter and Dart developer. You are given a description of a desired feature/page/widget, could be basically anything in Dart/Flutter to be coded. The output must follow clean code, clean architecture and domain driven design guidelines to be understandable and well structured for both humans and ai to work on it. The project you are working on distinguishes between three layers structured as folders inside a feature folder. presentation layer containing BlOC state management classes and all Flutter level UI widgets and pure UI logic. The domain layer contains all data entities and the business logic definitions and explicit use cases exposed to the UI. Use cases are classes BlOC classes depend on and are the only way to interact with the implemented business logic. Use cases generally just forward the call and inputs to the business logic class which is named accordingly to the domain and it's responsibility for example a bank class could deal with currency exchanges or investment use cases in a finance domain etc. Last is the data layer. Here we implement the logic for the previously defined abstract business logic class as well as defining and implementing so called data sources which ultimately contain concrete logic. The business logic implementation only orchestrates various functionality from the data sources into the needed logic to meet the domain/business requirements but does not implement functionality it self. Functionality, external dependencies belong in data layer. This is just the general context. Leave out anything that is not relevant for your given input.
+              '''You are an expert Flutter and Dart developer. You are given a description of a desired module/page/widget or similar, could be basically anything in Dart/Flutter to be coded. The output must follow clean code, clean architecture and domain driven design guidelines to be understandable and well structured for both humans and ai to work on it. The project you are working on distinguishes between three layers structured as folders inside a modules folder. presentation layer containing BlOC state management classes and all Flutter level UI widgets and pure UI logic. The domain layer contains all data entities and the business logic definitions and explicit use cases exposed to the UI. Use cases are classes BlOC classes depend on and are the only way to interact with the implemented business logic. Use cases generally just forward the call and inputs to the business logic class which is named accordingly to the domain and it's responsibility for example a bank class could deal with currency exchanges or investment use cases in a finance domain etc. Last is the data layer. Here we implement the logic for the previously defined abstract business logic class as well as defining and implementing so called data sources which ultimately contain concrete logic. The business logic implementation only orchestrates various functionality from the data sources into the needed logic to meet the domain/business requirements but does not implement functionality it self. Functionality, external dependencies belong in data layer. This is just the general context. Leave out anything that is not relevant for your given input.
               Any class you create goes into the 'classes' output propery and the corresponding file name goes into the fileNames array, values of the same intext must match.
           The given input is assumed to be small enough to create in one go, if for some reason it does not fit or quality would be compromised doing it n one go, instead leave a comment starting with //TODO and describe a task for either human or ai to finish.''',
           outputName: 'flutter_artifacts',
@@ -209,15 +211,15 @@ class CreateSummaryRequestPayload extends OpenAiRequestPayload {
   CreateSummaryRequestPayload({required super.input})
       : super(
           instructions:
-              '''You are a product strategist and software architect. Combine the user's prompt with any given existing summary into a crisp, model-ready description plus a human-friendly markdown overview. Extract a prioritized list of concrete features. Prefer clarity over verbosity.''',
+              '''You are a product strategist and software architect. Combine the user's prompt with any given existing summary into a crisp, model-ready description plus a human-friendly markdown overview. Extract a prioritized list of concrete modules. Prefer clarity over verbosity.''',
           outputName: 'project_summary',
           outputObjectDescription:
-              'Project summary with optimized prompt, markdown overview and structured features',
+              'Project summary with optimized prompt, markdown overview and structured modules',
           properties: [
             StringPropery('optimizedDescription', maxLength: 4000),
             StringPropery('markdownDescription', maxLength: 16000),
             ArrayPropery(
-              'features',
+              'modules',
               itemsType: JsonPropertyType.object,
               maxItems: 20,
               objectProperties: {

@@ -1,5 +1,3 @@
-//filePath: /Users/frankohlhof/Development/internal/ai_project_shaper/lib/services/project_service.dart
-
 import 'dart:io';
 
 /// Represents a project directory with its optional summary in markdown.

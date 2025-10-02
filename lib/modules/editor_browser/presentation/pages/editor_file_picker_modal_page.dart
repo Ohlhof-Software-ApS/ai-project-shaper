@@ -1,4 +1,3 @@
-// lib/features/editor_browser/presentation/pages/editor_file_picker_modal_page.dart
 import 'package:ai_project_shaper/constants.dart';
 import 'package:flutter/material.dart';
 
@@ -35,7 +34,7 @@ class _EditorFilePickerModalPageState extends State<EditorFilePickerModalPage> {
   @override
   void initState() {
     super.initState();
-    // Wire up dependencies for this feature (Presentation -> UseCase -> Repo -> DataSource)
+    // Wire up dependencies for this module (Presentation -> UseCase -> Repo -> DataSource)
     final dataSource = const FileSystemDataSourceIo();
     final repo = EditorFileBrowserImpl(dataSource);
     final useCase = ListDirectoryChildrenUseCase(repo);

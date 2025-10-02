@@ -1,20 +1,18 @@
-//filePath: /Users/frankohlhof/Development/internal/ai_project_shaper/lib/services/feature_service.dart
-
 import 'dart:io';
 
-/// Represents a feature directory with its optional description.
-class FeatureInfo {
-  FeatureInfo({required this.name, required this.path, this.description});
+/// Represents a modules directory with its optional description.
+class ModuleInfo {
+  ModuleInfo({required this.name, required this.path, this.description});
 
   final String name;
   final String path;
   final String? description;
 }
 
-class FeatureService {
-  /// Returns all feature directories inside [rootPath].
-  /// A feature is defined as a folder directly under the features folder.
-  static Future<List<Directory>> getFeatureDirectories(String rootPath) async {
+class ModuleService {
+  /// Returns all module directories inside [rootPath].
+  /// A module is defined as a folder directly under the modules folder.
+  static Future<List<Directory>> getModulesDirectories(String rootPath) async {
     final root = Directory(rootPath);
     if (!await root.exists()) return <Directory>[];
 
@@ -34,10 +32,10 @@ class FeatureService {
     return result;
   }
 
-  /// Reads the description.txt content from the given feature directory path.
+  /// Reads the description.txt content from the given modules directory path.
   /// Returns null if the file does not exist or cannot be read.
-  static Future<String?> readFeatureDescription(String featureDirPath) async {
-    final file = File(_join(featureDirPath, 'description.txt'));
+  static Future<String?> readModulesDescription(String moduleDirPath) async {
+    final file = File(_join(moduleDirPath, 'description.txt'));
     try {
       if (await file.exists()) {
         final content = await file.readAsString();
@@ -49,16 +47,16 @@ class FeatureService {
     return null;
   }
 
-  /// Convenience helper combining [getFeatureDirectories] and [readFeatureDescription].
-  static Future<List<FeatureInfo>> getFeaturesWithDescriptions(String rootPath) async {
-    final dirs = await getFeatureDirectories(rootPath);
-    final List<FeatureInfo> features = [];
+  /// Convenience helper combining [getModulesDirectories] and [readModulesDescription].
+  static Future<List<ModuleInfo>> getModulesWithDescriptions(String rootPath) async {
+    final dirs = await getModulesDirectories(rootPath);
+    final List<ModuleInfo> modules = [];
     for (final dir in dirs) {
       final name = _basename(dir.path);
-      final desc = await readFeatureDescription(dir.path);
-      features.add(FeatureInfo(name: name, path: dir.path, description: desc));
+      final desc = await readModulesDescription(dir.path);
+      modules.add(ModuleInfo(name: name, path: dir.path, description: desc));
     }
-    return features;
+    return modules;
   }
 }
 

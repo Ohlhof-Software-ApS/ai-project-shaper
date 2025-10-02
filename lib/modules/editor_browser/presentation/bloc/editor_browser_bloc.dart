@@ -1,4 +1,3 @@
-// lib/features/editor_browser/presentation/bloc/editor_browser_bloc.dart
 import 'dart:async';
 
 import '../../domain/entities/fs_node.dart';
@@ -84,8 +83,7 @@ class EditorBrowserBloc {
   }
 
   Future<void> loadChildren(String directoryPath) async {
-    if (_state.loadingDirPaths.contains(directoryPath) ||
-        _state.loadedDirPaths.contains(directoryPath)) {
+    if (_state.loadingDirPaths.contains(directoryPath) || _state.loadedDirPaths.contains(directoryPath)) {
       return;
     }
     final newLoading = Set<String>.from(_state.loadingDirPaths)..add(directoryPath);

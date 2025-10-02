@@ -3,39 +3,39 @@ import 'package:flutter/material.dart';
 import 'modal_presentation.dart';
 import 'widgets/features_list_view.dart';
 
-// Path to the features root directory on your machine
-const kProjectRoot = '/Users/frankohlhof/Development/internal/ai_project_shaper/lib/features/';
+// Path to the modules root directory on your machine
+const kProjectRoot = '/Users/frankohlhof/Development/internal/ai_project_shaper/lib/modules/';
 
-/// A small helper button to preview the list of detected features.
+/// A small helper button to preview the list of detected modules.
 ///
 /// Improvements over the previous version:
 /// - Supports multiple presentation modes via [presentation].
 /// - Defaults to a draggable bottom sheet which plays nicely with scrollables.
 /// - Allows overriding the [rootPath] and optional [title].
-class AiShowfeaturesButton2 extends StatefulWidget {
-  const AiShowfeaturesButton2({
+class AiShowModulesButton extends StatefulWidget {
+  const AiShowModulesButton({
     super.key,
     this.presentation = ModalPresentation.draggableBottomSheet,
     this.rootPath = kProjectRoot,
     this.title,
   });
 
-  /// How to present the features list UI.
+  /// How to present the modules list UI.
   final ModalPresentation presentation;
 
-  /// Root path for the feature directories.
+  /// Root path for the modules directories.
   final String rootPath;
 
   /// Optional title for the header/app bar depending on presentation.
   final String? title;
 
   @override
-  State<AiShowfeaturesButton2> createState() => _AiShowfeaturesButton2State();
+  State<AiShowModulesButton> createState() => _AiShowModulesButtonState();
 }
 
-class _AiShowfeaturesButton2State extends State<AiShowfeaturesButton2> {
-  Future<void> _openFeaturesModal() async {
-    final title = widget.title ?? 'Available Features';
+class _AiShowModulesButtonState extends State<AiShowModulesButton> {
+  Future<void> _openModulesModal() async {
+    final title = widget.title ?? 'Available Modules';
 
     switch (widget.presentation) {
       case ModalPresentation.bottomSheet:
@@ -47,7 +47,7 @@ class _AiShowfeaturesButton2State extends State<AiShowfeaturesButton2> {
           builder: (_) => SafeArea(
             child: SizedBox(
               height: MediaQuery.of(context).size.height * 0.8,
-              child: FeaturesListView(
+              child: ModulesListView(
                 rootPath: widget.rootPath,
                 title: title,
                 showHeader: true,
@@ -78,7 +78,7 @@ class _AiShowfeaturesButton2State extends State<AiShowfeaturesButton2> {
                     padding: EdgeInsets.only(
                       bottom: media.viewInsets.bottom,
                     ),
-                    child: FeaturesListView(
+                    child: ModulesListView(
                       rootPath: widget.rootPath,
                       title: title,
                       scrollController: scrollController,
@@ -107,7 +107,7 @@ class _AiShowfeaturesButton2State extends State<AiShowfeaturesButton2> {
                   maxHeight: size.height * 0.9,
                 ),
                 child: SafeArea(
-                  child: FeaturesListView(
+                  child: ModulesListView(
                     rootPath: widget.rootPath,
                     title: title,
                     showHeader: true,
@@ -124,7 +124,7 @@ class _AiShowfeaturesButton2State extends State<AiShowfeaturesButton2> {
         await Navigator.of(context).push(
           MaterialPageRoute(
             fullscreenDialog: true,
-            builder: (_) => FeaturesListPage(
+            builder: (_) => ModulesListPage(
               rootPath: widget.rootPath,
               title: title,
             ),
@@ -139,8 +139,8 @@ class _AiShowfeaturesButton2State extends State<AiShowfeaturesButton2> {
     return Center(
       child: ElevatedButton.icon(
         icon: const Icon(Icons.list_alt),
-        label: const Text('Show Features'),
-        onPressed: _openFeaturesModal,
+        label: const Text('Show Modules'),
+        onPressed: _openModulesModal,
       ),
     );
   }
