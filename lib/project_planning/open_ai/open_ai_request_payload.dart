@@ -150,16 +150,10 @@ class ContinueCodingRequestPayload extends OpenAiRequestPayload {
   ContinueCodingRequestPayload({required super.input})
       : super(
           instructions:
-              '''You are an expert Flutter developer. You are given existing input with one or more TODO comments. The input usually comes from multiple files put into a single input string. Hence it usually will have multiple import statements etc. Your job is to do the jobs described in the comments mostly implement or change functionality, refactor and restructure where appropriate. Always try to make them as readable and understandable as possible for both human and ai. classes contain the code of all class files you create and the corresponding names go in the fileNames output. The order of both must match. a / in the file name results in an extra folder in case you want to structure it that way. leave the code result propery empty.
-              In case the given input imports code from outside the given input treat it as a fixed external dependency and dont try to rewrite those.''',
+              '''You are an expert Flutter developer. You are given existing input with one or more TODO comments. The input usually comes from multiple files put into a single input string, the beginning and end of each file is marked. Your job is to do the jobs described in the TODO comments mostly implement or change functionality, refactor and restructure where appropriate. Always try to make them as readable and understandable as possible for both human and ai. Create separate files for each class. Output the code of each class in the classes array propery in the response json schema and the corresponding file name goes in the file names array propery. The order of both must match.''',
           outputName: 'flutter_artifacts',
           outputObjectDescription: 'structured_code',
-          properties: [
-            StringPropery('code', maxLength: 1),
-            ArrayPropery('classes',
-                itemsType: JsonPropertyType.string, maxItems: 99, itemsMaxLength: 9999999),
-            ArrayPropery('fileNames', itemsType: JsonPropertyType.string, maxItems: 99, itemsMaxLength: 30)
-          ],
+          properties: CodeUpdateResult.payloadProperties(),
         );
 }
 

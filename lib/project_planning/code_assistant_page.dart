@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'package:ai_project_shaper/ai_output/attempt_project_button_1/_/Users/frankohlhof/Development.dart';
+import 'package:ai_project_shaper/ai_output/attempt_project_button_2/lib/widgets/project_picker_button.dart';
 import 'package:ai_project_shaper/features/editor_browser/presentation/widgets/editor_file_picker_button.dart';
 import 'package:ai_project_shaper/main.dart';
 import 'package:ai_project_shaper/project_planning/code_results_new/code_result.dart';
@@ -10,6 +12,7 @@ import 'package:ai_project_shaper/random_widgets/feature_modal_button/planning_w
 import 'package:flutter/material.dart';
 
 import '../random_widgets/feature_modal_button/modal_presentation.dart';
+import '../random_widgets/project_modal_button/project_picker_button.dart';
 
 /// Page: prompt input + "Generate code" button beside it; shows copy buttons when done.
 class AiCodeAssistantPage extends StatefulWidget {
@@ -153,7 +156,11 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Flutter Code Assistant')),
+      appBar: AppBar(
+        backgroundColor: Theme.of(context).colorScheme.secondaryContainer,
+        // leading: ProjectPickerButton(),
+        title: ProjectPickerButtonByAi1(),
+      ),
       body: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -309,8 +316,9 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                 print(filePaths);
                                 for (final filePath in filePaths) {
                                   final file = File(filePath);
+                                  final fileName = filePath.split('/').last;
                                   final content = await file.readAsString();
-                                  generatedPrompt += '//BEGINNING OF NEW FILE :\n//filePath: $filePath'
+                                  generatedPrompt += '//BEGINNING OF NEW FILE :\n//file name: $fileName'
                                       '\n\n'
                                       '$content'
                                       '\n\n//END OF FILE/n/n';
@@ -452,44 +460,6 @@ class _GrowingMultilineFieldState extends State<_GrowingMultilineField> {
           ),
         );
       },
-    );
-  }
-}
-
-/// Compact bar with two "Result" copy buttons. No third-party packages needed.
-class _CopyResultsBar extends StatelessWidget {
-  const _CopyResultsBar({
-    required this.result,
-    required this.onCopy,
-  });
-
-  final CodeResult result;
-  final Future<void> Function(String label, String text) onCopy;
-
-  @override
-  Widget build(BuildContext context) {
-    return Card(
-      elevation: 1,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Wrap(
-          spacing: 12,
-          runSpacing: 12,
-          children: [
-            OutlinedButton.icon(
-              onPressed: () => onCopy('code', result.code),
-              icon: const Icon(Icons.copy_all),
-              label: const Text('Copy code'),
-            ),
-            OutlinedButton.icon(
-              onPressed: () => onCopy('new prompt', result.reprompt),
-              icon: const Icon(Icons.copy_all),
-              label: const Text('Copy new prompt'),
-            ),
-          ],
-        ),
-      ),
     );
   }
 }
