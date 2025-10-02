@@ -1,16 +1,15 @@
 import 'dart:io';
 
-import 'package:ai_project_shaper/ai_output/202510011304/lib/features/editor_browser/presentation/widgets/editor_file_picker_button.dart';
+import 'package:ai_project_shaper/features/editor_browser/presentation/widgets/editor_file_picker_button.dart';
 import 'package:ai_project_shaper/main.dart';
 import 'package:ai_project_shaper/project_planning/code_results_new/code_result.dart';
 import 'package:ai_project_shaper/project_planning/code_results_new/code_update_result.dart';
 import 'package:ai_project_shaper/project_planning/generated/ai_data_source_2.dart';
 import 'package:ai_project_shaper/project_planning/generated/openai_data_source.dart';
+import 'package:ai_project_shaper/random_widgets/feature_modal_button/planning_widget.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
-// import 'package:ai_project_shaper/ai_output/202509291948/original_updated.dart' as ai;
-// import 'package:ai_project_shaper/ai_output/202509301702/code.dart' as ai_2;
-import 'package:ai_project_shaper/ai_output/202509301859_used/code.dart' as ai_3;
+
+import '../random_widgets/feature_modal_button/modal_presentation.dart';
 
 /// Page: prompt input + "Generate code" button beside it; shows copy buttons when done.
 class AiCodeAssistantPage extends StatefulWidget {
@@ -303,29 +302,6 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                               ),
                             ),
                             const SizedBox(height: 8),
-                            SizedBox(
-                              width: double.infinity,
-                              child: ElevatedButton.icon(
-                                icon: _isGenerating
-                                    ? const SizedBox(
-                                        width: 18,
-                                        height: 18,
-                                        child: CircularProgressIndicator(strokeWidth: 2),
-                                      )
-                                    : const Icon(Icons.auto_awesome),
-                                label: Text(_isGenerating ? 'Generating code…' : 'Continue Files'),
-                                onPressed: _isGenerating
-                                    ? null
-                                    : () {
-                                        // if (p.isNotEmpty) _generateUpdatedCode(p);
-                                      },
-                                style: ElevatedButton.styleFrom(
-                                  padding: const EdgeInsets.symmetric(vertical: 14),
-                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                                ),
-                              ),
-                            ),
-                            const SizedBox(height: 8),
                             EditorFilePickerButton(
                               onFilesPicked: (List<String> filePaths) async {
                                 String generatedPrompt = '';
@@ -352,27 +328,41 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
               ),
             ),
             const SizedBox(height: 16),
-            if (_result != null)
-              _CopyResultsBar(
-                result: _result!,
-                onCopy: (label, text) async {
-                  await Clipboard.setData(ClipboardData(text: text));
-                  if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text('$label copied to clipboard')),
-                    );
-                  }
-                },
-              ),
-            OutlinedButton.icon(
-              onPressed: () => Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (cotext) => Scaffold(appBar: AppBar(), body: ai_3.ProjectPlanningPage()),
+            // if (_result != null)
+            //   _CopyResultsBar(
+            //     result: _result!,
+            //     onCopy: (label, text) async {
+            //       await Clipboard.setData(ClipboardData(text: text));
+            //       if (context.mounted) {
+            //         ScaffoldMessenger.of(context).showSnackBar(
+            //           SnackBar(content: Text('$label copied to clipboard')),
+            //         );
+            //       }
+            //     },
+            //   ),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                OutlinedButton.icon(
+                  onPressed: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (cotext) => Scaffold(
+                        appBar: AppBar(),
+                        body: Container(),
+                      ),
+                    ),
+                  ),
+                  icon: const Icon(Icons.arrow_forward_ios),
+                  label: const Text('To test page'),
                 ),
-              ),
-              icon: const Icon(Icons.arrow_forward_ios),
-              label: const Text('To test page'),
+                SizedBox(
+                  width: 16,
+                ),
+                AiShowfeaturesButton2(
+                  presentation: ModalPresentation.fullScreen,
+                ),
+              ],
             ),
           ],
         ),

@@ -65,8 +65,7 @@ class PersistantFileHelper {
 
   static String _two(int n) => n.toString().padLeft(2, '0');
 
-  static String timestampYYYYMMddHHmm(DateTime dt) =>
-      '${dt.year.toString().padLeft(4, '0')}'
+  static String timestampYYYYMMddHHmm(DateTime dt) => '${dt.year.toString().padLeft(4, '0')}'
       '${_two(dt.month)}'
       '${_two(dt.day)}'
       '${_two(dt.hour)}'

@@ -38,10 +38,12 @@ class CodeUpdateResult extends PersistableResult {
 
   @override
   Map<String, String> filesToPersist() {
-    if (classes.length != fileNames.length) {
-      throw StateError(
-        'classes and fileNames length mismatch: ${classes.length} vs ${fileNames.length}',
-      );
+    if (fileNames.length < classes.length) {
+      var index = fileNames.length;
+      while (fileNames.length < classes.length) {
+        fileNames.add('unknown_$index.dart');
+        index++;
+      }
     }
 
     final Map<String, String> files = {};

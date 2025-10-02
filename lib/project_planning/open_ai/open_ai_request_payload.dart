@@ -198,3 +198,62 @@ class CodeAllInOneRequestPayload extends OpenAiRequestPayload {
           properties: CodeUpdateResult.payloadProperties(),
         );
 }
+
+class RefactorCodeRequestPayload extends OpenAiRequestPayload {
+  RefactorCodeRequestPayload({required super.input})
+      : super(
+          instructions:
+              '''You are an expert Flutter/Dart engineer. Focus on refactoring, cleanup and maintainability improvements without changing externally visible behavior unless explicitly requested. Resolve TODOs, improve naming, extract widgets and classes where it increases clarity, and organize files. Keep changes incremental and safe. Return only the created/updated files in classes + fileNames. Maintain imports and treat external dependencies as fixed.''',
+          outputName: 'flutter_artifacts',
+          outputObjectDescription: 'structured_code',
+          properties: CodeUpdateResult.payloadProperties(),
+        );
+}
+
+// New: project summary payload
+class CreateSummaryRequestPayload extends OpenAiRequestPayload {
+  CreateSummaryRequestPayload({required super.input})
+      : super(
+          instructions:
+              '''You are a product strategist and software architect. Combine the user's prompt with any given existing summary into a crisp, model-ready description plus a human-friendly markdown overview. Extract a prioritized list of concrete features. Prefer clarity over verbosity.''',
+          outputName: 'project_summary',
+          outputObjectDescription:
+              'Project summary with optimized prompt, markdown overview and structured features',
+          properties: [
+            StringPropery('optimizedDescription', maxLength: 4000),
+            StringPropery('markdownDescription', maxLength: 16000),
+            ArrayPropery(
+              'features',
+              itemsType: JsonPropertyType.object,
+              maxItems: 20,
+              objectProperties: {
+                'id': StringPropery('id', maxLength: 64),
+                'title': StringPropery('title', maxLength: 200),
+                'description': StringPropery('description', maxLength: 2000),
+                'priority': StringPropery('priority', maxLength: 30),
+                'acceptanceCriteria': ArrayPropery(
+                  'acceptanceCriteria',
+                  itemsType: JsonPropertyType.string,
+                  maxItems: 10,
+                  itemsMaxLength: 300,
+                ),
+              },
+              // requiredItemProperties: const ['title', 'description'],
+            ),
+          ],
+        );
+}
+
+// New: inspiration search payload
+class SearchInspirationRequestPayload extends OpenAiRequestPayload {
+  SearchInspirationRequestPayload({required super.input})
+      : super(
+          instructions:
+              '''Act as a creative product researcher. Based on the user's description, list inspiring, diverse app/product examples, patterns or references to spark ideation. Keep each item specific and concise.''',
+          outputName: 'inspiration_list',
+          outputObjectDescription: 'List of concise inspiration ideas based on the description',
+          properties: [
+            ArrayPropery('ideas', itemsType: JsonPropertyType.string, maxItems: 10, itemsMaxLength: 300),
+          ],
+        );
+}

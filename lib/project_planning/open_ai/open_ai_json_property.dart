@@ -2,6 +2,7 @@ enum JsonPropertyType {
   number,
   array,
   string,
+  object, // NEW: support objects
 }
 
 abstract class JsonPropery {
@@ -26,31 +27,114 @@ class NumberPropery extends JsonPropery {
 
   @override
   Map<String, dynamic> toJson() {
-    Map<String, dynamic> result = {'type': type.name};
-    if (minimum != null) result.putIfAbsent('minimum', () => minimum);
-    if (maximum != null) result.putIfAbsent('maximum', () => maximum);
+    final result = <String, dynamic>{'type': type.name};
+    if (minimum != null) result['minimum'] = minimum;
+    if (maximum != null) result['maximum'] = maximum;
     return result;
   }
 }
 
-class ArrayPropery extends JsonPropery {
-  final JsonPropertyType itemsType;
-  final int maxItems;
-  final int itemsMaxLength;
+/// Optional, generic object property in case consumers need it at top-level too.
+class ObjectPropery extends JsonPropery {
+  final Map<String, JsonPropery> properties;
+  final List<String>? requiredProperties; // if null, defaults to all properties
+  final bool additionalProperties;
 
-  ArrayPropery(String name, {required this.itemsType, required this.maxItems, this.itemsMaxLength = 200})
-      : super(
-          name,
-          JsonPropertyType.array,
-        );
+  ObjectPropery(
+    String name, {
+    required this.properties,
+    this.requiredProperties,
+    this.additionalProperties = false,
+  }) : super(name, JsonPropertyType.object) {
+    assert(properties.isNotEmpty, 'ObjectPropery "$name" must have at least one property');
+  }
 
   @override
   Map<String, dynamic> toJson() {
-    Map<String, dynamic> result = {
+    final req = requiredProperties ?? properties.keys.toList(growable: false);
+    return {
       'type': type.name,
-      'items': {'type': itemsType.name, 'maxLength': itemsMaxLength},
+      'properties': properties.map((k, v) => MapEntry(k, v.toJson())),
+      'required': req,
+      'additionalProperties': additionalProperties,
+    };
+  }
+}
+
+// ArrayPropery now supports items of type object in addition to strings (and numbers)
+class ArrayPropery extends JsonPropery {
+  final JsonPropertyType itemsType;
+  final int maxItems;
+
+  // Used when itemsType == string
+  final int itemsMaxLength;
+
+  // Used when itemsType == object
+  final Map<String, JsonPropery> objectProperties;
+  final List<String>? requiredItemProperties; // if null, all objectProperties are required
+  final bool itemsAdditionalProperties; // for object items
+
+  ArrayPropery(
+    String name, {
+    required this.itemsType,
+    required this.maxItems,
+    this.itemsMaxLength = 200,
+    Map<String, JsonPropery>? objectProperties,
+    this.requiredItemProperties,
+    this.itemsAdditionalProperties = false,
+  })  : objectProperties = objectProperties ?? const {},
+        super(name, JsonPropertyType.array) {
+    if (itemsType == JsonPropertyType.object) {
+      assert(this.objectProperties.isNotEmpty,
+          'ArrayPropery "$name" with itemsType object requires non-empty objectProperties');
+      if (requiredItemProperties != null) {
+        assert(
+          requiredItemProperties!.every(this.objectProperties.containsKey),
+          'All requiredItemProperties must be present in objectProperties for ArrayPropery "$name".',
+        );
+      }
+    }
+  }
+
+  @override
+  Map<String, dynamic> toJson() {
+    final result = <String, dynamic>{
+      'type': type.name,
       'maxItems': maxItems,
     };
+
+    // Build the items schema based on itemsType
+    Map<String, dynamic> itemsSchema;
+    switch (itemsType) {
+      case JsonPropertyType.string:
+        itemsSchema = {
+          'type': JsonPropertyType.string.name,
+          'maxLength': itemsMaxLength,
+        };
+        break;
+      case JsonPropertyType.number:
+        itemsSchema = {
+          'type': JsonPropertyType.number.name,
+        };
+        break;
+      case JsonPropertyType.object:
+        final req = requiredItemProperties ?? objectProperties.keys.toList(growable: false);
+        itemsSchema = {
+          'type': JsonPropertyType.object.name,
+          'properties': objectProperties.map((k, v) => MapEntry(k, v.toJson())),
+          'required': req, // By default, all properties are required as requested
+          'additionalProperties': itemsAdditionalProperties,
+        };
+        break;
+      case JsonPropertyType.array:
+        // Not a primary target here, but keep a minimal compliant schema for nested arrays
+        itemsSchema = {
+          'type': JsonPropertyType.array.name,
+        };
+        break;
+    }
+
+    result['items'] = itemsSchema;
     return result;
   }
 }
@@ -62,10 +146,9 @@ class StringPropery extends JsonPropery {
 
   @override
   Map<String, dynamic> toJson() {
-    Map<String, dynamic> result = {
+    return {
       'type': type.name,
       'maxLength': maxLength,
     };
-    return result;
   }
 }

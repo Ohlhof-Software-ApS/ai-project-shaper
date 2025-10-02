@@ -40,14 +40,27 @@ class OpenAiDataSource implements AiDataSource {
     required String newPrompt,
     String? existingSummary,
   }) async {
-    //TODO Implement function like other functions with their own json api result definition and Payload request models and objects. Same for result objcts
-    throw UnimplementedError();
+    final payload = CreateSummaryRequestPayload(
+      input: _mergeSummaryInput(newPrompt: newPrompt, existingSummary: existingSummary),
+    );
+
+    final resp = await _post(payload);
+    final jsonOut = _extractFirstJson(resp);
+    if (jsonOut == null) {
+      throw UnexpectedResponseException(200, 'Structured JSON not found in response.');
+    }
+    return Summary.fromJson(jsonOut);
   }
 
   @override
   Future<List<String>> searchForInspiration(String description) async {
-    //TODO Implement function like other functions with their own json api result definition and Payload request models and objects. Same for result objcts
-    throw UnimplementedError();
+    final resp = await _post(SearchInspirationRequestPayload(input: description));
+    final jsonOut = _extractFirstJson(resp);
+    if (jsonOut == null) {
+      throw UnexpectedResponseException(200, 'Structured JSON not found in response.');
+    }
+    final ideas = (jsonOut['ideas'] as List?)?.map((e) => e.toString()).toList() ?? const <String>[];
+    return ideas;
   }
 
   // -----------------------------
@@ -154,10 +167,9 @@ class OpenAiDataSource implements AiDataSource {
     return CodeResult.fromJson(jsonOut);
   }
 
-//TODO create own Payload class focussing on cleaning up and refactoring instead of creating more
   @override
   Future<CodeUpdateResult> askForRefactoring(String prompt) async {
-    final resp = await _post(ContinueCodingRequestPayload(input: prompt));
+    final resp = await _post(RefactorCodeRequestPayload(input: prompt));
     final jsonOut = _extractFirstJson(resp);
     if (jsonOut == null) {
       throw UnexpectedResponseException(200, 'Structured JSON not found in response.');
@@ -183,5 +195,10 @@ class OpenAiDataSource implements AiDataSource {
       throw UnexpectedResponseException(200, 'Structured JSON not found in response.');
     }
     return CodeUpdateResult.fromJson(jsonOut);
+  }
+
+  String _mergeSummaryInput({required String newPrompt, String? existingSummary}) {
+    if (existingSummary == null || existingSummary.trim().isEmpty) return newPrompt.trim();
+    return 'Existing summary (context, may be outdated):\n$existingSummary\n\nNew user prompt to integrate and improve upon:\n$newPrompt';
   }
 }
