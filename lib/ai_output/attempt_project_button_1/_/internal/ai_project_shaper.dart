@@ -1,5 +1,7 @@
 import 'package:ai_project_shaper/ai_output/attempt_project_button_1/lib/random_widgets/project_.dart';
 import 'package:flutter/material.dart';
+import 'package:markdown_widget/config/all.dart';
+import 'package:markdown_widget/widget/all.dart';
 
 /// A reusable list view that loads and displays projects.
 ///
@@ -46,6 +48,9 @@ class _ProjectListViewState extends State<ProjectListView> {
     await _future;
   }
 
+  Widget buildMarkdown({required String data, required int subListStartIndex, int? subListEndIndex}) =>
+      Column(children: MarkdownGenerator().buildWidgets(data).sublist(subListStartIndex, subListEndIndex));
+
   @override
   Widget build(BuildContext context) {
     return Column(
@@ -91,20 +96,16 @@ class _ProjectListViewState extends State<ProjectListView> {
                   separatorBuilder: (_, __) => const Divider(height: 1),
                   itemBuilder: (context, index) {
                     final p = projects[index];
-                    final subtitle = (p.summaryMarkdown == null || p.summaryMarkdown!.trim().isEmpty)
+                    final md = (p.summaryMarkdown == null || p.summaryMarkdown!.trim().isEmpty)
                         ? 'No summary provided'
                         : p.summaryMarkdown!;
                     final isSelected =
                         widget.selectedProjectPath != null && widget.selectedProjectPath == p.path;
-
+//TODO subtitle is often too long. Needs to be rebuild to have some sort of expandable dropdown functionality where you can toggle to see the description/subtitle
                     return ListTile(
                       leading: const Icon(Icons.folder_open),
-                      title: Text(p.name),
-                      subtitle: Text(
-                        subtitle,
-                        maxLines: 3,
-                        overflow: TextOverflow.ellipsis,
-                      ),
+                      title: buildMarkdown(data: md, subListStartIndex: 0, subListEndIndex: 1),
+                      subtitle: buildMarkdown(data: md, subListStartIndex: 1),
                       trailing: isSelected ? const Icon(Icons.check_circle, color: Colors.green) : null,
                       onTap: () => widget.onSelected?.call(p),
                     );
