@@ -1,4 +1,5 @@
-import 'package:ai_project_shaper/constants.dart';
+//TODO add option to select all files in a folder (and all its subfolders) at once and deselect all when tapping again. Must work with existing expanding clicks
+//TODO make folder hierarchy a bit more visually visible to not confuse subfolders with higher level folders
 import 'package:flutter/material.dart';
 
 import '../../domain/entities/fs_node.dart';
@@ -10,16 +11,19 @@ import '../bloc/editor_browser_bloc.dart';
 // import 'package:your_app/your_constants.dart' show kEditorRootPath;
 
 class EditorFilePickerModalPage extends StatefulWidget {
-  const EditorFilePickerModalPage({super.key});
+  final String selectedProjectRoot;
+  const EditorFilePickerModalPage({super.key, required this.selectedProjectRoot});
 
-  static Future<List<String>?> show(BuildContext context) {
+  static Future<List<String>?> show(BuildContext context, {required String selectedProjectRoot}) {
     return showModalBottomSheet<List<String>>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      builder: (ctx) => const FractionallySizedBox(
+      builder: (ctx) => FractionallySizedBox(
         heightFactor: 0.95,
-        child: EditorFilePickerModalPage(),
+        child: EditorFilePickerModalPage(
+          selectedProjectRoot: selectedProjectRoot,
+        ),
       ),
     );
   }
@@ -39,9 +43,9 @@ class _EditorFilePickerModalPageState extends State<EditorFilePickerModalPage> {
     final repo = EditorFileBrowserImpl(dataSource);
     final useCase = ListDirectoryChildrenUseCase(repo);
 
-    assert(kEditorRootPath != '', 'kEditorRootPath must be provided via import.');
+    assert(widget.selectedProjectRoot != '', 'kEditorRootPath must be provided via import.');
 
-    _bloc = EditorBrowserBloc(rootPath: kEditorRootPath, listChildren: useCase);
+    _bloc = EditorBrowserBloc(rootPath: widget.selectedProjectRoot, listChildren: useCase);
     // Kick off initial load of root directory
     _bloc.init();
   }

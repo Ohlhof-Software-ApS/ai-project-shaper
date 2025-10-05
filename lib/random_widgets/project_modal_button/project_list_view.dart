@@ -1,7 +1,6 @@
 import 'package:ai_project_shaper/random_widgets/project_modal_button/project_info.dart';
 import 'package:flutter/material.dart';
 import 'package:markdown_widget/config/all.dart';
-import 'package:markdown_widget/widget/all.dart';
 
 import 'empty_view.dart';
 import 'error_view.dart';
@@ -85,6 +84,7 @@ class ProjectListViewState extends State<ProjectListView> {
               }
 
               final projects = snapshot.data ?? const <ProjectInfo>[];
+              projects.removeWhere((p) => p.path.contains('_example'));
               if (projects.isEmpty) {
                 return EmptyView(onRetry: _refresh);
               }
@@ -108,10 +108,14 @@ class ProjectListViewState extends State<ProjectListView> {
                     final descWidgets = widgets.length > 1 ? widgets.sublist(1) : const <Widget>[];
                     final isSelected =
                         widget.selectedProjectPath != null && widget.selectedProjectPath == p.path;
-
+                    final pathParts = p.path.split('/');
+                    final penultimateFolder = pathParts[pathParts.length - 2];
+                    final fileName = pathParts.last;
+                    final relPath = '$penultimateFolder/$fileName';
                     return ExpandableProjectTile(
                       leading: const Icon(Icons.folder_open),
                       title: titleWidget,
+                      relPath: relPath,
                       description: descWidgets,
                       isSelected: isSelected,
                       onTap: () => widget.onSelected?.call(p),

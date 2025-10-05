@@ -1,0 +1,154 @@
+//file name: ui/code_assistant/job_list.dart
+
+import 'package:flutter/material.dart';
+
+import 'job_manager.dart';
+import 'job_models.dart';
+
+class JobList extends StatelessWidget {
+  const JobList({super.key, required this.manager});
+
+  final AiCodeJobManager manager;
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: manager,
+      builder: (context, _) {
+        final jobs = manager.jobs;
+        if (jobs.isEmpty) {
+          return const SizedBox.shrink();
+        }
+
+        return Card(
+          elevation: 2,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    const Icon(Icons.history),
+                    const SizedBox(width: 8),
+                    Text('Generation jobs', style: Theme.of(context).textTheme.titleMedium),
+                    const Spacer(),
+                    if (manager.jobs.any((j) => j.status == JobStatus.success || j.status == JobStatus.error))
+                      TextButton.icon(
+                        onPressed: manager.clearFinished,
+                        icon: const Icon(Icons.clear_all),
+                        label: const Text('Clear finished'),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                ListView.separated(
+                  itemCount: jobs.length,
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  separatorBuilder: (_, __) => const Divider(height: 1),
+                  itemBuilder: (context, index) {
+                    final j = jobs[index];
+                    return _JobTile(job: j, onRemove: () => manager.removeJob(j.id));
+                  },
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _JobTile extends StatelessWidget {
+  const _JobTile({required this.job, required this.onRemove});
+
+  final GenerationJob job;
+  final VoidCallback onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+
+    Widget leadingIconFor(JobStatus s) {
+      switch (s) {
+        case JobStatus.queued:
+          return const Icon(Icons.schedule);
+        case JobStatus.running:
+          return const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2));
+        case JobStatus.saving:
+          return const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2));
+        case JobStatus.success:
+          return Icon(Icons.check_circle, color: colorScheme.primary);
+        case JobStatus.error:
+          return Icon(Icons.error_outline, color: colorScheme.error);
+        case JobStatus.cancelled:
+          return const Icon(Icons.cancel);
+      }
+    }
+
+    final subtitle = Text(
+      job.prompt.length > 140 ? job.prompt.substring(0, 140) + '…' : job.prompt,
+      maxLines: 2,
+      overflow: TextOverflow.ellipsis,
+    );
+
+    return ListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+      leading: leadingIconFor(job.status),
+      title: Row(
+        children: [
+          Icon(job.type.icon, size: 18),
+          const SizedBox(width: 6),
+          Text(job.type.label),
+          const Spacer(),
+          Text(
+            _fmtTime(job.createdAt),
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(color: colorScheme.onSurfaceVariant),
+          ),
+        ],
+      ),
+      subtitle: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          subtitle,
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              Flexible(
+                child: Text(
+                  'Saved to: ${job.basePathSnapshot}',
+                  style: Theme.of(context).textTheme.bodySmall,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              const SizedBox(width: 8),
+              if (job.status == JobStatus.running || job.status == JobStatus.saving)
+                Expanded(
+                  child: LinearProgressIndicator(value: job.progress),
+                ),
+            ],
+          ),
+          if (job.status == JobStatus.error && job.error != null) ...[
+            const SizedBox(height: 4),
+            Text(job.error!, style: TextStyle(color: colorScheme.error)),
+          ],
+        ],
+      ),
+      trailing: IconButton(
+        onPressed: onRemove,
+        icon: const Icon(Icons.close),
+        tooltip: 'Remove',
+      ),
+    );
+  }
+
+  String _fmtTime(DateTime dt) {
+    final h = dt.hour.toString().padLeft(2, '0');
+    final m = dt.minute.toString().padLeft(2, '0');
+    final s = dt.second.toString().padLeft(2, '0');
+    return '$h:$m:$s';
+  }
+}

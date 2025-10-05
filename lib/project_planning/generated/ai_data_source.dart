@@ -28,4 +28,5 @@ abstract class AiDataSource {
   Future<CodeUpdateResult> askForRefactoring(String prompt);
   Future<CodeUpdateResult> continueCode(String input);
   Future<CodeUpdateResult> codeAllInOne(String input);
+  Future<CodeUpdateResult> codeAllInOneGame(String input);
 }

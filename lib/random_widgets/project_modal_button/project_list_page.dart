@@ -1,3 +1,7 @@
+import 'package:ai_project_shaper/ai_output/new_project_modal/ui/widgets/new_project_button.dart';
+import 'package:ai_project_shaper/constants.dart';
+import 'package:ai_project_shaper/main.dart';
+import 'package:ai_project_shaper/project_planning/generated/openai_data_source.dart';
 import 'package:ai_project_shaper/random_widgets/project_modal_button/project_info.dart';
 import 'package:flutter/material.dart';
 
@@ -20,7 +24,17 @@ class ProjectListPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text(title)),
+      appBar: AppBar(
+        title: Text(title),
+        actions: [
+          NewProjectButton(
+              aiDataSource: OpenAiDataSource(apiKey: kOpenAiApiKey),
+              projectsFolderPath: kAiProjectsFolderPath),
+          SizedBox(
+            width: 10,
+          )
+        ],
+      ),
       body: SafeArea(
         child: ProjectListView(
           rootPath: rootPath,

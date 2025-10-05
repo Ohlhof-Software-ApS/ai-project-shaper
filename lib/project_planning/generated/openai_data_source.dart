@@ -197,6 +197,16 @@ class OpenAiDataSource implements AiDataSource {
     return CodeUpdateResult.fromJson(jsonOut);
   }
 
+  @override
+  Future<CodeUpdateResult> codeAllInOneGame(String input) async {
+    final resp = await _post(CodeAllInOneGameRequestPayload(input: input));
+    final jsonOut = _extractFirstJson(resp);
+    if (jsonOut == null) {
+      throw UnexpectedResponseException(200, 'Structured JSON not found in response.');
+    }
+    return CodeUpdateResult.fromJson(jsonOut);
+  }
+
   String _mergeSummaryInput({required String newPrompt, String? existingSummary}) {
     if (existingSummary == null || existingSummary.trim().isEmpty) return newPrompt.trim();
     return 'Existing summary (context, may be outdated):\n$existingSummary\n\nNew user prompt to integrate and improve upon:\n$newPrompt';

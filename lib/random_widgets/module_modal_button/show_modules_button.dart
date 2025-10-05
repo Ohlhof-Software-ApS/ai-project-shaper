@@ -1,10 +1,11 @@
+import 'package:ai_project_shaper/constants.dart';
 import 'package:flutter/material.dart';
 
 import 'modal_presentation.dart';
 import 'widgets/features_list_view.dart';
 
 // Path to the modules root directory on your machine
-const kProjectRoot = '/Users/frankohlhof/Development/internal/ai_project_shaper/lib/modules/';
+//  var projectRoot = '$currentGlobalEditorRootPath/modules/';
 
 /// A small helper button to preview the list of detected modules.
 ///
@@ -12,28 +13,24 @@ const kProjectRoot = '/Users/frankohlhof/Development/internal/ai_project_shaper/
 /// - Supports multiple presentation modes via [presentation].
 /// - Defaults to a draggable bottom sheet which plays nicely with scrollables.
 /// - Allows overriding the [rootPath] and optional [title].
-class AiShowModulesButton extends StatefulWidget {
-  const AiShowModulesButton({
+class ShowModulesButton extends StatefulWidget {
+  const ShowModulesButton({
     super.key,
     this.presentation = ModalPresentation.draggableBottomSheet,
-    this.rootPath = kProjectRoot,
     this.title,
   });
 
   /// How to present the modules list UI.
   final ModalPresentation presentation;
 
-  /// Root path for the modules directories.
-  final String rootPath;
-
   /// Optional title for the header/app bar depending on presentation.
   final String? title;
 
   @override
-  State<AiShowModulesButton> createState() => _AiShowModulesButtonState();
+  State<ShowModulesButton> createState() => _ShowModulesButtonState();
 }
 
-class _AiShowModulesButtonState extends State<AiShowModulesButton> {
+class _ShowModulesButtonState extends State<ShowModulesButton> {
   Future<void> _openModulesModal() async {
     final title = widget.title ?? 'Available Modules';
 
@@ -48,7 +45,7 @@ class _AiShowModulesButtonState extends State<AiShowModulesButton> {
             child: SizedBox(
               height: MediaQuery.of(context).size.height * 0.8,
               child: ModulesListView(
-                rootPath: widget.rootPath,
+                rootPath: '$currentGlobalEditorRootPath/modules',
                 title: title,
                 showHeader: true,
               ),
@@ -79,7 +76,7 @@ class _AiShowModulesButtonState extends State<AiShowModulesButton> {
                       bottom: media.viewInsets.bottom,
                     ),
                     child: ModulesListView(
-                      rootPath: widget.rootPath,
+                      rootPath: '$currentGlobalEditorRootPath/modules',
                       title: title,
                       scrollController: scrollController,
                       showHeader: true,
@@ -108,7 +105,7 @@ class _AiShowModulesButtonState extends State<AiShowModulesButton> {
                 ),
                 child: SafeArea(
                   child: ModulesListView(
-                    rootPath: widget.rootPath,
+                    rootPath: '$currentGlobalEditorRootPath/modules',
                     title: title,
                     showHeader: true,
                   ),
@@ -125,7 +122,7 @@ class _AiShowModulesButtonState extends State<AiShowModulesButton> {
           MaterialPageRoute(
             fullscreenDialog: true,
             builder: (_) => ModulesListPage(
-              rootPath: widget.rootPath,
+              rootPath: '$currentGlobalEditorRootPath/modules',
               title: title,
             ),
           ),

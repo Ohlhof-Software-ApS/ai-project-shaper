@@ -1,0 +1,37 @@
+import 'package:ai_project_shaper/constants.dart';
+import 'package:flutter/material.dart';
+
+import '../pages/editor_file_picker_modal_page.dart';
+
+class EditorFilePickerButton extends StatelessWidget {
+  final void Function(List<String> files) onFilesPicked;
+  final bool isGenerating;
+
+  const EditorFilePickerButton({
+    super.key,
+    required this.onFilesPicked,
+    // this.label = 'Open file browser',
+    this.isGenerating = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return ElevatedButton.icon(
+      onPressed: () async {
+        final result =
+            await EditorFilePickerModalPage.show(context, selectedProjectRoot: currentGlobalEditorRootPath);
+        if (result != null && result.isNotEmpty) {
+          onFilesPicked(result);
+        }
+      },
+      icon: isGenerating
+          ? const SizedBox(
+              width: 18,
+              height: 18,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : const Icon(Icons.auto_awesome),
+      label: Text(isGenerating ? 'Generating code…' : 'Pick Files to update'),
+    );
+  }
+}

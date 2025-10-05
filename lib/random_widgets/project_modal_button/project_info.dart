@@ -60,6 +60,13 @@ class ProjectService {
       final summary = await readProjectSummaryMarkdown(dir.path);
       projects.add(ProjectInfo(name: name, path: dir.path, summaryMarkdown: summary));
     }
+    projects.insert(
+      0,
+      ProjectInfo(
+          name: 'THIS PROJECT',
+          path: '/Users/frankohlhof/Development/internal/ai_project_shaper',
+          summaryMarkdown: '### AI_CODER'),
+    );
     return projects;
   }
 }

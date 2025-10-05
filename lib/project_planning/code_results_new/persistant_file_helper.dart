@@ -1,24 +1,20 @@
 import 'dart:io';
 
+import 'package:ai_project_shaper/constants.dart';
+
 /// Helper for all persistence-related concerns: directory resolution, timestamp
 /// formatting, file/path normalization, and writing files.
 class PersistantFileHelper {
   // Default path preserved from the original implementation
-  static const String defaultBasePath =
-      '/Users/frankohlhof/Development/internal/ai_project_shaper/lib/ai_output';
+  static String defaultBasePath = '$currentGlobalEditorRootPath' '/ai_output';
 
   /// Resolves the base directory in the following priority:
   /// 1) [overridePath] if provided
-  /// 2) Env var AI_OUTPUT_DIR if set
+
   /// 3) [defaultBasePath]
   static Directory resolveBaseDir({String? overridePath}) {
     if (overridePath != null && overridePath.trim().isNotEmpty) {
       return Directory(overridePath);
-    }
-
-    final envPath = Platform.environment['AI_OUTPUT_DIR'];
-    if (envPath != null && envPath.trim().isNotEmpty) {
-      return Directory(envPath);
     }
 
     return Directory(defaultBasePath);
@@ -30,7 +26,7 @@ class PersistantFileHelper {
     DateTime? now,
   }) async {
     final baseDir = resolveBaseDir(overridePath: basePath);
-    final ts = timestampYYYYMMddHHmm(now ?? DateTime.now());
+    final ts = timestampYYYYMMddHHmmsss(now ?? DateTime.now());
     final outDir = Directory('${baseDir.path}/$ts');
     await outDir.create(recursive: true);
     return outDir;
@@ -65,11 +61,14 @@ class PersistantFileHelper {
 
   static String _two(int n) => n.toString().padLeft(2, '0');
 
-  static String timestampYYYYMMddHHmm(DateTime dt) => '${dt.year.toString().padLeft(4, '0')}'
+  static String _three(int n) => n.toString().padLeft(3, '0');
+
+  static String timestampYYYYMMddHHmmsss(DateTime dt) => '${dt.year.toString().padLeft(4, '0')}'
       '${_two(dt.month)}'
       '${_two(dt.day)}'
       '${_two(dt.hour)}'
-      '${_two(dt.minute)}';
+      '${_two(dt.minute)}'
+      '${_three(dt.microsecond)}';
 
   /// Writes a file with [relativePath] and [contents] under [dir].
   /// Creates any missing subdirectories based on '/' in the relative path.

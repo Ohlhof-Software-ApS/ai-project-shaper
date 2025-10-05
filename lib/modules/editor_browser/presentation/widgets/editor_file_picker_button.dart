@@ -1,3 +1,4 @@
+import 'package:ai_project_shaper/constants.dart';
 import 'package:flutter/material.dart';
 
 import '../pages/editor_file_picker_modal_page.dart';
@@ -17,7 +18,8 @@ class EditorFilePickerButton extends StatelessWidget {
   Widget build(BuildContext context) {
     return ElevatedButton.icon(
       onPressed: () async {
-        final result = await EditorFilePickerModalPage.show(context);
+        final result =
+            await EditorFilePickerModalPage.show(context, selectedProjectRoot: currentGlobalEditorRootPath);
         if (result != null && result.isNotEmpty) {
           onFilesPicked(result);
         }

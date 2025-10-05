@@ -1,0 +1,85 @@
+//file name: ui/code_assistant/job_models.dart
+
+import 'package:flutter/material.dart';
+
+/// Types of AI code generation jobs supported by the page.
+enum JobType {
+  ui,
+  functionality,
+  refactor,
+  update,
+  allInOne,
+  allInOneGame,
+}
+
+/// Status of a job in the job manager.
+enum JobStatus {
+  queued,
+  running,
+  saving,
+  success,
+  error,
+  cancelled,
+}
+
+/// Immutable snapshot for display + mutable fields updated by the manager.
+class GenerationJob {
+  GenerationJob({
+    required this.id,
+    required this.type,
+    required this.prompt,
+    required this.basePathSnapshot,
+  })  : createdAt = DateTime.now(),
+        status = JobStatus.queued;
+
+  final String id;
+  final JobType type;
+  final String prompt;
+  final String basePathSnapshot; // snapshot of the selected path when the job started
+  final DateTime createdAt;
+
+  // Mutable fields managed by AiCodeJobManager
+  JobStatus status;
+  double? progress; // 0..1 when known. Null if not available.
+  String? error;
+  dynamic result; // CodeResult or CodeUpdateResult
+
+  @override
+  String toString() => 'GenerationJob(id: $id, type: $type, status: $status)';
+}
+
+extension JobTypeX on JobType {
+  String get label {
+    switch (this) {
+      case JobType.ui:
+        return 'Generate UI';
+      case JobType.functionality:
+        return 'Generate Functionality';
+      case JobType.refactor:
+        return 'Ask for Refactoring';
+      case JobType.update:
+        return 'Continue Implementation';
+      case JobType.allInOne:
+        return 'All in One';
+      case JobType.allInOneGame:
+        return 'All in One - Game';
+    }
+  }
+
+  IconData get icon {
+    switch (this) {
+      case JobType.ui:
+        return Icons.auto_awesome;
+      case JobType.functionality:
+        return Icons.extension;
+      case JobType.refactor:
+        return Icons.build_circle;
+      case JobType.update:
+        return Icons.playlist_add;
+      case JobType.allInOne:
+        return Icons.all_inclusive;
+      case JobType.allInOneGame:
+        return Icons.sports_esports;
+    }
+  }
+}

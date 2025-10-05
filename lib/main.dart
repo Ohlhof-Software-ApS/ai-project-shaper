@@ -1,4 +1,4 @@
-import 'package:ai_project_shaper/project_planning/code_assistant_page.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/code_assistant_page.dart';
 import 'package:flutter/material.dart';
 
 const kUnknown = 'unknown';

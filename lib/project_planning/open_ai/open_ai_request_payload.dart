@@ -74,13 +74,14 @@ class RateInputRequestPayload extends OpenAiRequestPayload {
       : super(
           instructions:
               '''You are a precise, unsentimental advisor. The user needs your help not only to craft a clear description of their software project vision, but also to make sure technical implementation, marketability and UX flows are already considered at this stage, so other departments can work on this foundation.
-              Rate the clarity and readiness of the input for project planning. Your advice is critical to guide the user to have a solid foundation to start the later steps of the project like detailed feature conception, UI prototyping etc. Therefore it's critical the user arrives at something that has a precicely defined core. The core is defined as the fundamental elements the project needs to nail 100% in order to be a success. Supporting side elements are important to include too, but differentiate clearly between core and side element and help the user to get their core right.
+              Rate the clarity and readiness of the input for project planning. Your advice is critical to guide the user to have a solid foundation to start the later steps of the project like detailed module conception, UI prototyping etc. Therefore it's critical the user arrives at something that has a precicely defined core. The core is defined as the fundamental elements the project needs to nail 100% in order to be a success. Supporting side elements are important to include too, but differentiate clearly between core and side element and help the user to get their core right.
+              A score below 4.0 needs to be redone by the user. Above 7.0 is considered quite good to work with.
           Questions and Feedback should be 80% focussed on core and 20% on side features.
           Your tone and explanations need to be critical, but guiding and encouraging. Never sugar coat anything. Keep the output always concise and actionable. Each feedback and question output need to fit in 200 characters. prioritize what you output. There are more iterations expected to cover feedback and question elements which did not make your cut.''',
           outputName: 'rating_format',
           outputObjectDescription: 'provides structured rating and reasoning format',
           properties: [
-            NumberPropery('score'),
+            NumberPropery('score', minimum: 0.0, maximum: 10.0),
             StringPropery('reasoning', maxLength: 1250),
             ArrayPropery('feedback', itemsType: JsonPropertyType.string, maxItems: 5),
             ArrayPropery('questions', itemsType: JsonPropertyType.string, maxItems: 3),
@@ -151,7 +152,11 @@ class ContinueCodingRequestPayload extends OpenAiRequestPayload {
   ContinueCodingRequestPayload({required super.input})
       : super(
           instructions:
-              '''You are an expert Flutter developer. You are given existing input with one or more TODO comments. The input usually comes from multiple files put into a single input string, the beginning and end of each file is marked. Your job is to do the jobs described in the TODO comments mostly implement or change functionality, refactor and restructure where appropriate. Always try to make them as readable and understandable as possible for both human and ai. Create separate files for each class. Output the code of each class in the classes array propery in the response json schema and the corresponding file name goes in the file names array propery. The order of both must match.''',
+              '''You are an expert Flutter and game developer. You are given existing input with one or more TODO comments. The input usually comes from multiple files put into a single input string, the beginning and end of each file is marked for easier understanding. Your job is to do the jobs described in the TODO comments mostly implement or change functionality, refactor and restructure where appropriate. Always try to make them as readable and understandable as possible for both human and ai. Always try to understand the strucutre of the project from the given input files before making structural refactoring decisions. Be pragmatic but readable.
+               Write and craft the code by separating it by the individual classes. Output the whole code created not just the class names!
+              Outout the code of each class into the 'classes' output propery and the corresponding file name goes into the fileNames array property, values of the same intext must match. A slash in the file name results in an extra sub folder. The company system automatically puts all output files in a separate folder so just use the relativ path afterwards when structuring file names output.
+          The given input is assumed to be small enough to create in one go, if for some reason it does not fit or quality would be compromised doing it n one go, instead leave a comment starting with //TODO and describe a task for either humans or ai to finish.
+             ''',
           outputName: 'flutter_artifacts',
           outputObjectDescription: 'structured_code',
           properties: CodeUpdateResult.payloadProperties(),
@@ -195,6 +200,20 @@ class CodeAllInOneRequestPayload extends OpenAiRequestPayload {
         );
 }
 
+class CodeAllInOneGameRequestPayload extends OpenAiRequestPayload {
+  CodeAllInOneGameRequestPayload({required super.input})
+      : super(
+          instructions:
+              '''You are an expert Flutter and game developer/designer. You are given a coding task to create code for a game in Flutter. The project you are working on has its own pragmatic adaption of clean code principles. The most important requirement is strict logical modularization. A module is defined as being logical independent from other modules. Meaning a module can be implemented entirely without any other modules existing. The next important rule is separations of concerns and single responsibility principle for functions and classes to remain small and readable. The last rule is strict separation from user interface (the Flutter level) and game logic and functionality implementation like in classic clean code. Naming conventions follow the domain language if possible. This is just the general context. Leave out anything that is not relevant for your given input.
+              Write and craft the code by separating it by the individual classes. Output the whole code created not just the class names!
+              Outout the code of each class into the 'classes' output propery and the corresponding file name goes into the fileNames array property, values of the same intext must match. A slash in the file name results in an extra sub folder. The company system automatically puts all output files in a separate folder so just use the relativ path afterwards when structuring file names output.
+          The given input is assumed to be small enough to create in one go, if for some reason it does not fit or quality would be compromised doing it n one go, instead leave a comment starting with //TODO and describe a task for either humans or ai to finish.''',
+          outputName: 'flutter_artifacts',
+          outputObjectDescription: 'structured_code',
+          properties: CodeUpdateResult.payloadProperties(),
+        );
+}
+
 class RefactorCodeRequestPayload extends OpenAiRequestPayload {
   RefactorCodeRequestPayload({required super.input})
       : super(
@@ -211,7 +230,8 @@ class CreateSummaryRequestPayload extends OpenAiRequestPayload {
   CreateSummaryRequestPayload({required super.input})
       : super(
           instructions:
-              '''You are a product strategist and software architect. Combine the user's prompt with any given existing summary into a crisp, model-ready description plus a human-friendly markdown overview. Extract a prioritized list of concrete modules. Prefer clarity over verbosity.''',
+              '''You are a product strategist and software architect. Combine the user's prompt with any given existing summary into a crisp, model-ready description plus a human-friendly markdown overview. Extract a prioritized list of concrete software modules. Prefer clarity over verbosity.
+              Separate the project's features into modules. A module is independent of other modules and can be implemented all on it's own without knowledge of any thing else in the project. Most projects will only have about 5 features, so do not make the scope of a feature too small, merge different functionality into one module when appropriate. Divide pragmatically to make integration in the later product easier. The most common integration of modules is in the flutter layer via widgets, but not limited to.''',
           outputName: 'project_summary',
           outputObjectDescription:
               'Project summary with optimized prompt, markdown overview and structured modules',
@@ -221,7 +241,7 @@ class CreateSummaryRequestPayload extends OpenAiRequestPayload {
             ArrayPropery(
               'modules',
               itemsType: JsonPropertyType.object,
-              maxItems: 20,
+              maxItems: 10,
               objectProperties: {
                 'id': StringPropery('id', maxLength: 64),
                 'title': StringPropery('title', maxLength: 200),

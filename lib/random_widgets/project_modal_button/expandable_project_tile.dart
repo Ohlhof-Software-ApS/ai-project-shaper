@@ -4,6 +4,7 @@ class ExpandableProjectTile extends StatefulWidget {
   const ExpandableProjectTile({
     super.key,
     required this.title,
+    required this.relPath,
     required this.description,
     required this.onTap,
     this.leading,
@@ -12,6 +13,7 @@ class ExpandableProjectTile extends StatefulWidget {
   });
 
   final Widget title;
+  final String relPath;
   final List<Widget> description;
   final VoidCallback onTap;
   final Widget? leading;
@@ -50,10 +52,16 @@ class _ExpandableProjectTileState extends State<ExpandableProjectTile> {
       children: [
         ListTile(
           leading: widget.leading ?? const Icon(Icons.folder_open),
-          title: DefaultTextStyle.merge(
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            child: widget.title,
+          title: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(widget.relPath),
+              DefaultTextStyle.merge(
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                child: widget.title,
+              ),
+            ],
           ),
           trailing: trailing,
           onTap: widget.onTap,
