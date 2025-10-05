@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:ai_project_shaper/project_planning/code_results_new/code_evaluation_result.dart';
 import 'package:ai_project_shaper/project_planning/code_results_new/code_result.dart';
 import 'package:ai_project_shaper/project_planning/code_results_new/code_update_result.dart';
 import 'package:ai_project_shaper/project_planning/open_ai/open_ai_request_payload.dart';
@@ -210,5 +211,15 @@ class OpenAiDataSource implements AiDataSource {
   String _mergeSummaryInput({required String newPrompt, String? existingSummary}) {
     if (existingSummary == null || existingSummary.trim().isEmpty) return newPrompt.trim();
     return 'Existing summary (context, may be outdated):\n$existingSummary\n\nNew user prompt to integrate and improve upon:\n$newPrompt';
+  }
+
+  @override
+  Future<CodeEvaluationResult> evaluateCode(String input) async {
+    final resp = await _post(EvaluateCurrentStateRequestPayload(input: input));
+    final jsonOut = _extractFirstJson(resp);
+    if (jsonOut == null) {
+      throw UnexpectedResponseException(200, 'Structured JSON not found in response.');
+    }
+    return CodeEvaluationResult.fromJson(jsonOut);
   }
 }

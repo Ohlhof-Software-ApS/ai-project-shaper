@@ -1,4 +1,4 @@
-import 'package:ai_project_shaper/ai_output/new_project_modal/ui/widgets/new_project_button.dart';
+import 'package:ai_project_shaper/modules/new_project_modal/ui/widgets/new_project_button.dart';
 import 'package:ai_project_shaper/constants.dart';
 import 'package:ai_project_shaper/main.dart';
 import 'package:ai_project_shaper/project_planning/generated/openai_data_source.dart';

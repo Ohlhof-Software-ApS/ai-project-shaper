@@ -1,3 +1,4 @@
+import 'package:ai_project_shaper/project_planning/code_results_new/code_evaluation_result.dart';
 import 'package:ai_project_shaper/project_planning/code_results_new/code_update_result.dart';
 import 'package:ai_project_shaper/project_planning/open_ai/open_ai_json_property.dart';
 
@@ -271,5 +272,18 @@ class SearchInspirationRequestPayload extends OpenAiRequestPayload {
           properties: [
             ArrayPropery('ideas', itemsType: JsonPropertyType.string, maxItems: 10, itemsMaxLength: 300),
           ],
+        );
+}
+
+class EvaluateCurrentStateRequestPayload extends OpenAiRequestPayload {
+  EvaluateCurrentStateRequestPayload({required super.input})
+      : super(
+          instructions:
+              '''You are given one or more project code files in a single string. In the project file you find comments starting with //QUESTION which contain questions or statements of uncertainty where the user needs help understanding it. Your job is to review the input, understand it thoroughly and then work through all the comments starting with //QUESTION. Sometimes it makes sense to reformulate the question comments into multiple questions or investigation task in regards to your answer output.
+              Your output consists of three parts. First output an answer markdown string where you present a question/investigation you tackled and your explanaition, findings, answer whatever fits below, then the next question. If you split original question comments, leave a remark how your questions in the result correlate with the original comments, the property is called result. Second part is a list of requirements usually required files or classes, but can also be other requirements you define, the property name is requirements. Third part is a list of Strings each containing an instruction to do a task for an ai or human coder to do, the property is called tasks.
+              ''',
+          outputName: 'inspiration_list',
+          outputObjectDescription: 'List of concise inspiration ideas based on the description',
+          properties: CodeEvaluationResult.payloadProperties(),
         );
 }

@@ -1,4 +1,5 @@
 // Models are imported from their own files
+import 'package:ai_project_shaper/project_planning/code_results_new/code_evaluation_result.dart';
 import 'package:ai_project_shaper/project_planning/code_results_new/code_result.dart';
 import 'package:ai_project_shaper/project_planning/code_results_new/code_update_result.dart';
 
@@ -29,4 +30,6 @@ abstract class AiDataSource {
   Future<CodeUpdateResult> continueCode(String input);
   Future<CodeUpdateResult> codeAllInOne(String input);
   Future<CodeUpdateResult> codeAllInOneGame(String input);
+
+  Future<CodeEvaluationResult> evaluateCode(String input);
 }

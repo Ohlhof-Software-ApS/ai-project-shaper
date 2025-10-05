@@ -3,6 +3,7 @@
 import 'dart:io';
 
 import 'package:ai_project_shaper/constants.dart';
+import 'package:ai_project_shaper/project_planning/code_results_new/code_evaluation_result.dart';
 import 'package:ai_project_shaper/random_widgets/module_modal_button/modal_presentation.dart';
 import 'package:ai_project_shaper/random_widgets/project_modal_button/project_picker_model_button.dart';
 import 'package:ai_project_shaper/modules/editor_browser_2/presentation/widgets/editor_file_picker_button.dart';
@@ -32,6 +33,7 @@ class AiCodeAssistantPage extends StatefulWidget {
     this.onGenerateUpdatedCode = _updateCodeGenerator,
     this.onGenerateAllInOne = _allInOneCodeGenerator,
     this.onGenerateAllInOneGame = _allInOneGameCodeGenerator,
+    this.onGenerateCodeEvaluation = _codeEvaluationGenerator,
   });
 
   final Future<CodeResult> Function(String prompt) onGenerateUi;
@@ -40,6 +42,7 @@ class AiCodeAssistantPage extends StatefulWidget {
   final Future<CodeUpdateResult> Function(String prompt) onGenerateUpdatedCode;
   final Future<CodeUpdateResult> Function(String prompt) onGenerateAllInOne;
   final Future<CodeUpdateResult> Function(String prompt) onGenerateAllInOneGame;
+  final Future<CodeEvaluationResult> Function(String prompt) onGenerateCodeEvaluation;
 
   static Future<CodeResult> _uiGenerator(String prompt) async {
     final AiDataSource ds = OpenAiDataSource(apiKey: kOpenAiApiKey);
@@ -74,6 +77,12 @@ class AiCodeAssistantPage extends StatefulWidget {
   static Future<CodeUpdateResult> _allInOneGameCodeGenerator(String prompt) async {
     final AiDataSource ds = OpenAiDataSource(apiKey: kOpenAiApiKey);
     final result = await ds.codeAllInOneGame(prompt);
+    return result;
+  }
+
+  static Future<CodeEvaluationResult> _codeEvaluationGenerator(String prompt) async {
+    final AiDataSource ds = OpenAiDataSource(apiKey: kOpenAiApiKey);
+    final result = await ds.evaluateCode(prompt);
     return result;
   }
 
