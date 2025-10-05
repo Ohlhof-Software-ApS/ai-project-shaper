@@ -6,7 +6,7 @@ import 'package:ai_project_shaper/constants.dart';
 import 'package:ai_project_shaper/project_planning/code_results_new/code_evaluation_result.dart';
 import 'package:ai_project_shaper/random_widgets/module_modal_button/modal_presentation.dart';
 import 'package:ai_project_shaper/random_widgets/project_modal_button/project_picker_model_button.dart';
-import 'package:ai_project_shaper/modules/editor_browser_2/presentation/widgets/editor_file_picker_button.dart';
+import 'package:ai_project_shaper/modules/editor_browser/presentation/widgets/editor_file_picker_button.dart';
 
 // import 'package:ai_project_shaper/modules/editor_browser/presentation/widgets/editor_file_picker_button.dart';
 import 'package:ai_project_shaper/main.dart';
