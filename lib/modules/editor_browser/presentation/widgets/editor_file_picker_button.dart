@@ -6,11 +6,12 @@ import '../pages/editor_file_picker_modal_page.dart';
 class EditorFilePickerButton extends StatelessWidget {
   final void Function(List<String> files) onFilesPicked;
   final bool isGenerating;
+  final String label;
 
   const EditorFilePickerButton({
     super.key,
     required this.onFilesPicked,
-    // this.label = 'Open file browser',
+    this.label = 'Pick Files to update',
     this.isGenerating = false,
   });
 
@@ -31,7 +32,9 @@ class EditorFilePickerButton extends StatelessWidget {
               child: CircularProgressIndicator(strokeWidth: 2),
             )
           : const Icon(Icons.auto_awesome),
-      label: Text(isGenerating ? 'Generating code…' : 'Pick Files to update'),
+      label: Text(
+        isGenerating ? 'Generating code…' : label,
+      ),
     );
   }
 }

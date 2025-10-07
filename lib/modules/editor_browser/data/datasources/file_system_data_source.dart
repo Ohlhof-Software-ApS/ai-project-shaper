@@ -22,6 +22,10 @@ class FileSystemDataSourceIo implements FileSystemDataSource {
 
     for (final entity in rawEntities) {
       final entityPath = entity.path;
+      var skipFile = isDevMetaDataFile(entityPath);
+      if (skipFile) {
+        continue;
+      }
       final type = await FileSystemEntity.type(entityPath, followLinks: false);
       final isDir = type == FileSystemEntityType.directory;
       final name = _basename(entityPath);
@@ -38,6 +42,12 @@ class FileSystemDataSourceIo implements FileSystemDataSource {
     });
 
     return nodes;
+  }
+
+  bool isDevMetaDataFile(String entityPath) {
+    return entityPath.toLowerCase().contains(
+          'DS_STORE'.toLowerCase(),
+        );
   }
 
   String _basename(String fullPath) {

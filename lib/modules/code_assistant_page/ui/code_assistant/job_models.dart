@@ -3,14 +3,7 @@
 import 'package:flutter/material.dart';
 
 /// Types of AI code generation jobs supported by the page.
-enum JobType {
-  ui,
-  functionality,
-  refactor,
-  update,
-  allInOne,
-  allInOneGame,
-}
+enum JobType { ui, functionality, refactor, update, allInOne, allInOneGame, evaluate }
 
 /// Status of a job in the job manager.
 enum JobStatus {
@@ -63,6 +56,8 @@ extension JobTypeX on JobType {
         return 'All in One';
       case JobType.allInOneGame:
         return 'All in One - Game';
+      case JobType.evaluate:
+        return 'Generate Evaluation';
     }
   }
 
@@ -80,6 +75,8 @@ extension JobTypeX on JobType {
         return Icons.all_inclusive;
       case JobType.allInOneGame:
         return Icons.sports_esports;
+      case JobType.evaluate:
+        return Icons.checklist_rtl;
     }
   }
 }

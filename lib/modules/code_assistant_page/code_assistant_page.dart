@@ -136,6 +136,8 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
       case JobType.allInOneGame:
         generator = (p) => widget.onGenerateAllInOneGame(p);
         break;
+      case JobType.evaluate:
+        generator = (p) => widget.onGenerateCodeEvaluation(p);
     }
 
     _jobManager.startJob(
@@ -187,46 +189,46 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                           children: [
                             const Spacer(),
                             _actionButton(
-                              icon: Icons.sports_esports,
-                              label: 'Generate All in One - Game',
+                              icon: Icons.all_inclusive,
+                              label: 'Generate All in One',
                               onPressed: () => _startJob(JobType.allInOneGame, _controller.text.trim()),
                               isBusy: _jobManager.isBusy,
                             ),
                             const SizedBox(height: 8),
-                            _actionButton(
-                              icon: Icons.all_inclusive,
-                              label: 'Generate All in One',
-                              onPressed: () => _startJob(JobType.allInOne, _controller.text.trim()),
-                              isBusy: _jobManager.isBusy,
-                            ),
-                            const SizedBox(height: 8),
-                            _actionButton(
-                              icon: Icons.auto_awesome,
-                              label: 'Generate UI',
-                              onPressed: () => _startJob(JobType.ui, _controller.text.trim()),
-                              isBusy: _jobManager.isBusy,
-                            ),
-                            const SizedBox(height: 8),
-                            _actionButton(
-                              icon: Icons.extension,
-                              label: 'Generate functionality',
-                              onPressed: () => _startJob(JobType.functionality, _controller.text.trim()),
-                              isBusy: _jobManager.isBusy,
-                            ),
-                            const SizedBox(height: 8),
-                            _actionButton(
-                              icon: Icons.build_circle,
-                              label: 'Ask for Refactoring',
-                              onPressed: () => _startJob(JobType.refactor, _controller.text.trim()),
-                              isBusy: _jobManager.isBusy,
-                            ),
-                            const SizedBox(height: 8),
-                            _actionButton(
-                              icon: Icons.playlist_add,
-                              label: 'Continue implementation',
-                              onPressed: () => _startJob(JobType.update, _controller.text.trim()),
-                              isBusy: _jobManager.isBusy,
-                            ),
+                            // _actionButton(
+                            //   icon: Icons.all_inclusive,
+                            //   label: 'Generate All in One',
+                            //   onPressed: () => _startJob(JobType.allInOne, _controller.text.trim()),
+                            //   isBusy: _jobManager.isBusy,
+                            // ),
+                            // const SizedBox(height: 8),
+                            // _actionButton(
+                            //   icon: Icons.auto_awesome,
+                            //   label: 'Generate UI',
+                            //   onPressed: () => _startJob(JobType.ui, _controller.text.trim()),
+                            //   isBusy: _jobManager.isBusy,
+                            // ),
+                            // const SizedBox(height: 8),
+                            // _actionButton(
+                            //   icon: Icons.extension,
+                            //   label: 'Generate functionality',
+                            //   onPressed: () => _startJob(JobType.functionality, _controller.text.trim()),
+                            //   isBusy: _jobManager.isBusy,
+                            // ),
+                            // const SizedBox(height: 8),
+                            // _actionButton(
+                            //   icon: Icons.build_circle,
+                            //   label: 'Ask for Refactoring',
+                            //   onPressed: () => _startJob(JobType.refactor, _controller.text.trim()),
+                            //   isBusy: _jobManager.isBusy,
+                            // ),
+                            // const SizedBox(height: 8),
+                            // _actionButton(
+                            //   icon: Icons.playlist_add,
+                            //   label: 'Continue implementation',
+                            //   onPressed: () => _startJob(JobType.update, _controller.text.trim()),
+                            //   isBusy: _jobManager.isBusy,
+                            // ),
                             const SizedBox(height: 8),
                             EditorFilePickerButton(
                               onFilesPicked: (List<String> filePaths) async {
@@ -236,9 +238,28 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                   final fileName = filePath.split('/').last;
                                   final content = await file.readAsString();
                                   generatedPrompt +=
-                                      '//BEGINNING OF NEW FILE :\n//file name: $fileName\n\n$content\n\n//END OF FILE\n\n';
+                                      '//BEGINNING OF NEW FILE :\n//file name: $filePath\n\n$content\n\n//END OF FILE\n\n';
                                 }
+                                //
                                 _startJob(JobType.update, generatedPrompt);
+                              },
+                              // Multiple jobs are allowed; keep UI responsive. We'll show busy state but don't disable.
+                              isGenerating: _jobManager.isBusy,
+                            ),
+                            const SizedBox(height: 8),
+                            EditorFilePickerButton(
+                              label: 'Pick files to evaluate',
+                              onFilesPicked: (List<String> filePaths) async {
+                                String generatedPrompt = '';
+                                for (final filePath in filePaths) {
+                                  final file = File(filePath);
+                                  final fileName = filePath.split('/').last;
+                                  final content = await file.readAsString();
+                                  generatedPrompt +=
+                                      '//BEGINNING OF NEW FILE :\n//file name: $filePath\n\n$content\n\n//END OF FILE\n\n';
+                                }
+                                //
+                                _startJob(JobType.evaluate, generatedPrompt);
                               },
                               // Multiple jobs are allowed; keep UI responsive. We'll show busy state but don't disable.
                               isGenerating: _jobManager.isBusy,

@@ -1,5 +1,3 @@
-//TODO add option to select all files in a folder (and all its subfolders) at once and deselect all when tapping again. Must work with existing expanding clicks
-//TODO make folder hierarchy a bit more visually visible to not confuse subfolders with higher level folders
 import 'package:flutter/material.dart';
 
 import '../../domain/entities/fs_node.dart';
