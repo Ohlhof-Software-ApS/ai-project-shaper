@@ -114,7 +114,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
     if (prompt.trim().isEmpty) return;
 
     // Snapshot current path at the time the job starts.
-    final basePath = '$currentGlobalEditorRootPath/ai_output';
+    final basePath = currentGlobalEditorRootPath;
 
     Future<dynamic> Function(String) generator;
     switch (type) {
@@ -156,7 +156,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
         title: ProjectPickerButton(
           presentation: ModalPresentation.fullScreen,
           onProjectSelected: (value) {
-            currentGlobalEditorRootPath = '${value.path}/lib';
+            currentGlobalEditorRootPath = value.path;
           },
         ),
       ),

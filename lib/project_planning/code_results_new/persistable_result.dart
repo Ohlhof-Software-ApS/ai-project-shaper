@@ -13,10 +13,11 @@ abstract class PersistableResult {
   /// Saves all files returned by [filesToPersist] into a timestamped directory
   /// under the resolved base directory. Returns the absolute path to the
   /// created output directory.
-  Future<String> saveToDisk({String? basePath}) async {
-    final outDir = await PersistantFileHelper.createTimestampedOutputDirectory(
-      basePath: basePath,
-    );
+  Future<String> saveToDisk({required String basePath}) async {
+    // final outDir = await PersistantFileHelper.createTimestampedOutputDirectory(
+    //   basePath: basePath,
+    // );
+    final outDir = Directory(basePath);
 
     final files = filesToPersist();
 

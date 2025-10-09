@@ -7,40 +7,40 @@ import 'persistant_file_helper.dart';
 /// - Accepts relative paths with '/' to create nested folders on disk.
 /// - Ensures each file name ends with .dart.
 class CodeUpdateResult extends PersistableResult {
-  final List<String> classes; // each entry = file contents
+  final List<String> code; // each entry = file contents
   final List<String> fileNames; // each entry = corresponding relative file name/path
 
   CodeUpdateResult({
-    required this.classes,
+    required this.code,
     required this.fileNames,
   });
 
   static List<JsonPropery> payloadProperties() => [
-        ArrayPropery('classes', itemsType: JsonPropertyType.string, maxItems: 999, itemsMaxLength: 9999999),
+        ArrayPropery('code', itemsType: JsonPropertyType.string, maxItems: 999, itemsMaxLength: 9999999),
         ArrayPropery('fileNames', itemsType: JsonPropertyType.string, maxItems: 999, itemsMaxLength: 1500),
       ];
 
   factory CodeUpdateResult.fromJson(Map<String, dynamic> json) {
     return CodeUpdateResult(
-      classes: (json['classes'] as List?)?.map((e) => e.toString()).toList() ?? const [],
+      code: (json['code'] as List?)?.map((e) => e.toString()).toList() ?? const [],
       fileNames: (json['fileNames'] as List?)?.map((e) => e.toString()).toList() ?? const [],
     );
   }
 
   Map<String, dynamic> toJson() => {
-        'classes': classes,
+        'code': code,
         'fileNames': fileNames,
       };
 
   // Convenience forwarder; base class already implements the logic.
   @override
-  Future<String> saveToDisk({String? basePath}) => super.saveToDisk(basePath: basePath);
+  Future<String> saveToDisk({required String basePath}) => super.saveToDisk(basePath: basePath);
 
   @override
   Map<String, String> filesToPersist() {
-    if (fileNames.length < classes.length) {
+    if (fileNames.length < code.length) {
       var index = fileNames.length;
-      while (fileNames.length < classes.length) {
+      while (fileNames.length < code.length) {
         fileNames.add('unknown_$index.dart');
         index++;
       }
@@ -48,11 +48,11 @@ class CodeUpdateResult extends PersistableResult {
 
     final Map<String, String> files = {};
 
-    for (var i = 0; i < classes.length; i++) {
+    for (var i = 0; i < code.length; i++) {
       final rawPath = fileNames[i].trim();
       final sanitizedPath = PersistantFileHelper.sanitizeRelativePath(rawPath);
       final finalPath = PersistantFileHelper.ensureDartExtension(sanitizedPath);
-      files[finalPath] = classes[i];
+      files[finalPath] = code[i];
     }
 
     return files;
