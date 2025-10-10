@@ -11,7 +11,7 @@ class CodeEvaluationResult extends PersistableResult {
   static List<JsonPropery> payloadProperties() => [
         StringPropery('result', maxLength: 99999),
         ArrayPropery('requirements', itemsType: JsonPropertyType.string, maxItems: 99),
-        ArrayPropery('tasks', itemsType: JsonPropertyType.string, maxItems: 99, itemsMaxLength: 1000),
+        ArrayPropery('tasks', itemsType: JsonPropertyType.string, maxItems: 99, itemsMaxLength: 3000),
       ];
 
   factory CodeEvaluationResult.fromJson(Map<String, dynamic> json) {
