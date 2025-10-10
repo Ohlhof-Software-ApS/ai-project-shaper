@@ -5,6 +5,7 @@ import 'dart:convert';
 
 import '../../domain/entities/fs_node.dart';
 import '../utils/todo_detector.dart';
+import '../utils/path_filters.dart';
 
 abstract class FileSystemDataSource {
   Future<List<FsNode>> listDirectory(String path);
@@ -20,18 +21,22 @@ class FileSystemDataSourceIo implements FileSystemDataSource {
       return const <FsNode>[];
     }
 
-    final List<FileSystemEntity> rawEntities = await dir.list(recursive: false, followLinks: false).toList();
+    final List<FileSystemEntity> rawEntities =
+        await dir.list(recursive: false, followLinks: false).toList();
 
     final List<FsNode> nodes = [];
 
     for (final entity in rawEntities) {
       final entityPath = entity.path;
-      var skipFile = isDevMetaDataFile(entityPath);
-      if (skipFile) {
-        continue;
-      }
+
+      // Determine type first, then apply exclusion rules with knowledge of file/dir.
       final type = await FileSystemEntity.type(entityPath, followLinks: false);
       final isDir = type == FileSystemEntityType.directory;
+
+      if (DevPathFilter.shouldExcludePath(entityPath, isDirectory: isDir)) {
+        continue;
+      }
+
       final name = _basename(entityPath);
 
       int todoCount = 0;
@@ -61,12 +66,12 @@ class FileSystemDataSourceIo implements FileSystemDataSource {
     return nodes;
   }
 
-  //TODO update check for development files to include a whole bunch of files and whole folders to exclude. Like any file or folder starting with '.' like .vscode or .gitignore and the build folder as well as all files with .lock like pubspec.lock or podfile.lock (not sure if uppercase for ios or not)
-
+  // Updated to exclude common development/metadata files and folders.
+  // - Any path segment that starts with '.' (e.g., .git, .vscode, .idea, .DS_Store, .gitignore)
+  // - Well-known build/cache folders (e.g., build, .dart_tool, node_modules)
+  // - Any file that ends with .lock (e.g., pubspec.lock, Podfile.lock)
   bool isDevMetaDataFile(String entityPath) {
-    return entityPath.toLowerCase().contains(
-          'DS_STORE'.toLowerCase(),
-        );
+    return DevPathFilter.shouldExcludePath(entityPath);
   }
 
   String _basename(String fullPath) {
@@ -80,21 +85,48 @@ class FileSystemDataSourceIo implements FileSystemDataSource {
   }
 
   Future<int> _countTodosInDir(String dirPath) async {
-    final dir = Directory(dirPath);
-    if (!await dir.exists()) return 0;
+    final root = Directory(dirPath);
+    if (!await root.exists()) return 0;
+
     int total = 0;
+    final visited = <String>{};
+    final stack = <Directory>[root];
+
     try {
-      final entities = await dir.list(recursive: true, followLinks: false).toList();
-      for (final e in entities) {
-        if (e is File) {
-          final p = e.path;
-          if (isDevMetaDataFile(p)) continue;
-          total += await _countTodosInFile(p);
+      while (stack.isNotEmpty) {
+        final current = stack.removeLast();
+        final currentPath = current.path;
+        if (!visited.add(currentPath)) continue;
+
+        await for (final entity in current.list(recursive: false, followLinks: false)) {
+          final entityPath = entity.path;
+          FileSystemEntityType type;
+          try {
+            type = await FileSystemEntity.type(entityPath, followLinks: false);
+          } catch (_) {
+            continue; // skip unreadable entries
+          }
+
+          if (type == FileSystemEntityType.directory) {
+            if (DevPathFilter.shouldExcludePath(entityPath, isDirectory: true)) {
+              continue;
+            }
+            stack.add(Directory(entityPath));
+          } else if (type == FileSystemEntityType.file) {
+            if (DevPathFilter.shouldExcludePath(entityPath, isDirectory: false)) {
+              continue;
+            }
+            total += await _countTodosInFile(entityPath);
+          } else {
+            // Skip links and other types for safety
+            continue;
+          }
         }
       }
     } catch (_) {
       // ignore errors in traversal
     }
+
     return total;
   }
 
@@ -106,8 +138,6 @@ class FileSystemDataSourceIo implements FileSystemDataSource {
       final stream = file.openRead().transform(utf8.decoder).transform(const LineSplitter());
       int count = 0;
       await for (final line in stream) {
-        // Only count lines that begin with a comment (//, ///, etc.) followed by an uppercase TODO
-        // with at least some message text afterwards. Lines with inline code before // are ignored.
         if (TodoDetector.isTodoLine(line)) {
           count += 1;
         }

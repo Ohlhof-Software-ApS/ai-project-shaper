@@ -37,6 +37,9 @@ class GenerationJob {
   String? error;
   dynamic result; // CodeResult or CodeUpdateResult
 
+  // Cooperative cancellation flag. When true, _run() will stop and skip saving results.
+  bool isCancelled = false;
+
   @override
   String toString() => 'GenerationJob(id: $id, type: $type, status: $status)';
 }

@@ -192,7 +192,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                               icon: Icons.all_inclusive,
                               label: 'Generate All in One',
                               onPressed: () => _startJob(JobType.allInOneGame, _controller.text.trim()),
-                              isBusy: _jobManager.isBusy,
+                              isBusy: false,
                             ),
                             const SizedBox(height: 8),
                             const SizedBox(height: 8),
@@ -210,7 +210,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                 _startJob(JobType.update, generatedPrompt);
                               },
                               // Multiple jobs are allowed; keep UI responsive. We'll show busy state but don't disable.
-                              isGenerating: _jobManager.isBusy,
+                              // isGenerating: _jobManager.isBusy,
                             ),
                             const SizedBox(height: 8),
                             EditorFilePickerButton(
@@ -228,7 +228,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                 _startJob(JobType.evaluate, generatedPrompt);
                               },
                               // Multiple jobs are allowed; keep UI responsive. We'll show busy state but don't disable.
-                              isGenerating: _jobManager.isBusy,
+                              // isGenerating: _jobManager.isBusy,
                             ),
                           ],
                         ),
@@ -240,29 +240,6 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
             ),
             const SizedBox(height: 16),
             JobList(manager: _jobManager),
-            const SizedBox(height: 16),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                OutlinedButton.icon(
-                  onPressed: () => Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (cotext) => Scaffold(
-                        appBar: AppBar(),
-                        body: Container(),
-                      ),
-                    ),
-                  ),
-                  icon: const Icon(Icons.arrow_forward_ios),
-                  label: const Text('To test page'),
-                ),
-                const SizedBox(width: 16),
-                const ShowModulesButton(
-                  presentation: ModalPresentation.fullScreen,
-                ),
-              ],
-            ),
           ],
         ),
       ),
