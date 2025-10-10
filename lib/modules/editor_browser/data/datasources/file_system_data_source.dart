@@ -1,9 +1,10 @@
-//file name: lib/modules/editor_browser/data/datasources/file_system_data_source.dart
+// file name: lib/modules/editor_browser/data/datasources/file_system_data_source.dart
 
 import 'dart:io';
 import 'dart:convert';
 
 import '../../domain/entities/fs_node.dart';
+import '../utils/todo_detector.dart';
 
 abstract class FileSystemDataSource {
   Future<List<FsNode>> listDirectory(String path);
@@ -60,6 +61,8 @@ class FileSystemDataSourceIo implements FileSystemDataSource {
     return nodes;
   }
 
+  //TODO update check for development files to include a whole bunch of files and whole folders to exclude. Like any file or folder starting with '.' like .vscode or .gitignore and the build folder as well as all files with .lock like pubspec.lock or podfile.lock (not sure if uppercase for ios or not)
+
   bool isDevMetaDataFile(String entityPath) {
     return entityPath.toLowerCase().contains(
           'DS_STORE'.toLowerCase(),
@@ -103,9 +106,9 @@ class FileSystemDataSourceIo implements FileSystemDataSource {
       final stream = file.openRead().transform(utf8.decoder).transform(const LineSplitter());
       int count = 0;
       await for (final line in stream) {
-        //TODO needs refinement, the current check marks e.g. this class as having open 'TODOs'
-        //TODO find a way to have a line start with //TODO or // TODO but keeping in mind sometimes the comment has tab characters / is tab-indented or might also have leading spaces at the beginning. Important is it's a comment with upper case TODO and a message afterwards.
-        if (line.contains('//TODO') || line.contains('// TODO')) {
+        // Only count lines that begin with a comment (//, ///, etc.) followed by an uppercase TODO
+        // with at least some message text afterwards. Lines with inline code before // are ignored.
+        if (TodoDetector.isTodoLine(line)) {
           count += 1;
         }
       }
