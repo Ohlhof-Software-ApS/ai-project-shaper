@@ -1,4 +1,4 @@
-//file name: ui/code_assistant/job_manager.dart
+//file name: lib/modules/code_assistant_page/ui/code_assistant/job_manager.dart
 
 import 'dart:async';
 

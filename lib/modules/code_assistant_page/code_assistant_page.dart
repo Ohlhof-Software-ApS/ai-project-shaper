@@ -1,4 +1,4 @@
-//file name: code_assistant_page.dart
+//file name: lib/modules/code_assistant_page/code_assistant_page.dart
 
 import 'dart:io';
 
@@ -195,40 +195,6 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                               isBusy: _jobManager.isBusy,
                             ),
                             const SizedBox(height: 8),
-                            // _actionButton(
-                            //   icon: Icons.all_inclusive,
-                            //   label: 'Generate All in One',
-                            //   onPressed: () => _startJob(JobType.allInOne, _controller.text.trim()),
-                            //   isBusy: _jobManager.isBusy,
-                            // ),
-                            // const SizedBox(height: 8),
-                            // _actionButton(
-                            //   icon: Icons.auto_awesome,
-                            //   label: 'Generate UI',
-                            //   onPressed: () => _startJob(JobType.ui, _controller.text.trim()),
-                            //   isBusy: _jobManager.isBusy,
-                            // ),
-                            // const SizedBox(height: 8),
-                            // _actionButton(
-                            //   icon: Icons.extension,
-                            //   label: 'Generate functionality',
-                            //   onPressed: () => _startJob(JobType.functionality, _controller.text.trim()),
-                            //   isBusy: _jobManager.isBusy,
-                            // ),
-                            // const SizedBox(height: 8),
-                            // _actionButton(
-                            //   icon: Icons.build_circle,
-                            //   label: 'Ask for Refactoring',
-                            //   onPressed: () => _startJob(JobType.refactor, _controller.text.trim()),
-                            //   isBusy: _jobManager.isBusy,
-                            // ),
-                            // const SizedBox(height: 8),
-                            // _actionButton(
-                            //   icon: Icons.playlist_add,
-                            //   label: 'Continue implementation',
-                            //   onPressed: () => _startJob(JobType.update, _controller.text.trim()),
-                            //   isBusy: _jobManager.isBusy,
-                            // ),
                             const SizedBox(height: 8),
                             EditorFilePickerButton(
                               onFilesPicked: (List<String> filePaths) async {

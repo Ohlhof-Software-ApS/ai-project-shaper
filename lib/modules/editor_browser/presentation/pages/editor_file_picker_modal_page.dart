@@ -1,3 +1,5 @@
+//file name: lib/modules/editor_browser/presentation/pages/editor_file_picker_modal_page.dart
+
 import 'package:flutter/material.dart';
 
 import '../../domain/entities/fs_node.dart';
@@ -98,6 +100,11 @@ class _EditorFilePickerModalPageState extends State<EditorFilePickerModalPage> {
 
           final children = rootChildren ?? const <FsNode>[];
 
+          // TODOs implemented:
+          // - FsNode now carries a todoCount property.
+          // - Data source counts TODO lines in files and aggregates for directories.
+          // - UI displays a badge and highlights icons where todoCount > 0.
+
           return ListView.builder(
             padding: const EdgeInsets.symmetric(vertical: 8),
             itemCount: children.length,
@@ -146,12 +153,13 @@ class _EditorFilePickerModalPageState extends State<EditorFilePickerModalPage> {
               ),
             ),
             const SizedBox(width: 4),
-            const Icon(Icons.folder),
+            Icon(Icons.folder, color: node.todoCount > 0 ? Colors.orange : null),
           ],
         ),
         title: Row(
           children: [
             Expanded(child: Text(node.name)),
+            if (node.todoCount > 0) _todoBadge(context, node.todoCount),
             if (isLoading)
               const SizedBox(
                 width: 16,
@@ -205,10 +213,32 @@ class _EditorFilePickerModalPageState extends State<EditorFilePickerModalPage> {
     return CheckboxListTile(
       value: checked,
       onChanged: (_) => _bloc.toggleFileSelected(node.path),
-      title: Text(node.name),
-      secondary: const Icon(Icons.insert_drive_file),
+      title: Row(
+        children: [
+          Expanded(child: Text(node.name)),
+          if (node.todoCount > 0) _todoBadge(context, node.todoCount),
+        ],
+      ),
+      secondary: Icon(Icons.insert_drive_file, color: node.todoCount > 0 ? Colors.orange : null),
       controlAffinity: ListTileControlAffinity.leading,
       contentPadding: EdgeInsets.only(left: leftIndent, right: 8.0),
+    );
+  }
+
+  Widget _todoBadge(BuildContext context, int count) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      decoration: BoxDecoration(
+        color: colorScheme.tertiaryContainer,
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: colorScheme.tertiary.withOpacity(0.5)),
+      ),
+      margin: const EdgeInsets.only(left: 8),
+      child: Text(
+        '$count TODO',
+        style: TextStyle(color: colorScheme.onTertiaryContainer, fontSize: 12),
+      ),
     );
   }
 }

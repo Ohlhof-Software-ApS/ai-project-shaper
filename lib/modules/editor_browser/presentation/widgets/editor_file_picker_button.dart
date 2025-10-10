@@ -1,3 +1,5 @@
+//file name: lib/modules/editor_browser/presentation/widgets/editor_file_picker_button.dart
+
 import 'package:ai_project_shaper/constants.dart';
 import 'package:flutter/material.dart';
 

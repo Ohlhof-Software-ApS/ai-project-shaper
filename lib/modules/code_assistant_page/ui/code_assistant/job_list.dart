@@ -1,4 +1,4 @@
-//file name: ui/code_assistant/job_list.dart
+//file name: lib/modules/code_assistant_page/ui/code_assistant/job_list.dart
 
 import 'package:flutter/material.dart';
 

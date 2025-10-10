@@ -1,4 +1,4 @@
-//file name: ui/code_assistant/growing_multiline_field.dart
+//file name: lib/modules/code_assistant_page/ui/code_assistant/growing_multiline_field.dart
 
 import 'package:flutter/material.dart';
 

@@ -1,3 +1,5 @@
+//file name: lib/modules/editor_browser/presentation/bloc/editor_browser_bloc.dart
+
 import 'dart:async';
 
 import '../../domain/entities/fs_node.dart';
