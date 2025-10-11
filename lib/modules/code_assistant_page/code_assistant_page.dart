@@ -1,5 +1,3 @@
-//file name: lib/modules/code_assistant_page/code_assistant_page.dart
-
 import 'dart:io';
 
 import 'package:ai_project_shaper/constants.dart';
@@ -7,8 +5,6 @@ import 'package:ai_project_shaper/project_planning/code_results_new/code_evaluat
 import 'package:ai_project_shaper/random_widgets/module_modal_button/modal_presentation.dart';
 import 'package:ai_project_shaper/random_widgets/project_modal_button/project_picker_model_button.dart';
 import 'package:ai_project_shaper/modules/editor_browser/presentation/widgets/editor_file_picker_button.dart';
-
-// import 'package:ai_project_shaper/modules/editor_browser/presentation/widgets/editor_file_picker_button.dart';
 import 'package:ai_project_shaper/main.dart';
 import 'package:ai_project_shaper/project_planning/code_results_new/code_result.dart';
 import 'package:ai_project_shaper/project_planning/code_results_new/code_update_result.dart';
@@ -21,6 +17,7 @@ import 'ui/code_assistant/growing_multiline_field.dart';
 import 'ui/code_assistant/job_list.dart';
 import 'ui/code_assistant/job_manager.dart';
 import 'ui/code_assistant/job_models.dart';
+import 'utils/file_path_comment_line_cleaner.dart';
 
 /// Page: prompt input + multiple generation buttons; supports parallel jobs with a job list.
 class AiCodeAssistantPage extends StatefulWidget {
@@ -201,10 +198,14 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                 String generatedPrompt = '';
                                 for (final filePath in filePaths) {
                                   final file = File(filePath);
-                                  final fileName = filePath.split('/').last;
-                                  final content = await file.readAsString();
+                                  final rawContent = await file.readAsString();
+                                  // Remove header lines in the source that reference this file's path (absolute or lib-relative) if they are comment lines.
+                                  final content = FilePathCommentLineCleaner.removeLinesWithFilePathComments(
+                                    rawContent,
+                                    filePath,
+                                  );
                                   generatedPrompt +=
-                                      '//BEGINNING OF NEW FILE :\n//file name: $filePath\n\n$content\n\n//END OF FILE\n\n';
+                                      '//beginning of new file. file name: $filePath\n\n$content\n\n';
                                 }
                                 //
                                 _startJob(JobType.update, generatedPrompt);
@@ -219,11 +220,14 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                 String generatedPrompt = '';
                                 for (final filePath in filePaths) {
                                   final file = File(filePath);
-                                  final fileName = filePath.split('/').last;
-                                  final content = await file.readAsString();
-                                  //TODO before inserting filePath into the generated Prompt remove all lines containing the filePath first
+                                  final rawContent = await file.readAsString();
+                                  // Remove header lines in the source that reference this file's path (absolute or lib-relative) if they are comment lines.
+                                  final content = FilePathCommentLineCleaner.removeLinesWithFilePathComments(
+                                    rawContent,
+                                    filePath,
+                                  );
                                   generatedPrompt +=
-                                      '//BEGINNING OF NEW FILE :\n//file name: $filePath\n\n$content\n\n//END OF FILE\n\n';
+                                      '//beginning of new file. file name: $filePath\n\n$content\n\n';
                                 }
                                 //
                                 _startJob(JobType.evaluate, generatedPrompt);

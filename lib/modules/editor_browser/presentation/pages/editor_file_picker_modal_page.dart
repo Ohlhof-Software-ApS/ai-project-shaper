@@ -100,11 +100,6 @@ class _EditorFilePickerModalPageState extends State<EditorFilePickerModalPage> {
 
           final children = rootChildren ?? const <FsNode>[];
 
-          // TODOs implemented:
-          // - FsNode now carries a todoCount property.
-          // - Data source counts TODO lines in files and aggregates for directories.
-          // - UI displays a badge and highlights icons where todoCount > 0.
-
           return ListView.builder(
             padding: const EdgeInsets.symmetric(vertical: 8),
             itemCount: children.length,

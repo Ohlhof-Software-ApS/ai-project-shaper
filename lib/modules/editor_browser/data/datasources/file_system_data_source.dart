@@ -21,8 +21,7 @@ class FileSystemDataSourceIo implements FileSystemDataSource {
       return const <FsNode>[];
     }
 
-    final List<FileSystemEntity> rawEntities =
-        await dir.list(recursive: false, followLinks: false).toList();
+    final List<FileSystemEntity> rawEntities = await dir.list(recursive: false, followLinks: false).toList();
 
     final List<FsNode> nodes = [];
 
