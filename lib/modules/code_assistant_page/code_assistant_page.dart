@@ -221,6 +221,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                   final file = File(filePath);
                                   final fileName = filePath.split('/').last;
                                   final content = await file.readAsString();
+                                  //TODO before inserting filePath into the generated Prompt remove all lines containing the filePath first
                                   generatedPrompt +=
                                       '//BEGINNING OF NEW FILE :\n//file name: $filePath\n\n$content\n\n//END OF FILE\n\n';
                                 }
