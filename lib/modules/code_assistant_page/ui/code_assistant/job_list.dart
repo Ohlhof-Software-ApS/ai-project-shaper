@@ -5,7 +5,7 @@ import 'package:flutter/material.dart';
 import 'job_manager.dart';
 import 'job_models.dart';
 
-//TODO add an option to view the results of finished jobs. Right now results can be markdown .md and flutter/dart .dart files. Use the MarkdownRender widget class to display markdown and create a basic but fitting rendering option to the .dart files. Ui wise it must be prepared to have a lot of results so make sure it's scrollable or find another solution for a many files (like 30). Results must be viewable one after another so you can quickly view all of them.
+//TODO add an option to view the results of finished jobs. Right now results can be markdown .md and flutter/dart .dart files. Use the MarkdownRender widget class to display markdown and create a basic but fitting rendering option to the .dart files. Ui wise it must be prepared to have a lot of results so make sure it's scrollable or find another solution for a many files (like 30). Results must be viewable one after another so you can quickly view all of them. All job deal with PersistableResults which already have a files to persist Map to use to display the results.
 
 class JobList extends StatelessWidget {
   const JobList({super.key, required this.manager});

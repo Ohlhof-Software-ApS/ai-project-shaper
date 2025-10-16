@@ -1,5 +1,3 @@
-//file name: lib/modules/code_assistant_page/ui/code_assistant/job_models.dart
-
 import 'package:flutter/material.dart';
 
 /// Types of AI code generation jobs supported by the page.

@@ -27,9 +27,9 @@ class CodeEvaluationResult extends PersistableResult {
   @override
   Map<String, String> filesToPersist() {
     return {
-      'result.txt': result,
-      'requirements.txt': '-${requirements.join('\n-')}',
-      'tasks.txt': '//TODO ${tasks.join('\n\n//TODO')}',
+      'result.md': result,
+      'requirements.md': '-${requirements.join('\n-')}',
+      'tasks.md': '//TODO ${tasks.join('\n\n//TODO')}',
     };
   }
 }

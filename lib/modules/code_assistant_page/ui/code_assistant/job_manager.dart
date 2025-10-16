@@ -1,7 +1,6 @@
-//file name: lib/modules/code_assistant_page/ui/code_assistant/job_manager.dart
-
 import 'dart:async';
 
+import 'package:ai_project_shaper/project_planning/code_results_new/persistable_result.dart';
 import 'package:flutter/foundation.dart';
 
 import 'job_models.dart';
@@ -71,8 +70,7 @@ class AiCodeJobManager extends ChangeNotifier {
         return;
       }
 
-      // Both CodeResult and CodeUpdateResult provide saveToDisk({ basePath }).
-      await (res as dynamic).saveToDisk(basePath: job.basePathSnapshot);
+      await (res as PersistableResult).saveToDisk(basePath: job.basePathSnapshot);
 
       if (job.isCancelled) {
         job.status = JobStatus.cancelled;

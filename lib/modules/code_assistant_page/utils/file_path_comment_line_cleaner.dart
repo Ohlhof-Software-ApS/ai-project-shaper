@@ -1,6 +1,5 @@
 import 'dart:core';
 
-//TODO update the logic to check for outdated file path comments as well. An outdated path still ends with .dart and has a bunch of folders being separated by /. For example assuming this file was one named differently and had this written as old filepath in a comment // lib/old_output/features/example/comment_cleaner.dart and should be removed, as well as (actual relative path of this file) lib/modules/code_assistant_page/utils/file_path_comment_line_cleaner.dart. Add a debug print call to print all the lines being identified and removed by the logic.
 
 /// Utility to remove comment lines that embed a file path reference.
 ///
