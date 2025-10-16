@@ -1,12 +1,11 @@
-//file name: lib/modules/code_assistant_page/ui/code_assistant/job_list.dart
-
 import 'package:flutter/material.dart';
 
 import 'job_manager.dart';
 import 'job_models.dart';
+import 'job_result_viewer.dart';
+import 'package:ai_project_shaper/project_planning/code_results_new/persistable_result.dart';
 
-//TODO add an option to view the results of finished jobs. Right now results can be markdown .md and flutter/dart .dart files. Use the MarkdownRender widget class to display markdown and create a basic but fitting rendering option to the .dart files. Ui wise it must be prepared to have a lot of results so make sure it's scrollable or find another solution for a many files (like 30). Results must be viewable one after another so you can quickly view all of them. All job deal with PersistableResults which already have a files to persist Map to use to display the results.
-
+// Added: ability to view results of finished jobs (Markdown and Dart code)
 class JobList extends StatelessWidget {
   const JobList({super.key, required this.manager});
 
@@ -52,7 +51,13 @@ class JobList extends StatelessWidget {
                   separatorBuilder: (_, __) => const Divider(height: 1),
                   itemBuilder: (context, index) {
                     final j = jobs[index];
-                    return _JobTile(job: j, onRemove: () => manager.removeJob(j.id));
+                    return _JobTile(
+                      job: j,
+                      onRemove: () => manager.removeJob(j.id),
+                      onOpenResults: (j.status == JobStatus.success && j.result is PersistableResult)
+                          ? () => JobResultViewer.open(context: context, job: j)
+                          : null,
+                    );
                   },
                 ),
               ],
@@ -65,10 +70,11 @@ class JobList extends StatelessWidget {
 }
 
 class _JobTile extends StatelessWidget {
-  const _JobTile({required this.job, required this.onRemove});
+  const _JobTile({required this.job, required this.onRemove, this.onOpenResults});
 
   final GenerationJob job;
   final VoidCallback onRemove;
+  final VoidCallback? onOpenResults;
 
   @override
   Widget build(BuildContext context) {
@@ -98,6 +104,7 @@ class _JobTile extends StatelessWidget {
     );
 
     return ListTile(
+      onTap: onOpenResults,
       contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
       leading: leadingIconFor(job.status),
       title: Row(
@@ -139,10 +146,21 @@ class _JobTile extends StatelessWidget {
           ],
         ],
       ),
-      trailing: IconButton(
-        onPressed: onRemove,
-        icon: const Icon(Icons.close),
-        tooltip: 'Remove',
+      trailing: Wrap(
+        spacing: 6,
+        children: [
+          if (onOpenResults != null)
+            IconButton(
+              onPressed: onOpenResults,
+              icon: const Icon(Icons.visibility),
+              tooltip: 'View results',
+            ),
+          IconButton(
+            onPressed: onRemove,
+            icon: const Icon(Icons.close),
+            tooltip: 'Remove',
+          ),
+        ],
       ),
     );
   }

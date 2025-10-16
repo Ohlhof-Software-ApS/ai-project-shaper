@@ -1,0 +1,228 @@
+import 'dart:ui';
+
+import 'package:ai_project_shaper/modules/new_project_modal/ui/widgets/markdown_utils.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'job_models.dart';
+import 'package:ai_project_shaper/project_planning/code_results_new/persistable_result.dart';
+import 'widgets/code_text_view.dart';
+// Using the provided Markdown renderer widget for markdown files.
+
+/// Full-screen viewer for a finished job's result files (Markdown and Dart)
+class JobResultViewer extends StatefulWidget {
+  const JobResultViewer({super.key, required this.job});
+
+  final GenerationJob job;
+
+  static Future<void> open({required BuildContext context, required GenerationJob job}) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => JobResultViewer(job: job), fullscreenDialog: true),
+    );
+  }
+
+  @override
+  State<JobResultViewer> createState() => _JobResultViewerState();
+}
+
+class _JobResultViewerState extends State<JobResultViewer> {
+  late final Map<String, String> _files; // relative path -> content
+  late final List<String> _orderedKeys; // sorted for stable navigation
+  int _selectedIndex = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    final res = widget.job.result;
+    if (res is PersistableResult) {
+      _files = Map<String, String>.from(res.filesToPersist());
+      _orderedKeys = _files.keys.toList()..sort();
+    } else {
+      _files = const {};
+      _orderedKeys = const [];
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: Text('Results • ${widget.job.type.label}'),
+        actions: [
+          if (_orderedKeys.isNotEmpty) ...[
+            IconButton(
+              tooltip: 'Previous file',
+              onPressed: _selectedIndex > 0 ? () => _setIndex(_selectedIndex - 1) : null,
+              icon: const Icon(Icons.chevron_left),
+            ),
+            Center(
+              child: Text('${_selectedIndex + 1}/${_orderedKeys.length}',
+                  style: Theme.of(context).textTheme.bodyMedium),
+            ),
+            IconButton(
+              tooltip: 'Next file',
+              onPressed:
+                  _selectedIndex < _orderedKeys.length - 1 ? () => _setIndex(_selectedIndex + 1) : null,
+              icon: const Icon(Icons.chevron_right),
+            ),
+            const SizedBox(width: 8),
+            IconButton(
+              tooltip: 'Copy current to clipboard',
+              onPressed: _orderedKeys.isEmpty ? null : _copyCurrent,
+              icon: const Icon(Icons.copy_all),
+            ),
+            const SizedBox(width: 8),
+          ]
+        ],
+      ),
+      body: _orderedKeys.isEmpty
+          ? const Center(child: Text('No result files to display'))
+          : Row(
+              children: [
+                _SideFileList(
+                  fileNames: _orderedKeys,
+                  selectedIndex: _selectedIndex,
+                  onSelected: _setIndex,
+                ),
+                const VerticalDivider(width: 1),
+                Expanded(child: _buildViewer()),
+              ],
+            ),
+    );
+  }
+
+  void _setIndex(int idx) {
+    setState(() => _selectedIndex = idx.clamp(0, _orderedKeys.length - 1));
+  }
+
+  Future<void> _copyCurrent() async {
+    final name = _orderedKeys[_selectedIndex];
+    final content = _files[name] ?? '';
+    await Clipboard.setData(ClipboardData(text: content));
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Copied "$name" to clipboard'), duration: const Duration(seconds: 1)),
+      );
+    }
+  }
+
+  Widget _buildViewer() {
+    final fileName = _orderedKeys[_selectedIndex];
+    final content = _files[fileName] ?? '';
+
+    final ext = _extensionOf(fileName);
+    final isMarkdown = ext == '.md' || ext == '.markdown' || ext == '.mdown';
+    final isDart = ext == '.dart';
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Container(
+          color: Theme.of(context).colorScheme.surfaceVariant.withOpacity(0.6),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          child: Row(
+            children: [
+              const Icon(Icons.insert_drive_file, size: 18),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  fileName,
+                  style: Theme.of(context).textTheme.titleSmall,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: isMarkdown
+              ? Scrollbar(
+                  thumbVisibility: true,
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.all(16),
+                    child: MarkdownRender(markdown: content),
+                  ),
+                )
+              : isDart
+                  ? CodeTextView(text: content)
+                  : Scrollbar(
+                      thumbVisibility: true,
+                      child: SingleChildScrollView(
+                        padding: const EdgeInsets.all(16),
+                        child: SelectableText(
+                          content,
+                          style: Theme.of(context)
+                              .textTheme
+                              .bodyMedium
+                              ?.copyWith(fontFamily: 'monospace', height: 1.35),
+                        ),
+                      ),
+                    ),
+        ),
+      ],
+    );
+  }
+
+  String _extensionOf(String name) {
+    final idx = name.lastIndexOf('.');
+    if (idx == -1) return '';
+    return name.substring(idx).toLowerCase();
+  }
+}
+
+class _SideFileList extends StatelessWidget {
+  const _SideFileList({
+    required this.fileNames,
+    required this.selectedIndex,
+    required this.onSelected,
+  });
+
+  final List<String> fileNames;
+  final int selectedIndex;
+  final ValueChanged<int> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = Theme.of(context).colorScheme.surfaceVariant;
+
+    return Container(
+      width: 260,
+      color: color.withOpacity(0.35),
+      child: Column(
+        children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            alignment: Alignment.centerLeft,
+            child: Text('Files (${fileNames.length})', style: Theme.of(context).textTheme.titleSmall),
+          ),
+          const Divider(height: 1),
+          Expanded(
+            child: ListView.builder(
+              itemCount: fileNames.length,
+              itemBuilder: (context, i) {
+                final name = fileNames[i];
+                final selected = i == selectedIndex;
+                return Material(
+                  color:
+                      selected ? Theme.of(context).colorScheme.primary.withOpacity(0.12) : Colors.transparent,
+                  child: ListTile(
+                    dense: true,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                    title: Text(
+                      name,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                      ),
+                    ),
+                    onTap: () => onSelected(i),
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
