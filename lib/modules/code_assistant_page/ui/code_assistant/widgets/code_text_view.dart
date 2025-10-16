@@ -14,20 +14,11 @@ class CodeTextView extends StatelessWidget {
           height: 1.35,
         );
 
-    return Scrollbar(
-      thumbVisibility: true,
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minWidth: 800),
       child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minWidth: 800),
-          child: Scrollbar(
-            thumbVisibility: true,
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.all(16),
-              child: SelectableText(text, style: style),
-            ),
-          ),
-        ),
+        padding: const EdgeInsets.all(16),
+        child: SelectableText(text, style: style),
       ),
     );
   }

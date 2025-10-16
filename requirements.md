@@ -1,0 +1,5 @@
+-job_result_viewer.dart: Ability to provide explicit ScrollController instances for the right-hand viewer (and optionally per file).
+-job_result_viewer.dart: Optional ScrollController for the left ListView (file list) and a Scrollbar wrapping it.
+-code_text_view.dart: Public API to accept an external ScrollController and optionally a flag to disable any internal Scrollbar to avoid double scrollbars.
+-Consistent decision on whether CodeTextView renders its own Scrollbar or defers to the parent (the viewer).
+-Basic manual test content: long Markdown, long Dart, long plain text, and markdown with horizontal code blocks to verify no unwanted double scrollbars and correct behavior.

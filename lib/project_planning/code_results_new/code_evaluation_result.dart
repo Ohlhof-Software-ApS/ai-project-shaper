@@ -29,7 +29,7 @@ class CodeEvaluationResult extends PersistableResult {
     return {
       'result.md': result,
       'requirements.md': '-${requirements.join('\n-')}',
-      'tasks.md': '//TODO ${tasks.join('\n\n//TODO')}',
+      'tasks.md': tasks.join('\n\n'),
     };
   }
 }
