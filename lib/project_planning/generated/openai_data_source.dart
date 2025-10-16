@@ -1,11 +1,15 @@
+//beginning of new file. file name: lib/project_planning/generated/openai_data_source.dart
+
 import 'dart:convert';
 import 'package:ai_project_shaper/project_planning/code_results_new/code_evaluation_result.dart';
 import 'package:ai_project_shaper/project_planning/code_results_new/code_result.dart';
 import 'package:ai_project_shaper/project_planning/code_results_new/code_update_result.dart';
 import 'package:ai_project_shaper/project_planning/code_results_new/image_result.dart';
+import 'package:ai_project_shaper/project_planning/image_rating/image_rating_result.dart';
 import 'package:ai_project_shaper/project_planning/open_ai/base_request_payload.dart';
 import 'package:ai_project_shaper/project_planning/open_ai/open_ai_image_payload.dart';
 import 'package:ai_project_shaper/project_planning/open_ai/open_ai_request_payload.dart';
+import 'package:ai_project_shaper/project_planning/open_ai/rate_image_request_payload.dart';
 import 'package:http/http.dart' as http;
 
 import 'ai_data_source.dart';
@@ -229,12 +233,12 @@ class OpenAiDataSource implements AiDataSource {
   }
 
   @override
-  Future<ImageResult> createImage(String input) async {
+  Future<ImageResult> createImage(String input, {int n = 1}) async {
     // Default behavior: create a single image with transparent background
     final payload = ImageRequestPayload(
       prompt: input,
       background: 'transparent',
-      n: 1,
+      n: n,
     );
 
     final resp = await _post(payload);
@@ -252,5 +256,22 @@ class OpenAiDataSource implements AiDataSource {
       throw UnexpectedResponseException(200, 'No b64_json images found in response');
     }
     return ImageResult.fromBase64List(b64s);
+  }
+
+  @override
+  Future<ImageRatingResult> rateImage({
+    required String imageBase64,
+    required String requirements,
+  }) async {
+    final payload = RateImageRequestPayload(
+      imageBase64: imageBase64,
+      requirements: requirements,
+    );
+    final resp = await _post(payload);
+    final jsonOut = _extractFirstJson(resp);
+    if (jsonOut == null) {
+      throw UnexpectedResponseException(200, 'Structured JSON not found in response.');
+    }
+    return ImageRatingResult.fromJson(jsonOut);
   }
 }

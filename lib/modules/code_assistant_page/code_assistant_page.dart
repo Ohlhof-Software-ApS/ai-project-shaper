@@ -19,6 +19,8 @@ import 'ui/code_assistant/job_manager.dart';
 import 'ui/code_assistant/job_models.dart';
 import 'utils/file_path_comment_line_cleaner.dart';
 
+//TODO AiDataSource now has two now functions to utilize. Create in the same style of the 3 current utilized generation flows two buttons for the two new flows. Create image uses just the prompt text field and for rate image create a image picker feature which works like the file picker to pick one image and send it together with the content of the text prompt field. Integrate the whole flow of both functions into the UI and business logics parts like the other features, including updating the jobs and job result viewer.
+
 /// Page: prompt input + multiple generation buttons; supports parallel jobs with a job list.
 class AiCodeAssistantPage extends StatefulWidget {
   /// Provide your async code generator. It receives the prompt and returns a CodeResult or CodeUpdateResult.
