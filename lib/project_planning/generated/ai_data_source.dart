@@ -37,4 +37,6 @@ abstract class AiDataSource {
   Future<CodeEvaluationResult> evaluateCode(String input);
 
   Future<ImageResult> createImage(String input);
+
+  //TODO create a rateImage function and implement it in the OpenAiDataSource. Create Payload and Result classes fitting the current theme of how other payloads and results work. Utilize the create model response endpoint but put in an image in base 64 to the api with an instruction saying the image should be rated (0.0 poor - 10.0 perfect match, with 7.0 being decent enough) against the given requirements and then the requiremens to check against as user iput text if possible. The output needs to be structured and contain a rating property 0.0 - 1.0. and a explanation propery and a improvements_tips propery. Integrate this function along the whole data source flow in and out from payload over call to result.
 }
