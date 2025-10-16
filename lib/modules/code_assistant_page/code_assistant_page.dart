@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:ai_project_shaper/constants.dart';
@@ -8,8 +9,10 @@ import 'package:ai_project_shaper/modules/editor_browser/presentation/widgets/ed
 import 'package:ai_project_shaper/main.dart';
 import 'package:ai_project_shaper/project_planning/code_results_new/code_result.dart';
 import 'package:ai_project_shaper/project_planning/code_results_new/code_update_result.dart';
+import 'package:ai_project_shaper/project_planning/code_results_new/image_result.dart';
 import 'package:ai_project_shaper/project_planning/generated/ai_data_source.dart';
 import 'package:ai_project_shaper/project_planning/generated/openai_data_source.dart';
+import 'package:ai_project_shaper/project_planning/image_rating/image_rating_result.dart';
 import 'package:ai_project_shaper/random_widgets/module_modal_button/show_modules_button.dart';
 import 'package:flutter/material.dart';
 
@@ -33,6 +36,8 @@ class AiCodeAssistantPage extends StatefulWidget {
     this.onGenerateAllInOne = _allInOneCodeGenerator,
     this.onGenerateAllInOneGame = _allInOneGameCodeGenerator,
     this.onGenerateCodeEvaluation = _codeEvaluationGenerator,
+    this.onCreateImage = _createImageGenerator,
+    this.onRateImage = _rateImageGenerator,
   });
 
   final Future<CodeResult> Function(String prompt) onGenerateUi;
@@ -42,6 +47,11 @@ class AiCodeAssistantPage extends StatefulWidget {
   final Future<CodeUpdateResult> Function(String prompt) onGenerateAllInOne;
   final Future<CodeUpdateResult> Function(String prompt) onGenerateAllInOneGame;
   final Future<CodeEvaluationResult> Function(String prompt) onGenerateCodeEvaluation;
+
+  // New: image generation
+  final Future<ImageResult> Function(String prompt) onCreateImage;
+  // New: image rating
+  final Future<ImageRatingResult> Function(String imageBase64, String requirements) onRateImage;
 
   static Future<CodeResult> _uiGenerator(String prompt) async {
     final AiDataSource ds = OpenAiDataSource(apiKey: kOpenAiApiKey);
@@ -85,6 +95,18 @@ class AiCodeAssistantPage extends StatefulWidget {
     return result;
   }
 
+  static Future<ImageResult> _createImageGenerator(String prompt) async {
+    final AiDataSource ds = OpenAiDataSource(apiKey: kOpenAiApiKey);
+    final result = await ds.createImage(prompt);
+    return result;
+  }
+
+  static Future<ImageRatingResult> _rateImageGenerator(String imageBase64, String requirements) async {
+    final AiDataSource ds = OpenAiDataSource(apiKey: kOpenAiApiKey);
+    final result = await ds.rateImage(imageBase64: imageBase64, requirements: requirements);
+    return result;
+  }
+
   @override
   State<AiCodeAssistantPage> createState() => _AiCodeAssistantPageState();
 }
@@ -109,34 +131,49 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
     super.dispose();
   }
 
-  void _startJob(JobType type, String prompt) {
-    if (prompt.trim().isEmpty) return;
+  void _startJob(
+    JobType type,
+    String prompt, {
+    Future<dynamic> Function(String)? overrideGenerator,
+  }) {
+    if (prompt.trim().isEmpty && type != JobType.update && type != JobType.evaluate) return;
 
     // Snapshot current path at the time the job starts.
     final basePath = currentGlobalEditorRootPath;
 
     Future<dynamic> Function(String) generator;
-    switch (type) {
-      case JobType.ui:
-        generator = (p) => widget.onGenerateUi(p);
-        break;
-      case JobType.functionality:
-        generator = (p) => widget.onGenerateFunctionality(p);
-        break;
-      case JobType.refactor:
-        generator = (p) => widget.onGenerateRefactoring(p);
-        break;
-      case JobType.update:
-        generator = (p) => widget.onGenerateUpdatedCode(p);
-        break;
-      case JobType.allInOne:
-        generator = (p) => widget.onGenerateAllInOne(p);
-        break;
-      case JobType.allInOneGame:
-        generator = (p) => widget.onGenerateAllInOneGame(p);
-        break;
-      case JobType.evaluate:
-        generator = (p) => widget.onGenerateCodeEvaluation(p);
+    if (overrideGenerator != null) {
+      generator = overrideGenerator;
+    } else {
+      switch (type) {
+        case JobType.ui:
+          generator = (p) => widget.onGenerateUi(p);
+          break;
+        case JobType.functionality:
+          generator = (p) => widget.onGenerateFunctionality(p);
+          break;
+        case JobType.refactor:
+          generator = (p) => widget.onGenerateRefactoring(p);
+          break;
+        case JobType.update:
+          generator = (p) => widget.onGenerateUpdatedCode(p);
+          break;
+        case JobType.allInOne:
+          generator = (p) => widget.onGenerateAllInOne(p);
+          break;
+        case JobType.allInOneGame:
+          generator = (p) => widget.onGenerateAllInOneGame(p);
+          break;
+        case JobType.evaluate:
+          generator = (p) => widget.onGenerateCodeEvaluation(p);
+          break;
+        case JobType.imageCreate:
+          generator = (p) => widget.onCreateImage(p);
+          break;
+        case JobType.imageRate:
+          // imageRate requires an override generator with the selected image; ensure caller provides it
+          throw StateError('imageRate requires generator override with selected image.');
+      }
     }
 
     _jobManager.startJob(
@@ -194,6 +231,12 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                               isBusy: false,
                             ),
                             const SizedBox(height: 8),
+                            _actionButton(
+                              icon: Icons.image_outlined,
+                              label: 'Create Image',
+                              onPressed: () => _startJob(JobType.imageCreate, _controller.text.trim()),
+                              isBusy: false,
+                            ),
                             const SizedBox(height: 8),
                             EditorFilePickerButton(
                               onFilesPicked: (List<String> filePaths) async {
@@ -214,6 +257,47 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                               },
                               // Multiple jobs are allowed; keep UI responsive. We'll show busy state but don't disable.
                               // isGenerating: _jobManager.isBusy,
+                            ),
+                            const SizedBox(height: 8),
+                            EditorFilePickerButton(
+                              label: 'Pick image to rate',
+                              onFilesPicked: (List<String> filePaths) async {
+                                final String? imagePath = filePaths.firstWhere(
+                                  (p) {
+                                    final l = p.toLowerCase();
+                                    return l.endsWith('.png') ||
+                                        l.endsWith('.jpg') ||
+                                        l.endsWith('.jpeg') ||
+                                        l.endsWith('.webp');
+                                  },
+                                  orElse: () => '',
+                                );
+
+                                if (imagePath == null || imagePath.isEmpty) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(
+                                        content:
+                                            Text('Please pick an image file (.png, .jpg, .jpeg, .webp)')),
+                                  );
+                                  return;
+                                }
+
+                                try {
+                                  final bytes = await File(imagePath).readAsBytes();
+                                  final b64 = base64Encode(bytes);
+                                  final requirements = _controller.text.trim();
+
+                                  _startJob(
+                                    JobType.imageRate,
+                                    requirements,
+                                    overrideGenerator: (p) => widget.onRateImage(b64, p),
+                                  );
+                                } catch (e) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(content: Text('Failed to read image: $e')),
+                                  );
+                                }
+                              },
                             ),
                             const SizedBox(height: 8),
                             EditorFilePickerButton(

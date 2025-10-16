@@ -26,7 +26,7 @@ class ImageRequestPayload implements BaseRequestPayload {
       'prompt': prompt,
       'n': n,
       // Make sure the API returns base64
-      'response_format': 'b64_json',
+      // 'response_format': 'b64_json',
       // Optional, forwarded param for caller semantics
       'background': background,
     };

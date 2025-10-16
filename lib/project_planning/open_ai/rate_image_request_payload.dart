@@ -23,6 +23,8 @@ class RateImageRequestPayload implements BaseRequestPayload {
   Map<String, dynamic> toJson() {
     final List<JsonPropery> properties = ImageRatingResult.payloadProperties();
 
+    //TODO open ai api says the only way to upload an image is 'By providing an image as a Base64-encoded data URL' Fix this.
+
     return {
       'model': 'gpt-5',
       'instructions': _instructions,
@@ -37,7 +39,8 @@ class RateImageRequestPayload implements BaseRequestPayload {
             },
             {
               'type': 'input_text',
-              'text': 'Rate the provided image against these requirements (0.0=poor, 10.0=perfect, 7.0=decent).\n\nRequirements to check against:\n$requirements',
+              'text':
+                  'Rate the provided image against these requirements (0.0=poor, 10.0=perfect, 7.0=decent).\n\nRequirements to check against:\n$requirements',
             },
           ],
         },
