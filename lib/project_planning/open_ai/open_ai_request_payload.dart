@@ -1,22 +1,30 @@
 import 'package:ai_project_shaper/project_planning/open_ai/open_ai_json_property.dart';
+import 'package:ai_project_shaper/project_planning/open_ai/base_request_payload.dart';
 
 export 'coding_ai_requests_payloads.dart';
 export 'legacy_ai_requests_payloads.dart';
 
-abstract class OpenAiRequestPayload {
+abstract class OpenAiRequestPayload implements BaseRequestPayload {
   final String instructions;
   final String input;
   final String outputName;
   final String outputObjectDescription;
   final List<JsonPropery> properties;
 
-  OpenAiRequestPayload(
-      {required this.instructions,
-      required this.input,
-      required this.outputName,
-      required this.outputObjectDescription,
-      required this.properties});
+  /// Optional endpoint override. If empty, caller may use default responses endpoint.
+  @override
+  final String endpointUrl;
 
+  OpenAiRequestPayload({
+    required this.instructions,
+    required this.input,
+    required this.outputName,
+    required this.outputObjectDescription,
+    required this.properties,
+    this.endpointUrl = '',
+  });
+
+  @override
   Map<String, dynamic> toJson() {
     Map<String, dynamic> output = {
       'model': 'gpt-5',

@@ -54,9 +54,40 @@ class PersistantFileHelper {
   /// Sanitizes a relative path by cleaning each segment, while preserving '/'.
   /// Prevents path traversal by normalizing '.' and '..' to safe segment names.
   static String sanitizeRelativePath(String path) {
-    final parts = path.split('/');
+    final norm = path.replaceAll('\\\\', '/').replaceAll('\\', '/');
+    final parts = norm.split('/');
     final cleaned = parts.map(sanitizeFileName).toList();
+    // Remove potential leading empty segment created by absolute paths
+    while (cleaned.isNotEmpty && cleaned.first.isEmpty) {
+      cleaned.removeAt(0);
+    }
     return cleaned.join('/');
+  }
+
+  /// Ensure a path points into the lib/ tree.
+  ///
+  /// - If it already starts with 'lib/', it is returned as-is (normalized to '/').
+  /// - If it contains '/lib/' (or 'lib/' anywhere), everything before 'lib/' is removed.
+  /// - Otherwise, it is prefixed with 'lib/'.
+  static String ensureLibRelative(String path) {
+    if (path.trim().isEmpty) return 'lib/unknown.dart';
+    String p = path.trim().replaceAll('\\\\', '/').replaceAll('\\', '/');
+
+    if (p.startsWith('lib/')) return p;
+
+    final idx = p.indexOf('/lib/');
+    if (idx >= 0) {
+      return p.substring(idx + 1); // keep starting at 'lib/'
+    }
+    // also handle case where it ends with 'lib' then '/'
+    final idx2 = p.indexOf('lib/');
+    if (idx2 >= 0) {
+      return p.substring(idx2);
+    }
+
+    // As a fallback, force it into lib/
+    if (p.startsWith('/')) p = p.substring(1);
+    return 'lib/$p';
   }
 
   static String _two(int n) => n.toString().padLeft(2, '0');
@@ -75,9 +106,10 @@ class PersistantFileHelper {
   static Future<File> writeFile(Directory dir, String relativePath, String contents) async {
     // Re-sanitize defensively
 
-//TODO make sure the relative path starts with lib/. Sometimes it can happen that the input for relative path contains parts of the absolut paths. Create a function which analyzes what is input as relative path and in case it does not already start with lib/ check if lib/ is somewhere in the input and cutout everything come before lib/ and use the rest from there.
-
-    final safeRelPath = sanitizeRelativePath(relativePath);
+    // Ensure the relative path starts in lib/ when input accidentally contains absolute prefixes
+    // or directories before the project's lib/ folder.
+    final libScoped = ensureLibRelative(relativePath);
+    final safeRelPath = sanitizeRelativePath(libScoped);
     final file = File('${dir.path}/$safeRelPath').absolute;
 
     // Best-effort safety to prevent escaping the outDir

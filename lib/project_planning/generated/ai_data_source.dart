@@ -2,33 +2,10 @@
 import 'package:ai_project_shaper/project_planning/code_results_new/code_evaluation_result.dart';
 import 'package:ai_project_shaper/project_planning/code_results_new/code_result.dart';
 import 'package:ai_project_shaper/project_planning/code_results_new/code_update_result.dart';
+import 'package:ai_project_shaper/project_planning/code_results_new/image_result.dart';
 
 import 'rating.dart';
 import 'summary.dart';
-
-//TODO implement the createImage function in the OpenAiDataSource. Keep the unified interface of an abstract Payload class, but enable having image request payloads and text generation payloads both sharing the toJson function used to form the body in the _post method in the OpenAiDataSource.
-//TODO make the new ImageRequestPayload have the parameters String prompt, String background, int n.
-//TODO look for the b64_json value in the result example below to create the result object and decode and write to file.:
-/* example image response
-{
-  "created": 1713833628,
-  "data": [
-    {
-      "b64_json": "..."
-    }
-  ],
-  "usage": {
-    "total_tokens": 100,
-    "input_tokens": 50,
-    "output_tokens": 50,
-    "input_tokens_details": {
-      "text_tokens": 10,
-      "image_tokens": 40
-    }
-  }
-}
-*/
-//TODO create ImageResult class following the example of other PersistableResults. Must convert the base64 string into a png image. Should save the image in {projectRootPath}/assets/generated/yyyyMMddHHmmss.png creating the datetime during saving.
 
 // Abstract AI data source interface.
 // Defines the contract the business logic depends on.

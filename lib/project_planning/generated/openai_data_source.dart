@@ -2,6 +2,9 @@ import 'dart:convert';
 import 'package:ai_project_shaper/project_planning/code_results_new/code_evaluation_result.dart';
 import 'package:ai_project_shaper/project_planning/code_results_new/code_result.dart';
 import 'package:ai_project_shaper/project_planning/code_results_new/code_update_result.dart';
+import 'package:ai_project_shaper/project_planning/code_results_new/image_result.dart';
+import 'package:ai_project_shaper/project_planning/open_ai/base_request_payload.dart';
+import 'package:ai_project_shaper/project_planning/open_ai/open_ai_image_payload.dart';
 import 'package:ai_project_shaper/project_planning/open_ai/open_ai_request_payload.dart';
 import 'package:http/http.dart' as http;
 
@@ -13,14 +16,14 @@ import 'ai_exceptions.dart';
 class OpenAiDataSource implements AiDataSource {
   final String apiKey;
   final http.Client _http;
-  final Uri _endpoint;
+  final Uri _defaultEndpoint;
 
   OpenAiDataSource({
     required this.apiKey,
     http.Client? httpClient,
     String baseUrl = 'https://api.openai.com/v1/responses',
   })  : _http = httpClient ?? http.Client(),
-        _endpoint = Uri.parse(baseUrl);
+        _defaultEndpoint = Uri.parse(baseUrl);
 
   // -----------------------------
   // Public API
@@ -68,10 +71,12 @@ class OpenAiDataSource implements AiDataSource {
   // HTTP + parsing utilities
   // -----------------------------
 
-  Future<Map<String, dynamic>> _post(OpenAiRequestPayload payload) async {
+  Future<Map<String, dynamic>> _post(BaseRequestPayload payload) async {
     final payloadAsJsonMap = payload.toJson();
+    final uri = payload.endpointUrl.isNotEmpty ? Uri.parse(payload.endpointUrl) : _defaultEndpoint;
+
     final res = await _http.post(
-      _endpoint,
+      uri,
       headers: {
         'Authorization': 'Bearer $apiKey',
         'Content-Type': 'application/json',
@@ -221,5 +226,31 @@ class OpenAiDataSource implements AiDataSource {
       throw UnexpectedResponseException(200, 'Structured JSON not found in response.');
     }
     return CodeEvaluationResult.fromJson(jsonOut);
+  }
+
+  @override
+  Future<ImageResult> createImage(String input) async {
+    // Default behavior: create a single image with transparent background
+    final payload = ImageRequestPayload(
+      prompt: input,
+      background: 'transparent',
+      n: 1,
+    );
+
+    final resp = await _post(payload);
+    final data = resp['data'];
+    if (data is! List) {
+      throw UnexpectedResponseException(200, 'Image response missing data array');
+    }
+    final List<String> b64s = [];
+    for (final item in data) {
+      if (item is Map && item['b64_json'] is String) {
+        b64s.add(item['b64_json'] as String);
+      }
+    }
+    if (b64s.isEmpty) {
+      throw UnexpectedResponseException(200, 'No b64_json images found in response');
+    }
+    return ImageResult.fromBase64List(b64s);
   }
 }
