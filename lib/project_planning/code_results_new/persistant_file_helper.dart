@@ -74,6 +74,9 @@ class PersistantFileHelper {
   /// Creates any missing subdirectories based on '/' in the relative path.
   static Future<File> writeFile(Directory dir, String relativePath, String contents) async {
     // Re-sanitize defensively
+
+//TODO make sure the relative path starts with lib/. Sometimes it can happen that the input for relative path contains parts of the absolut paths. Create a function which analyzes what is input as relative path and in case it does not already start with lib/ check if lib/ is somewhere in the input and cutout everything come before lib/ and use the rest from there.
+
     final safeRelPath = sanitizeRelativePath(relativePath);
     final file = File('${dir.path}/$safeRelPath').absolute;
 
