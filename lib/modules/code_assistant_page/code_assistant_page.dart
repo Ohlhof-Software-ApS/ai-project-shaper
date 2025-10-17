@@ -21,8 +21,13 @@ import 'widgets/job_list.dart';
 import 'utils/job_manager.dart';
 import 'utils/job_models.dart';
 import 'utils/file_path_comment_line_cleaner.dart';
+import 'widgets/artwork_context_button.dart';
+import 'data/artwork_presets.dart';
+import 'models/image_context_settings.dart';
+import 'utils/prompt_builder.dart';
 
-//TODO AiDataSource now has two now functions to utilize. Create in the same style of the 3 current utilized generation flows two buttons for the two new flows. Create image uses just the prompt text field and for rate image create a image picker feature which works like the file picker to pick one image and send it together with the content of the text prompt field. Integrate the whole flow of both functions into the UI and business logics parts like the other features, including updating the jobs and job result viewer.
+//TODO update the job list to, in case the result is ImageResult show a little preview of the images generated in a row. If there are more than 3 images as a result, display the first 3 and add a +{remaining images} tile of the same size as the small preview images.
+//TODO update the image generation flow, to take the name of the chosen style into the job and pass it to the saveToDisk function to put into a subfolder in the current date folder. Transform the style name to feature only lower case and _. Example output from Today:  20251017/like no_specific_style/{timestamp}.png
 
 /// Page: prompt input + multiple generation buttons; supports parallel jobs with a job list.
 class AiCodeAssistantPage extends StatefulWidget {
@@ -116,6 +121,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
   final _focusNode = FocusNode();
 
   late final AiCodeJobManager _jobManager;
+  ImageContextSettings _selectedArtworkContext = kArtworkPresets.first; // default "None"
 
   @override
   void initState() {
@@ -184,6 +190,16 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
     );
   }
 
+  Future<void> _openArtworkContextSelector() async {
+    final selected = await ArtworkContextButton.showSelector(
+      context: context,
+      current: _selectedArtworkContext,
+    );
+    if (selected != null && mounted) {
+      setState(() => _selectedArtworkContext = selected);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -195,6 +211,16 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
             currentGlobalEditorRootPath = value.path;
           },
         ),
+        actions: [
+          // Quick access from the top-right as well
+          Padding(
+            padding: const EdgeInsets.only(right: 6),
+            child: ArtworkContextButton(
+              selected: _selectedArtworkContext,
+              onPressed: _openArtworkContextSelector,
+            ),
+          )
+        ],
       ),
       body: Padding(
         padding: const EdgeInsets.all(16),
@@ -206,124 +232,160 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                 child: Padding(
                   padding: const EdgeInsets.all(16),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                  child: Stack(
                     children: [
-                      Expanded(
-                        child: GrowingMultilineField(
-                          controller: _controller,
-                          focusNode: _focusNode,
-                          hintText: 'Describe the Flutter page/class/widget you want generated…',
-                          minLines: 8,
-                          maxHeight: 380,
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      SizedBox(
-                        width: 220,
-                        child: Column(
-                          children: [
-                            const Spacer(),
-                            _actionButton(
-                              icon: Icons.all_inclusive,
-                              label: 'Generate All in One',
-                              onPressed: () => _startJob(JobType.allInOneGame, _controller.text.trim()),
-                              isBusy: false,
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Expanded(
+                            child: GrowingMultilineField(
+                              controller: _controller,
+                              focusNode: _focusNode,
+                              hintText:
+                                  'Describe what you want (code or image). For images, this will be combined with the selected artwork context…',
+                              minLines: 8,
+                              maxHeight: 380,
                             ),
-                            const SizedBox(height: 8),
-                            _actionButton(
-                              icon: Icons.image_outlined,
-                              label: 'Create Image',
-                              onPressed: () => _startJob(JobType.imageCreate, _controller.text.trim()),
-                              isBusy: false,
-                            ),
-                            const SizedBox(height: 8),
-                            EditorFilePickerButton(
-                              onFilesPicked: (List<String> filePaths) async {
-                                String generatedPrompt = '';
-                                for (final filePath in filePaths) {
-                                  final file = File(filePath);
-                                  final rawContent = await file.readAsString();
-                                  // Remove header lines in the source that reference this file's path (absolute or lib-relative) if they are comment lines.
-                                  final content = FilePathCommentLineCleaner.removeLinesWithFilePathComments(
-                                    rawContent,
-                                    filePath,
-                                  );
-                                  generatedPrompt +=
-                                      '//beginning of new file. file name: $filePath\n\n$content\n\n';
-                                }
-                                //
-                                _startJob(JobType.update, generatedPrompt);
-                              },
-                              // Multiple jobs are allowed; keep UI responsive. We'll show busy state but don't disable.
-                              // isGenerating: _jobManager.isBusy,
-                            ),
-                            const SizedBox(height: 8),
-                            EditorFilePickerButton(
-                              label: 'Pick image to rate',
-                              onFilesPicked: (List<String> filePaths) async {
-                                final String? imagePath = filePaths.firstWhere(
-                                  (p) {
-                                    final l = p.toLowerCase();
-                                    return l.endsWith('.png') ||
-                                        l.endsWith('.jpg') ||
-                                        l.endsWith('.jpeg') ||
-                                        l.endsWith('.webp');
+                          ),
+                          const SizedBox(width: 12),
+                          SizedBox(
+                            width: 220,
+                            child: Column(
+                              children: [
+                                const Spacer(),
+                                _actionButton(
+                                  icon: Icons.all_inclusive,
+                                  label: 'Generate All in One',
+                                  onPressed: () => _startJob(
+                                    JobType.allInOneGame,
+                                    _controller.text.trim(),
+                                  ),
+                                  isBusy: false,
+                                ),
+                                const SizedBox(height: 8),
+                                _actionButton(
+                                  icon: Icons.image_outlined,
+                                  label: 'Create Image',
+                                  onPressed: () {
+                                    final prompt = PromptBuilder.composeImagePrompt(
+                                      _controller.text.trim(),
+                                      _selectedArtworkContext,
+                                    );
+                                    _startJob(JobType.imageCreate, prompt);
                                   },
-                                  orElse: () => '',
-                                );
+                                  isBusy: false,
+                                ),
+                                const SizedBox(height: 8),
+                                EditorFilePickerButton(
+                                  onFilesPicked: (List<String> filePaths) async {
+                                    String generatedPrompt = '';
+                                    for (final filePath in filePaths) {
+                                      final file = File(filePath);
+                                      final rawContent = await file.readAsString();
+                                      // Remove header lines in the source that reference this file's path (absolute or lib-relative) if they are comment lines.
+                                      final content =
+                                          FilePathCommentLineCleaner.removeLinesWithFilePathComments(
+                                        rawContent,
+                                        filePath,
+                                      );
+                                      generatedPrompt +=
+                                          '//beginning of new file. file name: $filePath\n\n$content\n\n';
+                                    }
+                                    //
+                                    _startJob(JobType.update, generatedPrompt);
+                                  },
+                                  // Multiple jobs are allowed; keep UI responsive. We'll show busy state but don't disable.
+                                  // isGenerating: _jobManager.isBusy,
+                                ),
+                                const SizedBox(height: 8),
+                                EditorFilePickerButton(
+                                  label: 'Pick image to rate',
+                                  onFilesPicked: (List<String> filePaths) async {
+                                    final String? imagePath = filePaths.firstWhere(
+                                      (p) {
+                                        final l = p.toLowerCase();
+                                        return l.endsWith('.png') ||
+                                            l.endsWith('.jpg') ||
+                                            l.endsWith('.jpeg') ||
+                                            l.endsWith('.webp');
+                                      },
+                                      orElse: () => '',
+                                    );
 
-                                if (imagePath == null || imagePath.isEmpty) {
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    const SnackBar(
-                                        content:
-                                            Text('Please pick an image file (.png, .jpg, .jpeg, .webp)')),
-                                  );
-                                  return;
-                                }
+                                    if (imagePath == null || imagePath.isEmpty) {
+                                      ScaffoldMessenger.of(context).showSnackBar(
+                                        const SnackBar(
+                                            content:
+                                                Text('Please pick an image file (.png, .jpg, .jpeg, .webp)')),
+                                      );
+                                      return;
+                                    }
 
-                                try {
-                                  final bytes = await File(imagePath).readAsBytes();
-                                  final b64 = base64Encode(bytes);
-                                  final requirements = _controller.text.trim();
+                                    try {
+                                      final bytes = await File(imagePath).readAsBytes();
+                                      final b64 = base64Encode(bytes);
+                                      final requirements = PromptBuilder.composeImageRequirementsForRating(
+                                        _controller.text.trim(),
+                                        _selectedArtworkContext,
+                                      );
 
-                                  _startJob(
-                                    JobType.imageRate,
-                                    requirements,
-                                    overrideGenerator: (p) => widget.onRateImage(b64, p),
-                                  );
-                                } catch (e) {
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    SnackBar(content: Text('Failed to read image: $e')),
-                                  );
-                                }
-                              },
+                                      _startJob(
+                                        JobType.imageRate,
+                                        requirements,
+                                        overrideGenerator: (p) => widget.onRateImage(b64, p),
+                                      );
+                                    } catch (e) {
+                                      ScaffoldMessenger.of(context).showSnackBar(
+                                        SnackBar(content: Text('Failed to read image: $e')),
+                                      );
+                                    }
+                                  },
+                                ),
+                                const SizedBox(height: 8),
+                                EditorFilePickerButton(
+                                  label: 'Pick files to evaluate',
+                                  onFilesPicked: (List<String> filePaths) async {
+                                    String generatedPrompt = '';
+                                    for (final filePath in filePaths) {
+                                      final file = File(filePath);
+                                      final rawContent = await file.readAsString();
+                                      // Remove header lines in the source that reference this file's path (absolute or lib-relative) if they are comment lines.
+                                      final content =
+                                          FilePathCommentLineCleaner.removeLinesWithFilePathComments(
+                                        rawContent,
+                                        filePath,
+                                      );
+                                      generatedPrompt +=
+                                          '//beginning of new file. file name: $filePath\n\n$content\n\n';
+                                    }
+                                    //
+                                    _startJob(JobType.evaluate, generatedPrompt);
+                                  },
+                                  // Multiple jobs are allowed; keep UI responsive. We'll show busy state but don't disable.
+                                  // isGenerating: _jobManager.isBusy,
+                                ),
+                              ],
                             ),
-                            const SizedBox(height: 8),
-                            EditorFilePickerButton(
-                              label: 'Pick files to evaluate',
-                              onFilesPicked: (List<String> filePaths) async {
-                                String generatedPrompt = '';
-                                for (final filePath in filePaths) {
-                                  final file = File(filePath);
-                                  final rawContent = await file.readAsString();
-                                  // Remove header lines in the source that reference this file's path (absolute or lib-relative) if they are comment lines.
-                                  final content = FilePathCommentLineCleaner.removeLinesWithFilePathComments(
-                                    rawContent,
-                                    filePath,
-                                  );
-                                  generatedPrompt +=
-                                      '//beginning of new file. file name: $filePath\n\n$content\n\n';
-                                }
-                                //
-                                _startJob(JobType.evaluate, generatedPrompt);
-                              },
-                              // Multiple jobs are allowed; keep UI responsive. We'll show busy state but don't disable.
-                              // isGenerating: _jobManager.isBusy,
-                            ),
-                          ],
-                        ),
+                          ),
+                        ],
                       ),
+
+                      // Secondary placement of the artwork context selector inside the card for easy discovery
+                      Positioned(
+                        top: 0,
+                        right: 0,
+                        child: Tooltip(
+                          message: 'Artwork context',
+                          child: Material(
+                            type: MaterialType.transparency,
+                            child: ArtworkContextButton(
+                              small: true,
+                              selected: _selectedArtworkContext,
+                              onPressed: _openArtworkContextSelector,
+                            ),
+                          ),
+                        ),
+                      )
                     ],
                   ),
                 ),

@@ -233,11 +233,11 @@ class OpenAiDataSource implements AiDataSource {
   }
 
   @override
-  Future<ImageResult> createImage(String input, {int n = 1}) async {
+  Future<ImageResult> createImage(String input, {int n = 1, String background = 'auto'}) async {
     // Default behavior: create a single image with transparent background
     final payload = ImageRequestPayload(
       prompt: input,
-      background: 'transparent',
+      background: background,
       n: n,
     );
 

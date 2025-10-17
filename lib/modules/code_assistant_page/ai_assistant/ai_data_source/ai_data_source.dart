@@ -39,7 +39,7 @@ abstract class AiDataSource {
   Future<CodeUpdateResult> continueCode(String input);
   Future<CodeEvaluationResult> evaluateCode(String input);
 
-  Future<ImageResult> createImage(String input, {int n = 1});
+  Future<ImageResult> createImage(String input, {int n = 1, String background});
 
   // New: Rate an image against requirements.
   // Input: base64 encoded image data (PNG/JPG) without data URI prefix if possible,

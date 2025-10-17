@@ -7,7 +7,7 @@ import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_da
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistant_file_helper.dart';
 
 /// Persistable result for generated images. Accepts a list of base64 PNGs
-/// and saves them into {projectRootPath}/assets/generated/<timestamp>.png
+/// and saves them into {projectRootPath}/assets/generated/{timestamp}.png
 /// on saveToDisk.
 class ImageResult extends PersistableResult {
   final List<Uint8List> images;

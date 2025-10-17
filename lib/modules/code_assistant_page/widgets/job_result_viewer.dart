@@ -6,6 +6,9 @@ import 'package:flutter/services.dart';
 import '../utils/job_models.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistable_result.dart';
 import 'code_text_view.dart';
+
+//TODO Update the job result viewer to also work with an ImageResult, showing the images like files, except it show the image visually.
+
 // Using the provided Markdown renderer widget for markdown files.
 
 /// Full-screen viewer for a finished job's result files (Markdown and Dart)
