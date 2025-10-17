@@ -1,9 +1,12 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 
 import '../utils/job_manager.dart';
 import '../utils/job_models.dart';
 import 'job_result_viewer.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistable_result.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/image_result.dart';
 
 // Added: ability to view results of finished jobs (Markdown and Dart code)
 class JobList extends StatelessWidget {
@@ -97,11 +100,34 @@ class _JobTile extends StatelessWidget {
       }
     }
 
-    final subtitle = Text(
+    final subtitleText = Text(
       job.prompt.length > 140 ? job.prompt.substring(0, 140) + '…' : job.prompt,
       maxLines: 2,
       overflow: TextOverflow.ellipsis,
     );
+
+    Widget? previewRow;
+    if (job.status == JobStatus.success && job.result is ImageResult) {
+      final imgs = (job.result as ImageResult).images;
+      if (imgs.isNotEmpty) {
+        final maxPreview = 3;
+        final count = imgs.length;
+        final toShow = count > maxPreview ? maxPreview : count;
+        final remain = count - toShow;
+        previewRow = Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Row(
+            children: [
+              for (int i = 0; i < toShow; i++) ...[
+                _Thumb(img: imgs[i]),
+                if (i != toShow - 1 || remain > 0) const SizedBox(width: 6),
+              ],
+              if (remain > 0) _MoreThumb(count: remain),
+            ],
+          ),
+        );
+      }
+    }
 
     return ListTile(
       onTap: onOpenResults,
@@ -122,7 +148,8 @@ class _JobTile extends StatelessWidget {
       subtitle: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          subtitle,
+          subtitleText,
+          if (previewRow != null) previewRow,
           const SizedBox(height: 6),
           Row(
             children: [
@@ -170,5 +197,46 @@ class _JobTile extends StatelessWidget {
     final m = dt.minute.toString().padLeft(2, '0');
     final s = dt.second.toString().padLeft(2, '0');
     return '$h:$m:$s';
+  }
+}
+
+class _Thumb extends StatelessWidget {
+  const _Thumb({required this.img});
+  final Uint8List img;
+
+  @override
+  Widget build(BuildContext context) {
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(6),
+      child: Container(
+        width: 56,
+        height: 56,
+        color: Theme.of(context).colorScheme.surfaceVariant,
+        child: Image.memory(img, fit: BoxFit.cover),
+      ),
+    );
+  }
+}
+
+class _MoreThumb extends StatelessWidget {
+  const _MoreThumb({required this.count});
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(6),
+      child: Container(
+        width: 56,
+        height: 56,
+        alignment: Alignment.center,
+        color: cs.secondaryContainer,
+        child: Text(
+          '+$count',
+          style: Theme.of(context).textTheme.titleSmall?.copyWith(color: cs.onSecondaryContainer),
+        ),
+      ),
+    );
   }
 }

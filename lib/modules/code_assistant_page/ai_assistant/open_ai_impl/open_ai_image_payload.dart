@@ -27,9 +27,7 @@ class ImageRequestPayload implements BaseRequestPayload {
       'model': 'gpt-image-1',
       'prompt': prompt,
       'n': n,
-      // Ensure API returns base64 content that our consumer expects
-      // 'response_format': 'b64_json',
-      // Optional, forwarded param for caller semantics
+      'size': '1024x1024',
       'background': background,
     };
   }

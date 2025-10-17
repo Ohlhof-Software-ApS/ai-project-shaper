@@ -1,5 +1,7 @@
 import '../models/image_context_settings.dart';
 
+//TODO create 4 more styles, each is based on a reference video game and the idea is to capture the art style and look on a meta level to create own styles insprired by the game. It's important to no mimic any characters of those games, just on a meta level. Name each preset after the inspirative game. First one based on the Zelda: Breath of the Wild style and color palette, the second on is based on Elden Ring, the third one is based on hollow knight, the fourth one is based on Bloodborne.
+
 // Curated presets for quick artwork context selection.
 const List<ImageContextSettings> kArtworkPresets = [
   ImageContextSettings(

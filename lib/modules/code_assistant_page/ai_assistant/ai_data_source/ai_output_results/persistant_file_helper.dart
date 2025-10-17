@@ -122,4 +122,18 @@ class PersistantFileHelper {
     await file.writeAsString(contents);
     return file;
   }
+
+  /// Returns a snake_case style folder name from input: lower-case letters/numbers and underscores only.
+  /// Multiple separators are collapsed, leading/trailing underscores removed. Ensures not empty.
+  static String toSnakeSlug(String input) {
+    var s = input.trim().toLowerCase();
+    // Replace any non-alphanumeric with underscore
+    s = s.replaceAll(RegExp(r'[^a-z0-9]+'), '_');
+    // Collapse multiple underscores
+    s = s.replaceAll(RegExp(r'_+'), '_');
+    // Trim leading/trailing underscores
+    s = s.replaceAll(RegExp(r'^_+'), '').replaceAll(RegExp(r'_+$'), '');
+    if (s.isEmpty) return 'no_specific_style';
+    return s;
+  }
 }

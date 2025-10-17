@@ -1,10 +1,12 @@
 import 'dart:ui';
+import 'dart:typed_data';
 
 import 'package:ai_project_shaper/modules/new_project_modal/ui/widgets/markdown_utils.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../utils/job_models.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistable_result.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/image_result.dart';
 import 'code_text_view.dart';
 
 //TODO Update the job result viewer to also work with an ImageResult, showing the images like files, except it show the image visually.
@@ -32,11 +34,20 @@ class _JobResultViewerState extends State<JobResultViewer> {
   late final List<String> _orderedKeys; // sorted for stable navigation
   int _selectedIndex = 0;
 
+  // Image mode
+  bool _isImageMode = false;
+  late final List<Uint8List> _images;
+
   @override
   void initState() {
     super.initState();
     final res = widget.job.result;
-    if (res is PersistableResult) {
+    if (res is ImageResult) {
+      _isImageMode = true;
+      _images = List<Uint8List>.from(res.images);
+      _orderedKeys = List<String>.generate(_images.length, (i) => 'image_${(i + 1).toString().padLeft(2, '0')}.png');
+      _files = const {};
+    } else if (res is PersistableResult) {
       _files = Map<String, String>.from(res.filesToPersist());
       _orderedKeys = _files.keys.toList()..sort();
     } else {
@@ -68,11 +79,12 @@ class _JobResultViewerState extends State<JobResultViewer> {
               icon: const Icon(Icons.chevron_right),
             ),
             const SizedBox(width: 8),
-            IconButton(
-              tooltip: 'Copy current to clipboard',
-              onPressed: _orderedKeys.isEmpty ? null : _copyCurrent,
-              icon: const Icon(Icons.copy_all),
-            ),
+            if (!_isImageMode)
+              IconButton(
+                tooltip: 'Copy current to clipboard',
+                onPressed: _orderedKeys.isEmpty ? null : _copyCurrent,
+                icon: const Icon(Icons.copy_all),
+              ),
             const SizedBox(width: 8),
           ]
         ],
@@ -98,6 +110,7 @@ class _JobResultViewerState extends State<JobResultViewer> {
   }
 
   Future<void> _copyCurrent() async {
+    if (_isImageMode) return; // not supported for images
     final name = _orderedKeys[_selectedIndex];
     final content = _files[name] ?? '';
     await Clipboard.setData(ClipboardData(text: content));
@@ -110,6 +123,45 @@ class _JobResultViewerState extends State<JobResultViewer> {
 
   Widget _buildViewer() {
     final fileName = _orderedKeys[_selectedIndex];
+
+    if (_isImageMode) {
+      final img = _images[_selectedIndex];
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            color: Theme.of(context).colorScheme.surfaceVariant.withOpacity(0.6),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+            child: Row(
+              children: [
+                const Icon(Icons.image, size: 18),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    fileName,
+                    style: Theme.of(context).textTheme.titleSmall,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: Container(
+              color: Theme.of(context).colorScheme.surface,
+              child: InteractiveViewer(
+                minScale: 0.25,
+                maxScale: 8,
+                child: Center(
+                  child: Image.memory(img, fit: BoxFit.contain),
+                ),
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+
     final content = _files[fileName] ?? '';
 
     final ext = _extensionOf(fileName);

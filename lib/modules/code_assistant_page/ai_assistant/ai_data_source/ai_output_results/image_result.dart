@@ -12,6 +12,9 @@ import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_da
 class ImageResult extends PersistableResult {
   final List<Uint8List> images;
 
+  // Optional style folder name to nest images below date directory
+  String? styleFolderName;
+
   ImageResult(this.images);
 
   factory ImageResult.fromBase64List(List<String> b64) {
@@ -27,11 +30,19 @@ class ImageResult extends PersistableResult {
 
   @override
   Future<String> saveToDisk({required String basePath}) async {
-    // Ignore the given basePath; save into project assets directory as required.
-    // final projectRoot = currentGlobalEditorRootPath;
+    // Save into project assets directory as required.
     final ts = PersistantFileHelper.timestampYYYYMMddHHmmsss(DateTime.now());
     final tsJustDate = ts.substring(0, 8);
-    final outDir = Directory('$basePath/assets/generated/$tsJustDate');
+
+    // Build style segment
+    String styleSegment = styleFolderName?.trim() ?? '';
+    if (styleSegment.isNotEmpty) {
+      styleSegment = PersistantFileHelper.toSnakeSlug('like $styleSegment');
+    } else {
+      styleSegment = PersistantFileHelper.toSnakeSlug('like no specific style');
+    }
+
+    final outDir = Directory('$basePath/assets/generated/$tsJustDate/$styleSegment');
     await outDir.create(recursive: true);
 
     for (int i = 0; i < images.length; i++) {

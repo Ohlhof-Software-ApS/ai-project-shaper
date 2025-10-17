@@ -26,8 +26,9 @@ import 'data/artwork_presets.dart';
 import 'models/image_context_settings.dart';
 import 'utils/prompt_builder.dart';
 
-//TODO update the job list to, in case the result is ImageResult show a little preview of the images generated in a row. If there are more than 3 images as a result, display the first 3 and add a +{remaining images} tile of the same size as the small preview images.
-//TODO update the image generation flow, to take the name of the chosen style into the job and pass it to the saveToDisk function to put into a subfolder in the current date folder. Transform the style name to feature only lower case and _. Example output from Today:  20251017/like no_specific_style/{timestamp}.png
+//TODO update the the job queue to contain the chosen style in job name headline e.g. 'Create Image - Vibrant vector Flat'
+//TODO give the upper part of the page (above the job queue) a minimum height and in case the job queue gets too big, make it scrollable.
+//TODO give image to rate and files to evaluate buttons an individual icon to not confuse with pick files to update.
 
 /// Page: prompt input + multiple generation buttons; supports parallel jobs with a job list.
 class AiCodeAssistantPage extends StatefulWidget {
@@ -271,7 +272,24 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                       _controller.text.trim(),
                                       _selectedArtworkContext,
                                     );
-                                    _startJob(JobType.imageCreate, prompt);
+
+                                    // Style name passed to ImageResult for subfoldering
+                                    final styleFolderName = _selectedArtworkContext.isNeutral
+                                        ? 'no specific style'
+                                        : _selectedArtworkContext.name;
+
+                                    _startJob(
+                                      JobType.imageCreate,
+                                      prompt,
+                                      overrideGenerator: (p) async {
+                                        final res = await widget.onCreateImage(p);
+                                        if (res is ImageResult) {
+                                          // Pass the selected style to the result so it can persist into a style subfolder
+                                          res.styleFolderName = styleFolderName;
+                                        }
+                                        return res;
+                                      },
+                                    );
                                   },
                                   isBusy: false,
                                 ),
@@ -371,21 +389,21 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                       ),
 
                       // Secondary placement of the artwork context selector inside the card for easy discovery
-                      Positioned(
-                        top: 0,
-                        right: 0,
-                        child: Tooltip(
-                          message: 'Artwork context',
-                          child: Material(
-                            type: MaterialType.transparency,
-                            child: ArtworkContextButton(
-                              small: true,
-                              selected: _selectedArtworkContext,
-                              onPressed: _openArtworkContextSelector,
-                            ),
-                          ),
-                        ),
-                      )
+                      // Positioned(
+                      //   top: 0,
+                      //   right: 0,
+                      //   child: Tooltip(
+                      //     message: 'Artwork context',
+                      //     child: Material(
+                      //       type: MaterialType.transparency,
+                      //       child: ArtworkContextButton(
+                      //         small: true,
+                      //         selected: _selectedArtworkContext,
+                      //         onPressed: _openArtworkContextSelector,
+                      //       ),
+                      //     ),
+                      //   ),
+                      // )
                     ],
                   ),
                 ),
