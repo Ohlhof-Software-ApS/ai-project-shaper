@@ -1,6 +1,5 @@
 import 'dart:core';
 
-
 /// Utility to remove comment lines that embed a file path reference.
 ///
 /// It focuses on lines that:

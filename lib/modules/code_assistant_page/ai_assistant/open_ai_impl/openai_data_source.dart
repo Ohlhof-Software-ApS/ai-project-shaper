@@ -1,21 +1,21 @@
 //beginning of new file. file name: lib/project_planning/generated/openai_data_source.dart
 
 import 'dart:convert';
-import 'package:ai_project_shaper/project_planning/code_results_new/code_evaluation_result.dart';
-import 'package:ai_project_shaper/project_planning/code_results_new/code_result.dart';
-import 'package:ai_project_shaper/project_planning/code_results_new/code_update_result.dart';
-import 'package:ai_project_shaper/project_planning/code_results_new/image_result.dart';
-import 'package:ai_project_shaper/project_planning/image_rating/image_rating_result.dart';
-import 'package:ai_project_shaper/project_planning/open_ai/base_request_payload.dart';
-import 'package:ai_project_shaper/project_planning/open_ai/open_ai_image_payload.dart';
-import 'package:ai_project_shaper/project_planning/open_ai/open_ai_request_payload.dart';
-import 'package:ai_project_shaper/project_planning/open_ai/rate_image_request_payload.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_evaluation_result.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_result.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_update_result.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/image_result.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/image_rating_result.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/base_request_payload.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/open_ai_image_payload.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/open_ai_request_payload.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/rate_image_request_payload.dart';
 import 'package:http/http.dart' as http;
 
-import 'ai_data_source.dart';
-import 'rating.dart';
-import 'summary.dart';
-import 'ai_exceptions.dart';
+import '../ai_data_source/ai_data_source.dart';
+import '../project_brainstorming/rating.dart';
+import '../project_brainstorming/summary.dart';
+import '../ai_data_source/ai_exceptions.dart';
 
 class OpenAiDataSource implements AiDataSource {
   final String apiKey;

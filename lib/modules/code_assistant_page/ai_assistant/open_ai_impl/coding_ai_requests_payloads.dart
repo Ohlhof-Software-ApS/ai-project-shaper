@@ -1,6 +1,6 @@
-import 'package:ai_project_shaper/project_planning/code_results_new/code_evaluation_result.dart';
-import 'package:ai_project_shaper/project_planning/code_results_new/code_update_result.dart';
-import 'package:ai_project_shaper/project_planning/open_ai/open_ai_request_payload.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_evaluation_result.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_update_result.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/open_ai_request_payload.dart';
 
 class ContinueCodingRequestPayload extends OpenAiRequestPayload {
   ContinueCodingRequestPayload({required super.input})

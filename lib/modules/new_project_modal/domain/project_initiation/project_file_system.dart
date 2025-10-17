@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:ai_project_shaper/project_planning/generated/module.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/project_brainstorming/module.dart';
 
 abstract class ProjectFileSystem {
   /// Creates a new project by copying a template and applying summary/module data.

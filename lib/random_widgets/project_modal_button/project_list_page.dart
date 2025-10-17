@@ -1,7 +1,7 @@
 import 'package:ai_project_shaper/modules/new_project_modal/ui/widgets/new_project_button.dart';
 import 'package:ai_project_shaper/constants.dart';
 import 'package:ai_project_shaper/main.dart';
-import 'package:ai_project_shaper/project_planning/generated/openai_data_source.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/openai_data_source.dart';
 import 'package:ai_project_shaper/random_widgets/project_modal_button/project_info.dart';
 import 'package:flutter/material.dart';
 

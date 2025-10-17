@@ -2,8 +2,8 @@
 
 import 'dart:convert';
 
-import 'package:ai_project_shaper/project_planning/code_results_new/persistable_result.dart';
-import 'package:ai_project_shaper/project_planning/open_ai/open_ai_json_property.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistable_result.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/open_ai_json_property.dart';
 
 class ImageRatingResult extends PersistableResult {
   final double rating; // normalized 0.0..1.0
@@ -50,8 +50,8 @@ class ImageRatingResult extends PersistableResult {
       ..writeln(improvementsTips);
 
     return {
-      'image_rating.md': md.toString(),
-      'image_rating.json': const JsonEncoder.withIndent('  ').convert(toJson()),
+      'image_rating_full.md': md.toString(),
+      'rating_double.md': rating.toString(),
     };
   }
 }

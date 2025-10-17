@@ -1,4 +1,4 @@
-import 'package:ai_project_shaper/project_planning/open_ai/open_ai_json_property.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/open_ai_json_property.dart';
 
 import 'persistable_result.dart';
 import 'persistant_file_helper.dart';

@@ -3,9 +3,9 @@ import 'dart:ui';
 import 'package:ai_project_shaper/modules/new_project_modal/ui/widgets/markdown_utils.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'job_models.dart';
-import 'package:ai_project_shaper/project_planning/code_results_new/persistable_result.dart';
-import 'widgets/code_text_view.dart';
+import '../utils/job_models.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistable_result.dart';
+import 'code_text_view.dart';
 // Using the provided Markdown renderer widget for markdown files.
 
 /// Full-screen viewer for a finished job's result files (Markdown and Dart)
@@ -133,7 +133,6 @@ class _JobResultViewerState extends State<JobResultViewer> {
             ],
           ),
         ),
-        //QUESTION is there something wrong with nesting of scrollbars?
         Expanded(
           child: Padding(
             padding: EdgeInsets.fromLTRB(50, 25, 50, 30),
@@ -141,17 +140,14 @@ class _JobResultViewerState extends State<JobResultViewer> {
                 ? SingleChildScrollView(child: MarkdownRender(markdown: content))
                 : isDart
                     ? CodeTextView(text: content)
-                    : Scrollbar(
-                        thumbVisibility: true,
-                        child: SingleChildScrollView(
-                          padding: const EdgeInsets.all(16),
-                          child: SelectableText(
-                            content,
-                            style: Theme.of(context)
-                                .textTheme
-                                .bodyMedium
-                                ?.copyWith(fontFamily: 'monospace', height: 1.35),
-                          ),
+                    : SingleChildScrollView(
+                        padding: const EdgeInsets.all(16),
+                        child: SelectableText(
+                          content,
+                          style: Theme.of(context)
+                              .textTheme
+                              .bodyMedium
+                              ?.copyWith(fontFamily: 'monospace', height: 1.35),
                         ),
                       ),
           ),

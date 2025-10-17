@@ -1,8 +1,8 @@
-//beginning of new file. file name: lib/project_planning/open_ai/rate_image_request_payload.dart
+//beginning of new file. file name: /Users/frankohlhof/Development/internal/ai_project_shaper/lib/project_planning/open_ai/rate_image_request_payload.dart
 
-import 'package:ai_project_shaper/project_planning/image_rating/image_rating_result.dart';
-import 'package:ai_project_shaper/project_planning/open_ai/base_request_payload.dart';
-import 'package:ai_project_shaper/project_planning/open_ai/open_ai_json_property.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/image_rating_result.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/base_request_payload.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/open_ai_json_property.dart';
 
 /// Request payload for rating a user-provided image (base64) against textual requirements
 /// using the Responses API (multimodal). The model is instructed to output a strict JSON
@@ -11,9 +11,14 @@ class RateImageRequestPayload implements BaseRequestPayload {
   final String imageBase64;
   final String requirements;
 
+  /// MIME type of the provided base64 image. Used to form the data URL if needed.
+  /// Defaults to image/png.
+  final String mimeType;
+
   RateImageRequestPayload({
     required this.imageBase64,
     required this.requirements,
+    this.mimeType = 'image/png',
   });
 
   @override
@@ -23,7 +28,8 @@ class RateImageRequestPayload implements BaseRequestPayload {
   Map<String, dynamic> toJson() {
     final List<JsonPropery> properties = ImageRatingResult.payloadProperties();
 
-    //TODO open ai api says the only way to upload an image is 'By providing an image as a Base64-encoded data URL' Fix this.
+    // Ensure we pass the image via base64 data URL as required by the OpenAI API.
+    final String imageUrl = _asDataUrl(imageBase64, mimeType);
 
     return {
       'model': 'gpt-5',
@@ -34,8 +40,8 @@ class RateImageRequestPayload implements BaseRequestPayload {
           'content': [
             {
               'type': 'input_image',
-              // Provide raw base64 data. If the caller includes a data URI prefix, model should still parse it.
-              'image_data': imageBase64,
+              // OpenAI expects a data URL or HTTP URL here.
+              'image_url': imageUrl,
             },
             {
               'type': 'input_text',
@@ -60,6 +66,16 @@ class RateImageRequestPayload implements BaseRequestPayload {
         },
       },
     };
+  }
+
+  String _asDataUrl(String b64, String mime) {
+    final trimmed = b64.trim();
+    // If already a data URL or an http(s) URL, pass through unchanged.
+    if (trimmed.startsWith('data:') || trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+      return trimmed;
+    }
+    // Prefix with data URL schema as required by OpenAI for direct image uploads
+    return 'data:$mime;base64,$trimmed';
   }
 
   List<String> _createRequiredPropertiesList(List<JsonPropery> properties) {

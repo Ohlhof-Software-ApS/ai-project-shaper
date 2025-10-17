@@ -1,5 +1,5 @@
-import 'package:ai_project_shaper/project_planning/generated/rating.dart';
-import 'package:ai_project_shaper/project_planning/generated/summary.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/project_brainstorming/rating.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/project_brainstorming/summary.dart';
 
 enum ProjectInitiationStep {
   input, // name + description input

@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 
-import 'job_manager.dart';
-import 'job_models.dart';
+import '../utils/job_manager.dart';
+import '../utils/job_models.dart';
 import 'job_result_viewer.dart';
-import 'package:ai_project_shaper/project_planning/code_results_new/persistable_result.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistable_result.dart';
 
 // Added: ability to view results of finished jobs (Markdown and Dart code)
 class JobList extends StatelessWidget {

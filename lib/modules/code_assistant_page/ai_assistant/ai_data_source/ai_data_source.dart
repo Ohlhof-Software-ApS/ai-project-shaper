@@ -1,14 +1,14 @@
 //beginning of new file. file name: lib/project_planning/generated/ai_data_source.dart
 
 // Models are imported from their own files
-import 'package:ai_project_shaper/project_planning/code_results_new/code_evaluation_result.dart';
-import 'package:ai_project_shaper/project_planning/code_results_new/code_result.dart';
-import 'package:ai_project_shaper/project_planning/code_results_new/code_update_result.dart';
-import 'package:ai_project_shaper/project_planning/code_results_new/image_result.dart';
-import 'package:ai_project_shaper/project_planning/image_rating/image_rating_result.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_evaluation_result.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_result.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_update_result.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/image_result.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/image_rating_result.dart';
 
-import 'rating.dart';
-import 'summary.dart';
+import '../project_brainstorming/rating.dart';
+import '../project_brainstorming/summary.dart';
 
 // Abstract AI data source interface.
 // Defines the contract the business logic depends on.

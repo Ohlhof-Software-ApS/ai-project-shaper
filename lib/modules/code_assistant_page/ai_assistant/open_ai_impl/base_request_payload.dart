@@ -1,4 +1,4 @@
-import 'package:ai_project_shaper/project_planning/open_ai/base_request_payload.dart';
+//beginning of new file. file name: /Users/frankohlhof/Development/internal/ai_project_shaper/lib/project_planning/open_ai/base_request_payload.dart
 
 /// Base interface for request payloads sent to OpenAI endpoints.
 /// Text JSON responses and image generations share this abstraction.

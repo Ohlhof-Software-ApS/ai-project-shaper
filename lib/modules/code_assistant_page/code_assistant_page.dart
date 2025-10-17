@@ -2,24 +2,24 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:ai_project_shaper/constants.dart';
-import 'package:ai_project_shaper/project_planning/code_results_new/code_evaluation_result.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_evaluation_result.dart';
 import 'package:ai_project_shaper/random_widgets/module_modal_button/modal_presentation.dart';
 import 'package:ai_project_shaper/random_widgets/project_modal_button/project_picker_model_button.dart';
 import 'package:ai_project_shaper/modules/editor_browser/presentation/widgets/editor_file_picker_button.dart';
 import 'package:ai_project_shaper/main.dart';
-import 'package:ai_project_shaper/project_planning/code_results_new/code_result.dart';
-import 'package:ai_project_shaper/project_planning/code_results_new/code_update_result.dart';
-import 'package:ai_project_shaper/project_planning/code_results_new/image_result.dart';
-import 'package:ai_project_shaper/project_planning/generated/ai_data_source.dart';
-import 'package:ai_project_shaper/project_planning/generated/openai_data_source.dart';
-import 'package:ai_project_shaper/project_planning/image_rating/image_rating_result.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_result.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_update_result.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/image_result.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_data_source.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/openai_data_source.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/image_rating_result.dart';
 import 'package:ai_project_shaper/random_widgets/module_modal_button/show_modules_button.dart';
 import 'package:flutter/material.dart';
 
-import 'ui/code_assistant/growing_multiline_field.dart';
-import 'ui/code_assistant/job_list.dart';
-import 'ui/code_assistant/job_manager.dart';
-import 'ui/code_assistant/job_models.dart';
+import 'widgets/growing_multiline_field.dart';
+import 'widgets/job_list.dart';
+import 'utils/job_manager.dart';
+import 'utils/job_models.dart';
 import 'utils/file_path_comment_line_cleaner.dart';
 
 //TODO AiDataSource now has two now functions to utilize. Create in the same style of the 3 current utilized generation flows two buttons for the two new flows. Create image uses just the prompt text field and for rate image create a image picker feature which works like the file picker to pick one image and send it together with the content of the text prompt field. Integrate the whole flow of both functions into the UI and business logics parts like the other features, including updating the jobs and job result viewer.

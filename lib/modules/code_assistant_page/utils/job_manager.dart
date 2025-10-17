@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:ai_project_shaper/project_planning/code_results_new/persistable_result.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistable_result.dart';
 import 'package:flutter/foundation.dart';
 
 import 'job_models.dart';

@@ -1,4 +1,6 @@
-import 'package:ai_project_shaper/project_planning/open_ai/base_request_payload.dart';
+//beginning of new file. file name: /Users/frankohlhof/Development/internal/ai_project_shaper/lib/project_planning/open_ai/open_ai_image_payload.dart
+
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/base_request_payload.dart';
 
 /// Image generation payload that targets the images/generations endpoint.
 /// Parameters:
@@ -25,8 +27,8 @@ class ImageRequestPayload implements BaseRequestPayload {
       'model': 'gpt-image-1',
       'prompt': prompt,
       'n': n,
-      // Make sure the API returns base64
-      // 'response_format': 'b64_json',
+      // Ensure API returns base64 content that our consumer expects
+      'response_format': 'b64_json',
       // Optional, forwarded param for caller semantics
       'background': background,
     };

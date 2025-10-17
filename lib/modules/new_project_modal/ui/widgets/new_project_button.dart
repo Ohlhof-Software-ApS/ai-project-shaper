@@ -1,4 +1,4 @@
-import 'package:ai_project_shaper/project_planning/generated/ai_data_source.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_data_source.dart';
 import 'package:flutter/material.dart';
 
 import '../pages/project_initiation_page.dart';
