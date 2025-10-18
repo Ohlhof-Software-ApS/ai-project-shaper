@@ -1,3 +1,5 @@
+// lib/modules/code_assistant_page/ai_assistant/black_forest_impl/black_forest_ds_impl.dart
+
 import 'package:ai_project_shaper/constants.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_data_source.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_evaluation_result.dart';
@@ -5,6 +7,7 @@ import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_da
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_update_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/image_rating_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/image_result.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/black_forest_impl/black_forest_api_client.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/project_brainstorming/rating.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/project_brainstorming/summary.dart';
 
@@ -46,10 +49,26 @@ class BlackForestDsImpl extends AiDataSource {
   }
 
   @override
-  Future<ImageResult> createImage(String input, {int n = 1, String background = ''}) {
+  Future<ImageResult> createImage(String input, {int n = 1, String background = ''}) async {
     final usedApiKey = kBlackForestAiApiKey;
-    //TODO implement create image workflow for the Black Forest Flux image generation model flow putting in a prompt, receiving the pollen_url and poll until a result is available. Then download the file and convert it to a matching ImageResult.
-    throw UnimplementedError();
+    if (usedApiKey.isEmpty) {
+      throw UnauthorizedException('Black Forest AI API key is missing. Please provide kBlackForestAiApiKey.');
+    }
+
+    final client = BlackForestApiClient(
+      apiKey: usedApiKey,
+      // Keep default base URL inside client resilient; if project provides a constant, pass here instead.
+    );
+
+    final result = await client.generateFluxImage(
+      prompt: input,
+      n: n,
+      background: background,
+    );
+
+    // For better organization on disk set style folder from background if provided
+    result.styleFolderName = background;
+    return result;
   }
 
   @override
