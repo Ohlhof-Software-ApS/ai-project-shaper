@@ -9,13 +9,14 @@ class EditorFilePickerButton extends StatelessWidget {
   final void Function(List<String> files) onFilesPicked;
   final bool isGenerating;
   final String label;
+  final IconData iconData;
 
-  const EditorFilePickerButton({
-    super.key,
-    required this.onFilesPicked,
-    this.label = 'Pick Files to update',
-    this.isGenerating = false,
-  });
+  const EditorFilePickerButton(
+      {super.key,
+      required this.onFilesPicked,
+      this.label = 'Pick Files to update',
+      this.isGenerating = false,
+      this.iconData = Icons.auto_awesome});
 
   @override
   Widget build(BuildContext context) {
@@ -33,7 +34,7 @@ class EditorFilePickerButton extends StatelessWidget {
               height: 18,
               child: CircularProgressIndicator(strokeWidth: 2),
             )
-          : const Icon(Icons.auto_awesome),
+          : Icon(iconData),
       label: Text(
         isGenerating ? 'Generating code…' : label,
       ),

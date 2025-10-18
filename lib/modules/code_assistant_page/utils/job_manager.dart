@@ -23,12 +23,14 @@ class AiCodeJobManager extends ChangeNotifier {
     required String prompt,
     required Future<dynamic> Function(String prompt) generator,
     required String basePathSnapshot,
+    String? titleSuffix,
   }) {
     final job = GenerationJob(
       id: DateTime.now().microsecondsSinceEpoch.toString(),
       type: type,
       prompt: prompt,
       basePathSnapshot: basePathSnapshot,
+      titleSuffix: titleSuffix,
     );
     _jobs.insert(0, job); // newest first
     notifyListeners();

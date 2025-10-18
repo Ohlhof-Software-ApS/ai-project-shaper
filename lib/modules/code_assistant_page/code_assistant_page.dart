@@ -26,10 +26,6 @@ import 'data/artwork_presets.dart';
 import 'models/image_context_settings.dart';
 import 'utils/prompt_builder.dart';
 
-//TODO update the the job queue to contain the chosen style in job name headline e.g. 'Create Image - Vibrant vector Flat'
-//TODO give the upper part of the page (above the job queue) a minimum height and in case the job queue gets too big, make it scrollable.
-//TODO give image to rate and files to evaluate buttons an individual icon to not confuse with pick files to update.
-
 /// Page: prompt input + multiple generation buttons; supports parallel jobs with a job list.
 class AiCodeAssistantPage extends StatefulWidget {
   /// Provide your async code generator. It receives the prompt and returns a CodeResult or CodeUpdateResult.
@@ -142,6 +138,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
     JobType type,
     String prompt, {
     Future<dynamic> Function(String)? overrideGenerator,
+    String? titleSuffix,
   }) {
     if (prompt.trim().isEmpty && type != JobType.update && type != JobType.evaluate) return;
 
@@ -188,6 +185,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
       prompt: prompt,
       generator: generator,
       basePathSnapshot: basePath,
+      titleSuffix: titleSuffix,
     );
   }
 
@@ -227,6 +225,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
         padding: const EdgeInsets.all(16),
         child: Column(
           children: [
+            // Top card with a minimum height, remains usable even when job list grows.
             Expanded(
               child: Card(
                 elevation: 2,
@@ -278,9 +277,14 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                         ? 'no specific style'
                                         : _selectedArtworkContext.name;
 
+                                    final titleSuffix = _selectedArtworkContext.isNeutral
+                                        ? null
+                                        : _selectedArtworkContext.name;
+
                                     _startJob(
                                       JobType.imageCreate,
                                       prompt,
+                                      titleSuffix: titleSuffix,
                                       overrideGenerator: (p) async {
                                         final res = await widget.onCreateImage(p);
                                         if (res is ImageResult) {
@@ -318,6 +322,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                 const SizedBox(height: 8),
                                 EditorFilePickerButton(
                                   label: 'Pick image to rate',
+                                  iconData: Icons.image_search,
                                   onFilesPicked: (List<String> filePaths) async {
                                     final String? imagePath = filePaths.firstWhere(
                                       (p) {
@@ -347,9 +352,14 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                         _selectedArtworkContext,
                                       );
 
+                                      final titleSuffix = _selectedArtworkContext.isNeutral
+                                          ? null
+                                          : _selectedArtworkContext.name;
+
                                       _startJob(
                                         JobType.imageRate,
                                         requirements,
+                                        titleSuffix: titleSuffix,
                                         overrideGenerator: (p) => widget.onRateImage(b64, p),
                                       );
                                     } catch (e) {
@@ -362,6 +372,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                 const SizedBox(height: 8),
                                 EditorFilePickerButton(
                                   label: 'Pick files to evaluate',
+                                  iconData: Icons.fact_check_outlined, // distinct icon
                                   onFilesPicked: (List<String> filePaths) async {
                                     String generatedPrompt = '';
                                     for (final filePath in filePaths) {
@@ -387,30 +398,14 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                           ),
                         ],
                       ),
-
-                      // Secondary placement of the artwork context selector inside the card for easy discovery
-                      // Positioned(
-                      //   top: 0,
-                      //   right: 0,
-                      //   child: Tooltip(
-                      //     message: 'Artwork context',
-                      //     child: Material(
-                      //       type: MaterialType.transparency,
-                      //       child: ArtworkContextButton(
-                      //         small: true,
-                      //         selected: _selectedArtworkContext,
-                      //         onPressed: _openArtworkContextSelector,
-                      //       ),
-                      //     ),
-                      //   ),
-                      // )
                     ],
                   ),
                 ),
               ),
             ),
             const SizedBox(height: 16),
-            JobList(manager: _jobManager),
+            // Job queue takes remaining space and becomes scrollable when large.
+            Expanded(child: JobList(manager: _jobManager)),
           ],
         ),
       ),

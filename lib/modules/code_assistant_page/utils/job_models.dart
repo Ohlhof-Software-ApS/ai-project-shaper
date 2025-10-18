@@ -30,6 +30,7 @@ class GenerationJob {
     required this.type,
     required this.prompt,
     required this.basePathSnapshot,
+    this.titleSuffix,
   })  : createdAt = DateTime.now(),
         status = JobStatus.queued;
 
@@ -38,6 +39,9 @@ class GenerationJob {
   final String prompt;
   final String basePathSnapshot; // snapshot of the selected path when the job started
   final DateTime createdAt;
+
+  // Optional style/context suffix for display in queues (e.g., selected artwork style)
+  final String? titleSuffix;
 
   // Mutable fields managed by AiCodeJobManager
   JobStatus status;

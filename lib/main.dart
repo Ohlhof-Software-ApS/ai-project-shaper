@@ -1,8 +1,6 @@
+import 'package:ai_project_shaper/constants.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/code_assistant_page.dart';
 import 'package:flutter/material.dart';
-
-const kUnknown = 'unknown';
-const kOpenAiApiKey = String.fromEnvironment('OPEN_AI_KEY', defaultValue: kUnknown);
 
 void main() {
   final keyIsUnknown = kOpenAiApiKey.contains(kUnknown);

@@ -47,21 +47,22 @@ class JobList extends StatelessWidget {
                   ],
                 ),
                 const SizedBox(height: 8),
-                ListView.separated(
-                  itemCount: jobs.length,
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  separatorBuilder: (_, __) => const Divider(height: 1),
-                  itemBuilder: (context, index) {
-                    final j = jobs[index];
-                    return _JobTile(
-                      job: j,
-                      onRemove: () => manager.removeJob(j.id),
-                      onOpenResults: (j.status == JobStatus.success && j.result is PersistableResult)
-                          ? () => JobResultViewer.open(context: context, job: j)
-                          : null,
-                    );
-                  },
+                // Scrollable list inside the card
+                Flexible(
+                  child: ListView.separated(
+                    itemCount: jobs.length,
+                    separatorBuilder: (_, __) => const Divider(height: 1),
+                    itemBuilder: (context, index) {
+                      final j = jobs[index];
+                      return _JobTile(
+                        job: j,
+                        onRemove: () => manager.removeJob(j.id),
+                        onOpenResults: (j.status == JobStatus.success && j.result is PersistableResult)
+                            ? () => JobResultViewer.open(context: context, job: j)
+                            : null,
+                      );
+                    },
+                  ),
                 ),
               ],
             ),
@@ -129,6 +130,9 @@ class _JobTile extends StatelessWidget {
       }
     }
 
+    final head = StringBuffer(job.type.label);
+    if ((job.titleSuffix ?? '').isNotEmpty) head.write(' - ${job.titleSuffix}');
+
     return ListTile(
       onTap: onOpenResults,
       contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
@@ -137,8 +141,8 @@ class _JobTile extends StatelessWidget {
         children: [
           Icon(job.type.icon, size: 18),
           const SizedBox(width: 6),
-          Text(job.type.label),
-          const Spacer(),
+          Expanded(child: Text(head.toString(), overflow: TextOverflow.ellipsis)),
+          const SizedBox(width: 8),
           Text(
             _fmtTime(job.createdAt),
             style: Theme.of(context).textTheme.bodySmall?.copyWith(color: colorScheme.onSurfaceVariant),

@@ -94,6 +94,7 @@ class _JobResultViewerState extends State<JobResultViewer> {
           : Row(
               children: [
                 _SideFileList(
+                  title: _isImageMode ? 'Images' : 'Files',
                   fileNames: _orderedKeys,
                   selectedIndex: _selectedIndex,
                   onSelected: _setIndex,
@@ -220,11 +221,13 @@ class _JobResultViewerState extends State<JobResultViewer> {
 
 class _SideFileList extends StatelessWidget {
   const _SideFileList({
+    required this.title,
     required this.fileNames,
     required this.selectedIndex,
     required this.onSelected,
   });
 
+  final String title;
   final List<String> fileNames;
   final int selectedIndex;
   final ValueChanged<int> onSelected;
@@ -241,7 +244,7 @@ class _SideFileList extends StatelessWidget {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
             alignment: Alignment.centerLeft,
-            child: Text('Files (${fileNames.length})', style: Theme.of(context).textTheme.titleSmall),
+            child: Text('$title (${fileNames.length})', style: Theme.of(context).textTheme.titleSmall),
           ),
           const Divider(height: 1),
           Expanded(
