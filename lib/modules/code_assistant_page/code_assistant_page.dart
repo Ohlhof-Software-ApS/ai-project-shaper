@@ -27,6 +27,8 @@ import 'data/artwork_presets.dart';
 import 'models/image_context_settings.dart';
 import 'utils/prompt_builder.dart';
 
+// TODO implement usage of finetuneImage of the BlackForestDatasourceImpl passing in an already generated image. Should be available from the result viewer of an image as well as via file picker. On selecting an image to use from either source an editor should open offering to paint with a simple brush on the image to mark an area. The editor can be simple and just offer brush width and some colors. On the same page is also another small text input field (~300 characters) and a dropdown selecting of 10 options in 0.1 steps used for imagePromptStrength. On click continue, the marked area needs to be added to the image and result of both the image and marking save in the folder the image lies with _marked added to the name. After saving transform to base64 in String format and call the API together with the dropdown selection and the input text. The result is handled like any other image result.
+
 /// Page: prompt input + multiple generation buttons; supports parallel jobs with a job list.
 class AiCodeAssistantPage extends StatefulWidget {
   /// Provide your async code generator. It receives the prompt and returns a CodeResult or CodeUpdateResult.
@@ -100,7 +102,7 @@ class AiCodeAssistantPage extends StatefulWidget {
 
   static Future<ImageResult> _createImageGenerator(String prompt) async {
     // final AiDataSource ds = OpenAiDataSource(apiKey: kOpenAiApiKey);
-    final ds = BlackForestDsImpl();
+    final ds = BlackForestDatasourceImpl();
     final result = await ds.createImage(prompt);
     return result;
   }
@@ -289,10 +291,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                       titleSuffix: titleSuffix,
                                       overrideGenerator: (p) async {
                                         final res = await widget.onCreateImage(p);
-                                        if (res is ImageResult) {
-                                          // Pass the selected style to the result so it can persist into a style subfolder
-                                          res.styleFolderName = styleFolderName;
-                                        }
+                                        res.styleFolderName = styleFolderName;
                                         return res;
                                       },
                                     );

@@ -12,7 +12,7 @@ import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/black
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/project_brainstorming/rating.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/project_brainstorming/summary.dart';
 
-class BlackForestDsImpl extends AiDataSource {
+class BlackForestDatasourceImpl extends AiDataSource {
   @override
   Future<CodeUpdateResult> askForRefactoring(String prompt) {
     // : implement askForRefactoring
