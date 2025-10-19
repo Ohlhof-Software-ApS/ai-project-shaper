@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:ai_project_shaper/constants.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_evaluation_result.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/black_forest_impl/black_forest_ds_impl.dart';
 import 'package:ai_project_shaper/random_widgets/module_modal_button/modal_presentation.dart';
 import 'package:ai_project_shaper/random_widgets/project_modal_button/project_picker_model_button.dart';
 import 'package:ai_project_shaper/modules/editor_browser/presentation/widgets/editor_file_picker_button.dart';
@@ -98,7 +99,8 @@ class AiCodeAssistantPage extends StatefulWidget {
   }
 
   static Future<ImageResult> _createImageGenerator(String prompt) async {
-    final AiDataSource ds = OpenAiDataSource(apiKey: kOpenAiApiKey);
+    // final AiDataSource ds = OpenAiDataSource(apiKey: kOpenAiApiKey);
+    final ds = BlackForestDsImpl();
     final result = await ds.createImage(prompt);
     return result;
   }
