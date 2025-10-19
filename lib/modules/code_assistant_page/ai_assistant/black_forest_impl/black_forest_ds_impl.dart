@@ -63,12 +63,10 @@ class BlackForestDsImpl extends AiDataSource {
 
     final result = await client.generateFluxImage(
       prompt: input,
-      n: n,
-      background: background,
     );
 
     // For better organization on disk set style folder from background if provided
-    result.styleFolderName = background;
+
     return result;
   }
 
@@ -100,5 +98,27 @@ class BlackForestDsImpl extends AiDataSource {
   Future<List<String>> searchForInspiration(String description) {
     // : implement searchForInspiration
     throw UnimplementedError();
+  }
+
+  @override
+  Future<ImageResult> finetuneImage(String prompt, String imagePromptBase64,
+      {double imagePromptStrength = 0.1}) async {
+    final usedApiKey = kBlackForestAiApiKey;
+    if (usedApiKey.isEmpty) {
+      throw UnauthorizedException('Black Forest AI API key is missing. Please provide kBlackForestAiApiKey.');
+    }
+
+    final client = BlackForestApiClient(
+      apiKey: usedApiKey,
+      // Keep default base URL inside client resilient; if project provides a constant, pass here instead.
+    );
+
+    final result = await client.generateFluxImage(
+      prompt: prompt,
+      imagePromptBase64: imagePromptBase64,
+      imagePromptStrength: imagePromptStrength,
+    );
+
+    return result;
   }
 }

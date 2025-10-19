@@ -274,4 +274,10 @@ class OpenAiDataSource implements AiDataSource {
     }
     return ImageRatingResult.fromJson(jsonOut);
   }
+
+  @override
+  Future<ImageResult> finetuneImage(String prompt, String imagePromptBase64,
+      {double imagePromptStrength = 0.1}) {
+    throw UnimplementedError();
+  }
 }
