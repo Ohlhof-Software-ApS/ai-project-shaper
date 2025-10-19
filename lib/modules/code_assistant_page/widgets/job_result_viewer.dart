@@ -66,7 +66,8 @@ class _JobResultViewerState extends State<JobResultViewer> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: Text('Results • ${widget.job.type.label}'),
+        title: Text('Results • ${widget.job.type.label}')
+      ,
         actions: [
           if (_orderedKeys.isNotEmpty) ...[
             IconButton(
