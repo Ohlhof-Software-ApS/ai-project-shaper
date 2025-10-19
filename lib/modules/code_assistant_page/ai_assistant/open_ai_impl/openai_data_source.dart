@@ -276,8 +276,13 @@ class OpenAiDataSource implements AiDataSource {
   }
 
   @override
-  Future<ImageResult> finetuneImage(String prompt, String imagePromptBase64,
+  Future<ImageResult> createImageFromImage(String prompt, String imagePromptBase64,
       {double imagePromptStrength = 0.1}) {
+    throw UnimplementedError();
+  }
+
+  @override
+  Future<ImageResult> updateImage({required String prompt, required String imagePromptBase64}) {
     throw UnimplementedError();
   }
 }

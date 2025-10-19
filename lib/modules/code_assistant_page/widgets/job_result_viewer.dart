@@ -1,13 +1,16 @@
 import 'dart:ui';
 import 'dart:typed_data';
+import 'dart:io';
 
+import 'package:ai_project_shaper/modules/code_assistant_page/widgets/code_text_view.dart';
 import 'package:ai_project_shaper/modules/new_project_modal/ui/widgets/markdown_utils.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../utils/job_models.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistable_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/image_result.dart';
-import 'code_text_view.dart';
+import '../utils/global_job_starter.dart';
+import 'image_mask_editor_page.dart';
 
 //TODO Update the job result viewer to also work with an ImageResult, showing the images like files, except it show the image visually.
 
@@ -37,6 +40,7 @@ class _JobResultViewerState extends State<JobResultViewer> {
   // Image mode
   bool _isImageMode = false;
   late final List<Uint8List> _images;
+  List<String>? _savedFilePaths; // paths of saved images corresponding to images
 
   @override
   void initState() {
@@ -45,7 +49,9 @@ class _JobResultViewerState extends State<JobResultViewer> {
     if (res is ImageResult) {
       _isImageMode = true;
       _images = List<Uint8List>.from(res.images);
-      _orderedKeys = List<String>.generate(_images.length, (i) => 'image_${(i + 1).toString().padLeft(2, '0')}.png');
+      _savedFilePaths = res.savedFilePaths?.toList();
+      _orderedKeys =
+          List<String>.generate(_images.length, (i) => 'image_${(i + 1).toString().padLeft(2, '0')}.png');
       _files = const {};
     } else if (res is PersistableResult) {
       _files = Map<String, String>.from(res.filesToPersist());
@@ -85,6 +91,12 @@ class _JobResultViewerState extends State<JobResultViewer> {
                 onPressed: _orderedKeys.isEmpty ? null : _copyCurrent,
                 icon: const Icon(Icons.copy_all),
               ),
+            if (_isImageMode)
+              IconButton(
+                tooltip: 'Finetune selected image (mask)',
+                onPressed: _canFinetuneSelected() ? _openMaskEditorForSelected : null,
+                icon: const Icon(Icons.brush_outlined),
+              ),
             const SizedBox(width: 8),
           ]
         ],
@@ -122,6 +134,25 @@ class _JobResultViewerState extends State<JobResultViewer> {
     }
   }
 
+  bool _canFinetuneSelected() {
+    if (!_isImageMode) return false;
+    if (_savedFilePaths == null || _savedFilePaths!.isEmpty) return false;
+    if (_selectedIndex < 0 || _selectedIndex >= _savedFilePaths!.length) return false;
+    final p = _savedFilePaths![_selectedIndex];
+    return p.isNotEmpty && File(p).existsSync();
+  }
+
+  Future<void> _openMaskEditorForSelected() async {
+    if (!_canFinetuneSelected()) return;
+    final p = _savedFilePaths![_selectedIndex];
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => ImageMaskEditorPage(imageFilePath: p),
+        fullscreenDialog: true,
+      ),
+    );
+  }
+
   Widget _buildViewer() {
     final fileName = _orderedKeys[_selectedIndex];
 
@@ -144,6 +175,12 @@ class _JobResultViewerState extends State<JobResultViewer> {
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
+                if (_savedFilePaths != null && _savedFilePaths!.length > _selectedIndex)
+                  Text(
+                    _savedFilePaths![_selectedIndex],
+                    style: Theme.of(context).textTheme.bodySmall,
+                    overflow: TextOverflow.ellipsis,
+                  ),
               ],
             ),
           ),

@@ -1,5 +1,3 @@
-//file name: lib/modules/editor_browser/domain/entities/fs_node.dart
-
 class FsNode {
   final String path;
   final String name;

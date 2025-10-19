@@ -1,5 +1,3 @@
-// lib/modules/code_assistant_page/ai_assistant/black_forest_impl/black_forest_ds_impl.dart
-
 import 'package:ai_project_shaper/constants.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_data_source.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_exceptions.dart';
@@ -101,7 +99,7 @@ class BlackForestDatasourceImpl extends AiDataSource {
   }
 
   @override
-  Future<ImageResult> finetuneImage(String prompt, String imagePromptBase64,
+  Future<ImageResult> createImageFromImage(String prompt, String imagePromptBase64,
       {double imagePromptStrength = 0.1}) async {
     final usedApiKey = kBlackForestAiApiKey;
     if (usedApiKey.isEmpty) {
@@ -117,6 +115,27 @@ class BlackForestDatasourceImpl extends AiDataSource {
       prompt: prompt,
       imagePromptBase64: imagePromptBase64,
       imagePromptStrength: imagePromptStrength,
+    );
+
+    return result;
+  }
+
+  @override
+  Future<ImageResult> updateImage({required String prompt, required String imagePromptBase64}) async {
+    final usedApiKey = kBlackForestAiApiKey;
+    if (usedApiKey.isEmpty) {
+      throw UnauthorizedException('Black Forest AI API key is missing. Please provide kBlackForestAiApiKey.');
+    }
+
+    final client = BlackForestApiClient(
+      apiKey: usedApiKey,
+      // Keep default base URL inside client resilient; if project provides a constant, pass here instead.
+    );
+
+    final result = await client.generateFluxImage(
+      prompt: prompt,
+      imagePromptBase64: imagePromptBase64,
+      updateImage: true,
     );
 
     return result;

@@ -11,6 +11,7 @@ enum JobType {
   evaluate,
   imageCreate,
   imageRate,
+  imageFinetune,
 }
 
 /// Status of a job in the job manager.
@@ -77,6 +78,8 @@ extension JobTypeX on JobType {
         return 'Create Image';
       case JobType.imageRate:
         return 'Rate Image';
+      case JobType.imageFinetune:
+        return 'Finetune Image';
     }
   }
 
@@ -100,6 +103,8 @@ extension JobTypeX on JobType {
         return Icons.image_outlined;
       case JobType.imageRate:
         return Icons.rate_review_outlined;
+      case JobType.imageFinetune:
+        return Icons.brush_outlined;
     }
   }
 }

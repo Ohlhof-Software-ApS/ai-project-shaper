@@ -1,5 +1,3 @@
-//file name: lib/modules/editor_browser/data/repositories/editor_file_browser_impl.dart
-
 import '../../domain/entities/fs_node.dart';
 import '../../domain/repositories/editor_file_browser.dart';
 import '../datasources/file_system_data_source.dart';

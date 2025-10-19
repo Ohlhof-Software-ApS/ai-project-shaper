@@ -1,5 +1,3 @@
-//file name: lib/modules/editor_browser/presentation/pages/editor_file_picker_modal_page.dart
-
 import 'package:flutter/material.dart';
 
 import '../../domain/entities/fs_node.dart';

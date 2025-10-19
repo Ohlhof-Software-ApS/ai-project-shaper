@@ -26,8 +26,11 @@ import 'widgets/artwork_context_button.dart';
 import 'data/artwork_presets.dart';
 import 'models/image_context_settings.dart';
 import 'utils/prompt_builder.dart';
+import 'utils/global_job_starter.dart';
+import 'widgets/image_mask_editor_page.dart';
 
-// TODO implement usage of finetuneImage of the BlackForestDatasourceImpl passing in an already generated image. Should be available from the result viewer of an image as well as via file picker. On selecting an image to use from either source an editor should open offering to paint with a simple brush on the image to mark an area. The editor can be simple and just offer brush width and some colors. On the same page is also another small text input field (~300 characters) and a dropdown selecting of 10 options in 0.1 steps used for imagePromptStrength. On click continue, the marked area needs to be added to the image and result of both the image and marking save in the folder the image lies with _marked added to the name. After saving transform to base64 in String format and call the API together with the dropdown selection and the input text. The result is handled like any other image result.
+//TODO refine image mask editor page by allowing to toggle between using createImageFromImage (create new image from that image + prompt) or updateImage (updating the same image based on new input) of the data source. The result can be handled the same.
+//TODO unify the way jobs are started to clean up the structure.
 
 /// Page: prompt input + multiple generation buttons; supports parallel jobs with a job list.
 class AiCodeAssistantPage extends StatefulWidget {
@@ -128,6 +131,8 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
   void initState() {
     super.initState();
     _jobManager = AiCodeJobManager();
+    GlobalJobStarter.instance
+        .attach(_jobManager); // allow starting jobs from deeper UI like result viewer/editor
   }
 
   @override
@@ -135,6 +140,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
     _controller.dispose();
     _focusNode.dispose();
     _jobManager.dispose();
+    GlobalJobStarter.instance.detach(_jobManager);
     super.dispose();
   }
 
@@ -181,6 +187,8 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
         case JobType.imageRate:
           // imageRate requires an override generator with the selected image; ensure caller provides it
           throw StateError('imageRate requires generator override with selected image.');
+        case JobType.imageFinetune:
+          throw StateError('imageFinetune should use overrideGenerator to provide image and strength.');
       }
     }
 
@@ -201,6 +209,24 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
     if (selected != null && mounted) {
       setState(() => _selectedArtworkContext = selected);
     }
+  }
+
+  Future<void> _openMaskEditorForFile(String imagePath) async {
+    if (!await File(imagePath).exists()) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Image not found: $imagePath')),
+      );
+      return;
+    }
+
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => ImageMaskEditorPage(
+          imageFilePath: imagePath,
+        ),
+        fullscreenDialog: true,
+      ),
+    );
   }
 
   @override
@@ -393,6 +419,30 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                   },
                                   // Multiple jobs are allowed; keep UI responsive. We'll show busy state but don't disable.
                                   // isGenerating: _jobManager.isBusy,
+                                ),
+                                const SizedBox(height: 8),
+                                EditorFilePickerButton(
+                                  label: 'Finetune image (mask)',
+                                  iconData: Icons.brush_outlined,
+                                  onFilesPicked: (List<String> filePaths) async {
+                                    final String? imagePath = filePaths.firstWhere(
+                                      (p) {
+                                        final l = p.toLowerCase();
+                                        return l.endsWith('.png') ||
+                                            l.endsWith('.jpg') ||
+                                            l.endsWith('.jpeg');
+                                      },
+                                      orElse: () => '',
+                                    );
+                                    if (imagePath == null || imagePath.isEmpty) {
+                                      ScaffoldMessenger.of(context).showSnackBar(
+                                        const SnackBar(content: Text('Please pick a .png or .jpg image')),
+                                      );
+                                      return;
+                                    }
+
+                                    await _openMaskEditorForFile(imagePath);
+                                  },
                                 ),
                               ],
                             ),

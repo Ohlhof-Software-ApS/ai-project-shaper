@@ -41,11 +41,13 @@ abstract class AiDataSource {
 
   Future<ImageResult> createImage(String input, {int n = 1, String background});
 
-  Future<ImageResult> finetuneImage(
+  Future<ImageResult> createImageFromImage(
     String prompt,
     String imagePromptBase64, {
     double imagePromptStrength = 0.1,
   });
+
+  Future<ImageResult> updateImage({required String prompt, required String imagePromptBase64});
 
   // New: Rate an image against requirements.
   // Input: base64 encoded image data (PNG/JPG) without data URI prefix if possible,
