@@ -1,5 +1,3 @@
-//TODO like visuallizing TODOs also visualize //QUESTION comments the same way but visualize in a different color. Also visualize images by showing a small preview in the file tile.
-
 import 'package:ai_project_shaper/constants.dart';
 import 'package:flutter/material.dart';
 

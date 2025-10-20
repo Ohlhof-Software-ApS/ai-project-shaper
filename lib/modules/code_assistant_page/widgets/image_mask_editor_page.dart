@@ -5,6 +5,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import '../utils/global_job_starter.dart';
+import '../utils/image_finetune_mode.dart';
 
 /// Simple mask editor for an image that lets the user draw colored strokes,
 /// specify a short prompt, and choose imagePromptStrength. On continue it
@@ -25,6 +26,7 @@ class _ImageMaskEditorPageState extends State<ImageMaskEditorPage> {
   double _strength = 0.1; // 0.1..1.0
   double _brushWidth = 12;
   Color _brushColor = Colors.redAccent;
+  FinetuneMode _mode = FinetuneMode.updateImage;
 
   // Store strokes in normalized coordinates [0..1] so we can render at any size
   final List<_Stroke> _strokes = [];
@@ -75,7 +77,7 @@ class _ImageMaskEditorPageState extends State<ImageMaskEditorPage> {
             builder: (context, constraints) {
               // Fit the image inside while preserving aspect ratio
               final maxW = constraints.maxWidth;
-              final maxH = constraints.maxHeight - 160; // leave space for controls
+              final maxH = constraints.maxHeight - 200; // leave space for controls
               final scale = _scaleToFit(img.width.toDouble(), img.height.toDouble(), maxW, maxH);
               final dispW = img.width * scale;
               final dispH = img.height * scale;
@@ -143,6 +145,8 @@ class _ImageMaskEditorPageState extends State<ImageMaskEditorPage> {
   }
 
   Widget _controls() {
+    final isUpdateMode = _mode == FinetuneMode.updateImage;
+
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       child: Column(
@@ -193,17 +197,21 @@ class _ImageMaskEditorPageState extends State<ImageMaskEditorPage> {
           Row(
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              const Text('Strength'),
+              const Text('Mode'),
               const SizedBox(width: 8),
-              DropdownButton<double>(
-                value: _strength,
-                items: List<double>.generate(10, (i) => (i + 1) / 10)
-                    .map((v) => DropdownMenuItem<double>(
-                          value: v,
-                          child: Text(v.toStringAsFixed(1)),
-                        ))
-                    .toList(),
-                onChanged: (v) => setState(() => _strength = v ?? _strength),
+              DropdownButton<FinetuneMode>(
+                value: _mode,
+                items: const [
+                  DropdownMenuItem(
+                    value: FinetuneMode.createFromImage,
+                    child: Text('Create from image'),
+                  ),
+                  DropdownMenuItem(
+                    value: FinetuneMode.updateImage,
+                    child: Text('Update image'),
+                  ),
+                ],
+                onChanged: (v) => setState(() => _mode = v ?? _mode),
               ),
               const SizedBox(width: 16),
               Expanded(
@@ -221,14 +229,34 @@ class _ImageMaskEditorPageState extends State<ImageMaskEditorPage> {
           ),
           const SizedBox(height: 6),
           Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
+              Opacity(
+                opacity: isUpdateMode ? 0.5 : 1.0,
+                child: const Text('Strength'),
+              ),
+              const SizedBox(width: 8),
+              IgnorePointer(
+                ignoring: isUpdateMode,
+                child: DropdownButton<double>(
+                  value: _strength,
+                  items: List<double>.generate(10, (i) => (i + 1) / 10)
+                      .map((v) => DropdownMenuItem<double>(
+                            value: v,
+                            child: Text(v.toStringAsFixed(1)),
+                          ))
+                      .toList(),
+                  onChanged: (v) => setState(() => _strength = v ?? _strength),
+                ),
+              ),
+              const SizedBox(width: 16),
               ElevatedButton.icon(
                 onPressed: () => setState(() => _strokes.clear()),
                 icon: const Icon(Icons.delete_sweep),
                 label: const Text('Clear markings'),
               ),
             ],
-          )
+          ),
         ],
       ),
     );
@@ -237,26 +265,36 @@ class _ImageMaskEditorPageState extends State<ImageMaskEditorPage> {
   Future<void> _onContinue(_LoadedImage loaded) async {
     try {
       // Render mask and marked image at original image resolution
-      final maskBytes = await _renderMaskPng(loaded.width, loaded.height);
+      // final maskBytes = await _renderMaskPng(loaded.width, loaded.height);
       final markedBytes = await _composeMarkedPng(loaded);
 
       // Save next to original file
       final dirPath = _dirOf(widget.imageFilePath);
       final baseName = _baseNameNoExt(widget.imageFilePath);
       final markedPath = _join(dirPath, '${baseName}_marked.png');
-      final maskPath = _join(dirPath, '${baseName}_mask.png');
+      // final maskPath = _join(dirPath, '${baseName}_mask.png');
 
       await File(markedPath).writeAsBytes(markedBytes);
-      await File(maskPath).writeAsBytes(maskBytes);
+      // await File(maskPath).writeAsBytes(maskBytes);
 
       // Prepare API call
-      final b64 = base64Encode(markedBytes);
       final prompt = _promptController.text.trim();
+
+      // Choose which image to send to the model
+      // - createFromImage: use the marked image to emphasize areas
+      // - updateImage: use the original image (model updates in-place semantics)
+      final bytesForApi = markedBytes;
+      final b64 = base64Encode(bytesForApi);
+
+      final titleSuffix =
+          _mode == FinetuneMode.createFromImage ? 'mask ${_strength.toStringAsFixed(1)}' : 'update';
+
       await GlobalJobStarter.instance.startImageFinetuneJob(
         prompt: prompt.isEmpty ? 'Improve marked areas' : prompt,
         imageBase64: b64,
-        imagePromptStrength: _strength,
-        titleSuffix: 'mask ${_strength.toStringAsFixed(1)}',
+        imagePromptStrength: _mode == FinetuneMode.createFromImage ? _strength : null,
+        mode: _mode,
+        titleSuffix: titleSuffix,
       );
 
       if (mounted) Navigator.of(context).pop();

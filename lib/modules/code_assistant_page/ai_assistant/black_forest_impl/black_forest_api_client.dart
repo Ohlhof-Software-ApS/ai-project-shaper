@@ -38,6 +38,7 @@ class BlackForestApiClient {
     // Build request payload.
     final payload = <String, dynamic>{
       'prompt': prompt,
+      'output_format': 'png',
     };
     if (updateImage) {
       payload.addAll({'input_image': imagePromptBase64});

@@ -315,7 +315,8 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
 
                                     _startJob(
                                       JobType.imageCreate,
-                                      prompt,
+                                      // prompt,
+                                      _controller.text.trim(),
                                       titleSuffix: titleSuffix,
                                       overrideGenerator: (p) async {
                                         final res = await widget.onCreateImage(p);

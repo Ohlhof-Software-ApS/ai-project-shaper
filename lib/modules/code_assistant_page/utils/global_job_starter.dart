@@ -4,6 +4,7 @@ import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/black
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/job_manager.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/job_models.dart';
 import 'package:ai_project_shaper/constants.dart';
+import 'image_finetune_mode.dart';
 
 /// Global starter to allow starting new jobs from deeper parts of the UI (e.g. result viewers, editors)
 class GlobalJobStarter {
@@ -21,10 +22,13 @@ class GlobalJobStarter {
   }
 
   /// Starts an image finetune job using BlackForestDatasourceImpl with supplied image and strength.
+  /// You can choose between creating a new image from the imagePrompt (createFromImage) or
+  /// updating the same image based on new input (updateImage).
   Future<void> startImageFinetuneJob({
     required String prompt,
     required String imageBase64,
-    required double imagePromptStrength,
+    double? imagePromptStrength,
+    FinetuneMode mode = FinetuneMode.createFromImage,
     String? titleSuffix,
   }) async {
     final m = _manager;
@@ -32,10 +36,19 @@ class GlobalJobStarter {
 
     final ds = BlackForestDatasourceImpl();
     Future<ImageResult> generator(String _) async {
-      final res =
-          await ds.createImageFromImage(prompt, imageBase64, imagePromptStrength: imagePromptStrength);
-      res.styleFolderName = 'finetuned';
-      return res;
+      if (mode == FinetuneMode.updateImage) {
+        final res = await ds.updateImage(prompt: prompt, imagePromptBase64: imageBase64);
+        res.styleFolderName = 'finetuned_update';
+        return res;
+      } else {
+        final res = await ds.createImageFromImage(
+          prompt,
+          imageBase64,
+          imagePromptStrength: imagePromptStrength ?? 0.1,
+        );
+        res.styleFolderName = 'finetuned_from_image';
+        return res;
+      }
     }
 
     m.startJob(
