@@ -8,6 +8,8 @@ import 'job_result_viewer.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistable_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/image_result.dart';
 
+//TODO add a re-run job button to the job tile, which on click creates a new job with exactly the same input and types the clicked on job. The old job must remain untouched.
+
 // Added: ability to view results of finished jobs (Markdown and Dart code)
 class JobList extends StatelessWidget {
   const JobList({super.key, required this.manager});
@@ -60,7 +62,8 @@ class JobList extends StatelessWidget {
 
                       // Build navigation list of finished jobs with viewable results
                       final navigableJobs = jobs
-                          .where((e) => e.status == JobStatus.success &&
+                          .where((e) =>
+                              e.status == JobStatus.success &&
                               (e.result is PersistableResult || e.result is ImageResult))
                           .toList();
 

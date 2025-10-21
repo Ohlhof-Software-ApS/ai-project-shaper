@@ -12,9 +12,6 @@ import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_da
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistant_file_helper.dart';
 import 'image_mask_editor_page.dart';
 
-//TODO advance resulter viewer by adding 'to next/previous job-result' allowing to quickly switch between results. Hide previous/next file if only one file exists in the job result.
-//TODO add saveAs button option for images, which shows a modal to give it a name. Check if file with that name already exists in output dir and give error message to user. Save all saveAs files into selected snapShot path from the job object /assets/saved/{givenName}.{file_type_suffix}
-
 class JobResultViewer extends StatefulWidget {
   const JobResultViewer({super.key, required this.job, this.allJobs});
 
