@@ -31,9 +31,6 @@ import 'utils/prompt_builder.dart';
 import 'utils/global_job_starter.dart';
 import 'widgets/image_mask_editor_page.dart';
 
-//TODO refine image mask editor page by allowing to toggle between using createImageFromImage (create new image from that image + prompt) or updateImage (updating the same image based on new input) of the data source. The result can be handled the same.
-//TODO unify the way jobs are started to clean up the structure.
-
 /// Page: prompt input + multiple generation buttons; supports parallel jobs with a job list.
 class AiCodeAssistantPage extends StatefulWidget {
   /// Provide your async code generator. It receives the prompt and returns a CodeResult or CodeUpdateResult.
@@ -315,8 +312,8 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
 
                                     _startJob(
                                       JobType.imageCreate,
-                                      // prompt,
-                                      _controller.text.trim(),
+                                      prompt,
+                                      // _controller.text.trim(),
                                       titleSuffix: titleSuffix,
                                       overrideGenerator: (p) async {
                                         final res = await widget.onCreateImage(p);

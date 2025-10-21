@@ -12,22 +12,21 @@ class PromptBuilder {
   /// Incorporates subject + context sections for better controllability.
   static String composeImagePrompt(String userInput, ImageContextSettings? settings) {
     final subject = _normalizeSubject(userInput);
-    final sb = StringBuffer()
-      ..writeln('Create an image of: $subject')
-      ..writeln('Requirements:');
+    final sb = StringBuffer()..writeln(subject);
 
-    if (settings != null && !settings.isNeutral) {
-      final sections = settings.toPromptSections();
-      for (final entry in sections.entries) {
-        if (entry.value.isEmpty) continue;
-        sb.writeln('- ${entry.key}: ${entry.value.join(', ')}');
-      }
-    }
+    // if (settings != null && !settings.isNeutral) {
+    //   final sections = settings.toPromptSections();
+    //   for (final entry in sections.entries) {
+    //     if (entry.value.isEmpty) continue;
+    //     sb.writeln('- ${entry.key}: ${entry.value.join(', ')}');
+    //   }
+    // }
 
     // Universal guidance for many models
-    sb
-      ..writeln('- Output: high-resolution PNG, sharp details, coherent anatomy/structure')
-      ..writeln('- Composition policy: prioritize subject clarity, avoid busy backgrounds unless specified');
+    // sb.writeln(
+    //     'HD cel-shaded, hand-painted look with a somber, moody atmosphere; painterly brush textures; crisp silhouettes; shallow depth of field; soft rim-light background; subject must be high-contrast vs background;');
+    sb.writeln(
+        'Character-focused portrait (waist-up or ¾; subject ~75% of frame). Bright key light, soft fill, subtle warm rim for edge separation; lifted midtones and readable facial lines. Muted, desaturated, defocused background with light mist; environment hints only. Crisp silhouette, painterly brush texture; no border.');
 
     return sb.toString().trim();
   }

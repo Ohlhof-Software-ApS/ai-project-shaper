@@ -9,14 +9,11 @@ import 'package:flutter/services.dart';
 import '../utils/job_models.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistable_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/image_result.dart';
-import '../utils/global_job_starter.dart';
 import 'image_mask_editor_page.dart';
 
-//TODO Update the job result viewer to also work with an ImageResult, showing the images like files, except it show the image visually.
+//TODO advance resulter viewer by adding 'to next/previous job-result' allowing to quickly switch between results. Hide previous/next file if only one file exists in the job result.
+//TODO add saveAs button option for images, which shows a modal to give it a name. Check if file with that name already exists in output dir and give error message to user. Save all saveAs files into selected snapShot path from the job object /assets/saved/{givenName}.{file_type_suffix}
 
-// Using the provided Markdown renderer widget for markdown files.
-
-/// Full-screen viewer for a finished job's result files (Markdown and Dart)
 class JobResultViewer extends StatefulWidget {
   const JobResultViewer({super.key, required this.job});
 
@@ -66,8 +63,7 @@ class _JobResultViewerState extends State<JobResultViewer> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: Text('Results • ${widget.job.type.label}')
-      ,
+        title: Text('Results • ${widget.job.type.label}'),
         actions: [
           if (_orderedKeys.isNotEmpty) ...[
             IconButton(

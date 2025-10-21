@@ -217,9 +217,9 @@ class _ImageMaskEditorPageState extends State<ImageMaskEditorPage> {
               Expanded(
                 child: TextField(
                   controller: _promptController,
-                  maxLength: 300,
+                  maxLength: 500,
                   decoration: const InputDecoration(
-                    labelText: 'Short finetune prompt (max 300 chars)',
+                    labelText: 'Short finetune prompt (max 500 chars)',
                     border: OutlineInputBorder(),
                     counterText: '',
                   ),
@@ -269,12 +269,12 @@ class _ImageMaskEditorPageState extends State<ImageMaskEditorPage> {
       final markedBytes = await _composeMarkedPng(loaded);
 
       // Save next to original file
-      final dirPath = _dirOf(widget.imageFilePath);
-      final baseName = _baseNameNoExt(widget.imageFilePath);
-      final markedPath = _join(dirPath, '${baseName}_marked.png');
+      // final dirPath = _dirOf(widget.imageFilePath);
+      // final baseName = _baseNameNoExt(widget.imageFilePath);
+      // final markedPath = _join(dirPath, '${baseName}_marked.png');
       // final maskPath = _join(dirPath, '${baseName}_mask.png');
 
-      await File(markedPath).writeAsBytes(markedBytes);
+      // await File(markedPath).writeAsBytes(markedBytes);
       // await File(maskPath).writeAsBytes(maskBytes);
 
       // Prepare API call
