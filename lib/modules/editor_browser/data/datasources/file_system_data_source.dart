@@ -1,11 +1,11 @@
-// file name: lib/modules/editor_browser/data/datasources/file_system_data_source.dart
-
 import 'dart:io';
 import 'dart:convert';
 
 import '../../domain/entities/fs_node.dart';
 import '../utils/todo_detector.dart';
 import '../utils/path_filters.dart';
+import '../utils/question_detector.dart';
+import '../utils/comment_markers_count.dart';
 
 abstract class FileSystemDataSource {
   Future<List<FsNode>> listDirectory(String path);
@@ -39,19 +39,31 @@ class FileSystemDataSourceIo implements FileSystemDataSource {
       final name = _basename(entityPath);
 
       int todoCount = 0;
+      int questionCount = 0;
       try {
         if (isDir) {
-          todoCount = await _countTodosInDir(entityPath);
+          final c = await _countMarkersInDir(entityPath);
+          todoCount = c.todoCount;
+          questionCount = c.questionCount;
         } else {
-          todoCount = await _countTodosInFile(entityPath);
+          final c = await _countMarkersInFile(entityPath);
+          todoCount = c.todoCount;
+          questionCount = c.questionCount;
         }
       } catch (_) {
         // Ignore counting errors per file/dir
         todoCount = 0;
+        questionCount = 0;
       }
 
       nodes.add(
-        FsNode(path: entityPath, name: name, isDirectory: isDir, todoCount: todoCount),
+        FsNode(
+          path: entityPath,
+          name: name,
+          isDirectory: isDir,
+          todoCount: todoCount,
+          questionCount: questionCount,
+        ),
       );
     }
 
@@ -83,11 +95,12 @@ class FileSystemDataSourceIo implements FileSystemDataSource {
     return normalized.substring(idx + sep.length);
   }
 
-  Future<int> _countTodosInDir(String dirPath) async {
+  Future<CommentMarkersCount> _countMarkersInDir(String dirPath) async {
     final root = Directory(dirPath);
-    if (!await root.exists()) return 0;
+    if (!await root.exists()) return const CommentMarkersCount();
 
-    int total = 0;
+    int totalTodo = 0;
+    int totalQuestion = 0;
     final visited = <String>{};
     final stack = <Directory>[root];
 
@@ -115,7 +128,9 @@ class FileSystemDataSourceIo implements FileSystemDataSource {
             if (DevPathFilter.shouldExcludePath(entityPath, isDirectory: false)) {
               continue;
             }
-            total += await _countTodosInFile(entityPath);
+            final c = await _countMarkersInFile(entityPath);
+            totalTodo += c.todoCount;
+            totalQuestion += c.questionCount;
           } else {
             // Skip links and other types for safety
             continue;
@@ -126,24 +141,29 @@ class FileSystemDataSourceIo implements FileSystemDataSource {
       // ignore errors in traversal
     }
 
-    return total;
+    return CommentMarkersCount(todoCount: totalTodo, questionCount: totalQuestion);
   }
 
-  Future<int> _countTodosInFile(String filePath) async {
+  Future<CommentMarkersCount> _countMarkersInFile(String filePath) async {
     try {
       final file = File(filePath);
-      if (!await file.exists()) return 0;
+      if (!await file.exists()) return const CommentMarkersCount();
       // Read as UTF8 lines; if it fails due to binary, catch and return 0.
       final stream = file.openRead().transform(utf8.decoder).transform(const LineSplitter());
-      int count = 0;
+      int todo = 0;
+      int question = 0;
       await for (final line in stream) {
         if (TodoDetector.isTodoLine(line)) {
-          count += 1;
+          todo += 1;
+          continue; // likely mutually exclusive per line
+        }
+        if (QuestionDetector.isQuestionLine(line)) {
+          question += 1;
         }
       }
-      return count;
+      return CommentMarkersCount(todoCount: todo, questionCount: question);
     } catch (_) {
-      return 0;
+      return const CommentMarkersCount();
     }
   }
 }

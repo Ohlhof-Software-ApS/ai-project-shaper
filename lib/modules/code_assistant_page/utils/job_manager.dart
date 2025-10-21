@@ -21,7 +21,7 @@ class AiCodeJobManager extends ChangeNotifier {
   GenerationJob startJob({
     required JobType type,
     required String prompt,
-    required Future<dynamic> Function(String prompt) generator,
+    required JobGenerator generator,
     required String basePathSnapshot,
     String? titleSuffix,
   }) {
@@ -31,15 +31,40 @@ class AiCodeJobManager extends ChangeNotifier {
       prompt: prompt,
       basePathSnapshot: basePathSnapshot,
       titleSuffix: titleSuffix,
+      generator: generator,
     );
     _jobs.insert(0, job); // newest first
     notifyListeners();
 
-    unawaited(_run(job, generator));
+    unawaited(_run(job));
     return job;
   }
 
-  Future<void> _run(GenerationJob job, Future<dynamic> Function(String prompt) generator) async {
+  /// Re-run a previously created job with exactly the same inputs and generator.
+  GenerationJob rerunJob(GenerationJob source) {
+    final newJob = GenerationJob(
+      id: DateTime.now().microsecondsSinceEpoch.toString(),
+      type: source.type,
+      prompt: source.prompt,
+      basePathSnapshot: source.basePathSnapshot,
+      titleSuffix: source.titleSuffix,
+      generator: source.generator,
+    );
+    _jobs.insert(0, newJob);
+    notifyListeners();
+
+    unawaited(_run(newJob));
+    return newJob;
+  }
+
+  /// Convenience helper to rerun by job id. Returns null if not found.
+  GenerationJob? rerunJobById(String id) {
+    final src = _jobs.firstWhere((j) => j.id == id, orElse: () => null as GenerationJob);
+    if (src == null) return null;
+    return rerunJob(src);
+  }
+
+  Future<void> _run(GenerationJob job) async {
     // If the job was cancelled before it even started, bail early
     if (job.isCancelled) {
       job.status = JobStatus.cancelled;
@@ -52,7 +77,7 @@ class AiCodeJobManager extends ChangeNotifier {
       job.progress = null;
       notifyListeners();
 
-      final res = await generator(job.prompt);
+      final res = await job.generator(job.prompt);
 
       // If cancelled while the network call was inflight, stop here and do not persist anything.
       if (job.isCancelled) {

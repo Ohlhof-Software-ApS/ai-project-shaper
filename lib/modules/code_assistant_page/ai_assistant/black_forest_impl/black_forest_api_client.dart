@@ -33,17 +33,23 @@ class BlackForestApiClient {
     Duration requestTimeout = const Duration(seconds: 30),
     Duration pollInterval = const Duration(seconds: 1),
     Duration maxWait = const Duration(minutes: 60),
+    bool updateImage = false,
   }) async {
     // Build request payload.
     final payload = <String, dynamic>{
       'prompt': prompt,
+      'output_format': 'png',
     };
-    if (imagePromptBase64 != null) {
+    if (updateImage) {
+      payload.addAll({'input_image': imagePromptBase64});
+    } else if (imagePromptBase64 != null) {
       payload.addAll({'image_prompt': imagePromptBase64, 'image_prompt_strength': imagePromptStrength});
     }
 
     // Endpoint to start the job. Keep this resilient to backend changes.
-    final startUri = baseUri.replace(path: _joinPath(baseUri.path, 'v1/flux-pro-1.1-ultra'));
+    // var fluxproultra = 'v1/flux-pro-1.1-ultra';
+    final fluxKontext = 'v1/flux-kontext-pro';
+    final startUri = baseUri.replace(path: _joinPath(baseUri.path, fluxKontext));
 
     // 1) Start async job
     final startJson = await _postJson(startUri, payload, timeout: requestTimeout);

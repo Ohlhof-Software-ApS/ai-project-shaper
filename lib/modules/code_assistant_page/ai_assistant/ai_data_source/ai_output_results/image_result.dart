@@ -15,6 +15,10 @@ class ImageResult extends PersistableResult {
   // Optional style folder name to nest images below date directory
   String? styleFolderName;
 
+  // Saved file paths after saveToDisk
+  List<String>? savedFilePaths;
+  String? savedDirPath;
+
   ImageResult(this.images);
 
   factory ImageResult.fromBase64List(List<String> b64) {
@@ -45,13 +49,18 @@ class ImageResult extends PersistableResult {
     final outDir = Directory('$basePath/assets/generated/$tsJustDate/$styleSegment');
     await outDir.create(recursive: true);
 
+    final written = <String>[];
     for (int i = 0; i < images.length; i++) {
       final suffix = images.length > 1 ? '_$i' : '';
       final file = File('${outDir.path}/$ts$suffix.png').absolute;
       await file.writeAsBytes(images[i]);
+      written.add(file.path);
       // ignore: avoid_print
       print('saved image: ${file.path}');
     }
+
+    savedFilePaths = written;
+    savedDirPath = outDir.path;
 
     // ignore: avoid_print
     print('output dir: ${outDir.path}');

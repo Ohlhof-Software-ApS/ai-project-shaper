@@ -1,4 +1,8 @@
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistable_result.dart';
 import 'package:flutter/material.dart';
+
+/// Represents a generator function used to produce a job's result.
+typedef JobGenerator = Future<dynamic> Function(String prompt);
 
 /// Types of AI code generation jobs supported by the page.
 enum JobType {
@@ -11,6 +15,7 @@ enum JobType {
   evaluate,
   imageCreate,
   imageRate,
+  imageFinetune,
 }
 
 /// Status of a job in the job manager.
@@ -30,6 +35,7 @@ class GenerationJob {
     required this.type,
     required this.prompt,
     required this.basePathSnapshot,
+    required this.generator,
     this.titleSuffix,
   })  : createdAt = DateTime.now(),
         status = JobStatus.queued;
@@ -43,11 +49,14 @@ class GenerationJob {
   // Optional style/context suffix for display in queues (e.g., selected artwork style)
   final String? titleSuffix;
 
+  // The generator function captured at job creation time, enabling re-run.
+  final JobGenerator generator;
+
   // Mutable fields managed by AiCodeJobManager
   JobStatus status;
   double? progress; // 0..1 when known. Null if not available.
   String? error;
-  dynamic result; // CodeResult or CodeUpdateResult
+  PersistableResult? result; // CodeResult or CodeUpdateResult
 
   // Cooperative cancellation flag. When true, _run() will stop and skip saving results.
   bool isCancelled = false;
@@ -77,6 +86,8 @@ extension JobTypeX on JobType {
         return 'Create Image';
       case JobType.imageRate:
         return 'Rate Image';
+      case JobType.imageFinetune:
+        return 'Finetune Image';
     }
   }
 
@@ -100,6 +111,8 @@ extension JobTypeX on JobType {
         return Icons.image_outlined;
       case JobType.imageRate:
         return Icons.rate_review_outlined;
+      case JobType.imageFinetune:
+        return Icons.brush_outlined;
     }
   }
 }

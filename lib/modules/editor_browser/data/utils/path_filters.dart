@@ -1,5 +1,3 @@
-// file name: lib/modules/editor_browser/data/utils/path_filters.dart
-
 /// Utilities to decide whether a filesystem path should be excluded from
 /// display or processing because it represents development or metadata files.
 ///

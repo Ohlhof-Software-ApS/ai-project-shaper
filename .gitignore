@@ -46,4 +46,5 @@ app.*.map.json
 
 .vscode/launch.json
 secrets.env
-/assets/generated/*
+
+/assets/generated/

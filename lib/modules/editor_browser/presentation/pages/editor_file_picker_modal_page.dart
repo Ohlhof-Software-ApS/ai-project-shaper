@@ -1,6 +1,5 @@
-//file name: lib/modules/editor_browser/presentation/pages/editor_file_picker_modal_page.dart
-
 import 'package:flutter/material.dart';
+import 'dart:io';
 
 import '../../domain/entities/fs_node.dart';
 import '../../domain/usecases/list_directory_children_usecase.dart';
@@ -134,6 +133,13 @@ class _EditorFilePickerModalPageState extends State<EditorFilePickerModalPage> {
         dirCheckboxValue = null; // indeterminate
       }
 
+      Color? folderColor;
+      if (node.todoCount > 0) {
+        folderColor = Colors.orange;
+      } else if (node.questionCount > 0) {
+        folderColor = Colors.blueAccent;
+      }
+
       final tile = ExpansionTile(
         tilePadding: EdgeInsets.only(left: leftIndent, right: 8.0),
         leading: Row(
@@ -148,13 +154,14 @@ class _EditorFilePickerModalPageState extends State<EditorFilePickerModalPage> {
               ),
             ),
             const SizedBox(width: 4),
-            Icon(Icons.folder, color: node.todoCount > 0 ? Colors.orange : null),
+            Icon(Icons.folder, color: folderColor),
           ],
         ),
         title: Row(
           children: [
             Expanded(child: Text(node.name)),
             if (node.todoCount > 0) _todoBadge(context, node.todoCount),
+            if (node.questionCount > 0) _questionBadge(context, node.questionCount),
             if (isLoading)
               const SizedBox(
                 width: 16,
@@ -205,6 +212,7 @@ class _EditorFilePickerModalPageState extends State<EditorFilePickerModalPage> {
     }
 
     final checked = state.selectedFilePaths.contains(node.path);
+    final isImage = _isImagePath(node.path);
     return CheckboxListTile(
       value: checked,
       onChanged: (_) => _bloc.toggleFileSelected(node.path),
@@ -212,11 +220,40 @@ class _EditorFilePickerModalPageState extends State<EditorFilePickerModalPage> {
         children: [
           Expanded(child: Text(node.name)),
           if (node.todoCount > 0) _todoBadge(context, node.todoCount),
+          if (node.questionCount > 0) _questionBadge(context, node.questionCount),
         ],
       ),
-      secondary: Icon(Icons.insert_drive_file, color: node.todoCount > 0 ? Colors.orange : null),
+      secondary: isImage
+          ? _imageThumb(node.path)
+          : Icon(
+              Icons.insert_drive_file,
+              color: node.todoCount > 0
+                  ? Colors.orange
+                  : (node.questionCount > 0 ? Colors.blueAccent : null),
+            ),
       controlAffinity: ListTileControlAffinity.leading,
       contentPadding: EdgeInsets.only(left: leftIndent, right: 8.0),
+    );
+  }
+
+  bool _isImagePath(String path) {
+    final l = path.toLowerCase();
+    return l.endsWith('.png') || l.endsWith('.jpg') || l.endsWith('.jpeg') || l.endsWith('.webp') || l.endsWith('.gif');
+  }
+
+  Widget _imageThumb(String path) {
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(6),
+      child: Container(
+        width: 40,
+        height: 40,
+        color: Theme.of(context).colorScheme.surfaceVariant,
+        child: Image.file(
+          File(path),
+          fit: BoxFit.cover,
+          errorBuilder: (_, __, ___) => const Icon(Icons.broken_image),
+        ),
+      ),
     );
   }
 
@@ -233,6 +270,23 @@ class _EditorFilePickerModalPageState extends State<EditorFilePickerModalPage> {
       child: Text(
         '$count TODO',
         style: TextStyle(color: colorScheme.onTertiaryContainer, fontSize: 12),
+      ),
+    );
+  }
+
+  Widget _questionBadge(BuildContext context, int count) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      decoration: BoxDecoration(
+        color: colorScheme.secondaryContainer,
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: colorScheme.secondary.withOpacity(0.5)),
+      ),
+      margin: const EdgeInsets.only(left: 8),
+      child: Text(
+        '$count QUESTION',
+        style: TextStyle(color: colorScheme.onSecondaryContainer, fontSize: 12),
       ),
     );
   }

@@ -1,5 +1,3 @@
-// file name: lib/modules/editor_browser/data/utils/todo_detector.dart
-
 /// Utility to detect TODO comments in source files.
 ///
 /// Rules:
