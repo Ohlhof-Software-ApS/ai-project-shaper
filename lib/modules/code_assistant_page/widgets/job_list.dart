@@ -8,8 +8,6 @@ import 'job_result_viewer.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistable_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/image_result.dart';
 
-//TODO add a re-run job button to the job tile, which on click creates a new job with exactly the same input and types the clicked on job. The old job must remain untouched.
-
 // Added: ability to view results of finished jobs (Markdown and Dart code)
 class JobList extends StatelessWidget {
   const JobList({super.key, required this.manager});
@@ -70,6 +68,7 @@ class JobList extends StatelessWidget {
                       return _JobTile(
                         job: j,
                         onRemove: () => manager.removeJob(j.id),
+                        onRerun: () => manager.rerunJob(j),
                         onOpenResults: canOpen
                             ? () => JobResultViewer.open(
                                   context: context,
@@ -91,10 +90,11 @@ class JobList extends StatelessWidget {
 }
 
 class _JobTile extends StatelessWidget {
-  const _JobTile({required this.job, required this.onRemove, this.onOpenResults});
+  const _JobTile({required this.job, required this.onRemove, required this.onRerun, this.onOpenResults});
 
   final GenerationJob job;
   final VoidCallback onRemove;
+  final VoidCallback onRerun;
   final VoidCallback? onOpenResults;
 
   @override
@@ -197,6 +197,11 @@ class _JobTile extends StatelessWidget {
       trailing: Wrap(
         spacing: 6,
         children: [
+          IconButton(
+            onPressed: onRerun,
+            icon: const Icon(Icons.refresh),
+            tooltip: 'Re-run job',
+          ),
           if (onOpenResults != null)
             IconButton(
               onPressed: onOpenResults,

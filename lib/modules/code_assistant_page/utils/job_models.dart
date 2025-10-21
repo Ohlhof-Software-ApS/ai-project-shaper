@@ -1,6 +1,9 @@
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistable_result.dart';
 import 'package:flutter/material.dart';
 
+/// Represents a generator function used to produce a job's result.
+typedef JobGenerator = Future<dynamic> Function(String prompt);
+
 /// Types of AI code generation jobs supported by the page.
 enum JobType {
   ui,
@@ -32,6 +35,7 @@ class GenerationJob {
     required this.type,
     required this.prompt,
     required this.basePathSnapshot,
+    required this.generator,
     this.titleSuffix,
   })  : createdAt = DateTime.now(),
         status = JobStatus.queued;
@@ -44,6 +48,9 @@ class GenerationJob {
 
   // Optional style/context suffix for display in queues (e.g., selected artwork style)
   final String? titleSuffix;
+
+  // The generator function captured at job creation time, enabling re-run.
+  final JobGenerator generator;
 
   // Mutable fields managed by AiCodeJobManager
   JobStatus status;
