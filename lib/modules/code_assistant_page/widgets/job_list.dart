@@ -54,11 +54,25 @@ class JobList extends StatelessWidget {
                     separatorBuilder: (_, __) => const Divider(height: 1),
                     itemBuilder: (context, index) {
                       final j = jobs[index];
+
+                      final canOpen = j.status == JobStatus.success &&
+                          (j.result is PersistableResult || j.result is ImageResult);
+
+                      // Build navigation list of finished jobs with viewable results
+                      final navigableJobs = jobs
+                          .where((e) => e.status == JobStatus.success &&
+                              (e.result is PersistableResult || e.result is ImageResult))
+                          .toList();
+
                       return _JobTile(
                         job: j,
                         onRemove: () => manager.removeJob(j.id),
-                        onOpenResults: (j.status == JobStatus.success && (j.result is PersistableResult || j.result is ImageResult))
-                            ? () => JobResultViewer.open(context: context, job: j)
+                        onOpenResults: canOpen
+                            ? () => JobResultViewer.open(
+                                  context: context,
+                                  job: j,
+                                  allJobs: navigableJobs,
+                                )
                             : null,
                       );
                     },
