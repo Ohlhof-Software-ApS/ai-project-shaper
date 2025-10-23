@@ -41,7 +41,7 @@ class CodeUpdateResult extends PersistableResult {
     if (fileNames.length < code.length) {
       var index = fileNames.length;
       while (fileNames.length < code.length) {
-        fileNames.add('unknown_$index.dart');
+        fileNames.add('unknown_$index.unknown');
         index++;
       }
     }
@@ -51,8 +51,8 @@ class CodeUpdateResult extends PersistableResult {
     for (var i = 0; i < code.length; i++) {
       final rawPath = fileNames[i].trim();
       final sanitizedPath = PersistantFileHelper.sanitizeRelativePath(rawPath);
-      final finalPath = PersistantFileHelper.ensureDartExtension(sanitizedPath);
-      files[finalPath] = code[i];
+      // final finalPath = PersistantFileHelper.ensureDartExtension(sanitizedPath);
+      files[sanitizedPath] = code[i];
     }
 
     return files;
