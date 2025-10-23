@@ -36,6 +36,7 @@ abstract class AiDataSource {
   // relevant functions
 
   Future<CodeUpdateResult> codeAllInOneGame(String input);
+  Future<CodeUpdateResult> codeAllInOneWeb(String input);
   Future<CodeUpdateResult> continueCode(String input);
   Future<CodeEvaluationResult> evaluateCode(String input);
 

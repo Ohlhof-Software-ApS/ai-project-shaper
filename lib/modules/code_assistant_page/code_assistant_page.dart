@@ -29,6 +29,8 @@ import 'utils/prompt_builder.dart';
 import 'utils/global_job_starter.dart';
 import 'widgets/image_mask_editor_page.dart';
 
+//TODO create new button 'all in one web' which works like all in one game but uses the _allInOneWebCodeGenerator instead. Create the whole end to end flow with it's own job, icon etc.
+
 /// Page: prompt input + multiple generation buttons; supports parallel jobs with a job list.
 class AiCodeAssistantPage extends StatefulWidget {
   /// Provide your async code generator. It receives the prompt and returns a CodeResult or CodeUpdateResult.
@@ -91,6 +93,12 @@ class AiCodeAssistantPage extends StatefulWidget {
   static Future<CodeUpdateResult> _allInOneGameCodeGenerator(String prompt) async {
     final AiDataSource ds = OpenAiDataSource(apiKey: kOpenAiApiKey);
     final result = await ds.codeAllInOneGame(prompt);
+    return result;
+  }
+
+  static Future<CodeUpdateResult> _allInOneWebCodeGenerator(String prompt) async {
+    final AiDataSource ds = OpenAiDataSource(apiKey: kOpenAiApiKey);
+    final result = await ds.codeAllInOneWeb(prompt);
     return result;
   }
 

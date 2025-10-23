@@ -140,4 +140,10 @@ class BlackForestDatasourceImpl extends AiDataSource {
 
     return result;
   }
+
+  @override
+  Future<CodeUpdateResult> codeAllInOneWeb(String input) {
+    // implement codeAllInOneWeb
+    throw UnimplementedError();
+  }
 }

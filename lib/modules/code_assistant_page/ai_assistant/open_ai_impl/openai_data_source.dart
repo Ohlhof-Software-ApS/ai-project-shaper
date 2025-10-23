@@ -285,4 +285,14 @@ class OpenAiDataSource implements AiDataSource {
   Future<ImageResult> updateImage({required String prompt, required String imagePromptBase64}) {
     throw UnimplementedError();
   }
+
+  @override
+  Future<CodeUpdateResult> codeAllInOneWeb(String input) async {
+    final resp = await _post(CodeAllInOneWebRequestPayload(input: input));
+    final jsonOut = _extractFirstJson(resp);
+    if (jsonOut == null) {
+      throw UnexpectedResponseException(200, 'Structured JSON not found in response.');
+    }
+    return CodeUpdateResult.fromJson(jsonOut);
+  }
 }
