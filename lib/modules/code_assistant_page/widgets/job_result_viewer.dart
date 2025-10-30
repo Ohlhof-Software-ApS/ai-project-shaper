@@ -340,7 +340,14 @@ class _JobResultViewerState extends State<JobResultViewer> {
                 minScale: 0.25,
                 maxScale: 8,
                 child: Center(
-                  child: Image.memory(img, fit: BoxFit.contain),
+                  child: Container(
+                    color: Colors.green,
+                    child: Image.memory(
+                      img,
+                      fit: BoxFit.contain,
+                      // color: Colors.red,
+                    ),
+                  ),
                 ),
               ),
             ),

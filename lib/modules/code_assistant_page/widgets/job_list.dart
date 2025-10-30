@@ -237,7 +237,8 @@ class _Thumb extends StatelessWidget {
       child: Container(
         width: 56,
         height: 56,
-        color: Theme.of(context).colorScheme.surfaceVariant,
+        // color: Theme.of(context).colorScheme.surfaceVariant,
+        color: Colors.green,
         child: Image.memory(img, fit: BoxFit.cover),
       ),
     );

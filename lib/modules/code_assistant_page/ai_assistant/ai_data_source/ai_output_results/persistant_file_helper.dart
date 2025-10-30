@@ -69,25 +69,26 @@ class PersistantFileHelper {
   /// - If it already starts with 'lib/', it is returned as-is (normalized to '/').
   /// - If it contains '/lib/' (or 'lib/' anywhere), everything before 'lib/' is removed.
   /// - Otherwise, it is prefixed with 'lib/'.
-  static String ensureLibRelative(String path) {
+  static String ensureCorrectRelative(String path) {
+    final startingFolder = path.endsWith('.dart') ? 'lib' : 'src';
     if (path.trim().isEmpty) return 'lib/unknown.dart';
     String p = path.trim().replaceAll('\\\\', '/').replaceAll('\\', '/');
 
-    if (p.startsWith('lib/')) return p;
+    if (p.startsWith('$startingFolder/')) return p;
 
-    final idx = p.indexOf('/lib/');
+    final idx = p.indexOf('/$startingFolder/');
     if (idx >= 0) {
-      return p.substring(idx + 1); // keep starting at 'lib/'
+      return p.substring(idx + 1); // keep starting at '$startingFolder/'
     }
-    // also handle case where it ends with 'lib' then '/'
-    final idx2 = p.indexOf('lib/');
+    // also handle case where it ends with '$startingFolder' then '/'
+    final idx2 = p.indexOf('$startingFolder/');
     if (idx2 >= 0) {
       return p.substring(idx2);
     }
 
-    // As a fallback, force it into lib/
+    // As a fallback, force it into $startingFolder/
     if (p.startsWith('/')) p = p.substring(1);
-    return 'lib/$p';
+    return '$startingFolder/$p';
   }
 
   static String _two(int n) => n.toString().padLeft(2, '0');
@@ -108,7 +109,7 @@ class PersistantFileHelper {
 
     // Ensure the relative path starts in lib/ when input accidentally contains absolute prefixes
     // or directories before the project's lib/ folder.
-    final libScoped = ensureLibRelative(relativePath);
+    final libScoped = ensureCorrectRelative(relativePath);
     final safeRelPath = sanitizeRelativePath(libScoped);
     final file = File('${dir.path}/$safeRelPath').absolute;
 

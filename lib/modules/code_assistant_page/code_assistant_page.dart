@@ -29,8 +29,6 @@ import 'utils/prompt_builder.dart';
 import 'utils/global_job_starter.dart';
 import 'widgets/image_mask_editor_page.dart';
 
-//TODO create new button 'all in one web' which works like all in one game but uses the _allInOneWebCodeGenerator instead. Create the whole end to end flow with it's own job, icon etc.
-
 /// Page: prompt input + multiple generation buttons; supports parallel jobs with a job list.
 class AiCodeAssistantPage extends StatefulWidget {
   /// Provide your async code generator. It receives the prompt and returns a CodeResult or CodeUpdateResult.
@@ -42,6 +40,7 @@ class AiCodeAssistantPage extends StatefulWidget {
     this.onGenerateUpdatedCode = _updateCodeGenerator,
     this.onGenerateAllInOne = _allInOneCodeGenerator,
     this.onGenerateAllInOneGame = _allInOneGameCodeGenerator,
+    this.onGenerateAllInOneWeb = _allInOneWebCodeGenerator,
     this.onGenerateCodeEvaluation = _codeEvaluationGenerator,
     this.onCreateImage = _createImageGenerator,
     this.onRateImage = _rateImageGenerator,
@@ -53,6 +52,7 @@ class AiCodeAssistantPage extends StatefulWidget {
   final Future<CodeUpdateResult> Function(String prompt) onGenerateUpdatedCode;
   final Future<CodeUpdateResult> Function(String prompt) onGenerateAllInOne;
   final Future<CodeUpdateResult> Function(String prompt) onGenerateAllInOneGame;
+  final Future<CodeUpdateResult> Function(String prompt) onGenerateAllInOneWeb;
   final Future<CodeEvaluationResult> Function(String prompt) onGenerateCodeEvaluation;
 
   // New: image generation
@@ -109,8 +109,9 @@ class AiCodeAssistantPage extends StatefulWidget {
   }
 
   static Future<ImageResult> _createImageGenerator(String prompt) async {
-    // final AiDataSource ds = OpenAiDataSource(apiKey: kOpenAiApiKey);
-    final ds = BlackForestDatasourceImpl();
+    final AiDataSource ds = OpenAiDataSource(apiKey: kOpenAiApiKey);
+    // final ds = BlackForestDatasourceImpl();
+
     final result = await ds.createImage(prompt);
     return result;
   }
@@ -182,6 +183,9 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
           break;
         case JobType.allInOneGame:
           generator = (p) => widget.onGenerateAllInOneGame(p);
+          break;
+        case JobType.allInOneWeb:
+          generator = (p) => widget.onGenerateAllInOneWeb(p);
           break;
         case JobType.evaluate:
           generator = (p) => widget.onGenerateCodeEvaluation(p);
@@ -289,10 +293,20 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                               children: [
                                 const Spacer(),
                                 _actionButton(
-                                  icon: Icons.all_inclusive,
-                                  label: 'Generate All in One',
+                                  icon: Icons.sports_esports,
+                                  label: 'Generate All in One - Game',
                                   onPressed: () => _startJob(
                                     JobType.allInOneGame,
+                                    _controller.text.trim(),
+                                  ),
+                                  isBusy: false,
+                                ),
+                                const SizedBox(height: 8),
+                                _actionButton(
+                                  icon: Icons.language,
+                                  label: 'Generate All in One - Web',
+                                  onPressed: () => _startJob(
+                                    JobType.allInOneWeb,
                                     _controller.text.trim(),
                                   ),
                                   isBusy: false,
