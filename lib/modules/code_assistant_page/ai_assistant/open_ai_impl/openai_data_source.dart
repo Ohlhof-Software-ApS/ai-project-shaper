@@ -2,6 +2,7 @@
 
 import 'dart:convert';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_evaluation_result.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_plan_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_update_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/image_result.dart';
@@ -294,5 +295,29 @@ class OpenAiDataSource implements AiDataSource {
       throw UnexpectedResponseException(200, 'Structured JSON not found in response.');
     }
     return CodeUpdateResult.fromJson(jsonOut);
+  }
+
+  @override
+  Future<CodePlanResult> planImplementation(String input) async {
+    final resp = await _post(CreateImplementationPlanRequestPayload(input: input));
+    final jsonOut = _extractFirstJson(resp);
+    if (jsonOut == null) {
+      throw UnexpectedResponseException(200, 'Structured JSON not found in response.');
+    }
+    return CodePlanResult.fromJson(jsonOut);
+  }
+
+  @override
+  Future<CodePlanResult> reviewImplementation(
+      {required String input, required String acceptanceCriteria}) async {
+    final resp = await _post(ReviewImplementationRequestPayload(
+      input: input,
+      acceptanceCriteria: acceptanceCriteria,
+    ));
+    final jsonOut = _extractFirstJson(resp);
+    if (jsonOut == null) {
+      throw UnexpectedResponseException(200, 'Structured JSON not found in response.');
+    }
+    return CodePlanResult.fromJson(jsonOut);
   }
 }

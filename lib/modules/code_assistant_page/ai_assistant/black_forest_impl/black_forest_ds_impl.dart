@@ -2,6 +2,7 @@ import 'package:ai_project_shaper/constants.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_data_source.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_exceptions.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_evaluation_result.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_plan_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_update_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/image_rating_result.dart';
@@ -144,6 +145,18 @@ class BlackForestDatasourceImpl extends AiDataSource {
   @override
   Future<CodeUpdateResult> codeAllInOneWeb(String input) {
     // implement codeAllInOneWeb
+    throw UnimplementedError();
+  }
+
+  @override
+  Future<CodePlanResult> planImplementation(String input) {
+    // implement planImplementation
+    throw UnimplementedError();
+  }
+
+  @override
+  Future<CodePlanResult> reviewImplementation({required String input, required String acceptanceCriteria}) {
+    // implement reviewImplementation
     throw UnimplementedError();
   }
 }

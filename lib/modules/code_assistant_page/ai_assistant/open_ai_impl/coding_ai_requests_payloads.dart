@@ -1,4 +1,5 @@
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_evaluation_result.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_plan_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_update_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/open_ai_request_payload.dart';
 
@@ -55,5 +56,44 @@ class EvaluateCurrentStateRequestPayload extends OpenAiRequestPayload {
           outputName: 'inspiration_list',
           outputObjectDescription: 'List of concise inspiration ideas based on the description',
           properties: CodeEvaluationResult.payloadProperties(),
+        );
+}
+
+class CreateImplementationPlanRequestPayload extends OpenAiRequestPayload {
+  CreateImplementationPlanRequestPayload({required super.input})
+      : super(
+          instructions:
+              '''You are given one or more project code files in a single string. In the project file you find comments starting with //PLAN which contain questions, statements where the user needs help planning an implementation of a desired feature or functionality. The statements can include doubt and uncertainty, work with that. Your job is to review the input, understand it thoroughly and then work through all the comments starting with //PLAN. Sometimes it makes sense to reformulate the plan comments into multiple questions, implementation steps or investigation task in regards to your answer output. Your answer must be actionable and help the user get started.
+              
+              Your output structure consists of three parts. First output an answer markdown string where you present a plan/question/investigation you tackled and your explanaition, findings, answer whatever fits below, then the next question. If you split original plan comments, leave a remark how your splitted questions/plan-parts in the result correlate with the original comments, the property is called result. The result output string must be formatted in markdown to increase human readability.
+              
+             The second part is formulating thorough but concice list of tasks to implement the entire crafted plan for an ai to implement; for each task add a String containing the actual task in the list propery called tasks and the corresponding file name in the propery fileName, both indexes much match. The Tasks need to be detail rich and can be long if necessary.
+
+             The third part is formulating a list of QA acceptance criteria in individual Strings in a list, the list propery name is called acceptanceCriteria. The acceptance criteria need to be formulated for both human and AI to be clear and precice so they can be used to check after the implementation is supposed be done, if what has been implemented actually matches the acceptance criteria. The acceptance criteria in their sum need to match the scope of the plan.
+              ''',
+          outputName: 'plan_artifacts',
+          outputObjectDescription: 'the plan to implement',
+          properties: CodePlanResult.payloadProperties(),
+        );
+}
+
+class ReviewImplementationRequestPayload extends OpenAiRequestPayload {
+  ReviewImplementationRequestPayload({required super.input, required String acceptanceCriteria})
+      : super(
+          instructions:
+              '''You are given one or more project code files in a single string. Your job is to thoroughly understand the code and make sure the code meets the following acceptance criteria: $acceptanceCriteria.
+              Acceptance criteria can be fully met, partially met or not met at all. Thouroughly review the input and output a report result, containg all the reasoning and explanations.
+              
+              Your output structure consists of two parts. First output the overall result report as a markdown string where you present how you reviewed the input and explain for each acceptance criteria how well it is met and elaborate why by naming class and file names. This part is for humans to read and understand your result.
+              
+             The second part is formulating thorough but concice list of coding tasks to adjust the code for an ai to implement; The goal of the tasks is to make the code meet the acceptance criteria afterwards; for each task add a String containing the actual task in the list propery called tasks and the corresponding file name in the propery fileName, both indexes much match. The Tasks need to be detail rich and can be long if necessary.
+
+             If all the criteria are met leave the tasks and file names output empty.
+              ''',
+          outputName: 'plan_artifacts',
+          outputObjectDescription: 'the plan to implement',
+          properties: CodePlanResult.payloadProperties(
+            includeAcceptanceCritera: false,
+          ),
         );
 }

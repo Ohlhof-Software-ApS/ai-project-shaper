@@ -2,6 +2,7 @@
 
 // Models are imported from their own files
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_evaluation_result.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_plan_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_update_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/image_result.dart';
@@ -39,6 +40,8 @@ abstract class AiDataSource {
   Future<CodeUpdateResult> codeAllInOneWeb(String input);
   Future<CodeUpdateResult> continueCode(String input);
   Future<CodeEvaluationResult> evaluateCode(String input);
+  Future<CodePlanResult> planImplementation(String input);
+  Future<CodePlanResult> reviewImplementation({required String input, required String acceptanceCriteria});
 
   Future<ImageResult> createImage(String input, {int n = 1, String background});
 
