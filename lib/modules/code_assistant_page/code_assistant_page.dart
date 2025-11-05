@@ -200,11 +200,9 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
           // For plan, supply an overrideGenerator (OpenAI.planImplementation). If not, throw.
           throw StateError('Plan implementation requires generator override.');
         case JobType.review:
-          // TODO: Handle this case.
-          throw UnimplementedError();
+          throw StateError('Review implementation requires generator override.');
         case JobType.taskApply:
-          // TODO: Handle this case.
-          throw UnimplementedError();
+          throw StateError('TaskApply implementation requires generator override.');
       }
     }
 
