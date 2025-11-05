@@ -1,7 +1,5 @@
 import '../models/image_context_settings.dart';
 
-//TODO create 4 more styles, each is based on a reference video game and the idea is to capture the art style and look on a meta level to create own styles insprired by the game. It's important to no mimic any characters of those games, just on a meta level. Name each preset after the inspirative game. First one based on the Zelda: Breath of the Wild style and color palette, the second on is based on Elden Ring, the third one is based on hollow knight, the fourth one is based on Bloodborne.
-
 // Curated presets for quick artwork context selection.
 const List<ImageContextSettings> kArtworkPresets = [
   ImageContextSettings(
@@ -137,7 +135,8 @@ const List<ImageContextSettings> kArtworkPresets = [
     camera: 'wide angle 24–35mm; slight low-angle; expansive framing',
     texture: 'watercolor wash; paper grain; smooth brush blends',
     quality: 'high readability; crisp edges on subjects; stylized realism',
-    negative: 'do not include copyrighted character likenesses, logos, or emblems; avoid harsh neon; avoid hyper-detailed realism',
+    negative:
+        'do not include copyrighted character likenesses, logos, or emblems; avoid harsh neon; avoid hyper-detailed realism',
   ),
   ImageContextSettings(
     id: 'elden_ring',
@@ -152,7 +151,8 @@ const List<ImageContextSettings> kArtworkPresets = [
     camera: '35–50mm; low-angle hero framing; cinematic crop',
     texture: 'worn metal; aged stone; tattered cloth; fine grain',
     quality: 'high fidelity; realistic materials; controlled contrast',
-    negative: 'avoid modern neon colors; avoid cartoonish shapes; no copyrighted character likenesses or symbols',
+    negative:
+        'avoid modern neon colors; avoid cartoonish shapes; no copyrighted character likenesses or symbols',
   ),
   ImageContextSettings(
     id: 'hollow_knight',
@@ -182,6 +182,7 @@ const List<ImageContextSettings> kArtworkPresets = [
     camera: '50–85mm; low-angle; cinematic framing',
     texture: 'wet cobblestones; worn leather; film grain; mist',
     quality: 'high texture fidelity; controlled noise; sharp focal subject',
-    negative: 'avoid bright saturated tones; avoid clean modern elements; no copyrighted character likenesses or insignia',
+    negative:
+        'avoid bright saturated tones; avoid clean modern elements; no copyrighted character likenesses or insignia',
   ),
 ];
