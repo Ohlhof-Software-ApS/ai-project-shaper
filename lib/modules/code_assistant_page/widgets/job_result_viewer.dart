@@ -1,8 +1,8 @@
-//TODO when the job result has a CodePlanResult or a CodeEvaluation result add a proposed task sub view below the file selection. In this subview all the tasks are presented in a scrollable list with the corresponding filename above (use the raw data from fileName and tasks lists' not the saved .md files. The elements of both lists match if the index matches). On the left hand side of each task list tile there should be a copy task (just the task, no filename) to clipboard and an 'add' button which tries to locate the file (note: usually it's simple as the fileName usually contains the correct relative path, but sometimes it can also be accidentally prefixed by and additional lib/src folder, which would lead to a wrong full path when the project root dir and the given filename are joined. In that case it should analyze the given filename and try to find it otherwise, last resort loop through every file starting from project root and try to find a file wich contains the bare file name), then read file's current string content, then modify the string content by adding //TODO {task} in a single line (that's important, it must remove any linebreaks and replace with space to form a single line //TODO comment for the given input task) and ultimately save the file to override the old one. In case the folder could not be found despite even checking every single file in the project, it should show a dialog 'file could not befound' with a text saying something like 'Do you want to create a new empty file in {relative_path_including_file_name_and_extension} to add the task to?' with an option of easily edit the suggested path in a text editor and then 3 buttons 'create new file' (confirms the create under given path + adds comment), 'pick file' (which opens file picker to pick a file, then adds the //TODO single line comment to the picked file) or 'cancel' which just cancels and goes back to the job result viewer. A task in the task list which has already been added, must be marked with checkmark or something.
 import 'dart:ui';
 import 'dart:typed_data';
 import 'dart:io';
 
+import 'package:ai_project_shaper/constants.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/widgets/code_text_view.dart';
 import 'package:ai_project_shaper/modules/new_project_modal/ui/widgets/markdown_utils.dart';
 import 'package:flutter/material.dart';
@@ -12,6 +12,10 @@ import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_da
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/image_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistant_file_helper.dart';
 import 'image_mask_editor_page.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_plan_result.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_evaluation_result.dart';
+import 'package:ai_project_shaper/modules/editor_browser/presentation/pages/editor_file_picker_modal_page.dart';
+import 'package:ai_project_shaper/modules/editor_browser/data/utils/path_filters.dart';
 
 class JobResultViewer extends StatefulWidget {
   const JobResultViewer({super.key, required this.job, this.allJobs});
@@ -52,6 +56,14 @@ class _JobResultViewerState extends State<JobResultViewer> {
   List<Uint8List> _images = const [];
   List<String>? _savedFilePaths; // paths of saved images corresponding to images
 
+  // Proposed tasks data (raw from result models)
+  List<String> _planTasks = const [];
+  List<String> _planFileNames = const [];
+  List<String> _evaluationTasks = const [];
+
+  // Track which tasks were added per job id
+  final Map<String, Set<int>> _addedByJobId = {};
+
   @override
   void initState() {
     super.initState();
@@ -73,6 +85,10 @@ class _JobResultViewerState extends State<JobResultViewer> {
 
   void _refreshFromJob(GenerationJob job) {
     final res = job.result;
+    _planTasks = const [];
+    _planFileNames = const [];
+    _evaluationTasks = const [];
+
     if (res is ImageResult) {
       _isImageMode = true;
       _images = List<Uint8List>.from(res.images);
@@ -87,6 +103,13 @@ class _JobResultViewerState extends State<JobResultViewer> {
       _orderedKeys = _files.keys.toList()..sort();
       _images = const [];
       _savedFilePaths = null;
+
+      if (res is CodePlanResult) {
+        _planTasks = List<String>.from(res.tasks);
+        _planFileNames = List<String>.from(res.fileNames);
+      } else if (res is CodeEvaluationResult) {
+        _evaluationTasks = List<String>.from(res.tasks);
+      }
     } else {
       _isImageMode = false;
       _files = const {};
@@ -163,7 +186,7 @@ class _JobResultViewerState extends State<JobResultViewer> {
           ]
         ],
       ),
-      body: _orderedKeys.isEmpty
+      body: _orderedKeys.isEmpty && !_hasProposedTasks()
           ? const Center(child: Text('No result files to display'))
           : Row(
               children: [
@@ -304,9 +327,9 @@ class _JobResultViewerState extends State<JobResultViewer> {
   }
 
   Widget _buildViewer() {
-    final fileName = _orderedKeys[_selectedIndex];
-
+    // For images, show the image view only
     if (_isImageMode) {
+      final fileName = _orderedKeys[_selectedIndex];
       final img = _images[_selectedIndex];
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -346,19 +369,20 @@ class _JobResultViewerState extends State<JobResultViewer> {
                     child: Image.memory(
                       img,
                       fit: BoxFit.contain,
-                      // color: Colors.red,
                     ),
                   ),
                 ),
               ),
             ),
           ),
+          if (_hasProposedTasks()) _buildProposedTasksPanel(),
         ],
       );
     }
 
+    // Text/code files view
+    final fileName = _orderedKeys.isEmpty ? '' : _orderedKeys[_selectedIndex];
     final content = _files[fileName] ?? '';
-
     final ext = _extensionOf(fileName);
     final isMarkdown = ext == '.md' || ext == '.markdown' || ext == '.mdown';
     final isDart = ext == '.dart';
@@ -366,43 +390,359 @@ class _JobResultViewerState extends State<JobResultViewer> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Container(
-          color: Theme.of(context).colorScheme.surfaceVariant.withOpacity(0.6),
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-          child: Row(
+        if (_orderedKeys.isNotEmpty)
+          Container(
+            color: Theme.of(context).colorScheme.surfaceVariant.withOpacity(0.6),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+            child: Row(
+              children: [
+                const Icon(Icons.insert_drive_file, size: 18),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    fileName,
+                    style: Theme.of(context).textTheme.titleSmall,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        if (_orderedKeys.isNotEmpty)
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(50, 25, 50, 30),
+              child: isMarkdown
+                  ? SingleChildScrollView(child: MarkdownRender(markdown: content))
+                  : isDart
+                      ? CodeTextView(text: content)
+                      : SingleChildScrollView(
+                          padding: const EdgeInsets.all(16),
+                          child: SelectableText(
+                            content,
+                            style: Theme.of(context)
+                                .textTheme
+                                .bodyMedium
+                                ?.copyWith(fontFamily: 'monospace', height: 1.35),
+                          ),
+                        ),
+            ),
+          )
+        else
+          const SizedBox.shrink(),
+        if (_hasProposedTasks()) _buildProposedTasksPanel(),
+      ],
+    );
+  }
+
+  bool _hasProposedTasks() {
+    return _planTasks.isNotEmpty || _evaluationTasks.isNotEmpty;
+  }
+
+  Widget _buildProposedTasksPanel() {
+    // Build a unified list of items to display: we will map to a tuple (fileLabel, taskText, index, source)
+    // source: 'plan' or 'eval'
+    final List<_TaskItem> items = [];
+
+    for (int i = 0; i < _planTasks.length; i++) {
+      final fileLabel = (i < _planFileNames.length) ? _planFileNames[i] : '';
+      items.add(_TaskItem(index: i, fileLabel: fileLabel, task: _planTasks[i], source: _TaskSource.plan));
+    }
+
+    for (int i = 0; i < _evaluationTasks.length; i++) {
+      final raw = _evaluationTasks[i];
+      String fileLabel = 'Unspecified';
+      String taskText = raw;
+      final idx = raw.indexOf(':');
+      if (idx > 0) {
+        fileLabel = raw.substring(0, idx).trim();
+        taskText = raw.substring(idx + 1).trim();
+      }
+      items.add(_TaskItem(index: i, fileLabel: fileLabel, task: taskText, source: _TaskSource.eval));
+    }
+
+    final addedSet = _addedByJobId[_currentJob.id] ?? <int>{};
+
+    return Container(
+      decoration: BoxDecoration(
+        border: Border(top: BorderSide(color: Theme.of(context).dividerColor)),
+        color: Theme.of(context).colorScheme.surfaceVariant.withOpacity(0.25),
+      ),
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
             children: [
-              const Icon(Icons.insert_drive_file, size: 18),
+              const Icon(Icons.task_alt),
               const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  fileName,
-                  style: Theme.of(context).textTheme.titleSmall,
-                  overflow: TextOverflow.ellipsis,
+              Text('Proposed tasks', style: Theme.of(context).textTheme.titleMedium),
+            ],
+          ),
+          const SizedBox(height: 8),
+          SizedBox(
+            height: 240,
+            child: Scrollbar(
+              child: ListView.separated(
+                itemCount: items.length,
+                separatorBuilder: (_, __) => const Divider(height: 1),
+                itemBuilder: (context, i) {
+                  final it = items[i];
+                  final isAdded = addedSet.contains(_encodeTaskKey(it));
+                  return ListTile(
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+                    leading: SizedBox(
+                      width: 72,
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          IconButton(
+                            tooltip: 'Copy task',
+                            icon: const Icon(Icons.copy),
+                            onPressed: () => _copyTaskToClipboard(it.task),
+                          ),
+                          IconButton(
+                            tooltip: 'Add TODO to file',
+                            icon: const Icon(Icons.add_task),
+                            onPressed: isAdded ? null : () => _handleAddTask(it),
+                          ),
+                        ],
+                      ),
+                    ),
+                    title: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          it.fileLabel.isEmpty ? 'No file specified' : it.fileLabel,
+                          style: Theme.of(context).textTheme.labelLarge,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          it.task,
+                          style: Theme.of(context).textTheme.bodyMedium,
+                        ),
+                      ],
+                    ),
+                    trailing: isAdded
+                        ? Icon(Icons.check_circle, color: Theme.of(context).colorScheme.primary)
+                        : null,
+                  );
+                },
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _copyTaskToClipboard(String task) async {
+    final clean = _sanitizeTask(task);
+    await Clipboard.setData(ClipboardData(text: clean));
+    _showSnack('Task copied');
+  }
+
+  int _encodeTaskKey(_TaskItem item) {
+    // Encode combination of source and index to a single int key space
+    // plan -> positive, eval -> negative
+    return item.source == _TaskSource.plan ? (1000000 + item.index) : (-(1000000 + item.index));
+  }
+
+  Future<void> _handleAddTask(_TaskItem item) async {
+    String? resolvedPath = await _locateFilePathSmart(item.fileLabel);
+
+    if (resolvedPath == null) {
+      // Offer dialog to create or pick a file
+      final suggestionRel = PersistantFileHelper.ensureCorrectRelative(
+        item.fileLabel.isEmpty ? 'lib/new_file.dart' : item.fileLabel,
+      );
+      final res = await _showFileNotFoundDialog(suggestionRel);
+      if (res == null) return; // cancelled
+
+      if (res.action == _NotFoundAction.createNew) {
+        final abs = _absPath(res.editedRelativePath);
+        try {
+          await File(abs).parent.create(recursive: true);
+          await File(abs).writeAsString('');
+          resolvedPath = abs;
+        } catch (e) {
+          _showSnack('Failed to create file: $e');
+          return;
+        }
+      } else if (res.action == _NotFoundAction.pickExisting) {
+        final picked = await EditorFilePickerModalPage.show(
+          context,
+          selectedProjectRoot: currentGlobalEditorRootPath,
+        );
+        if (picked == null || picked.isEmpty) return;
+        resolvedPath = picked.first;
+      } else {
+        return; // cancel
+      }
+    }
+
+    try {
+      await _appendTodoToFile(resolvedPath!, item.task);
+      final key = _encodeTaskKey(item);
+      setState(() {
+        _addedByJobId.putIfAbsent(_currentJob.id, () => <int>{}).add(key);
+      });
+      _showSnack('Task added to ${_relPath(resolvedPath!)}');
+    } catch (e) {
+      _showSnack('Failed to add task: $e');
+    }
+  }
+
+  Future<void> _appendTodoToFile(String absolutePath, String task) async {
+    final f = File(absolutePath);
+    final String existing = await f.exists() ? await f.readAsString() : '';
+    final sanitized = _sanitizeTask(task);
+    final line = '//TODO $sanitized\n';
+    final String updated = existing.endsWith('\n') ? existing + line : existing + '\n' + line;
+    await f.writeAsString(updated);
+  }
+
+  String _sanitizeTask(String task) {
+    return task.replaceAll(RegExp(r'\s+'), ' ').trim();
+  }
+
+  Future<String?> _locateFilePathSmart(String proposed) async {
+    // 1) If absolute and exists -> return
+    if (proposed.trim().isNotEmpty) {
+      final p = proposed.replaceAll('\\', '/');
+      if (p.startsWith('/') || RegExp(r'^[A-Za-z]:/').hasMatch(p)) {
+        final f = File(p);
+        if (await f.exists()) return f.path;
+      }
+    }
+
+    final root = currentGlobalEditorRootPath.replaceAll('\\', '/');
+
+    // 2) Try as project-relative (ensure under lib/ or src/)
+    String rel = PersistantFileHelper.ensureCorrectRelative(proposed.trim().isEmpty ? 'lib/main.dart' : proposed);
+    rel = _dedupeLibSrc(rel);
+    String candidate = '$root/$rel';
+    if (await File(candidate).exists()) return candidate;
+
+    // 3) Try with only basename search across project (exclude dev/metadata)
+    final baseName = _basename(rel);
+    final found = await _searchByFileName(root, baseName);
+    if (found != null) return found;
+
+    return null;
+  }
+
+  String _absPath(String relative) {
+    final root = currentGlobalEditorRootPath.replaceAll('\\', '/');
+    final rel = PersistantFileHelper.ensureCorrectRelative(relative);
+    return '$root/$rel';
+  }
+
+  String _relPath(String absolute) {
+    final root = currentGlobalEditorRootPath.replaceAll('\\', '/');
+    final a = absolute.replaceAll('\\', '/');
+    if (a.startsWith(root)) return a.substring(root.length + 1);
+    return absolute;
+  }
+
+  String _dedupeLibSrc(String input) {
+    final parts = input.replaceAll('\\', '/').split('/');
+    final List<String> out = [];
+    for (final p in parts) {
+      if (out.isNotEmpty && (p == out.last) && (p == 'lib' || p == 'src')) {
+        // skip duplicate neighboring lib/src
+        continue;
+      }
+      out.add(p);
+    }
+
+    // Collapse double sequences like lib/src/lib/src -> lib/src
+    for (int i = 0; i < out.length - 3; i++) {
+      if (out[i] == 'lib' && out[i + 1] == 'src' && out[i + 2] == 'lib' && out[i + 3] == 'src') {
+        out.removeRange(i + 2, i + 4);
+        break;
+      }
+    }
+    return out.join('/');
+  }
+
+  Future<String?> _searchByFileName(String root, String baseName) async {
+    try {
+      final queue = <Directory>[Directory(root)];
+      final visited = <String>{};
+      while (queue.isNotEmpty) {
+        final dir = queue.removeLast();
+        final dirPath = dir.path;
+        if (!visited.add(dirPath)) continue;
+        await for (final entity in dir.list(recursive: false, followLinks: false)) {
+          final p = entity.path;
+          final type = await FileSystemEntity.type(p, followLinks: false);
+          if (type == FileSystemEntityType.directory) {
+            if (DevPathFilter.shouldExcludePath(p, isDirectory: true)) continue;
+            queue.add(Directory(p));
+          } else if (type == FileSystemEntityType.file) {
+            if (DevPathFilter.shouldExcludePath(p, isDirectory: false)) continue;
+            if (_basename(p) == baseName) {
+              return p;
+            }
+          }
+        }
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  String _basename(String p) {
+    final norm = p.replaceAll('\\', '/');
+    final idx = norm.lastIndexOf('/');
+    return idx == -1 ? norm : norm.substring(idx + 1);
+  }
+
+  Future<_NotFoundResult?> _showFileNotFoundDialog(String suggestedRelative) async {
+    final ctrl = TextEditingController(text: suggestedRelative);
+    return showDialog<_NotFoundResult>(
+      context: context,
+      builder: (context) {
+        return AlertDialog(
+          title: const Text('File could not be found'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Do you want to create a new empty file to add the task to? You can edit the suggested path below.',
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: ctrl,
+                decoration: const InputDecoration(
+                  labelText: 'Relative path incl. file name and extension',
+                  border: OutlineInputBorder(),
                 ),
               ),
             ],
           ),
-        ),
-        Expanded(
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(50, 25, 50, 30),
-            child: isMarkdown
-                ? SingleChildScrollView(child: MarkdownRender(markdown: content))
-                : isDart
-                    ? CodeTextView(text: content)
-                    : SingleChildScrollView(
-                        padding: const EdgeInsets.all(16),
-                        child: SelectableText(
-                          content,
-                          style: Theme.of(context)
-                              .textTheme
-                              .bodyMedium
-                              ?.copyWith(fontFamily: 'monospace', height: 1.35),
-                        ),
-                      ),
-          ),
-        )
-      ],
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('Cancel'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(
+                _NotFoundResult(action: _NotFoundAction.pickExisting, editedRelativePath: ctrl.text.trim()),
+              ),
+              child: const Text('Pick file'),
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.of(context).pop(
+                _NotFoundResult(action: _NotFoundAction.createNew, editedRelativePath: ctrl.text.trim()),
+              ),
+              child: const Text('Create new file'),
+            ),
+          ],
+        );
+      },
     );
   }
 
@@ -472,3 +812,22 @@ class _SideFileList extends StatelessWidget {
     );
   }
 }
+
+enum _TaskSource { plan, eval }
+
+class _TaskItem {
+  final int index;
+  final String fileLabel;
+  final String task;
+  final _TaskSource source;
+
+  _TaskItem({required this.index, required this.fileLabel, required this.task, required this.source});
+}
+
+class _NotFoundResult {
+  final _NotFoundAction action;
+  final String editedRelativePath;
+  _NotFoundResult({required this.action, required this.editedRelativePath});
+}
+
+enum _NotFoundAction { createNew, pickExisting, cancel }

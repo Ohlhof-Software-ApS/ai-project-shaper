@@ -14,6 +14,7 @@ enum JobType {
   allInOneGame,
   allInOneWeb,
   evaluate,
+  plan,
   imageCreate,
   imageRate,
   imageFinetune,
@@ -85,6 +86,8 @@ extension JobTypeX on JobType {
         return 'All in One - Web';
       case JobType.evaluate:
         return 'Generate Evaluation';
+      case JobType.plan:
+        return 'Plan Implementation';
       case JobType.imageCreate:
         return 'Create Image';
       case JobType.imageRate:
@@ -112,6 +115,8 @@ extension JobTypeX on JobType {
         return Icons.language;
       case JobType.evaluate:
         return Icons.checklist_rtl;
+      case JobType.plan:
+        return Icons.rule_folder_outlined;
       case JobType.imageCreate:
         return Icons.image_outlined;
       case JobType.imageRate:

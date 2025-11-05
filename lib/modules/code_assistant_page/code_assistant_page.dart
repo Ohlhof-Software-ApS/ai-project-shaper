@@ -1,5 +1,3 @@
-//TODO integrate a new button called 'plan implementation'. 'Plan implementation' utilizes the new planImplementation function of an AiDataSource (we use an object of OpenAiDatasource). It should utilize the EditorFilePickerButton to turn the String input of all selected files into a single string to call the data source with like we already do with the 'pick files to update'.
-
 import 'dart:convert';
 import 'dart:io';
 
@@ -155,7 +153,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
     Future<dynamic> Function(String)? overrideGenerator,
     String? titleSuffix,
   }) {
-    if (prompt.trim().isEmpty && type != JobType.update && type != JobType.evaluate) return;
+    if (prompt.trim().isEmpty && type != JobType.update && type != JobType.evaluate && type != JobType.plan) return;
 
     // Snapshot current path at the time the job starts.
     final basePath = currentGlobalEditorRootPath;
@@ -197,6 +195,9 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
           throw StateError('imageRate requires generator override with selected image.');
         case JobType.imageFinetune:
           throw StateError('imageFinetune should use overrideGenerator to provide image and strength.');
+        case JobType.plan:
+          // For plan, supply an overrideGenerator (OpenAI.planImplementation). If not, throw.
+          throw StateError('Plan implementation requires generator override.');
       }
     }
 
@@ -364,6 +365,30 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                   },
                                   // Multiple jobs are allowed; keep UI responsive. We'll show busy state but don't disable.
                                   // isGenerating: _jobManager.isBusy,
+                                ),
+                                const SizedBox(height: 8),
+                                EditorFilePickerButton(
+                                  label: 'Plan implementation',
+                                  iconData: Icons.rule_folder_outlined,
+                                  onFilesPicked: (List<String> filePaths) async {
+                                    String generatedPrompt = '';
+                                    for (final filePath in filePaths) {
+                                      final file = File(filePath);
+                                      final rawContent = await file.readAsString();
+                                      final content = FilePathCommentLineCleaner
+                                          .removeLinesWithFilePathComments(rawContent, filePath);
+                                      generatedPrompt +=
+                                          '//beginning of new file. file name: $filePath\n\n$content\n\n';
+                                    }
+                                    _startJob(
+                                      JobType.plan,
+                                      generatedPrompt,
+                                      overrideGenerator: (p) async {
+                                        final AiDataSource ds = OpenAiDataSource(apiKey: kOpenAiApiKey);
+                                        return ds.planImplementation(p);
+                                      },
+                                    );
+                                  },
                                 ),
                                 const SizedBox(height: 8),
                                 EditorFilePickerButton(
