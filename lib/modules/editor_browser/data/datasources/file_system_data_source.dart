@@ -6,6 +6,7 @@ import '../utils/todo_detector.dart';
 import '../utils/path_filters.dart';
 import '../utils/question_detector.dart';
 import '../utils/comment_markers_count.dart';
+import '../utils/plan_detector.dart';
 
 abstract class FileSystemDataSource {
   Future<List<FsNode>> listDirectory(String path);
@@ -40,20 +41,24 @@ class FileSystemDataSourceIo implements FileSystemDataSource {
 
       int todoCount = 0;
       int questionCount = 0;
+      int planCount = 0;
       try {
         if (isDir) {
           final c = await _countMarkersInDir(entityPath);
           todoCount = c.todoCount;
           questionCount = c.questionCount;
+          planCount = c.planCount;
         } else {
           final c = await _countMarkersInFile(entityPath);
           todoCount = c.todoCount;
           questionCount = c.questionCount;
+          planCount = c.planCount;
         }
       } catch (_) {
         // Ignore counting errors per file/dir
         todoCount = 0;
         questionCount = 0;
+        planCount = 0;
       }
 
       nodes.add(
@@ -63,6 +68,7 @@ class FileSystemDataSourceIo implements FileSystemDataSource {
           isDirectory: isDir,
           todoCount: todoCount,
           questionCount: questionCount,
+          planCount: planCount,
         ),
       );
     }
@@ -101,6 +107,7 @@ class FileSystemDataSourceIo implements FileSystemDataSource {
 
     int totalTodo = 0;
     int totalQuestion = 0;
+    int totalPlan = 0;
     final visited = <String>{};
     final stack = <Directory>[root];
 
@@ -131,6 +138,7 @@ class FileSystemDataSourceIo implements FileSystemDataSource {
             final c = await _countMarkersInFile(entityPath);
             totalTodo += c.todoCount;
             totalQuestion += c.questionCount;
+            totalPlan += c.planCount;
           } else {
             // Skip links and other types for safety
             continue;
@@ -141,7 +149,7 @@ class FileSystemDataSourceIo implements FileSystemDataSource {
       // ignore errors in traversal
     }
 
-    return CommentMarkersCount(todoCount: totalTodo, questionCount: totalQuestion);
+    return CommentMarkersCount(todoCount: totalTodo, questionCount: totalQuestion, planCount: totalPlan);
   }
 
   Future<CommentMarkersCount> _countMarkersInFile(String filePath) async {
@@ -152,6 +160,7 @@ class FileSystemDataSourceIo implements FileSystemDataSource {
       final stream = file.openRead().transform(utf8.decoder).transform(const LineSplitter());
       int todo = 0;
       int question = 0;
+      int plan = 0;
       await for (final line in stream) {
         if (TodoDetector.isTodoLine(line)) {
           todo += 1;
@@ -159,9 +168,13 @@ class FileSystemDataSourceIo implements FileSystemDataSource {
         }
         if (QuestionDetector.isQuestionLine(line)) {
           question += 1;
+          continue;
+        }
+        if (PlanDetector.isPlanLine(line)) {
+          plan += 1;
         }
       }
-      return CommentMarkersCount(todoCount: todo, questionCount: question);
+      return CommentMarkersCount(todoCount: todo, questionCount: question, planCount: plan);
     } catch (_) {
       return const CommentMarkersCount();
     }

@@ -1,3 +1,4 @@
+//PLAN How can this app be advanced to feature multi layered and nested jobs. For example using the Plan output and add an option to turn the CodePlanResult into a series of jobs which start by adding the todo comments to the files, then feed the entire project back to the ai data source to update the code with the newly added todos, wait for the result, then create with a new type of job (based on the reviewImplementation function of ai data source) feeding in the acceptance criteria from the original plan result as a single string (acceptanceCriteria parameter) together with the whole project (input parameter) to the data source, starting the new kind of reviewJob and wait for it to complete and then take the newly received PlanResult based on which originally define AC are not yet met and again add tasks as TODO comments to files running another update job followed by another review job until a review job returns 0 open tasks. But since this chain of review and implementations all belong to the original CodePlanResult job they need to be grouped (at least visually) to that job. How can this be implemented, both manually (by having the user approve add tasks to files and start new suggested sub jobs) as well as automatically (all tasks get added to files, all jobs start automatically with some maximum iteration or other kill condition to not run infinit)
 import 'dart:ui';
 import 'dart:typed_data';
 import 'dart:io';
@@ -482,54 +483,50 @@ class _JobResultViewerState extends State<JobResultViewer> {
           const SizedBox(height: 8),
           SizedBox(
             height: 240,
-            child: Scrollbar(
-              child: ListView.separated(
-                itemCount: items.length,
-                separatorBuilder: (_, __) => const Divider(height: 1),
-                itemBuilder: (context, i) {
-                  final it = items[i];
-                  final isAdded = addedSet.contains(_encodeTaskKey(it));
-                  return ListTile(
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-                    leading: SizedBox(
-                      width: 72,
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          IconButton(
-                            tooltip: 'Copy task',
-                            icon: const Icon(Icons.copy),
-                            onPressed: () => _copyTaskToClipboard(it.task),
-                          ),
-                          IconButton(
-                            tooltip: 'Add TODO to file',
-                            icon: const Icon(Icons.add_task),
-                            onPressed: isAdded ? null : () => _handleAddTask(it),
-                          ),
-                        ],
+            child: ListView.separated(
+              itemCount: items.length,
+              separatorBuilder: (_, __) => const Divider(height: 1),
+              itemBuilder: (context, i) {
+                final it = items[i];
+                final isAdded = addedSet.contains(_encodeTaskKey(it));
+                return ListTile(
+                  minLeadingWidth: 72,
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+                  leading: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      IconButton(
+                        tooltip: 'Copy task',
+                        icon: const Icon(Icons.copy),
+                        onPressed: () => _copyTaskToClipboard(it.task),
                       ),
-                    ),
-                    title: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          it.fileLabel.isEmpty ? 'No file specified' : it.fileLabel,
-                          style: Theme.of(context).textTheme.labelLarge,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          it.task,
-                          style: Theme.of(context).textTheme.bodyMedium,
-                        ),
-                      ],
-                    ),
-                    trailing: isAdded
-                        ? Icon(Icons.check_circle, color: Theme.of(context).colorScheme.primary)
-                        : null,
-                  );
-                },
-              ),
+                      IconButton(
+                        tooltip: 'Add TODO to file',
+                        icon: const Icon(Icons.add_task),
+                        onPressed: isAdded ? null : () => _handleAddTask(it),
+                      ),
+                    ],
+                  ),
+                  title: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        it.fileLabel.isEmpty ? 'No file specified' : it.fileLabel,
+                        style: Theme.of(context).textTheme.labelLarge,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        it.task,
+                        style: Theme.of(context).textTheme.bodyMedium,
+                      ),
+                    ],
+                  ),
+                  trailing:
+                      isAdded ? Icon(Icons.check_circle, color: Theme.of(context).colorScheme.primary) : null,
+                );
+              },
             ),
           ),
         ],
@@ -620,7 +617,8 @@ class _JobResultViewerState extends State<JobResultViewer> {
     final root = currentGlobalEditorRootPath.replaceAll('\\', '/');
 
     // 2) Try as project-relative (ensure under lib/ or src/)
-    String rel = PersistantFileHelper.ensureCorrectRelative(proposed.trim().isEmpty ? 'lib/main.dart' : proposed);
+    String rel =
+        PersistantFileHelper.ensureCorrectRelative(proposed.trim().isEmpty ? 'lib/main.dart' : proposed);
     rel = _dedupeLibSrc(rel);
     String candidate = '$root/$rel';
     if (await File(candidate).exists()) return candidate;
