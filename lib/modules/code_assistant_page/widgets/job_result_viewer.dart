@@ -16,6 +16,12 @@ import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_da
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_evaluation_result.dart';
 import 'package:ai_project_shaper/modules/editor_browser/presentation/pages/editor_file_picker_modal_page.dart';
 import 'package:ai_project_shaper/modules/editor_browser/data/utils/path_filters.dart';
+// New imports for plan workflow orchestration
+import 'package:ai_project_shaper/modules/code_assistant_page/utils/global_job_starter.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/utils/project_snapshot_builder.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/utils/task_applicator.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/simple_text_result.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/openai_data_source.dart';
 
 class JobResultViewer extends StatefulWidget {
   const JobResultViewer({super.key, required this.job, this.allJobs});
@@ -59,10 +65,16 @@ class _JobResultViewerState extends State<JobResultViewer> {
   // Proposed tasks data (raw from result models)
   List<String> _planTasks = const [];
   List<String> _planFileNames = const [];
+  List<String> _planAcceptanceCriteria = const [];
   List<String> _evaluationTasks = const [];
 
   // Track which tasks were added per job id
   final Map<String, Set<int>> _addedByJobId = {};
+
+  // Plan workflow state
+  final TextEditingController _iterCtrl = TextEditingController(text: '3');
+  bool _autoLoopRunning = false;
+  String? _autoLoopStatus;
 
   @override
   void initState() {
@@ -83,10 +95,17 @@ class _JobResultViewerState extends State<JobResultViewer> {
     _refreshFromJob(_currentJob);
   }
 
+  @override
+  void dispose() {
+    _iterCtrl.dispose();
+    super.dispose();
+  }
+
   void _refreshFromJob(GenerationJob job) {
     final res = job.result;
     _planTasks = const [];
     _planFileNames = const [];
+    _planAcceptanceCriteria = const [];
     _evaluationTasks = const [];
 
     if (res is ImageResult) {
@@ -107,6 +126,7 @@ class _JobResultViewerState extends State<JobResultViewer> {
       if (res is CodePlanResult) {
         _planTasks = List<String>.from(res.tasks);
         _planFileNames = List<String>.from(res.fileNames);
+        _planAcceptanceCriteria = List<String>.from(res.acceptanceCriteria);
       } else if (res is CodeEvaluationResult) {
         _evaluationTasks = List<String>.from(res.tasks);
       }
@@ -122,6 +142,8 @@ class _JobResultViewerState extends State<JobResultViewer> {
 
   @override
   Widget build(BuildContext context) {
+    final isPlanJob = _currentJob.result is CodePlanResult;
+
     return Scaffold(
       appBar: AppBar(
         title: Text('Results • ${_currentJob.type.label}'),
@@ -186,7 +208,7 @@ class _JobResultViewerState extends State<JobResultViewer> {
           ]
         ],
       ),
-      body: _orderedKeys.isEmpty && !_hasProposedTasks()
+      body: _orderedKeys.isEmpty && !_hasProposedTasks() && !isPlanJob
           ? const Center(child: Text('No result files to display'))
           : Row(
               children: [
@@ -197,7 +219,16 @@ class _JobResultViewerState extends State<JobResultViewer> {
                   onSelected: _setIndex,
                 ),
                 const VerticalDivider(width: 1),
-                Expanded(child: _buildViewer()),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Expanded(child: _buildViewer()),
+                      if (isPlanJob) _buildPlanWorkflowPanel(),
+                      if (_hasProposedTasks()) _buildProposedTasksPanel(),
+                    ],
+                  ),
+                ),
               ],
             ),
     );
@@ -375,7 +406,6 @@ class _JobResultViewerState extends State<JobResultViewer> {
               ),
             ),
           ),
-          if (_hasProposedTasks()) _buildProposedTasksPanel(),
         ],
       );
     }
@@ -430,7 +460,6 @@ class _JobResultViewerState extends State<JobResultViewer> {
           )
         else
           const SizedBox.shrink(),
-        if (_hasProposedTasks()) _buildProposedTasksPanel(),
       ],
     );
   }
@@ -439,6 +468,191 @@ class _JobResultViewerState extends State<JobResultViewer> {
     return _planTasks.isNotEmpty || _evaluationTasks.isNotEmpty;
   }
 
+  // -------------------------
+  // Plan workflow panel
+  // -------------------------
+  Widget _buildPlanWorkflowPanel() {
+    final cs = Theme.of(context).colorScheme;
+    final hasTasks = _planTasks.isNotEmpty;
+
+    return Container(
+      decoration: BoxDecoration(
+        border: Border(top: BorderSide(color: Theme.of(context).dividerColor)),
+        color: Theme.of(context).colorScheme.surfaceVariant.withOpacity(0.25),
+      ),
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.rule_folder_outlined),
+              const SizedBox(width: 8),
+              Text('Plan workflow', style: Theme.of(context).textTheme.titleMedium),
+              const Spacer(),
+              if (_autoLoopRunning)
+                Text('Auto-loop running…', style: Theme.of(context).textTheme.bodySmall?.copyWith(color: cs.primary)),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              ElevatedButton.icon(
+                onPressed: _autoLoopRunning || !hasTasks ? null : _onApplyAllTasks,
+                icon: const Icon(Icons.add_task),
+                label: Text('Apply tasks (${_planTasks.length})'),
+              ),
+              ElevatedButton.icon(
+                onPressed: _autoLoopRunning ? null : _onRunUpdateFromTodos,
+                icon: const Icon(Icons.playlist_add),
+                label: const Text('Run Update from TODOs'),
+              ),
+              ElevatedButton.icon(
+                onPressed: _autoLoopRunning ? null : _onRunReview,
+                icon: const Icon(Icons.rate_review_outlined),
+                label: const Text('Run Review'),
+              ),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  SizedBox(
+                    width: 56,
+                    child: TextField(
+                      controller: _iterCtrl,
+                      enabled: !_autoLoopRunning,
+                      decoration: const InputDecoration(
+                        labelText: 'Iter',
+                        isDense: true,
+                        border: OutlineInputBorder(),
+                      ),
+                      keyboardType: TextInputType.number,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  ElevatedButton.icon(
+                    onPressed: _autoLoopRunning ? null : _onRunAutoLoop,
+                    icon: const Icon(Icons.loop),
+                    label: const Text('Auto-loop'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+          if (_autoLoopStatus != null) ...[
+            const SizedBox(height: 8),
+            Text(_autoLoopStatus!, style: Theme.of(context).textTheme.bodySmall),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Future<void> _onApplyAllTasks() async {
+    if (_planTasks.isEmpty) return;
+
+    final prompt = 'Apply ${_planTasks.length} tasks as //TODO comments to the project.';
+    final root = _currentJob.basePathSnapshot;
+
+    GlobalJobStarter.instance.startSubJob(
+      type: JobType.taskApply,
+      prompt: prompt,
+      generator: (_) async {
+        final report = await TaskApplicator.apply(
+          tasks: _planTasks,
+          fileNames: _planFileNames,
+          rootPath: root,
+        );
+        return SimpleTextResult(
+          fileName: 'applied_tasks_plan.md',
+          content: report.toMarkdown(),
+        );
+      },
+      titleSuffix: 'apply • manual',
+      parentId: _currentJob.id,
+      groupId: _currentJob.id,
+      iteration: null,
+    );
+
+    _showSnack('Started apply tasks job');
+  }
+
+  Future<void> _onRunUpdateFromTodos() async {
+    final root = _currentJob.basePathSnapshot;
+    final snapshot = await ProjectSnapshotBuilder.buildSnapshot(rootPath: root);
+    final ds = OpenAiDataSource(apiKey: kOpenAiApiKey);
+
+    GlobalJobStarter.instance.startSubJob(
+      type: JobType.update,
+      prompt: snapshot,
+      generator: (p) => ds.continueCode(p),
+      titleSuffix: 'update • manual',
+      parentId: _currentJob.id,
+      groupId: _currentJob.id,
+      iteration: null,
+    );
+
+    _showSnack('Started update job');
+  }
+
+  Future<void> _onRunReview() async {
+    final root = _currentJob.basePathSnapshot;
+    final snapshot = await ProjectSnapshotBuilder.buildSnapshot(rootPath: root);
+    final criteria = _planAcceptanceCriteria.join('\n');
+    if (criteria.trim().isEmpty) {
+      _showSnack('No acceptance criteria found in the plan.');
+      return;
+    }
+    final ds = OpenAiDataSource(apiKey: kOpenAiApiKey);
+
+    GlobalJobStarter.instance.startSubJob(
+      type: JobType.review,
+      prompt: 'Review project vs acceptance criteria',
+      generator: (_) => ds.reviewImplementation(input: snapshot, acceptanceCriteria: criteria),
+      titleSuffix: 'review • manual',
+      parentId: _currentJob.id,
+      groupId: _currentJob.id,
+      iteration: null,
+    );
+
+    _showSnack('Started review job');
+  }
+
+  Future<void> _onRunAutoLoop() async {
+    int maxIters = 3;
+    final raw = _iterCtrl.text.trim();
+    final parsed = int.tryParse(raw);
+    if (parsed != null && parsed > 0) maxIters = parsed.clamp(1, 10);
+
+    setState(() {
+      _autoLoopRunning = true;
+      _autoLoopStatus = 'Auto-loop running (max $maxIters iterations)…';
+    });
+
+    final sw = Stopwatch()..start();
+    try {
+      await GlobalJobStarter.instance.runPlanWorkflowAuto(_currentJob, maxIterations: maxIters);
+      sw.stop();
+      if (!mounted) return;
+      setState(() {
+        _autoLoopStatus = 'Auto-loop finished in ${(sw.elapsed.inSeconds)}s';
+        _autoLoopRunning = false;
+      });
+    } catch (e) {
+      sw.stop();
+      if (!mounted) return;
+      setState(() {
+        _autoLoopStatus = 'Auto-loop failed: $e';
+        _autoLoopRunning = false;
+      });
+    }
+  }
+
+  // -------------------------
+  // Proposed tasks panel (manual add/copy)
+  // -------------------------
   Widget _buildProposedTasksPanel() {
     // Build a unified list of items to display: we will map to a tuple (fileLabel, taskText, index, source)
     // source: 'plan' or 'eval'
@@ -828,5 +1042,3 @@ class _NotFoundResult {
 }
 
 enum _NotFoundAction { createNew, pickExisting, cancel }
-//TODO Enhance JobResultViewer (manual & auto) - When _currentJob.result is CodePlanResult: - Show a new “Plan workflow” panel with buttons: • Apply all tasks as TODOs (starts TaskApply job) • Run Update from TODOs (Continue code job) • Run Review (uses acceptance criteria from the plan) • Auto‑loop (with an input for max iterations; calls GlobalJobStarter.runPlanWorkflowAuto) - Use ProjectSnapshotBuilder for inputs and GlobalJobStarter.startSubJob to start sub‑jobs with grouping metadata. - Reuse TaskApplicator for the “apply all” operation.
-//TODO Polish JobResultViewer UX (optional pass) - Disable buttons while auto‑loop is running. - Surface iteration progress and stop reason in a small status text area.
