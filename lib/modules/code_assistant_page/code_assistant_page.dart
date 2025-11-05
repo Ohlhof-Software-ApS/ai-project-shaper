@@ -153,7 +153,8 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
     Future<dynamic> Function(String)? overrideGenerator,
     String? titleSuffix,
   }) {
-    if (prompt.trim().isEmpty && type != JobType.update && type != JobType.evaluate && type != JobType.plan) return;
+    if (prompt.trim().isEmpty && type != JobType.update && type != JobType.evaluate && type != JobType.plan)
+      return;
 
     // Snapshot current path at the time the job starts.
     final basePath = currentGlobalEditorRootPath;
@@ -198,6 +199,12 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
         case JobType.plan:
           // For plan, supply an overrideGenerator (OpenAI.planImplementation). If not, throw.
           throw StateError('Plan implementation requires generator override.');
+        case JobType.review:
+          // TODO: Handle this case.
+          throw UnimplementedError();
+        case JobType.taskApply:
+          // TODO: Handle this case.
+          throw UnimplementedError();
       }
     }
 
@@ -375,8 +382,9 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                     for (final filePath in filePaths) {
                                       final file = File(filePath);
                                       final rawContent = await file.readAsString();
-                                      final content = FilePathCommentLineCleaner
-                                          .removeLinesWithFilePathComments(rawContent, filePath);
+                                      final content =
+                                          FilePathCommentLineCleaner.removeLinesWithFilePathComments(
+                                              rawContent, filePath);
                                       generatedPrompt +=
                                           '//beginning of new file. file name: $filePath\n\n$content\n\n';
                                     }

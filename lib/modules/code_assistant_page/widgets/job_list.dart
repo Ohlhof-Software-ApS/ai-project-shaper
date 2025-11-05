@@ -1,5 +1,4 @@
-import 'dart:typed_data';
-
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../utils/job_manager.dart';
@@ -150,12 +149,27 @@ class _JobTile extends StatelessWidget {
     final head = StringBuffer(job.type.label);
     if ((job.titleSuffix ?? '').isNotEmpty) head.write(' - ${job.titleSuffix}');
 
-    return ListTile(
+    final isChild = job.parentId != null;
+    final chipTexts = <String>[];
+    if (job.groupId != null)
+      chipTexts.add('group ${job.groupId!.substring(0, job.groupId!.length >= 6 ? 6 : job.groupId!.length)}');
+    if (job.iteration != null) chipTexts.add('iter ${job.iteration}');
+    chipTexts.add(job.type.label.toLowerCase());
+
+    final tile = ListTile(
       onTap: onOpenResults,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+      contentPadding: EdgeInsets.only(
+        left: isChild ? 20 : 8,
+        right: 8,
+        top: 6,
+        bottom: 6,
+      ),
       leading: leadingIconFor(job.status),
       title: Row(
         children: [
+          if (isChild) ...[
+            const Text('↳ ', style: TextStyle(fontWeight: FontWeight.bold)),
+          ],
           Icon(job.type.icon, size: 18),
           const SizedBox(width: 6),
           Expanded(child: Text(head.toString(), overflow: TextOverflow.ellipsis)),
@@ -164,6 +178,17 @@ class _JobTile extends StatelessWidget {
             _fmtTime(job.createdAt),
             style: Theme.of(context).textTheme.bodySmall?.copyWith(color: colorScheme.onSurfaceVariant),
           ),
+          if (isChild) ...[
+            const SizedBox(width: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+              decoration: BoxDecoration(
+                color: colorScheme.surfaceVariant,
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: Text(chipTexts.join(' • '), style: Theme.of(context).textTheme.bodySmall),
+            ),
+          ],
         ],
       ),
       subtitle: Column(
@@ -215,6 +240,17 @@ class _JobTile extends StatelessWidget {
           ),
         ],
       ),
+    );
+
+    if (!isChild) return tile;
+
+    // Add a subtle left border and background for child jobs
+    return Container(
+      decoration: BoxDecoration(
+        border: Border(left: BorderSide(color: colorScheme.outlineVariant, width: 3)),
+        color: colorScheme.surface.withOpacity(0.02),
+      ),
+      child: tile,
     );
   }
 

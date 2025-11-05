@@ -24,6 +24,9 @@ class AiCodeJobManager extends ChangeNotifier {
     required JobGenerator generator,
     required String basePathSnapshot,
     String? titleSuffix,
+    String? parentId,
+    String? groupId,
+    int? iteration,
   }) {
     final job = GenerationJob(
       id: DateTime.now().microsecondsSinceEpoch.toString(),
@@ -32,6 +35,9 @@ class AiCodeJobManager extends ChangeNotifier {
       basePathSnapshot: basePathSnapshot,
       titleSuffix: titleSuffix,
       generator: generator,
+      parentId: parentId,
+      groupId: groupId,
+      iteration: iteration,
     );
     _jobs.insert(0, job); // newest first
     notifyListeners();
@@ -49,6 +55,9 @@ class AiCodeJobManager extends ChangeNotifier {
       basePathSnapshot: source.basePathSnapshot,
       titleSuffix: source.titleSuffix,
       generator: source.generator,
+      parentId: source.parentId,
+      groupId: source.groupId,
+      iteration: source.iteration,
     );
     _jobs.insert(0, newJob);
     notifyListeners();

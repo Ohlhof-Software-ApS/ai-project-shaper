@@ -5,6 +5,8 @@ import 'package:ai_project_shaper/modules/code_assistant_page/utils/job_manager.
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/job_models.dart';
 import 'package:ai_project_shaper/constants.dart';
 import 'image_finetune_mode.dart';
+import 'workflow_orchestrator.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/openai_data_source.dart';
 
 /// Global starter to allow starting new jobs from deeper parts of the UI (e.g. result viewers, editors)
 class GlobalJobStarter {
@@ -58,5 +60,42 @@ class GlobalJobStarter {
       basePathSnapshot: currentGlobalEditorRootPath,
       titleSuffix: titleSuffix,
     );
+  }
+
+  /// Generic helper to start any sub-job tied to a group (e.g. a plan workflow).
+  /// - parentId: id of the immediate parent job (usually the plan job)
+  /// - groupId: id of the overarching group (use the plan job id)
+  /// - iteration: current iteration number (starting at 1)
+  GenerationJob? startSubJob({
+    required JobType type,
+    required String prompt,
+    required Future<dynamic> Function(String) generator,
+    String? titleSuffix,
+    String? parentId,
+    String? groupId,
+    int? iteration,
+  }) {
+    final m = _manager;
+    if (m == null) return null;
+    return m.startJob(
+      type: type,
+      prompt: prompt,
+      generator: generator,
+      basePathSnapshot: currentGlobalEditorRootPath,
+      titleSuffix: titleSuffix,
+      parentId: parentId,
+      groupId: groupId,
+      iteration: iteration,
+    );
+  }
+
+  /// Runs an automated plan workflow cycle for a given plan job.
+  /// Delegates to WorkflowOrchestrator to manage apply -> update -> review loops.
+  Future<void> runPlanWorkflowAuto(GenerationJob planJob, {int maxIterations = 3}) async {
+    final m = _manager;
+    if (m == null) return;
+    final ds = OpenAiDataSource(apiKey: kOpenAiApiKey);
+    final orchestrator = WorkflowOrchestrator(manager: m, aiDataSource: ds);
+    await orchestrator.runAutoPlanCycle(planJob: planJob, maxIterations: maxIterations);
   }
 }

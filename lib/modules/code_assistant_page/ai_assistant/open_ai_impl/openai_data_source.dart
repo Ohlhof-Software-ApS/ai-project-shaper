@@ -321,3 +321,4 @@ class OpenAiDataSource implements AiDataSource {
     return CodePlanResult.fromJson(jsonOut);
   }
 }
+//TODO Optionally expose small helpers on OpenAiDataSource - No API changes required. Keep using existing continueCode(...) and reviewImplementation(...). - Ensure reviewImplementation is wired (already implemented in OpenAiDataSource).

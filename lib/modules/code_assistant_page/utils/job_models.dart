@@ -15,6 +15,8 @@ enum JobType {
   allInOneWeb,
   evaluate,
   plan,
+  review, // NEW
+  taskApply, // NEW: applying TODO tasks into files
   imageCreate,
   imageRate,
   imageFinetune,
@@ -39,6 +41,9 @@ class GenerationJob {
     required this.basePathSnapshot,
     required this.generator,
     this.titleSuffix,
+    this.parentId,
+    this.groupId,
+    this.iteration,
   })  : createdAt = DateTime.now(),
         status = JobStatus.queued;
 
@@ -50,6 +55,11 @@ class GenerationJob {
 
   // Optional style/context suffix for display in queues (e.g., selected artwork style)
   final String? titleSuffix;
+
+  // Grouping metadata
+  final String? parentId;
+  final String? groupId;
+  final int? iteration;
 
   // The generator function captured at job creation time, enabling re-run.
   final JobGenerator generator;
@@ -88,6 +98,10 @@ extension JobTypeX on JobType {
         return 'Generate Evaluation';
       case JobType.plan:
         return 'Plan Implementation';
+      case JobType.review:
+        return 'Review';
+      case JobType.taskApply:
+        return 'Apply Tasks';
       case JobType.imageCreate:
         return 'Create Image';
       case JobType.imageRate:
@@ -117,6 +131,10 @@ extension JobTypeX on JobType {
         return Icons.checklist_rtl;
       case JobType.plan:
         return Icons.rule_folder_outlined;
+      case JobType.review:
+        return Icons.rate_review_outlined;
+      case JobType.taskApply:
+        return Icons.task_alt;
       case JobType.imageCreate:
         return Icons.image_outlined;
       case JobType.imageRate:
