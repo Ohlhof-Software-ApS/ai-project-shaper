@@ -491,7 +491,8 @@ class _JobResultViewerState extends State<JobResultViewer> {
               Text('Plan workflow', style: Theme.of(context).textTheme.titleMedium),
               const Spacer(),
               if (_autoLoopRunning)
-                Text('Auto-loop running…', style: Theme.of(context).textTheme.bodySmall?.copyWith(color: cs.primary)),
+                Text('Auto-loop running…',
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(color: cs.primary)),
             ],
           ),
           const SizedBox(height: 8),
@@ -1041,4 +1042,4 @@ class _NotFoundResult {
   _NotFoundResult({required this.action, required this.editedRelativePath});
 }
 
-enum _NotFoundAction { createNew, pickExisting, cancel }
+enum _NotFoundAction { createNew, pickExisting }
