@@ -233,9 +233,7 @@ class _EditorFilePickerModalPageState extends State<EditorFilePickerModalPage> {
               Icons.insert_drive_file,
               color: node.todoCount > 0
                   ? Colors.orange
-                  : (node.questionCount > 0
-                      ? Colors.blueAccent
-                      : (node.planCount > 0 ? Colors.green : null)),
+                  : (node.questionCount > 0 ? Colors.blueAccent : (node.planCount > 0 ? Colors.green : null)),
             ),
       controlAffinity: ListTileControlAffinity.leading,
       contentPadding: EdgeInsets.only(left: leftIndent, right: 8.0),

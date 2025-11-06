@@ -12,6 +12,7 @@ import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_da
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_data_source.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/openai_data_source.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/image_rating_result.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/services/code_file_import_service.dart';
 import 'package:flutter/material.dart';
 
 import 'widgets/growing_multiline_field.dart';
@@ -352,43 +353,27 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                 const SizedBox(height: 8),
                                 EditorFilePickerButton(
                                   onFilesPicked: (List<String> filePaths) async {
-                                    String generatedPrompt = '';
-                                    for (final filePath in filePaths) {
-                                      final file = File(filePath);
-                                      final rawContent = await file.readAsString();
-                                      // Remove header lines in the source that reference this file's path (absolute or lib-relative) if they are comment lines.
-                                      final content =
-                                          FilePathCommentLineCleaner.removeLinesWithFilePathComments(
-                                        rawContent,
-                                        filePath,
-                                      );
-                                      generatedPrompt +=
-                                          '//beginning of new file. file name: $filePath\n\n$content\n\n';
-                                    }
-                                    //
-                                    _startJob(JobType.update, generatedPrompt);
+                                    // Auto-discover and propose project-internal Dart imports, then build the prompt from all selected files.
+                                    final result = await CodeFileImportService.buildPromptFromPickedFiles(
+                                      context: context,
+                                      initialFilePaths: filePaths,
+                                    );
+                                    if (!mounted) return;
+                                    _startJob(JobType.update, result.prompt);
                                   },
-                                  // Multiple jobs are allowed; keep UI responsive. We'll show busy state but don't disable.
-                                  // isGenerating: _jobManager.isBusy,
                                 ),
                                 const SizedBox(height: 8),
                                 EditorFilePickerButton(
                                   label: 'Plan implementation',
                                   iconData: Icons.rule_folder_outlined,
                                   onFilesPicked: (List<String> filePaths) async {
-                                    String generatedPrompt = '';
-                                    for (final filePath in filePaths) {
-                                      final file = File(filePath);
-                                      final rawContent = await file.readAsString();
-                                      final content =
-                                          FilePathCommentLineCleaner.removeLinesWithFilePathComments(
-                                              rawContent, filePath);
-                                      generatedPrompt +=
-                                          '//beginning of new file. file name: $filePath\n\n$content\n\n';
-                                    }
+                                    final result = await CodeFileImportService.buildPromptFromPickedFiles(
+                                      context: context,
+                                      initialFilePaths: filePaths,
+                                    );
                                     _startJob(
                                       JobType.plan,
-                                      generatedPrompt,
+                                      result.prompt,
                                       overrideGenerator: (p) async {
                                         final AiDataSource ds = OpenAiDataSource(apiKey: kOpenAiApiKey);
                                         return ds.planImplementation(p);
@@ -451,21 +436,11 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                   label: 'Pick files to evaluate',
                                   iconData: Icons.fact_check_outlined, // distinct icon
                                   onFilesPicked: (List<String> filePaths) async {
-                                    String generatedPrompt = '';
-                                    for (final filePath in filePaths) {
-                                      final file = File(filePath);
-                                      final rawContent = await file.readAsString();
-                                      // Remove header lines in the source that reference this file's path (absolute or lib-relative) if they are comment lines.
-                                      final content =
-                                          FilePathCommentLineCleaner.removeLinesWithFilePathComments(
-                                        rawContent,
-                                        filePath,
-                                      );
-                                      generatedPrompt +=
-                                          '//beginning of new file. file name: $filePath\n\n$content\n\n';
-                                    }
-                                    //
-                                    _startJob(JobType.evaluate, generatedPrompt);
+                                    final result = await CodeFileImportService.buildPromptFromPickedFiles(
+                                      context: context,
+                                      initialFilePaths: filePaths,
+                                    );
+                                    _startJob(JobType.evaluate, result.prompt);
                                   },
                                   // Multiple jobs are allowed; keep UI responsive. We'll show busy state but don't disable.
                                   // isGenerating: _jobManager.isBusy,
