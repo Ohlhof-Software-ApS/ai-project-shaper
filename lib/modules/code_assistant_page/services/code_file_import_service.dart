@@ -1,3 +1,5 @@
+//beginning of new file. file name: /Users/frankohlhof/Development/internal/ai_project_shaper/lib/modules/code_assistant_page/services/code_file_import_service.dart
+
 import 'dart:io';
 
 import 'package:ai_project_shaper/constants.dart';
@@ -12,11 +14,12 @@ class BuildPromptResult {
   final List<String> includedFiles;
 }
 
-/// Service: Resolves internal Dart imports for selected files and builds a consolidated prompt.
+/// Service: Resolves internal Dart imports and exports for selected files and builds a consolidated prompt.
 class CodeFileImportService {
-  /// Builds the prompt by reading all selected files and auto-discovering internal imports (.dart only).
-  /// If internal imports are found that were not initially selected, a dialog will be shown to let the
-  /// user add them. The resulting prompt includes the initial selection plus all confirmed extra files.
+  /// Builds the prompt by reading all selected files and auto-discovering internal imports (.dart only)
+  /// and exports. If internal references are found that were not initially selected, a dialog will be
+  /// shown to let the user add them. The resulting prompt includes the initial selection plus all
+  /// confirmed extra files.
   static Future<BuildPromptResult> buildPromptFromPickedFiles({
     required BuildContext context,
     required List<String> initialFilePaths,
@@ -24,7 +27,7 @@ class CodeFileImportService {
     final root = currentGlobalEditorRootPath;
     final packageName = await _readPackageName(root);
 
-    // Discover the full closure of internal imports from the initial selection.
+    // Discover the full closure of internal imports/exports from the initial selection.
     final closure = await _discoverInternalImportsClosure(
       seedFiles: initialFilePaths,
       projectRoot: root,
@@ -86,7 +89,7 @@ class CodeFileImportService {
     final closure = <String>{}..addAll(seedFiles.map(_normalizePath));
 
     final queue = <String>[];
-    // Only .dart files participate in import scan.
+    // Only .dart files participate in import/export scan.
     for (final f in seedFiles) {
       if (f.toLowerCase().endsWith('.dart')) queue.add(_normalizePath(f));
     }
@@ -105,8 +108,8 @@ class CodeFileImportService {
         continue;
       }
 
-      final importUris = _extractImportUris(src);
-      for (final uri in importUris) {
+      final referencedUris = _extractImportAndExportUris(src);
+      for (final uri in referencedUris) {
         final resolved = _resolveImportUriToPath(
           importUri: uri,
           currentFilePath: current,
@@ -121,7 +124,7 @@ class CodeFileImportService {
         final alreadyKnown = closure.contains(normalizedResolved);
         closure.add(normalizedResolved);
         if (!alreadyKnown && normalizedResolved.toLowerCase().endsWith('.dart')) {
-          // Also scan this newly found file for its imports.
+          // Also scan this newly found file for its imports/exports.
           queue.add(normalizedResolved);
         }
       }
@@ -130,10 +133,13 @@ class CodeFileImportService {
     return closure;
   }
 
-  static Iterable<String> _extractImportUris(String source) {
-    // final regex = RegExp(r'^\s*import\s+([\'\"])([^\'\"]+)\1', multiLine: true);
+  /// Extracts URIs from both import and export directives.
+  /// Matches patterns like:
+  ///   import 'x.dart';
+  ///   export "y.dart" show Foo;
+  static Iterable<String> _extractImportAndExportUris(String source) {
     final regex = RegExp(
-      '^\\s*import\\s+([\'"])([^\'"]+)\\1',
+      '^\\s*(?:import|export)\\s+([\'"])([^\'"]+)\\1',
       multiLine: true,
     );
     return regex.allMatches(source).map((m) => m.group(2)!).where((s) => s.isNotEmpty);
@@ -145,7 +151,7 @@ class CodeFileImportService {
     required String projectRoot,
     required String? packageName,
   }) {
-    if (importUri.startsWith('dart:')) return null; // SDK import
+    if (importUri.startsWith('dart:')) return null; // SDK reference
 
     // External package dependency (not this project)
     if (importUri.startsWith('package:')) {
@@ -155,11 +161,11 @@ class CodeFileImportService {
       final pkg = without.substring(0, slash);
       final rest = without.substring(slash + 1);
       if (packageName == null || pkg != packageName) return null; // external dependency
-      // Internal package import -> map to <root>/lib/<rest>
+      // Internal package reference -> map to <root>/lib/<rest>
       return _joinPaths(projectRoot, 'lib/$rest');
     }
 
-    // Relative or absolute file import
+    // Relative or absolute file reference
     try {
       final baseUri = File(currentFilePath).parent.uri;
       final resolvedUri = baseUri.resolve(importUri);

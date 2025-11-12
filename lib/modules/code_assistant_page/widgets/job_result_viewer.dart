@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:ai_project_shaper/constants.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/widgets/code_text_view.dart';
 import 'package:ai_project_shaper/modules/new_project_modal/ui/widgets/markdown_utils.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../utils/job_models.dart';
@@ -57,6 +58,11 @@ class _JobResultViewerState extends State<JobResultViewer> {
   List<String> _orderedKeys = const []; // sorted for stable navigation
   int _selectedIndex = 0;
 
+  // Scroll state
+  late final ScrollController _viewerScrollController;
+  late final ScrollController _leftListController;
+  final Map<String, double> _scrollOffsets = <String, double>{};
+
   // Image mode
   bool _isImageMode = false;
   List<Uint8List> _images = const [];
@@ -79,6 +85,8 @@ class _JobResultViewerState extends State<JobResultViewer> {
   @override
   void initState() {
     super.initState();
+    _viewerScrollController = ScrollController();
+    _leftListController = ScrollController();
 
     // Prepare job navigation list
     final provided = widget.allJobs;
@@ -98,6 +106,8 @@ class _JobResultViewerState extends State<JobResultViewer> {
   @override
   void dispose() {
     _iterCtrl.dispose();
+    _viewerScrollController.dispose();
+    _leftListController.dispose();
     super.dispose();
   }
 
@@ -108,15 +118,15 @@ class _JobResultViewerState extends State<JobResultViewer> {
     _planAcceptanceCriteria = const [];
     _evaluationTasks = const [];
 
+    _scrollOffsets.clear(); // reset scroll positions when job changes
+
     if (res is ImageResult) {
       _isImageMode = true;
       _images = List<Uint8List>.from(res.images);
       _savedFilePaths = res.savedFilePaths?.toList();
-      _orderedKeys =
-          List<String>.generate(_images.length, (i) => 'image_${(i + 1).toString().padLeft(2, '0')}.png');
+      _orderedKeys = List<String>.generate(_images.length, (i) => 'image_${(i + 1).toString().padLeft(2, '0')}.png');
       _files = const {};
     } else if (res is PersistableResult) {
-      // Note: ImageResult also implements PersistableResult but is handled above
       _isImageMode = false;
       _files = Map<String, String>.from(res.filesToPersist());
       _orderedKeys = _files.keys.toList()..sort();
@@ -138,6 +148,13 @@ class _JobResultViewerState extends State<JobResultViewer> {
       _savedFilePaths = null;
     }
     _selectedIndex = 0; // reset file selection for new job
+
+    // Reset viewer scroll to start on job refresh
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_viewerScrollController.hasClients) {
+        _viewerScrollController.jumpTo(0);
+      }
+    });
   }
 
   @override
@@ -148,7 +165,6 @@ class _JobResultViewerState extends State<JobResultViewer> {
       appBar: AppBar(
         title: Text('Results • ${_currentJob.type.label}'),
         actions: [
-          // Job-level navigation (hide if only one job)
           if (_allJobs.length > 1) ...[
             IconButton(
               tooltip: 'Previous result',
@@ -156,8 +172,7 @@ class _JobResultViewerState extends State<JobResultViewer> {
               icon: const Icon(Icons.skip_previous),
             ),
             Center(
-              child:
-                  Text('${_jobIndex + 1}/${_allJobs.length}', style: Theme.of(context).textTheme.bodyMedium),
+              child: Text('${_jobIndex + 1}/${_allJobs.length}', style: Theme.of(context).textTheme.bodyMedium),
             ),
             IconButton(
               tooltip: 'Next result',
@@ -181,8 +196,7 @@ class _JobResultViewerState extends State<JobResultViewer> {
             if (_orderedKeys.length > 1)
               IconButton(
                 tooltip: 'Next file',
-                onPressed:
-                    _selectedIndex < _orderedKeys.length - 1 ? () => _setIndex(_selectedIndex + 1) : null,
+                onPressed: _selectedIndex < _orderedKeys.length - 1 ? () => _setIndex(_selectedIndex + 1) : null,
                 icon: const Icon(Icons.chevron_right),
               ),
             const SizedBox(width: 8),
@@ -217,6 +231,7 @@ class _JobResultViewerState extends State<JobResultViewer> {
                   fileNames: _orderedKeys,
                   selectedIndex: _selectedIndex,
                   onSelected: _setIndex,
+                  controller: _leftListController,
                 ),
                 const VerticalDivider(width: 1),
                 Expanded(
@@ -242,8 +257,34 @@ class _JobResultViewerState extends State<JobResultViewer> {
     });
   }
 
+  void _saveCurrentScrollOffset() {
+    if (_isImageMode || _orderedKeys.isEmpty) return;
+    final key = _orderedKeys[_selectedIndex];
+    if (_viewerScrollController.hasClients) {
+      _scrollOffsets[key] = _viewerScrollController.offset;
+    }
+  }
+
+  void _restoreScrollOffsetFor(String key) {
+    if (!_viewerScrollController.hasClients) return;
+    final target = _scrollOffsets[key] ?? 0.0;
+    // Clamp to valid extents on next frame when layout is ready
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!_viewerScrollController.hasClients) return;
+      final max = _viewerScrollController.position.maxScrollExtent;
+      final clamped = target.clamp(0.0, max);
+      try {
+        _viewerScrollController.jumpTo(clamped);
+      } catch (_) {}
+    });
+  }
+
   void _setIndex(int idx) {
+    _saveCurrentScrollOffset();
     setState(() => _selectedIndex = idx.clamp(0, _orderedKeys.length - 1));
+    if (_orderedKeys.isNotEmpty) {
+      _restoreScrollOffsetFor(_orderedKeys[_selectedIndex]);
+    }
   }
 
   Future<void> _copyCurrent() async {
@@ -340,13 +381,11 @@ class _JobResultViewerState extends State<JobResultViewer> {
   }
 
   String _currentImageExtension() {
-    // Prefer extension from saved path if available
     if (_savedFilePaths != null && _savedFilePaths!.length > _selectedIndex) {
       final p = _savedFilePaths![_selectedIndex];
       final idx = p.lastIndexOf('.');
       if (idx != -1) return p.substring(idx).toLowerCase();
     }
-    // fallback to the displayed name extension
     final fn = _orderedKeys[_selectedIndex];
     final ext = _extensionOf(fn);
     return ext.isEmpty ? '.png' : ext;
@@ -355,6 +394,12 @@ class _JobResultViewerState extends State<JobResultViewer> {
   void _showSnack(String msg) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+  }
+
+  bool _thumbVisibleForPlatform(BuildContext context) {
+    if (kIsWeb) return true;
+    final p = Theme.of(context).platform;
+    return p == TargetPlatform.macOS || p == TargetPlatform.windows || p == TargetPlatform.linux;
   }
 
   Widget _buildViewer() {
@@ -417,6 +462,8 @@ class _JobResultViewerState extends State<JobResultViewer> {
     final isMarkdown = ext == '.md' || ext == '.markdown' || ext == '.mdown';
     final isDart = ext == '.dart';
 
+    final thumbVisibility = _thumbVisibleForPlatform(context);
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -443,17 +490,39 @@ class _JobResultViewerState extends State<JobResultViewer> {
             child: Padding(
               padding: const EdgeInsets.fromLTRB(50, 25, 50, 30),
               child: isMarkdown
-                  ? SingleChildScrollView(child: MarkdownRender(markdown: content))
+                  ? Scrollbar(
+                      controller: _viewerScrollController,
+                      thumbVisibility: thumbVisibility,
+                      child: SingleChildScrollView(
+                        controller: _viewerScrollController,
+                        primary: false,
+                        child: MarkdownRender(markdown: content),
+                      ),
+                    )
                   : isDart
-                      ? CodeTextView(text: content)
-                      : SingleChildScrollView(
-                          padding: const EdgeInsets.all(16),
-                          child: SelectableText(
-                            content,
-                            style: Theme.of(context)
-                                .textTheme
-                                .bodyMedium
-                                ?.copyWith(fontFamily: 'monospace', height: 1.35),
+                      ? Scrollbar(
+                          controller: _viewerScrollController,
+                          thumbVisibility: thumbVisibility,
+                          child: CodeTextView(
+                            text: content,
+                            controller: _viewerScrollController,
+                            showScrollbar: false, // parent renders it
+                          ),
+                        )
+                      : Scrollbar(
+                          controller: _viewerScrollController,
+                          thumbVisibility: thumbVisibility,
+                          child: SingleChildScrollView(
+                            controller: _viewerScrollController,
+                            primary: false,
+                            padding: const EdgeInsets.all(16),
+                            child: SelectableText(
+                              content,
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .bodyMedium
+                                  ?.copyWith(fontFamily: 'monospace', height: 1.35),
+                            ),
                           ),
                         ),
             ),
@@ -491,8 +560,7 @@ class _JobResultViewerState extends State<JobResultViewer> {
               Text('Plan workflow', style: Theme.of(context).textTheme.titleMedium),
               const Spacer(),
               if (_autoLoopRunning)
-                Text('Auto-loop running…',
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(color: cs.primary)),
+                Text('Auto-loop running…', style: Theme.of(context).textTheme.bodySmall?.copyWith(color: cs.primary)),
             ],
           ),
           const SizedBox(height: 8),
@@ -655,8 +723,6 @@ class _JobResultViewerState extends State<JobResultViewer> {
   // Proposed tasks panel (manual add/copy)
   // -------------------------
   Widget _buildProposedTasksPanel() {
-    // Build a unified list of items to display: we will map to a tuple (fileLabel, taskText, index, source)
-    // source: 'plan' or 'eval'
     final List<_TaskItem> items = [];
 
     for (int i = 0; i < _planTasks.length; i++) {
@@ -737,8 +803,9 @@ class _JobResultViewerState extends State<JobResultViewer> {
                       ),
                     ],
                   ),
-                  trailing:
-                      isAdded ? Icon(Icons.check_circle, color: Theme.of(context).colorScheme.primary) : null,
+                  trailing: isAdded
+                      ? Icon(Icons.check_circle, color: Theme.of(context).colorScheme.primary)
+                      : null,
                 );
               },
             ),
@@ -755,8 +822,6 @@ class _JobResultViewerState extends State<JobResultViewer> {
   }
 
   int _encodeTaskKey(_TaskItem item) {
-    // Encode combination of source and index to a single int key space
-    // plan -> positive, eval -> negative
     return item.source == _TaskSource.plan ? (1000000 + item.index) : (-(1000000 + item.index));
   }
 
@@ -764,7 +829,6 @@ class _JobResultViewerState extends State<JobResultViewer> {
     String? resolvedPath = await _locateFilePathSmart(item.fileLabel);
 
     if (resolvedPath == null) {
-      // Offer dialog to create or pick a file
       final suggestionRel = PersistantFileHelper.ensureCorrectRelative(
         item.fileLabel.isEmpty ? 'lib/new_file.dart' : item.fileLabel,
       );
@@ -819,7 +883,6 @@ class _JobResultViewerState extends State<JobResultViewer> {
   }
 
   Future<String?> _locateFilePathSmart(String proposed) async {
-    // 1) If absolute and exists -> return
     if (proposed.trim().isNotEmpty) {
       final p = proposed.replaceAll('\\', '/');
       if (p.startsWith('/') || RegExp(r'^[A-Za-z]:/').hasMatch(p)) {
@@ -830,14 +893,11 @@ class _JobResultViewerState extends State<JobResultViewer> {
 
     final root = currentGlobalEditorRootPath.replaceAll('\\', '/');
 
-    // 2) Try as project-relative (ensure under lib/ or src/)
-    String rel =
-        PersistantFileHelper.ensureCorrectRelative(proposed.trim().isEmpty ? 'lib/main.dart' : proposed);
+    String rel = PersistantFileHelper.ensureCorrectRelative(proposed.trim().isEmpty ? 'lib/main.dart' : proposed);
     rel = _dedupeLibSrc(rel);
     String candidate = '$root/$rel';
     if (await File(candidate).exists()) return candidate;
 
-    // 3) Try with only basename search across project (exclude dev/metadata)
     final baseName = _basename(rel);
     final found = await _searchByFileName(root, baseName);
     if (found != null) return found;
@@ -863,13 +923,11 @@ class _JobResultViewerState extends State<JobResultViewer> {
     final List<String> out = [];
     for (final p in parts) {
       if (out.isNotEmpty && (p == out.last) && (p == 'lib' || p == 'src')) {
-        // skip duplicate neighboring lib/src
         continue;
       }
       out.add(p);
     }
 
-    // Collapse double sequences like lib/src/lib/src -> lib/src
     for (int i = 0; i < out.length - 3; i++) {
       if (out[i] == 'lib' && out[i + 1] == 'src' && out[i + 2] == 'lib' && out[i + 3] == 'src') {
         out.removeRange(i + 2, i + 4);
@@ -922,7 +980,7 @@ class _JobResultViewerState extends State<JobResultViewer> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(
+              const Text(
                 'Do you want to create a new empty file to add the task to? You can edit the suggested path below.',
               ),
               const SizedBox(height: 12),
@@ -971,12 +1029,20 @@ class _SideFileList extends StatelessWidget {
     required this.fileNames,
     required this.selectedIndex,
     required this.onSelected,
+    required this.controller,
   });
 
   final String title;
   final List<String> fileNames;
   final int selectedIndex;
   final ValueChanged<int> onSelected;
+  final ScrollController controller;
+
+  bool _thumbVisibleForPlatform(BuildContext context) {
+    if (kIsWeb) return true;
+    final p = Theme.of(context).platform;
+    return p == TargetPlatform.macOS || p == TargetPlatform.windows || p == TargetPlatform.linux;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -994,29 +1060,35 @@ class _SideFileList extends StatelessWidget {
           ),
           const Divider(height: 1),
           Expanded(
-            child: ListView.builder(
-              itemCount: fileNames.length,
-              itemBuilder: (context, i) {
-                final name = fileNames[i];
-                final selected = i == selectedIndex;
-                return Material(
-                  color:
-                      selected ? Theme.of(context).colorScheme.primary.withOpacity(0.12) : Colors.transparent,
-                  child: ListTile(
-                    dense: true,
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                    title: Text(
-                      name,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+            child: Scrollbar(
+              controller: controller,
+              thumbVisibility: _thumbVisibleForPlatform(context),
+              child: ListView.builder(
+                controller: controller,
+                itemCount: fileNames.length,
+                itemBuilder: (context, i) {
+                  final name = fileNames[i];
+                  final selected = i == selectedIndex;
+                  return Material(
+                    color: selected
+                        ? Theme.of(context).colorScheme.primary.withOpacity(0.12)
+                        : Colors.transparent,
+                    child: ListTile(
+                      dense: true,
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                      title: Text(
+                        name,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                        ),
                       ),
+                      onTap: () => onSelected(i),
                     ),
-                    onTap: () => onSelected(i),
-                  ),
-                );
-              },
+                  );
+                },
+              ),
             ),
           ),
         ],

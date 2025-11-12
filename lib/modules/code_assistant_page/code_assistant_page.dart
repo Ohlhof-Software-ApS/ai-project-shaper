@@ -2,17 +2,10 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:ai_project_shaper/constants.dart';
-import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_evaluation_result.dart';
-import 'package:ai_project_shaper/random_widgets/module_modal_button/modal_presentation.dart';
-import 'package:ai_project_shaper/random_widgets/project_modal_button/project_picker_model_button.dart';
-import 'package:ai_project_shaper/modules/editor_browser/presentation/widgets/editor_file_picker_button.dart';
-import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_result.dart';
-import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_update_result.dart';
-import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/image_result.dart';
-import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_data_source.dart';
-import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/openai_data_source.dart';
-import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/image_rating_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/services/code_file_import_service.dart';
+import 'package:ai_project_shaper/modules/editor_browser/data/utils/marker_comment_cleaner.dart';
+import 'package:ai_project_shaper/modules/editor_browser/presentation/widgets/editor_file_picker_button.dart';
+import 'package:ai_project_shaper/random_widgets/module_modal_button/modal_presentation.dart';
 import 'package:flutter/material.dart';
 
 import 'widgets/growing_multiline_field.dart';
@@ -26,6 +19,15 @@ import 'models/image_context_settings.dart';
 import 'utils/prompt_builder.dart';
 import 'utils/global_job_starter.dart';
 import 'widgets/image_mask_editor_page.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_evaluation_result.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_result.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_update_result.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/image_result.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/image_rating_result.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_data_source.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/openai_data_source.dart';
+import 'package:ai_project_shaper/random_widgets/project_modal_button/project_picker_model_button.dart';
+import 'widgets/job_result_viewer.dart';
 
 /// Page: prompt input + multiple generation buttons; supports parallel jobs with a job list.
 class AiCodeAssistantPage extends StatefulWidget {
@@ -108,8 +110,6 @@ class AiCodeAssistantPage extends StatefulWidget {
 
   static Future<ImageResult> _createImageGenerator(String prompt) async {
     final AiDataSource ds = OpenAiDataSource(apiKey: kOpenAiApiKey);
-    // final ds = BlackForestDatasourceImpl();
-
     final result = await ds.createImage(prompt);
     return result;
   }
@@ -124,12 +124,16 @@ class AiCodeAssistantPage extends StatefulWidget {
   State<AiCodeAssistantPage> createState() => _AiCodeAssistantPageState();
 }
 
+enum _CleanChoice { todo, question, plan, all }
+
 class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
   final _controller = TextEditingController();
   final _focusNode = FocusNode();
 
   late final AiCodeJobManager _jobManager;
   ImageContextSettings _selectedArtworkContext = kArtworkPresets.first; // default "None"
+
+  bool _cleanupBusy = false;
 
   @override
   void initState() {
@@ -154,8 +158,9 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
     Future<dynamic> Function(String)? overrideGenerator,
     String? titleSuffix,
   }) {
-    if (prompt.trim().isEmpty && type != JobType.update && type != JobType.evaluate && type != JobType.plan)
+    if (prompt.trim().isEmpty && type != JobType.update && type != JobType.evaluate && type != JobType.plan) {
       return;
+    }
 
     // Snapshot current path at the time the job starts.
     final basePath = currentGlobalEditorRootPath;
@@ -193,12 +198,10 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
           generator = (p) => widget.onCreateImage(p);
           break;
         case JobType.imageRate:
-          // imageRate requires an override generator with the selected image; ensure caller provides it
           throw StateError('imageRate requires generator override with selected image.');
         case JobType.imageFinetune:
           throw StateError('imageFinetune should use overrideGenerator to provide image and strength.');
         case JobType.plan:
-          // For plan, supply an overrideGenerator (OpenAI.planImplementation). If not, throw.
           throw StateError('Plan implementation requires generator override.');
         case JobType.review:
           throw StateError('Review implementation requires generator override.');
@@ -223,6 +226,86 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
     );
     if (selected != null && mounted) {
       setState(() => _selectedArtworkContext = selected);
+    }
+  }
+
+  Future<void> _confirmAndRunCleanup(Set<MarkerKind> kinds, String label) async {
+    if (_cleanupBusy) return;
+
+    final root = currentGlobalEditorRootPath.trim();
+    if (root.isEmpty || !Directory(root).existsSync()) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Pick a project first from the top-left project picker.')),
+      );
+      return;
+    }
+
+    final kindsText = kinds.isEmpty ? '' : kinds.map((k) => k.name.toUpperCase()).toList().join(', ');
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Remove $label comments?'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: const [
+            Text(
+                'This will remove full-line marker comments that begin with // or /// and start with the selected marker(s).'),
+            SizedBox(height: 8),
+            Text('Markers affected: TODO / QUESTION / PLAN (based on your choice).'),
+            SizedBox(height: 8),
+            Text('File types: .dart, .md, .markdown, .mdown, .yaml, .yml, .json'),
+            SizedBox(height: 8),
+            Text(
+                'Excluded: dev/metadata like .git, .dart_tool, build, node_modules, Pods, DerivedData, *.lock'),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancel')),
+          ElevatedButton(onPressed: () => Navigator.of(ctx).pop(true), child: Text('Clean $kindsText')),
+        ],
+      ),
+    );
+
+    if (confirmed != true) return;
+
+    setState(() => _cleanupBusy = true);
+
+    // Progress dialog
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const Dialog(
+        child: Padding(
+          padding: EdgeInsets.all(16.0),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2)),
+              SizedBox(width: 12),
+              Text('Cleaning comments...'),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    try {
+      final report = await MarkerCommentCleaner.cleanProject(rootPath: root, kinds: kinds);
+      if (!mounted) return;
+      Navigator.of(context).pop(); // close progress
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(report.summary())),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      Navigator.of(context).pop();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Cleanup failed: $e')),
+      );
+    } finally {
+      if (mounted) setState(() => _cleanupBusy = false);
     }
   }
 
@@ -256,14 +339,43 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
           },
         ),
         actions: [
-          // Quick access from the top-right as well
           Padding(
             padding: const EdgeInsets.only(right: 6),
             child: ArtworkContextButton(
               selected: _selectedArtworkContext,
               onPressed: _openArtworkContextSelector,
             ),
-          )
+          ),
+          const SizedBox(width: 6),
+          PopupMenuButton<_CleanChoice>(
+            enabled: !_cleanupBusy,
+            tooltip: 'Clean comments',
+            icon: const Icon(Icons.cleaning_services),
+            onSelected: (choice) {
+              switch (choice) {
+                case _CleanChoice.todo:
+                  _confirmAndRunCleanup({MarkerKind.todo}, 'TODO');
+                  break;
+                case _CleanChoice.question:
+                  _confirmAndRunCleanup({MarkerKind.question}, 'QUESTION');
+                  break;
+                case _CleanChoice.plan:
+                  _confirmAndRunCleanup({MarkerKind.plan}, 'PLAN');
+                  break;
+                case _CleanChoice.all:
+                  _confirmAndRunCleanup(
+                      {MarkerKind.todo, MarkerKind.question, MarkerKind.plan}, 'TODO, QUESTION, PLAN');
+                  break;
+              }
+            },
+            itemBuilder: (ctx) => const [
+              PopupMenuItem(value: _CleanChoice.todo, child: Text('Remove TODO comments')),
+              PopupMenuItem(value: _CleanChoice.question, child: Text('Remove QUESTION comments')),
+              PopupMenuItem(value: _CleanChoice.plan, child: Text('Remove PLAN comments')),
+              PopupMenuItem(value: _CleanChoice.all, child: Text('Remove all (TODO, QUESTION, PLAN)')),
+            ],
+          ),
+          const SizedBox(width: 8),
         ],
       ),
       body: Padding(
@@ -327,7 +439,6 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                       _selectedArtworkContext,
                                     );
 
-                                    // Style name passed to ImageResult for subfoldering
                                     final styleFolderName = _selectedArtworkContext.isNeutral
                                         ? 'no specific style'
                                         : _selectedArtworkContext.name;
@@ -339,7 +450,6 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                     _startJob(
                                       JobType.imageCreate,
                                       prompt,
-                                      // _controller.text.trim(),
                                       titleSuffix: titleSuffix,
                                       overrideGenerator: (p) async {
                                         final res = await widget.onCreateImage(p);
@@ -353,7 +463,6 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                 const SizedBox(height: 8),
                                 EditorFilePickerButton(
                                   onFilesPicked: (List<String> filePaths) async {
-                                    // Auto-discover and propose project-internal Dart imports, then build the prompt from all selected files.
                                     final result = await CodeFileImportService.buildPromptFromPickedFiles(
                                       context: context,
                                       initialFilePaths: filePaths,
@@ -434,7 +543,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                 const SizedBox(height: 8),
                                 EditorFilePickerButton(
                                   label: 'Pick files to evaluate',
-                                  iconData: Icons.fact_check_outlined, // distinct icon
+                                  iconData: Icons.fact_check_outlined,
                                   onFilesPicked: (List<String> filePaths) async {
                                     final result = await CodeFileImportService.buildPromptFromPickedFiles(
                                       context: context,
@@ -442,8 +551,6 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                     );
                                     _startJob(JobType.evaluate, result.prompt);
                                   },
-                                  // Multiple jobs are allowed; keep UI responsive. We'll show busy state but don't disable.
-                                  // isGenerating: _jobManager.isBusy,
                                 ),
                                 const SizedBox(height: 8),
                                 EditorFilePickerButton(
@@ -480,7 +587,6 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
               ),
             ),
             const SizedBox(height: 16),
-            // Job queue takes remaining space and becomes scrollable when large.
             Expanded(child: JobList(manager: _jobManager)),
           ],
         ),
@@ -494,7 +600,6 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
     required VoidCallback onPressed,
     required bool isBusy,
   }) {
-    // Buttons remain enabled to allow parallel jobs; we just show an inline progress when any job is running.
     return SizedBox(
       width: double.infinity,
       child: ElevatedButton.icon(

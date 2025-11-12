@@ -1,10 +1,1 @@
--Users can manually: (a) apply all tasks from a Plan result as //TODOs into files, (b) start an Update job using a freshly built project snapshot, and (c) start a Review job using the original Plan’s acceptance criteria.
--An automatic workflow can be started from a Plan result that: Apply → Update → Review in a loop, and stops when review returns 0 tasks, or max iterations is reached, or the task set is unchanged between iterations.
--All sub‑jobs created by the manual buttons and the auto‑loop are visually grouped to the originating Plan job (at least indentation and a group/iteration tag are shown).
--A new JobType.review is available and used for review runs; an Apply‑Tasks step is represented as a normal job (SimpleTextResult) so the sequence reads clearly in the job list.
--Applying tasks writes //TODO lines to the correct or newly created files. When a target file is missing, a file is created in a sensible location (lib/ or src/) following PersistantFileHelper.ensureCorrectRelative rules.
--Project snapshots used for Update and Review include all relevant source files (Dart/Markdown/YAML/JSON), skip dev/metadata folders and binary assets, and prefix each file with the standard header marker used elsewhere in the app.
--The orchestrator waits for each sub‑job to finish before continuing, and surfaces the stop reason (0 tasks, iteration limit, or no progress) in the job history (e.g., in the SimpleTextResult summary).
--No breaking changes: existing buttons (Generate/Update/Plan/Image etc.) continue to work; default paths and job persistence remain unaffected.
--QA can verify a full cycle end‑to‑end using a small test project with a Plan comment: after starting Auto‑loop, the list shows a grouped sequence Apply → Update → Review → (repeat) and terminates under the expected condition, leaving the code with 0 open review tasks.
--All newly added files compile; existing lints pass; UI remains responsive during workflows with clear progress/disabled states where needed.
+-
