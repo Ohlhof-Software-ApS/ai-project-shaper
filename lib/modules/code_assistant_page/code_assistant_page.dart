@@ -28,6 +28,8 @@ import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_da
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/openai_data_source.dart';
 import 'package:ai_project_shaper/random_widgets/project_modal_button/project_picker_model_button.dart';
 import 'widgets/job_result_viewer.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/black_forest_impl/black_forest_ds_impl.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/simple_text_result.dart';
 
 /// Page: prompt input + multiple generation buttons; supports parallel jobs with a job list.
 class AiCodeAssistantPage extends StatefulWidget {
@@ -135,12 +137,15 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
 
   bool _cleanupBusy = false;
 
+  // Artwork pipeline controls
+  int _imagesPerScene = 3;
+  int _numberOfScenes = 20;
+
   @override
   void initState() {
     super.initState();
     _jobManager = AiCodeJobManager();
-    GlobalJobStarter.instance
-        .attach(_jobManager); // allow starting jobs from deeper UI like result viewer/editor
+    GlobalJobStarter.instance.attach(_jobManager); // allow starting jobs from deeper UI like result viewer/editor
   }
 
   @override
@@ -207,6 +212,9 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
           throw StateError('Review implementation requires generator override.');
         case JobType.taskApply:
           throw StateError('TaskApply implementation requires generator override.');
+        case JobType.artworkPipeline:
+        case JobType.artworkPrompt:
+          throw StateError('Artwork pipeline/prompt should be started via dedicated orchestrator.');
       }
     }
 
@@ -226,6 +234,100 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
     );
     if (selected != null && mounted) {
       setState(() => _selectedArtworkContext = selected);
+    }
+  }
+
+  String _composeArtworkPresetInstructions(ImageContextSettings settings) {
+    if (settings.isNeutral) {
+      return 'No specific style. Keep results tasteful, consistent and original. Avoid copyrighted characters.';
+    }
+    final sections = settings.toPromptSections();
+    final sb = StringBuffer()
+      ..writeln('Preset: ${settings.name}')
+      ..writeln('Use these constraints and cues:');
+    for (final e in sections.entries) {
+      if (e.value.isEmpty) continue;
+      sb.writeln('- ${e.key}: ${e.value.join(', ')}');
+    }
+    return sb.toString();
+  }
+
+  Future<void> _runArtworkPipeline() async {
+    final promptInput = _controller.text.trim();
+    if (promptInput.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Please enter a subject/description for the artwork pipeline.')),
+      );
+      return;
+    }
+
+    final styleFolderName = _selectedArtworkContext.isNeutral ? 'no specific style' : _selectedArtworkContext.name;
+    final titleSuffix = _selectedArtworkContext.isNeutral ? null : _selectedArtworkContext.name;
+
+    // 1) Create parent job summarizing the run
+    final summary = StringBuffer()
+      ..writeln('# Artwork Pipeline Run')
+      ..writeln('- preset: $styleFolderName')
+      ..writeln('- images per scene: $_imagesPerScene')
+      ..writeln('- scenes: $_numberOfScenes')
+      ..writeln('- started: ${DateTime.now()}');
+
+    final parentJob = _jobManager.startJob(
+      type: JobType.artworkPipeline,
+      prompt: promptInput,
+      generator: (_) async => SimpleTextResult(fileName: 'artwork_pipeline_summary.md', content: summary.toString()),
+      basePathSnapshot: currentGlobalEditorRootPath,
+      titleSuffix: titleSuffix,
+    );
+
+    // 2) For each scene: craft BF prompt and spawn prompt + image jobs
+    final openAi = OpenAiDataSource(apiKey: kOpenAiApiKey);
+    final bfDs = BlackForestDatasourceImpl();
+    final presetInstructions = _composeArtworkPresetInstructions(_selectedArtworkContext);
+
+    for (int i = 1; i <= _numberOfScenes; i++) {
+      try {
+        final promptRes = await openAi.createBfArtworkPrompt(
+          input: promptInput,
+          artworkPresetInstructions: presetInstructions,
+        );
+
+        // Persist the crafted prompt as a child job
+        GlobalJobStarter.instance.startSubJob(
+          type: JobType.artworkPrompt,
+          prompt: 'Artwork scene $i prompt',
+          generator: (_) async => promptRes,
+          titleSuffix: 'scene $i',
+          parentId: parentJob.id,
+          groupId: parentJob.id,
+          iteration: i,
+        );
+
+        // Spawn N image jobs for this scene
+        for (int j = 1; j <= _imagesPerScene; j++) {
+          GlobalJobStarter.instance.startSubJob(
+            type: JobType.imageCreate,
+            prompt: promptRes.bfPrompt,
+            generator: (p) async {
+              final res = await bfDs.createImage(p);
+              res.styleFolderName = styleFolderName;
+              res.baseFileName = promptRes.name;
+              res.batchIndex = j;
+              res.batchSize = _imagesPerScene;
+              return res;
+            },
+            titleSuffix: 'scene $i • image $j',
+            parentId: parentJob.id,
+            groupId: parentJob.id,
+            iteration: i,
+          );
+        }
+      } catch (e) {
+        // Best effort: continue other scenes, but inform user
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Scene $i failed to craft prompt: $e')),
+        );
+      }
     }
   }
 
@@ -250,15 +352,13 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: const [
-            Text(
-                'This will remove full-line marker comments that begin with // or /// and start with the selected marker(s).'),
+            Text('This will remove full-line marker comments that begin with // or /// and start with the selected marker(s).'),
             SizedBox(height: 8),
             Text('Markers affected: TODO / QUESTION / PLAN (based on your choice).'),
             SizedBox(height: 8),
             Text('File types: .dart, .md, .markdown, .mdown, .yaml, .yml, .json'),
             SizedBox(height: 8),
-            Text(
-                'Excluded: dev/metadata like .git, .dart_tool, build, node_modules, Pods, DerivedData, *.lock'),
+            Text('Excluded: dev/metadata like .git, .dart_tool, build, node_modules, Pods, DerivedData, *.lock'),
           ],
         ),
         actions: [
@@ -363,8 +463,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                   _confirmAndRunCleanup({MarkerKind.plan}, 'PLAN');
                   break;
                 case _CleanChoice.all:
-                  _confirmAndRunCleanup(
-                      {MarkerKind.todo, MarkerKind.question, MarkerKind.plan}, 'TODO, QUESTION, PLAN');
+                  _confirmAndRunCleanup({MarkerKind.todo, MarkerKind.question, MarkerKind.plan}, 'TODO, QUESTION, PLAN');
                   break;
               }
             },
@@ -410,6 +509,44 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                             child: Column(
                               children: [
                                 const Spacer(),
+                                // Artwork Pipeline controls
+                                Align(
+                                  alignment: Alignment.centerLeft,
+                                  child: Text('Artwork Pipeline', style: Theme.of(context).textTheme.titleSmall),
+                                ),
+                                const SizedBox(height: 8),
+                                Row(
+                                  children: [
+                                    Expanded(child: Text('Images/scene', style: Theme.of(context).textTheme.bodySmall)),
+                                    DropdownButton<int>(
+                                      value: _imagesPerScene,
+                                      items: List.generate(5, (i) => i + 1)
+                                          .map((v) => DropdownMenuItem(value: v, child: Text('$v')))
+                                          .toList(),
+                                      onChanged: (v) => setState(() => _imagesPerScene = v ?? _imagesPerScene),
+                                    ),
+                                  ],
+                                ),
+                                Row(
+                                  children: [
+                                    Expanded(child: Text('Scenes', style: Theme.of(context).textTheme.bodySmall)),
+                                    DropdownButton<int>(
+                                      value: _numberOfScenes,
+                                      items: List.generate(100, (i) => i + 1)
+                                          .map((v) => DropdownMenuItem(value: v, child: Text('$v')))
+                                          .toList(),
+                                      onChanged: (v) => setState(() => _numberOfScenes = v ?? _numberOfScenes),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 8),
+                                _actionButton(
+                                  icon: Icons.hub,
+                                  label: 'Run Artwork Pipeline',
+                                  onPressed: _runArtworkPipeline,
+                                  isBusy: false,
+                                ),
+                                const SizedBox(height: 16),
                                 _actionButton(
                                   icon: Icons.sports_esports,
                                   label: 'Generate All in One - Game',
@@ -498,19 +635,14 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                     final String? imagePath = filePaths.firstWhere(
                                       (p) {
                                         final l = p.toLowerCase();
-                                        return l.endsWith('.png') ||
-                                            l.endsWith('.jpg') ||
-                                            l.endsWith('.jpeg') ||
-                                            l.endsWith('.webp');
+                                        return l.endsWith('.png') || l.endsWith('.jpg') || l.endsWith('.jpeg') || l.endsWith('.webp');
                                       },
                                       orElse: () => '',
                                     );
 
                                     if (imagePath == null || imagePath.isEmpty) {
                                       ScaffoldMessenger.of(context).showSnackBar(
-                                        const SnackBar(
-                                            content:
-                                                Text('Please pick an image file (.png, .jpg, .jpeg, .webp)')),
+                                        const SnackBar(content: Text('Please pick an image file (.png, .jpg, .jpeg, .webp)')),
                                       );
                                       return;
                                     }
@@ -523,9 +655,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                         _selectedArtworkContext,
                                       );
 
-                                      final titleSuffix = _selectedArtworkContext.isNeutral
-                                          ? null
-                                          : _selectedArtworkContext.name;
+                                      final titleSuffix = _selectedArtworkContext.isNeutral ? null : _selectedArtworkContext.name;
 
                                       _startJob(
                                         JobType.imageRate,
@@ -560,9 +690,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                     final String? imagePath = filePaths.firstWhere(
                                       (p) {
                                         final l = p.toLowerCase();
-                                        return l.endsWith('.png') ||
-                                            l.endsWith('.jpg') ||
-                                            l.endsWith('.jpeg');
+                                        return l.endsWith('.png') || l.endsWith('.jpg') || l.endsWith('.jpeg');
                                       },
                                       orElse: () => '',
                                     );
@@ -603,9 +731,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
     return SizedBox(
       width: double.infinity,
       child: ElevatedButton.icon(
-        icon: isBusy
-            ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-            : Icon(icon),
+        icon: isBusy ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : Icon(icon),
         label: Text(label),
         onPressed: onPressed,
         style: ElevatedButton.styleFrom(

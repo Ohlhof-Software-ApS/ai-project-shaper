@@ -20,6 +20,9 @@ enum JobType {
   imageCreate,
   imageRate,
   imageFinetune,
+  // NEW: artwork pipeline and prompt crafting
+  artworkPipeline,
+  artworkPrompt,
 }
 
 /// Status of a job in the job manager.
@@ -108,6 +111,10 @@ extension JobTypeX on JobType {
         return 'Rate Image';
       case JobType.imageFinetune:
         return 'Finetune Image';
+      case JobType.artworkPipeline:
+        return 'Artwork Pipeline';
+      case JobType.artworkPrompt:
+        return 'Artwork Prompt';
     }
   }
 
@@ -141,6 +148,10 @@ extension JobTypeX on JobType {
         return Icons.rate_review_outlined;
       case JobType.imageFinetune:
         return Icons.brush_outlined;
+      case JobType.artworkPipeline:
+        return Icons.hub;
+      case JobType.artworkPrompt:
+        return Icons.image_search;
     }
   }
 }

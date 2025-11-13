@@ -62,3 +62,5 @@ abstract class AiDataSource {
     required String requirements,
   });
 }
+//TODO Add method to AiDataSource: Future<ArtworkPromptResult> createBfArtworkPrompt({required String input, required String artworkPresetInstructions}); Update imports if needed so this compiles without introducing UI dependencies into the core layer.
+//TODO Add the new API to the interface: in AiDataSource (lib/project_planning/generated/ai_data_source.dart), declare Future<ArtworkPromptResult> createBfArtworkPrompt({required String input, required String artworkPresetInstructions}); and import the result model. Keep the interface free of UI imports.

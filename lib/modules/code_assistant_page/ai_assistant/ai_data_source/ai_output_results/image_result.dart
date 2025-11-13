@@ -15,6 +15,13 @@ class ImageResult extends PersistableResult {
   // Optional style folder name to nest images below date directory
   String? styleFolderName;
 
+  // Optional base file name to control file naming; will be slugified.
+  String? baseFileName;
+
+  // Optional batch metadata to create _i suffix across related jobs
+  int? batchIndex; // 1-based position in the batch
+  int? batchSize; // total items in the batch
+
   // Saved file paths after saveToDisk
   List<String>? savedFilePaths;
   String? savedDirPath;
@@ -24,7 +31,7 @@ class ImageResult extends PersistableResult {
   factory ImageResult.fromBase64List(List<String> b64) {
     final bytes = b64.map((s) => base64Decode(s)).toList();
     return ImageResult(bytes);
-  }
+    }
 
   @override
   Map<String, String> filesToPersist() {
@@ -36,6 +43,7 @@ class ImageResult extends PersistableResult {
   Future<String> saveToDisk({required String basePath}) async {
     // Save into project assets directory as required.
     final ts = PersistantFileHelper.timestampYYYYMMddHHmmsss(DateTime.now());
+    final reverseTimestamp = ts.split('').reversed.join();
     final tsJustDate = ts.substring(0, 8);
 
     // Build style segment
@@ -51,8 +59,23 @@ class ImageResult extends PersistableResult {
 
     final written = <String>[];
     for (int i = 0; i < images.length; i++) {
-      final suffix = images.length > 1 ? '_$i' : '';
-      final file = File('${outDir.path}/$ts$suffix.png').absolute;
+      String fileBase;
+      if ((baseFileName ?? '').trim().isNotEmpty) {
+        final slug = PersistantFileHelper.toSnakeSlug(baseFileName!.trim());
+        fileBase = '${slug}_$reverseTimestamp';
+        // prefer explicit batch suffix if provided
+        if ((batchSize ?? 0) > 1 && (batchIndex ?? 0) > 0) {
+          fileBase = '${fileBase}_${batchIndex}';
+        } else if (images.length > 1) {
+          fileBase = '${fileBase}_${i + 1}';
+        }
+      } else {
+        // legacy timestamp-based naming
+        final suffix = images.length > 1 ? '_$i' : '';
+        fileBase = '$ts$suffix';
+      }
+
+      final file = File('${outDir.path}/$fileBase.png').absolute;
       await file.writeAsBytes(images[i]);
       written.add(file.path);
       // ignore: avoid_print

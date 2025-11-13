@@ -321,3 +321,5 @@ class OpenAiDataSource implements AiDataSource {
     return CodePlanResult.fromJson(jsonOut);
   }
 }
+//TODO Implement OpenAiDataSource.createBfArtworkPrompt: POST CreateBfArtworkPromptRequestPayload to Responses API, extract the first output JSON, parse to ArtworkPromptResult. Add necessary import for the new payload/result. Keep error handling consistent with existing methods.
+//TODO Implement OpenAiDataSource.createBfArtworkPrompt in lib/project_planning/generated/openai_data_source.dart. Import the new payload and ArtworkPromptResult. Inside the method: build a CreateBfArtworkPromptRequestPayload(input: input, artworkPresetInstructions: artworkPresetInstructions), call _post(payload), extract the first JSON via _extractFirstJson(resp), throw UnexpectedResponseException if null (mirroring other methods), and return ArtworkPromptResult.fromJson(jsonOut).
