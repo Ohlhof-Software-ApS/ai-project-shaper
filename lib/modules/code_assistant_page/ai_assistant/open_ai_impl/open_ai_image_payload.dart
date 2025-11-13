@@ -1,5 +1,3 @@
-//beginning of new file. file name: /Users/frankohlhof/Development/internal/ai_project_shaper/lib/project_planning/open_ai/open_ai_image_payload.dart
-
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/base_request_payload.dart';
 
 /// Image generation payload that targets the images/generations endpoint.

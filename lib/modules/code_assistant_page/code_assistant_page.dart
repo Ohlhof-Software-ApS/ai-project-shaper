@@ -214,7 +214,8 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
           throw StateError('TaskApply implementation requires generator override.');
         case JobType.artworkPipeline:
         case JobType.artworkPrompt:
-          throw StateError('Artwork pipeline/prompt should be started via dedicated orchestrator.');
+        case JobType.artworkImagine:
+          throw StateError('Artwork pipeline/prompt/imagine should be started via dedicated orchestrator.');
       }
     }
 
@@ -261,7 +262,8 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
       return;
     }
 
-    final styleFolderName = _selectedArtworkContext.isNeutral ? 'no specific style' : _selectedArtworkContext.name;
+    final styleFolderName =
+        _selectedArtworkContext.isNeutral ? 'no specific style' : _selectedArtworkContext.name;
     final titleSuffix = _selectedArtworkContext.isNeutral ? null : _selectedArtworkContext.name;
 
     // 1) Create parent job summarizing the run
@@ -275,20 +277,34 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
     final parentJob = _jobManager.startJob(
       type: JobType.artworkPipeline,
       prompt: promptInput,
-      generator: (_) async => SimpleTextResult(fileName: 'artwork_pipeline_summary.md', content: summary.toString()),
+      generator: (_) async =>
+          SimpleTextResult(fileName: 'artwork_pipeline_summary.md', content: summary.toString()),
       basePathSnapshot: currentGlobalEditorRootPath,
       titleSuffix: titleSuffix,
     );
 
-    // 2) For each scene: craft BF prompt and spawn prompt + image jobs
+    // 2) For each scene: imagine -> craft BF prompt -> spawn image jobs
     final openAi = OpenAiDataSource(apiKey: kOpenAiApiKey);
     final bfDs = BlackForestDatasourceImpl();
     final presetInstructions = _composeArtworkPresetInstructions(_selectedArtworkContext);
 
     for (int i = 1; i <= _numberOfScenes; i++) {
       try {
+        // Imagine a richer description from the user's single-line/short input
+        final imagineRes = await openAi.imagineArtwork(input: promptInput);
+        GlobalJobStarter.instance.startSubJob(
+          type: JobType.artworkImagine,
+          prompt: 'Imagine artwork for scene $i',
+          generator: (_) async => imagineRes,
+          titleSuffix: 'scene $i',
+          parentId: parentJob.id,
+          groupId: parentJob.id,
+          iteration: i,
+        );
+
+        // Craft the BF prompt from the imagined description
         final promptRes = await openAi.createBfArtworkPrompt(
-          input: promptInput,
+          input: imagineRes.description,
           artworkPresetInstructions: presetInstructions,
         );
 
@@ -303,7 +319,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
           iteration: i,
         );
 
-        // Spawn N image jobs for this scene
+        // Spawn N image jobs for this scene and pair the imagined description with each image
         for (int j = 1; j <= _imagesPerScene; j++) {
           GlobalJobStarter.instance.startSubJob(
             type: JobType.imageCreate,
@@ -314,6 +330,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
               res.baseFileName = promptRes.name;
               res.batchIndex = j;
               res.batchSize = _imagesPerScene;
+              res.pairedText = imagineRes.description;
               return res;
             },
             titleSuffix: 'scene $i • image $j',
@@ -325,7 +342,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
       } catch (e) {
         // Best effort: continue other scenes, but inform user
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Scene $i failed to craft prompt: $e')),
+          SnackBar(content: Text('Scene $i failed: $e')),
         );
       }
     }
@@ -352,13 +369,15 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: const [
-            Text('This will remove full-line marker comments that begin with // or /// and start with the selected marker(s).'),
+            Text(
+                'This will remove full-line marker comments that begin with // or /// and start with the selected marker(s).'),
             SizedBox(height: 8),
             Text('Markers affected: TODO / QUESTION / PLAN (based on your choice).'),
             SizedBox(height: 8),
             Text('File types: .dart, .md, .markdown, .mdown, .yaml, .yml, .json'),
             SizedBox(height: 8),
-            Text('Excluded: dev/metadata like .git, .dart_tool, build, node_modules, Pods, DerivedData, *.lock'),
+            Text(
+                'Excluded: dev/metadata like .git, .dart_tool, build, node_modules, Pods, DerivedData, *.lock'),
           ],
         ),
         actions: [
@@ -463,7 +482,8 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                   _confirmAndRunCleanup({MarkerKind.plan}, 'PLAN');
                   break;
                 case _CleanChoice.all:
-                  _confirmAndRunCleanup({MarkerKind.todo, MarkerKind.question, MarkerKind.plan}, 'TODO, QUESTION, PLAN');
+                  _confirmAndRunCleanup({MarkerKind.todo, MarkerKind.question, MarkerKind.plan},
+                      'TODO, QUESTION, PLAN');
                   break;
               }
             },
@@ -488,226 +508,253 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                 child: Padding(
                   padding: const EdgeInsets.all(16),
-                  child: Stack(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Expanded(
-                            child: GrowingMultilineField(
-                              controller: _controller,
-                              focusNode: _focusNode,
-                              hintText:
-                                  'Describe what you want (code or image). For images, this will be combined with the selected artwork context…',
-                              minLines: 8,
-                              maxHeight: 380,
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          SizedBox(
-                            width: 220,
-                            child: Column(
-                              children: [
-                                const Spacer(),
-                                // Artwork Pipeline controls
-                                Align(
-                                  alignment: Alignment.centerLeft,
-                                  child: Text('Artwork Pipeline', style: Theme.of(context).textTheme.titleSmall),
-                                ),
-                                const SizedBox(height: 8),
-                                Row(
-                                  children: [
-                                    Expanded(child: Text('Images/scene', style: Theme.of(context).textTheme.bodySmall)),
-                                    DropdownButton<int>(
-                                      value: _imagesPerScene,
-                                      items: List.generate(5, (i) => i + 1)
-                                          .map((v) => DropdownMenuItem(value: v, child: Text('$v')))
-                                          .toList(),
-                                      onChanged: (v) => setState(() => _imagesPerScene = v ?? _imagesPerScene),
-                                    ),
-                                  ],
-                                ),
-                                Row(
-                                  children: [
-                                    Expanded(child: Text('Scenes', style: Theme.of(context).textTheme.bodySmall)),
-                                    DropdownButton<int>(
-                                      value: _numberOfScenes,
-                                      items: List.generate(100, (i) => i + 1)
-                                          .map((v) => DropdownMenuItem(value: v, child: Text('$v')))
-                                          .toList(),
-                                      onChanged: (v) => setState(() => _numberOfScenes = v ?? _numberOfScenes),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 8),
-                                _actionButton(
-                                  icon: Icons.hub,
-                                  label: 'Run Artwork Pipeline',
-                                  onPressed: _runArtworkPipeline,
-                                  isBusy: false,
-                                ),
-                                const SizedBox(height: 16),
-                                _actionButton(
-                                  icon: Icons.sports_esports,
-                                  label: 'Generate All in One - Game',
-                                  onPressed: () => _startJob(
-                                    JobType.allInOneGame,
-                                    _controller.text.trim(),
-                                  ),
-                                  isBusy: false,
-                                ),
-                                const SizedBox(height: 8),
-                                _actionButton(
-                                  icon: Icons.language,
-                                  label: 'Generate All in One - Web',
-                                  onPressed: () => _startJob(
-                                    JobType.allInOneWeb,
-                                    _controller.text.trim(),
-                                  ),
-                                  isBusy: false,
-                                ),
-                                const SizedBox(height: 8),
-                                _actionButton(
-                                  icon: Icons.image_outlined,
-                                  label: 'Create Image',
-                                  onPressed: () {
-                                    final prompt = PromptBuilder.composeImagePrompt(
-                                      _controller.text.trim(),
-                                      _selectedArtworkContext,
-                                    );
-
-                                    final styleFolderName = _selectedArtworkContext.isNeutral
-                                        ? 'no specific style'
-                                        : _selectedArtworkContext.name;
-
-                                    final titleSuffix = _selectedArtworkContext.isNeutral
-                                        ? null
-                                        : _selectedArtworkContext.name;
-
-                                    _startJob(
-                                      JobType.imageCreate,
-                                      prompt,
-                                      titleSuffix: titleSuffix,
-                                      overrideGenerator: (p) async {
-                                        final res = await widget.onCreateImage(p);
-                                        res.styleFolderName = styleFolderName;
-                                        return res;
-                                      },
-                                    );
-                                  },
-                                  isBusy: false,
-                                ),
-                                const SizedBox(height: 8),
-                                EditorFilePickerButton(
-                                  onFilesPicked: (List<String> filePaths) async {
-                                    final result = await CodeFileImportService.buildPromptFromPickedFiles(
-                                      context: context,
-                                      initialFilePaths: filePaths,
-                                    );
-                                    if (!mounted) return;
-                                    _startJob(JobType.update, result.prompt);
-                                  },
-                                ),
-                                const SizedBox(height: 8),
-                                EditorFilePickerButton(
-                                  label: 'Plan implementation',
-                                  iconData: Icons.rule_folder_outlined,
-                                  onFilesPicked: (List<String> filePaths) async {
-                                    final result = await CodeFileImportService.buildPromptFromPickedFiles(
-                                      context: context,
-                                      initialFilePaths: filePaths,
-                                    );
-                                    _startJob(
-                                      JobType.plan,
-                                      result.prompt,
-                                      overrideGenerator: (p) async {
-                                        final AiDataSource ds = OpenAiDataSource(apiKey: kOpenAiApiKey);
-                                        return ds.planImplementation(p);
-                                      },
-                                    );
-                                  },
-                                ),
-                                const SizedBox(height: 8),
-                                EditorFilePickerButton(
-                                  label: 'Pick image to rate',
-                                  iconData: Icons.image_search,
-                                  onFilesPicked: (List<String> filePaths) async {
-                                    final String? imagePath = filePaths.firstWhere(
-                                      (p) {
-                                        final l = p.toLowerCase();
-                                        return l.endsWith('.png') || l.endsWith('.jpg') || l.endsWith('.jpeg') || l.endsWith('.webp');
-                                      },
-                                      orElse: () => '',
-                                    );
-
-                                    if (imagePath == null || imagePath.isEmpty) {
-                                      ScaffoldMessenger.of(context).showSnackBar(
-                                        const SnackBar(content: Text('Please pick an image file (.png, .jpg, .jpeg, .webp)')),
+                      Expanded(
+                        flex: 2,
+                        child: GrowingMultilineField(
+                          controller: _controller,
+                          focusNode: _focusNode,
+                          hintText:
+                              'Describe what you want (code or image). For images, this will be combined with the selected artwork context…',
+                          minLines: 8,
+                          maxHeight: 380,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        flex: 1,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Expanded(
+                              child: Column(
+                                children: [
+                                  EditorFilePickerButton(
+                                    label: 'Plan implementation',
+                                    iconData: Icons.rule_folder_outlined,
+                                    onFilesPicked: (List<String> filePaths) async {
+                                      final result = await CodeFileImportService.buildPromptFromPickedFiles(
+                                        context: context,
+                                        initialFilePaths: filePaths,
                                       );
-                                      return;
-                                    }
-
-                                    try {
-                                      final bytes = await File(imagePath).readAsBytes();
-                                      final b64 = base64Encode(bytes);
-                                      final requirements = PromptBuilder.composeImageRequirementsForRating(
+                                      _startJob(
+                                        JobType.plan,
+                                        result.prompt,
+                                        overrideGenerator: (p) async {
+                                          final AiDataSource ds = OpenAiDataSource(apiKey: kOpenAiApiKey);
+                                          return ds.planImplementation(p);
+                                        },
+                                      );
+                                    },
+                                  ),
+                                  const SizedBox(height: 8),
+                                  Align(
+                                    alignment: Alignment.centerLeft,
+                                    child: Text('Artwork Pipeline',
+                                        style: Theme.of(context).textTheme.titleSmall),
+                                  ),
+                                  const SizedBox(height: 8),
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                          child: Text('Images/scene',
+                                              style: Theme.of(context).textTheme.bodySmall)),
+                                      DropdownButton<int>(
+                                        value: _imagesPerScene,
+                                        items: List.generate(5, (i) => i + 1)
+                                            .map((v) => DropdownMenuItem(value: v, child: Text('$v')))
+                                            .toList(),
+                                        onChanged: (v) =>
+                                            setState(() => _imagesPerScene = v ?? _imagesPerScene),
+                                      ),
+                                    ],
+                                  ),
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                          child:
+                                              Text('Scenes', style: Theme.of(context).textTheme.bodySmall)),
+                                      DropdownButton<int>(
+                                        value: _numberOfScenes,
+                                        items: List.generate(100, (i) => i + 1)
+                                            .map((v) => DropdownMenuItem(value: v, child: Text('$v')))
+                                            .toList(),
+                                        onChanged: (v) =>
+                                            setState(() => _numberOfScenes = v ?? _numberOfScenes),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 8),
+                                  _actionButton(
+                                    icon: Icons.hub,
+                                    label: 'Run Artwork Pipeline',
+                                    onPressed: _runArtworkPipeline,
+                                    isBusy: false,
+                                  ),
+                                ],
+                              ),
+                            ),
+                            SizedBox(
+                              width: 50,
+                            ),
+                            Expanded(
+                              child: Column(
+                                children: [
+                                  const SizedBox(height: 16),
+                                  _actionButton(
+                                    icon: Icons.sports_esports,
+                                    label: 'Generate All in One - Game',
+                                    onPressed: () => _startJob(
+                                      JobType.allInOneGame,
+                                      _controller.text.trim(),
+                                    ),
+                                    isBusy: false,
+                                  ),
+                                  const SizedBox(height: 8),
+                                  _actionButton(
+                                    icon: Icons.language,
+                                    label: 'Generate All in One - Web',
+                                    onPressed: () => _startJob(
+                                      JobType.allInOneWeb,
+                                      _controller.text.trim(),
+                                    ),
+                                    isBusy: false,
+                                  ),
+                                  const SizedBox(height: 8),
+                                  _actionButton(
+                                    icon: Icons.image_outlined,
+                                    label: 'Create Image',
+                                    onPressed: () {
+                                      final prompt = PromptBuilder.composeImagePrompt(
                                         _controller.text.trim(),
                                         _selectedArtworkContext,
                                       );
 
-                                      final titleSuffix = _selectedArtworkContext.isNeutral ? null : _selectedArtworkContext.name;
+                                      final styleFolderName = _selectedArtworkContext.isNeutral
+                                          ? 'no specific style'
+                                          : _selectedArtworkContext.name;
+
+                                      final titleSuffix = _selectedArtworkContext.isNeutral
+                                          ? null
+                                          : _selectedArtworkContext.name;
 
                                       _startJob(
-                                        JobType.imageRate,
-                                        requirements,
+                                        JobType.imageCreate,
+                                        prompt,
                                         titleSuffix: titleSuffix,
-                                        overrideGenerator: (p) => widget.onRateImage(b64, p),
+                                        overrideGenerator: (p) async {
+                                          final res = await widget.onCreateImage(p);
+                                          res.styleFolderName = styleFolderName;
+                                          return res;
+                                        },
                                       );
-                                    } catch (e) {
-                                      ScaffoldMessenger.of(context).showSnackBar(
-                                        SnackBar(content: Text('Failed to read image: $e')),
+                                    },
+                                    isBusy: false,
+                                  ),
+                                  const SizedBox(height: 8),
+                                  EditorFilePickerButton(
+                                    onFilesPicked: (List<String> filePaths) async {
+                                      final result = await CodeFileImportService.buildPromptFromPickedFiles(
+                                        context: context,
+                                        initialFilePaths: filePaths,
                                       );
-                                    }
-                                  },
-                                ),
-                                const SizedBox(height: 8),
-                                EditorFilePickerButton(
-                                  label: 'Pick files to evaluate',
-                                  iconData: Icons.fact_check_outlined,
-                                  onFilesPicked: (List<String> filePaths) async {
-                                    final result = await CodeFileImportService.buildPromptFromPickedFiles(
-                                      context: context,
-                                      initialFilePaths: filePaths,
-                                    );
-                                    _startJob(JobType.evaluate, result.prompt);
-                                  },
-                                ),
-                                const SizedBox(height: 8),
-                                EditorFilePickerButton(
-                                  label: 'Finetune image (mask)',
-                                  iconData: Icons.brush_outlined,
-                                  onFilesPicked: (List<String> filePaths) async {
-                                    final String? imagePath = filePaths.firstWhere(
-                                      (p) {
-                                        final l = p.toLowerCase();
-                                        return l.endsWith('.png') || l.endsWith('.jpg') || l.endsWith('.jpeg');
-                                      },
-                                      orElse: () => '',
-                                    );
-                                    if (imagePath == null || imagePath.isEmpty) {
-                                      ScaffoldMessenger.of(context).showSnackBar(
-                                        const SnackBar(content: Text('Please pick a .png or .jpg image')),
+                                      if (!mounted) return;
+                                      _startJob(JobType.update, result.prompt);
+                                    },
+                                  ),
+                                  const SizedBox(height: 8),
+                                  EditorFilePickerButton(
+                                    label: 'Pick image to rate',
+                                    iconData: Icons.image_search,
+                                    onFilesPicked: (List<String> filePaths) async {
+                                      final String? imagePath = filePaths.firstWhere(
+                                        (p) {
+                                          final l = p.toLowerCase();
+                                          return l.endsWith('.png') ||
+                                              l.endsWith('.jpg') ||
+                                              l.endsWith('.jpeg') ||
+                                              l.endsWith('.webp');
+                                        },
+                                        orElse: () => '',
                                       );
-                                      return;
-                                    }
 
-                                    await _openMaskEditorForFile(imagePath);
-                                  },
-                                ),
-                              ],
+                                      if (imagePath == null || imagePath.isEmpty) {
+                                        ScaffoldMessenger.of(context).showSnackBar(
+                                          const SnackBar(
+                                              content: Text(
+                                                  'Please pick an image file (.png, .jpg, .jpeg, .webp)')),
+                                        );
+                                        return;
+                                      }
+
+                                      try {
+                                        final bytes = await File(imagePath).readAsBytes();
+                                        final b64 = base64Encode(bytes);
+                                        final requirements = PromptBuilder.composeImageRequirementsForRating(
+                                          _controller.text.trim(),
+                                          _selectedArtworkContext,
+                                        );
+
+                                        final titleSuffix = _selectedArtworkContext.isNeutral
+                                            ? null
+                                            : _selectedArtworkContext.name;
+
+                                        _startJob(
+                                          JobType.imageRate,
+                                          requirements,
+                                          titleSuffix: titleSuffix,
+                                          overrideGenerator: (p) => widget.onRateImage(b64, p),
+                                        );
+                                      } catch (e) {
+                                        ScaffoldMessenger.of(context).showSnackBar(
+                                          SnackBar(content: Text('Failed to read image: $e')),
+                                        );
+                                      }
+                                    },
+                                  ),
+                                  const SizedBox(height: 8),
+                                  EditorFilePickerButton(
+                                    label: 'Pick files to evaluate',
+                                    iconData: Icons.fact_check_outlined,
+                                    onFilesPicked: (List<String> filePaths) async {
+                                      final result = await CodeFileImportService.buildPromptFromPickedFiles(
+                                        context: context,
+                                        initialFilePaths: filePaths,
+                                      );
+                                      _startJob(JobType.evaluate, result.prompt);
+                                    },
+                                  ),
+                                  const SizedBox(height: 8),
+                                  EditorFilePickerButton(
+                                    label: 'Finetune image (mask)',
+                                    iconData: Icons.brush_outlined,
+                                    onFilesPicked: (List<String> filePaths) async {
+                                      final String? imagePath = filePaths.firstWhere(
+                                        (p) {
+                                          final l = p.toLowerCase();
+                                          return l.endsWith('.png') ||
+                                              l.endsWith('.jpg') ||
+                                              l.endsWith('.jpeg');
+                                        },
+                                        orElse: () => '',
+                                      );
+                                      if (imagePath == null || imagePath.isEmpty) {
+                                        ScaffoldMessenger.of(context).showSnackBar(
+                                          const SnackBar(content: Text('Please pick a .png or .jpg image')),
+                                        );
+                                        return;
+                                      }
+
+                                      await _openMaskEditorForFile(imagePath);
+                                    },
+                                  ),
+                                ],
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ],
                   ),
@@ -731,7 +778,9 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
     return SizedBox(
       width: double.infinity,
       child: ElevatedButton.icon(
-        icon: isBusy ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : Icon(icon),
+        icon: isBusy
+            ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+            : Icon(icon),
         label: Text(label),
         onPressed: onPressed,
         style: ElevatedButton.styleFrom(

@@ -6,10 +6,9 @@ import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_
 /// a single prompt string optimized for Flux.
 class CreateBfArtworkPromptRequestPayload extends OpenAiRequestPayload {
   CreateBfArtworkPromptRequestPayload({
-    required String input,
+    required super.input,
     required String artworkPresetInstructions,
   }) : super(
-          input: input,
           instructions: _buildInstructions(artworkPresetInstructions),
           outputName: 'bf_artwork_prompt',
           outputObjectDescription: 'Black Forest prompt with name',

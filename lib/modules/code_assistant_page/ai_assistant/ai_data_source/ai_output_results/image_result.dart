@@ -22,6 +22,10 @@ class ImageResult extends PersistableResult {
   int? batchIndex; // 1-based position in the batch
   int? batchSize; // total items in the batch
 
+  /// Optional paired text to persist alongside each image using the same base
+  /// file name but with .md extension. Example use: imagined description per scene.
+  String? pairedText;
+
   // Saved file paths after saveToDisk
   List<String>? savedFilePaths;
   String? savedDirPath;
@@ -31,7 +35,7 @@ class ImageResult extends PersistableResult {
   factory ImageResult.fromBase64List(List<String> b64) {
     final bytes = b64.map((s) => base64Decode(s)).toList();
     return ImageResult(bytes);
-    }
+  }
 
   @override
   Map<String, String> filesToPersist() {
@@ -75,11 +79,20 @@ class ImageResult extends PersistableResult {
         fileBase = '$ts$suffix';
       }
 
-      final file = File('${outDir.path}/$fileBase.png').absolute;
-      await file.writeAsBytes(images[i]);
-      written.add(file.path);
+      final pngFile = File('${outDir.path}/$fileBase.png').absolute;
+      await pngFile.writeAsBytes(images[i]);
+      written.add(pngFile.path);
       // ignore: avoid_print
-      print('saved image: ${file.path}');
+      print('saved image: ${pngFile.path}');
+
+      // Optional: paired markdown next to image
+      final text = pairedText;
+      if (text != null && text.trim().isNotEmpty) {
+        final mdFile = File('${outDir.path}/$fileBase.md').absolute;
+        await mdFile.writeAsString(text);
+        // ignore: avoid_print
+        print('saved paired text: ${mdFile.path}');
+      }
     }
 
     savedFilePaths = written;

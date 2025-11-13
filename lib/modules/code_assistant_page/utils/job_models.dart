@@ -23,6 +23,8 @@ enum JobType {
   // NEW: artwork pipeline and prompt crafting
   artworkPipeline,
   artworkPrompt,
+  // NEW: imagination step before prompt crafting
+  artworkImagine,
 }
 
 /// Status of a job in the job manager.
@@ -115,6 +117,8 @@ extension JobTypeX on JobType {
         return 'Artwork Pipeline';
       case JobType.artworkPrompt:
         return 'Artwork Prompt';
+      case JobType.artworkImagine:
+        return 'Imagine Artwork';
     }
   }
 
@@ -152,6 +156,8 @@ extension JobTypeX on JobType {
         return Icons.hub;
       case JobType.artworkPrompt:
         return Icons.image_search;
+      case JobType.artworkImagine:
+        return Icons.auto_stories;
     }
   }
 }

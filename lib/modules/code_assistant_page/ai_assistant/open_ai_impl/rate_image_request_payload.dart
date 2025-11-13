@@ -1,5 +1,3 @@
-//beginning of new file. file name: /Users/frankohlhof/Development/internal/ai_project_shaper/lib/project_planning/open_ai/rate_image_request_payload.dart
-
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/image_rating_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/base_request_payload.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/open_ai_json_property.dart';
@@ -28,7 +26,6 @@ class RateImageRequestPayload implements BaseRequestPayload {
   Map<String, dynamic> toJson() {
     final List<JsonPropery> properties = ImageRatingResult.payloadProperties();
 
-    // Ensure we pass the image via base64 data URL as required by the OpenAI API.
     final String imageUrl = _asDataUrl(imageBase64, mimeType);
 
     return {
@@ -40,13 +37,11 @@ class RateImageRequestPayload implements BaseRequestPayload {
           'content': [
             {
               'type': 'input_image',
-              // OpenAI expects a data URL or HTTP URL here.
               'image_url': imageUrl,
             },
             {
               'type': 'input_text',
-              'text':
-                  'Rate the provided image against these requirements (0.0=poor, 10.0=perfect, 7.0=decent).\n\nRequirements to check against:\n$requirements',
+              'text': 'Rate the provided image against these requirements (0.0=poor, 10.0=perfect, 7.0=decent).\n\nRequirements to check against:\n$requirements',
             },
           ],
         },
@@ -70,11 +65,9 @@ class RateImageRequestPayload implements BaseRequestPayload {
 
   String _asDataUrl(String b64, String mime) {
     final trimmed = b64.trim();
-    // If already a data URL or an http(s) URL, pass through unchanged.
     if (trimmed.startsWith('data:') || trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
       return trimmed;
     }
-    // Prefix with data URL schema as required by OpenAI for direct image uploads
     return 'data:$mime;base64,$trimmed';
   }
 
