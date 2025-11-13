@@ -14,16 +14,14 @@ class CreateBfArtworkPromptRequestPayload extends OpenAiRequestPayload {
           outputObjectDescription: 'Black Forest prompt with name',
           properties: [
             StringPropery('name', maxLength: 200),
-            StringPropery('bfPrompt', maxLength: 4000),
+            StringPropery('bfPrompt', maxLength: 400),
           ],
         );
 
   static String _buildInstructions(String preset) {
     return 'You are a prompt engineer for Black Forest (Flux).\n'
         'Craft a single, high‑quality prompt (bfPrompt) optimized for Flux using the following style preset and guardrails:\n'
-        '$preset\n\n'
         '- Based on the user input, infer a concise, memorable artwork name (output field: name).\n'
-        '- If the user input is vague, introduce tasteful creative variety while staying coherent.\n'
-        '- The output must be strictly the requested JSON fields.';
+        'The output must follow this structure "HD cel-shaded x hand-painted somber fantasy. {short character description max 10 words} in {short description about attire, clothes, weapons, skin/scales and other visuals for creatures etc., max 10 words no full sentences}, {short info about stance, emotions, impressions, mood etc., max 10 words}. {color palette adjective to use in a singleword with dashes e.g. grayscale-red-highlights} palette, {information about background, scene, lighting visual effects, max 10 words, ideally ~5}. Character-first portrait, bright key + soft fill, warm rim; lifted midtones, crisp speculars. Background muted and desaturated with shallow DOF and light mist, clear negative space, crisp silhouette, painterly brushes, no border."';
   }
 }

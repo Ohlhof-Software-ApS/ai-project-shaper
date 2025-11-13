@@ -4,7 +4,7 @@ import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_
 /// Payload to imagine a rich character or scene description from a short user input.
 ///
 /// The model should expand on missing details and produce a single markdown-friendly
-/// description string. For characters include: background, lore/origin, attire, 
+/// description string. For characters include: background, lore/origin, attire,
 /// abilities/weapons, pose, mood. For scenes include: place, atmosphere, time, events
 /// in progress, composition hints. Keep it coherent and specific.
 class ImagineArtworkRequestPayload extends OpenAiRequestPayload {
@@ -13,7 +13,7 @@ class ImagineArtworkRequestPayload extends OpenAiRequestPayload {
           instructions: _instructions,
           outputName: 'artwork_imagination',
           outputObjectDescription: 'Imagined artwork description',
-          properties: const [
+          properties: [
             StringPropery('description', maxLength: 16000),
           ],
         );

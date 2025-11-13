@@ -1,4 +1,4 @@
-String currentGlobalEditorRootPath = '/Users/frankohlhof/Development/internal/ai_project_shaper/';
+String currentGlobalEditorRootPath = '/Users/frankohlhof/Development/internal/ai_project_shaper';
 
 const String kAiProjectsFolderPath = '/Users/frankohlhof/Development/ai_projects';
 

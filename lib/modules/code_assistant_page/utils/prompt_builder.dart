@@ -33,8 +33,8 @@ class PromptBuilder {
     //     'Stage-lit subject: frontal spotlight, gentle bounce fill, cool back rim; micro-texture intact. Background abstracted to soft bokeh shapes and subdued palette; strong negative space around silhouette; clean outline; painterly finish; no border.');
     // sb.writeln(
     //     'Character-first portrait (waist-up or ¾; ~75% frame). Bright key + soft fill, warm rim; lifted midtones, crisp speculars. Background muted, desaturated, shallow DOF and light mist; clear negative space; crisp silhouette; painterly brushes; no border.');
-    // sb.writeln(
-    //     'Graphic cel-shade planes with firm ink-like edges; Bright key + soft fill, warm rim; lifted midtones, crisp speculars. Background muted, desaturated, shallow DOF and light mist; clear negative space; crisp silhouette; painterly brushes; no border.');
+    sb.writeln(
+        'Graphic cel-shade planes with firm ink-like edges; Bright key + soft fill, warm rim; lifted midtones, crisp speculars. Background muted, desaturated, shallow DOF and light mist; clear negative space; crisp silhouette; painterly brushes; no border.');
 
     return sb.toString().trim();
   }

@@ -31,6 +31,8 @@ import 'widgets/job_result_viewer.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/black_forest_impl/black_forest_ds_impl.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/simple_text_result.dart';
 
+//PLAN how to best update the 'Create Image' flow to generate multiple different images if the input prompt consists of multiple images. Example could be separating by ; or using a json like structure to paste in then starting the job for each image.
+
 /// Page: prompt input + multiple generation buttons; supports parallel jobs with a job list.
 class AiCodeAssistantPage extends StatefulWidget {
   /// Provide your async code generator. It receives the prompt and returns a CodeResult or CodeUpdateResult.
@@ -111,7 +113,8 @@ class AiCodeAssistantPage extends StatefulWidget {
   }
 
   static Future<ImageResult> _createImageGenerator(String prompt) async {
-    final AiDataSource ds = OpenAiDataSource(apiKey: kOpenAiApiKey);
+    // final AiDataSource ds = OpenAiDataSource(apiKey: kOpenAiApiKey);
+    final ds = BlackForestDatasourceImpl();
     final result = await ds.createImage(prompt);
     return result;
   }
@@ -145,7 +148,8 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
   void initState() {
     super.initState();
     _jobManager = AiCodeJobManager();
-    GlobalJobStarter.instance.attach(_jobManager); // allow starting jobs from deeper UI like result viewer/editor
+    GlobalJobStarter.instance
+        .attach(_jobManager); // allow starting jobs from deeper UI like result viewer/editor
   }
 
   @override
@@ -283,68 +287,67 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
       titleSuffix: titleSuffix,
     );
 
-    // 2) For each scene: imagine -> craft BF prompt -> spawn image jobs
-    final openAi = OpenAiDataSource(apiKey: kOpenAiApiKey);
-    final bfDs = BlackForestDatasourceImpl();
+    // 2) For each scene: schedule an imagine job; inside it, schedule prompt crafting; inside that, schedule images
     final presetInstructions = _composeArtworkPresetInstructions(_selectedArtworkContext);
 
     for (int i = 1; i <= _numberOfScenes; i++) {
-      try {
-        // Imagine a richer description from the user's single-line/short input
-        final imagineRes = await openAi.imagineArtwork(input: promptInput);
-        GlobalJobStarter.instance.startSubJob(
-          type: JobType.artworkImagine,
-          prompt: 'Imagine artwork for scene $i',
-          generator: (_) async => imagineRes,
-          titleSuffix: 'scene $i',
-          parentId: parentJob.id,
-          groupId: parentJob.id,
-          iteration: i,
-        );
+      // All network actions are performed inside job generators to keep UI responsive and follow the job model
+      GlobalJobStarter.instance.startSubJob(
+        type: JobType.artworkImagine,
+        prompt: 'Imagine artwork for scene $i',
+        generator: (_) async {
+          final openAi = OpenAiDataSource(apiKey: kOpenAiApiKey);
+          final imagineRes = await openAi.imagineArtwork(input: promptInput);
 
-        // Craft the BF prompt from the imagined description
-        final promptRes = await openAi.createBfArtworkPrompt(
-          input: imagineRes.description,
-          artworkPresetInstructions: presetInstructions,
-        );
-
-        // Persist the crafted prompt as a child job
-        GlobalJobStarter.instance.startSubJob(
-          type: JobType.artworkPrompt,
-          prompt: 'Artwork scene $i prompt',
-          generator: (_) async => promptRes,
-          titleSuffix: 'scene $i',
-          parentId: parentJob.id,
-          groupId: parentJob.id,
-          iteration: i,
-        );
-
-        // Spawn N image jobs for this scene and pair the imagined description with each image
-        for (int j = 1; j <= _imagesPerScene; j++) {
+          // Once imagine is done, spawn prompt crafting as a child job
           GlobalJobStarter.instance.startSubJob(
-            type: JobType.imageCreate,
-            prompt: promptRes.bfPrompt,
-            generator: (p) async {
-              final res = await bfDs.createImage(p);
-              res.styleFolderName = styleFolderName;
-              res.baseFileName = promptRes.name;
-              res.batchIndex = j;
-              res.batchSize = _imagesPerScene;
-              res.pairedText = imagineRes.description;
-              return res;
+            type: JobType.artworkPrompt,
+            prompt: 'Artwork scene $i prompt',
+            generator: (_) async {
+              final openAiInner = OpenAiDataSource(apiKey: kOpenAiApiKey);
+              final promptRes = await openAiInner.createBfArtworkPrompt(
+                input: imagineRes.description,
+                artworkPresetInstructions: presetInstructions,
+              );
+
+              // After crafting the prompt, spawn N image generation jobs for this scene
+              for (int j = 1; j <= _imagesPerScene; j++) {
+                final batchIndex = j; // capture loop var
+                GlobalJobStarter.instance.startSubJob(
+                  type: JobType.imageCreate,
+                  prompt: promptRes.bfPrompt,
+                  generator: (p) async {
+                    final bfDs = BlackForestDatasourceImpl();
+                    final res = await bfDs.createImage(p);
+                    res.styleFolderName = styleFolderName;
+                    res.baseFileName = promptRes.name;
+                    res.batchIndex = batchIndex;
+                    res.batchSize = _imagesPerScene;
+                    res.pairedText = imagineRes.description;
+                    return res;
+                  },
+                  titleSuffix: 'scene $i • image $j',
+                  parentId: parentJob.id,
+                  groupId: parentJob.id,
+                  iteration: i,
+                );
+              }
+
+              return promptRes;
             },
-            titleSuffix: 'scene $i • image $j',
+            titleSuffix: 'scene $i',
             parentId: parentJob.id,
             groupId: parentJob.id,
             iteration: i,
           );
-        }
-      } catch (e) {
-        // Best effort: continue other scenes, but inform user
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Scene $i failed: $e')),
-        );
-      }
+
+          return imagineRes;
+        },
+        titleSuffix: 'scene $i',
+        parentId: parentJob.id,
+        groupId: parentJob.id,
+        iteration: i,
+      );
     }
   }
 
@@ -482,8 +485,8 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                   _confirmAndRunCleanup({MarkerKind.plan}, 'PLAN');
                   break;
                 case _CleanChoice.all:
-                  _confirmAndRunCleanup({MarkerKind.todo, MarkerKind.question, MarkerKind.plan},
-                      'TODO, QUESTION, PLAN');
+                  _confirmAndRunCleanup(
+                      {MarkerKind.todo, MarkerKind.question, MarkerKind.plan}, 'TODO, QUESTION, PLAN');
                   break;
               }
             },
