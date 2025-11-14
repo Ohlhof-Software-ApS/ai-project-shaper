@@ -30,8 +30,8 @@ import 'package:ai_project_shaper/random_widgets/project_modal_button/project_pi
 import 'widgets/job_result_viewer.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/black_forest_impl/black_forest_ds_impl.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/simple_text_result.dart';
-
-//PLAN how to best update the 'Create Image' flow to generate multiple different images if the input prompt consists of multiple images. Example could be separating by ; or using a json like structure to paste in then starting the job for each image.
+import 'utils/image_batch_input_parser.dart';
+import 'ai_assistant/ai_data_source/ai_output_results/persistant_file_helper.dart';
 
 /// Page: prompt input + multiple generation buttons; supports parallel jobs with a job list.
 class AiCodeAssistantPage extends StatefulWidget {
@@ -220,6 +220,8 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
         case JobType.artworkPrompt:
         case JobType.artworkImagine:
           throw StateError('Artwork pipeline/prompt/imagine should be started via dedicated orchestrator.');
+        case JobType.imageBatch:
+          throw StateError('ImageBatch should be started with explicit generator to write a summary.');
       }
     }
 
@@ -263,7 +265,6 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Please enter a subject/description for the artwork pipeline.')),
       );
-      return;
     }
 
     final styleFolderName =
@@ -449,6 +450,12 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
     );
   }
 
+  String _firstWords(String text, int maxWords) {
+    return text.split(RegExp(r"\s+")).where((s) => s.trim().isNotEmpty).take(maxWords).join(' ');
+  }
+
+  String _slugFromText(String text) => PersistantFileHelper.toSnakeSlug(text);
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -596,6 +603,145 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                     onPressed: _runArtworkPipeline,
                                     isBusy: false,
                                   ),
+                                  const SizedBox(height: 8),
+                                  _actionButton(
+                                    icon: Icons.image_outlined,
+                                    label: 'Create Image(s)',
+                                    onPressed: () async {
+                                      final raw = _controller.text.trim();
+
+                                      // Early exit on empty/whitespace-only input
+                                      if (raw.isEmpty) {
+                                        ScaffoldMessenger.of(context).showSnackBar(
+                                          const SnackBar(content: Text('Please enter a prompt.')),
+                                        );
+                                        return;
+                                      }
+
+                                      final cap = ImageBatchInputParser.splitAndCap(raw);
+
+                                      // Guard against inputs that parse to zero items (e.g., only separators)
+                                      if (cap.items.isEmpty) {
+                                        return;
+                                      }
+
+                                      final items = cap.items;
+                                      final truncated = cap.truncatedCount;
+
+                                      if (truncated > 0) {
+                                        ScaffoldMessenger.of(context).showSnackBar(
+                                          SnackBar(
+                                              content: Text(
+                                                  'Only the first ${ImageBatchInputParser.maxBatch} items will be processed; $truncated items were ignored.')),
+                                        );
+                                      }
+
+                                      // Common style/title suffix
+                                      final styleFolderName = _selectedArtworkContext.isNeutral
+                                          ? 'no specific style'
+                                          : _selectedArtworkContext.name;
+                                      final styleTitleSuffix = _selectedArtworkContext.isNeutral
+                                          ? null
+                                          : _selectedArtworkContext.name;
+
+                                      if (items.length <= 1) {
+                                        // Single-image flow (existing behavior)
+                                        final prompt = PromptBuilder.composeImagePrompt(
+                                          raw,
+                                          _selectedArtworkContext,
+                                        );
+
+                                        _startJob(
+                                          JobType.imageCreate,
+                                          prompt,
+                                          titleSuffix: styleTitleSuffix,
+                                          overrideGenerator: (p) async {
+                                            final res = await widget.onCreateImage(p);
+                                            res.styleFolderName = styleFolderName;
+                                            // Optionally set a base name from prompt first words
+                                            final base = _slugFromText(_firstWords(raw, 6));
+                                            if (base.trim().isNotEmpty) res.baseFileName = base;
+                                            return res;
+                                          },
+                                        );
+                                        return;
+                                      }
+
+                                      // Batch flow: parent job + children
+                                      final started = DateTime.now();
+                                      int totalJobs = 0;
+                                      for (final it in items) totalJobs += (it.n <= 0 ? 1 : it.n);
+
+                                      final summary = StringBuffer()
+                                        ..writeln('# Image Batch Summary')
+                                        ..writeln('- preset/style: $styleFolderName')
+                                        ..writeln('- started: $started')
+                                        ..writeln('- batch items: ${items.length}')
+                                        ..writeln('- total image jobs: $totalJobs')
+                                        ..writeln()
+                                        ..writeln('## Items')
+                                        ..writeln();
+
+                                      for (int i = 0; i < items.length; i++) {
+                                        final it = items[i];
+                                        final preview = it.prompt.trim();
+                                        final head =
+                                            preview.length > 50 ? preview.substring(0, 50) + '…' : preview;
+                                        final name = (it.name ?? '').trim();
+                                        summary.writeln(
+                                            '- ${i + 1}. ${name.isEmpty ? head : '$name – $head'} (n=${it.n})');
+                                      }
+
+                                      final parentJob = _jobManager.startJob(
+                                        type: JobType.imageBatch,
+                                        prompt: raw,
+                                        generator: (_) async => SimpleTextResult(
+                                            fileName: 'batch_summary.md', content: summary.toString()),
+                                        basePathSnapshot: currentGlobalEditorRootPath,
+                                        titleSuffix: styleTitleSuffix,
+                                      );
+
+                                      for (int i = 0; i < items.length; i++) {
+                                        final it = items[i];
+                                        final composed = PromptBuilder.composeImagePrompt(
+                                            it.prompt, _selectedArtworkContext);
+                                        final n = it.n <= 0 ? 1 : it.n;
+                                        for (int k = 1; k <= n; k++) {
+                                          final runIndexWithinItem = k; // 1-based
+                                          GlobalJobStarter.instance.startSubJob(
+                                            type: JobType.imageCreate,
+                                            prompt: composed,
+                                            generator: (p) async {
+                                              final res = await widget.onCreateImage(p);
+                                              res.styleFolderName = styleFolderName;
+                                              // Base file name preference: explicit name else slug of first words of prompt
+                                              final baseName = (it.name ?? '').trim().isNotEmpty
+                                                  ? it.name!.trim()
+                                                  : _slugFromText(_firstWords(it.prompt, 6));
+                                              if (baseName.isNotEmpty) res.baseFileName = baseName;
+                                              res.batchIndex = runIndexWithinItem;
+                                              res.batchSize = n;
+                                              return res;
+                                            },
+                                            titleSuffix: styleTitleSuffix == null
+                                                ? 'item ${i + 1} • image $k'
+                                                : '${styleTitleSuffix!} • item ${i + 1} • image $k',
+                                            parentId: parentJob.id,
+                                            groupId: parentJob.id,
+                                            iteration: i + 1,
+                                          );
+                                        }
+                                      }
+
+                                      if (!mounted) return;
+                                      ScaffoldMessenger.of(context).showSnackBar(
+                                        SnackBar(
+                                            content: Text(
+                                                'Scheduled $totalJobs image jobs for ${items.length} prompts.')),
+                                      );
+                                    },
+                                    isBusy: false,
+                                  ),
                                 ],
                               ),
                             ),
@@ -623,37 +769,6 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                       JobType.allInOneWeb,
                                       _controller.text.trim(),
                                     ),
-                                    isBusy: false,
-                                  ),
-                                  const SizedBox(height: 8),
-                                  _actionButton(
-                                    icon: Icons.image_outlined,
-                                    label: 'Create Image',
-                                    onPressed: () {
-                                      final prompt = PromptBuilder.composeImagePrompt(
-                                        _controller.text.trim(),
-                                        _selectedArtworkContext,
-                                      );
-
-                                      final styleFolderName = _selectedArtworkContext.isNeutral
-                                          ? 'no specific style'
-                                          : _selectedArtworkContext.name;
-
-                                      final titleSuffix = _selectedArtworkContext.isNeutral
-                                          ? null
-                                          : _selectedArtworkContext.name;
-
-                                      _startJob(
-                                        JobType.imageCreate,
-                                        prompt,
-                                        titleSuffix: titleSuffix,
-                                        overrideGenerator: (p) async {
-                                          final res = await widget.onCreateImage(p);
-                                          res.styleFolderName = styleFolderName;
-                                          return res;
-                                        },
-                                      );
-                                    },
                                     isBusy: false,
                                   ),
                                   const SizedBox(height: 8),

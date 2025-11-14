@@ -1,3 +1,5 @@
+// lib/modules/code_assistant_page/utils/job_models.dart
+
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistable_result.dart';
 import 'package:flutter/material.dart';
 
@@ -25,6 +27,8 @@ enum JobType {
   artworkPrompt,
   // NEW: imagination step before prompt crafting
   artworkImagine,
+  // NEW: parent grouping for batches of imageCreate jobs
+  imageBatch,
 }
 
 /// Status of a job in the job manager.
@@ -119,6 +123,8 @@ extension JobTypeX on JobType {
         return 'Artwork Prompt';
       case JobType.artworkImagine:
         return 'Imagine Artwork';
+      case JobType.imageBatch:
+        return 'Image Batch';
     }
   }
 
@@ -158,6 +164,8 @@ extension JobTypeX on JobType {
         return Icons.image_search;
       case JobType.artworkImagine:
         return Icons.auto_stories;
+      case JobType.imageBatch:
+        return Icons.collections;
     }
   }
 }

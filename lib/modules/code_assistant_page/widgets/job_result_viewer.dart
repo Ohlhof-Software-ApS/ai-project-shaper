@@ -670,23 +670,23 @@ class _JobResultViewerState extends State<JobResultViewer> {
     final root = _currentJob.basePathSnapshot;
     final snapshot = await ProjectSnapshotBuilder.buildSnapshot(rootPath: root);
     final criteria = _planAcceptanceCriteria.join('\n');
-    if (criteria.trim().isEmpty) {
+    if (criteria.trim().isNotEmpty) {
+      final ds = OpenAiDataSource(apiKey: kOpenAiApiKey);
+
+      GlobalJobStarter.instance.startSubJob(
+        type: JobType.review,
+        prompt: 'Review project vs acceptance criteria',
+        generator: (_) => ds.reviewImplementation(input: snapshot, acceptanceCriteria: criteria),
+        titleSuffix: 'review • manual',
+        parentId: _currentJob.id,
+        groupId: _currentJob.id,
+        iteration: null,
+      );
+
+      _showSnack('Started review job');
+    } else {
       _showSnack('No acceptance criteria found in the plan.');
-      return;
     }
-    final ds = OpenAiDataSource(apiKey: kOpenAiApiKey);
-
-    GlobalJobStarter.instance.startSubJob(
-      type: JobType.review,
-      prompt: 'Review project vs acceptance criteria',
-      generator: (_) => ds.reviewImplementation(input: snapshot, acceptanceCriteria: criteria),
-      titleSuffix: 'review • manual',
-      parentId: _currentJob.id,
-      groupId: _currentJob.id,
-      iteration: null,
-    );
-
-    _showSnack('Started review job');
   }
 
   Future<void> _onRunAutoLoop() async {
