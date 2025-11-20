@@ -64,6 +64,8 @@ class PersistantFileHelper {
     return cleaned.join('/');
   }
 
+  //PLAN the current logic is too simple. We need to advance it to handle all sorts of files related to certain Frameworks correctly. For example this logic right not places files such as pubspec.yaml in the src folder as it does not end with .dart, but the desired outcome for pubspec.yaml is just the root folder (so neither lib nor src). Similar for a file with path assets/folder_name/some.png/json/jpg will currently go into src, but needs to into root/assets. This is just a flutter example, this tool should also be able to handle web projects with react, tailwind and other commonly used frameworks and needs to make sure it understands what kind of file this is and which starting folder is correct. Statistically most inputs are correct and just fall into the if (p.startsWith('$startingFolder/')) return p; at least for .dart files right now. So the input file path usually contains a lot of correct information already and can be used to understand if we need to add the starting file. The general goal of this function is to prevent wrong relative file paths. The input going in here is usually AI generated and meant to replace corresponding files 1:1 so if the filepath of the 'new' file coming from the AI API and the actual file structure in the project folder do not match the result will be two files in different folders. If that goal can be achieve otherwise please do so.
+
   /// Ensure a path points into the lib/ tree.
   ///
   /// - If it already starts with 'lib/', it is returned as-is (normalized to '/').

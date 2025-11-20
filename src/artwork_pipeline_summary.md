@@ -1,5 +1,5 @@
 # Artwork Pipeline Run
-- preset: HD cel‑shaded somber fantasy
+- preset: no specific style
 - images per scene: 3
 - scenes: 3
-- started: 2025-11-13 15:32:07.323761
+- started: 2025-11-17 16:38:22.932189

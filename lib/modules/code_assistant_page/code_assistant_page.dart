@@ -32,6 +32,7 @@ import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/black
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/simple_text_result.dart';
 import 'utils/image_batch_input_parser.dart';
 import 'ai_assistant/ai_data_source/ai_output_results/persistant_file_helper.dart';
+import 'widgets/assets_image_viewer_page.dart';
 
 /// Page: prompt input + multiple generation buttons; supports parallel jobs with a job list.
 class AiCodeAssistantPage extends StatefulWidget {
@@ -468,13 +469,6 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
           },
         ),
         actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 6),
-            child: ArtworkContextButton(
-              selected: _selectedArtworkContext,
-              onPressed: _openArtworkContextSelector,
-            ),
-          ),
           const SizedBox(width: 6),
           PopupMenuButton<_CleanChoice>(
             enabled: !_cleanupBusy,
@@ -503,6 +497,20 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
               PopupMenuItem(value: _CleanChoice.plan, child: Text('Remove PLAN comments')),
               PopupMenuItem(value: _CleanChoice.all, child: Text('Remove all (TODO, QUESTION, PLAN)')),
             ],
+          ),
+          // Assets Viewer action
+          IconButton(
+            tooltip: 'Assets Viewer',
+            icon: const Icon(Icons.photo_library_outlined),
+            onPressed: () {
+              final assetsPath = '${currentGlobalEditorRootPath.trim()}/assets';
+              Navigator.of(context).push(
+                MaterialPageRoute(
+                  fullscreenDialog: true,
+                  builder: (_) => AssetsImageViewerPage(rootAssetsPath: assetsPath),
+                ),
+              );
+            },
           ),
           const SizedBox(width: 8),
         ],
@@ -689,7 +697,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                             preview.length > 50 ? preview.substring(0, 50) + '…' : preview;
                                         final name = (it.name ?? '').trim();
                                         summary.writeln(
-                                            '- ${i + 1}. ${name.isEmpty ? head : '$name – $head'} (n=${it.n})');
+                                            '- ${i + 1}. ${name.isEmpty ? head : '$name - $head'} (n=${it.n})');
                                       }
 
                                       final parentJob = _jobManager.startJob(
@@ -909,3 +917,4 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
     );
   }
 }
+//TODO Add an AppBar action in AiCodeAssistantPage to open the new viewer. Implementation details: - In AppBar.actions of AiCodeAssistantPage, after the existing actions, add an IconButton with tooltip 'Assets Viewer' and icon Icons.photo_library_outlined. - onPressed: Navigator.push(MaterialPageRoute(fullscreenDialog: true, builder: (_) => AssetsImageViewerPage(rootAssetsPath: '$currentGlobalEditorRootPath/assets'))) with a null‑safe guard: if currentGlobalEditorRootPath is empty or assets folder missing, still open the page; the page will show an empty view with guidance. - Keep spacing consistent with other actions. Toggle placement to the right of Clean comments popup. - No business logic changes to jobs or pipelines. The viewer is read‑only (besides Save As copies).

@@ -25,4 +25,3 @@ class MyApp extends StatelessWidget {
     );
   }
 }
-//TODO (Optional but recommended inline in the same onPressed implementation) Build the batch summary markdown including: - Preset/style name; started timestamp; total items and total jobs; show the first 50 characters for each prompt and any per-item n. No separate file needed for this task as it resides in code_assistant_page.dart.
