@@ -6,10 +6,16 @@ import 'package:flutter/material.dart';
 ///
 /// Public API:
 /// - [controller]: optional external ScrollController to use.
-/// - [showScrollbar]: when true, the widget renders its own Scrollbar around the scrollable.
-///   Defaults to false so a parent viewer can provide a consistent Scrollbar.
+/// - [showScrollbar]: when true, the widget renders its own Scrollbar around
+///   the scrollable. Defaults to false so a parent viewer can provide a
+///   consistent Scrollbar.
 class CodeTextView extends StatelessWidget {
-  const CodeTextView({super.key, required this.text, this.controller, this.showScrollbar = false});
+  const CodeTextView({
+    super.key,
+    required this.text,
+    this.controller,
+    this.showScrollbar = false,
+  });
 
   final String text;
   final ScrollController? controller;
@@ -25,7 +31,7 @@ class CodeTextView extends StatelessWidget {
 
     final scroll = SingleChildScrollView(
       controller: controller,
-      primary: controller == null, // if external controller is provided, do not be primary
+      primary: controller == null,
       padding: const EdgeInsets.all(16),
       child: SelectableText(text, style: style),
     );

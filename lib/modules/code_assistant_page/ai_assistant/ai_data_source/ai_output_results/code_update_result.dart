@@ -32,10 +32,6 @@ class CodeUpdateResult extends PersistableResult {
         'fileNames': fileNames,
       };
 
-  // Convenience forwarder; base class already implements the logic.
-  @override
-  Future<String> saveToDisk({required String basePath}) => super.saveToDisk(basePath: basePath);
-
   @override
   Map<String, String> filesToPersist() {
     if (fileNames.length < code.length) {

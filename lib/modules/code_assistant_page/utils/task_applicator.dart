@@ -57,7 +57,9 @@ class TaskApplyReport {
 }
 
 /// Utility responsible for applying textual tasks as //TODO lines to project files.
-/// It attempts to map each task to the corresponding target file name.
+/// It now uses framework-aware path resolution via [PersistantFileHelper.ensureProjectRelative]
+/// so that Flutter root files (pubspec.yaml, assets/ etc.) are not incorrectly prefixed
+/// with lib/src and web projects behave consistently.
 class TaskApplicator {
   TaskApplicator._();
 
@@ -81,9 +83,10 @@ class TaskApplicator {
       try {
         String? targetPath = await locateFilePathSmart(fileLabel, rootPath: rootPath);
         if (targetPath == null) {
-          // Create a new file suggestion under lib/
-          final rel = PersistantFileHelper.ensureCorrectRelative(
-              fileLabel.isEmpty ? 'lib/new_file.dart' : fileLabel);
+          // Create a new file suggestion using project-aware rules. This prevents
+          // creating src/pubspec.yaml, src/assets/... etc. in Flutter projects.
+          final logical = fileLabel.isEmpty ? 'lib/new_file.dart' : fileLabel;
+          final rel = PersistantFileHelper.resolveProjectPath(logical, projectRoot: rootPath);
           final abs = _absPath(rootPath, rel);
           await File(abs).parent.create(recursive: true);
           await File(abs).writeAsString('');
@@ -119,8 +122,11 @@ class TaskApplicator {
     await f.writeAsString(updated);
   }
 
+  /// Resolves [proposed] (which may be absolute or relative and may contain
+  /// lib/src/assets prefixes) to an existing file under [rootPath] using the
+  /// shared project-aware resolver. If the file cannot be found, returns null.
   static Future<String?> locateFilePathSmart(String proposed, {required String rootPath}) async {
-    // Absolute path check
+    // 1) Absolute path check first.
     if (proposed.trim().isNotEmpty) {
       final p = proposed.replaceAll('\\', '/');
       if (p.startsWith('/') || RegExp(r'^[A-Za-z]:/').hasMatch(p)) {
@@ -131,21 +137,20 @@ class TaskApplicator {
 
     final root = rootPath.replaceAll('\\', '/');
 
-    // Try direct relative lookup
-    String rel = PersistantFileHelper.ensureCorrectRelative(
-        proposed.trim().isEmpty ? 'lib/main.dart' : proposed);
-    rel = _dedupeLibSrc(rel);
-    String candidate = '$root/$rel';
+    // 2) Use project-aware resolver to compute a candidate relative path.
+    final logical = proposed.trim().isEmpty ? 'lib/main.dart' : proposed;
+    final rel = PersistantFileHelper.resolveProjectPath(logical, projectRoot: rootPath);
+    final candidate = '$root/$rel';
     if (await File(candidate).exists()) return candidate;
 
-    // Fallback: scan for basename
+    // 3) Fallback: scan by basename, skipping dev/metadata paths.
     final baseName = _basename(rel);
     return _searchByFileName(root, baseName);
   }
 
   static String _absPath(String root, String relative) {
     final r = root.replaceAll('\\', '/');
-    final rel = PersistantFileHelper.ensureCorrectRelative(relative);
+    final rel = PersistantFileHelper.resolveProjectPath(relative, projectRoot: root);
     return '$r/$rel';
   }
 
@@ -153,25 +158,6 @@ class TaskApplicator {
     final norm = p.replaceAll('\\', '/');
     final idx = norm.lastIndexOf('/');
     return idx == -1 ? norm : norm.substring(idx + 1);
-  }
-
-  static String _dedupeLibSrc(String input) {
-    final parts = input.replaceAll('\\', '/').split('/');
-    final List<String> out = [];
-    for (final p in parts) {
-      if (out.isNotEmpty && (p == out.last) && (p == 'lib' || p == 'src')) {
-        continue;
-      }
-      out.add(p);
-    }
-
-    for (int i = 0; i < out.length - 3; i++) {
-      if (out[i] == 'lib' && out[i + 1] == 'src' && out[i + 2] == 'lib' && out[i + 3] == 'src') {
-        out.removeRange(i + 2, i + 4);
-        break;
-      }
-    }
-    return out.join('/');
   }
 
   static Future<String?> _searchByFileName(String root, String baseName) async {

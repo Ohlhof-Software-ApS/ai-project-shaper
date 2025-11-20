@@ -21,10 +21,6 @@ class CodeResult extends PersistableResult {
         'reprompt': reprompt,
       };
 
-  // Convenience forwarder; base class already implements the logic.
-  @override
-  Future<String> saveToDisk({required String basePath}) => super.saveToDisk(basePath: basePath);
-
   @override
   Map<String, String> filesToPersist() {
     return {
