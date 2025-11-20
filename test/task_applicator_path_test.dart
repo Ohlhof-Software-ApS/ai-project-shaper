@@ -12,7 +12,7 @@ void main() {
     setUp(() async {
       tmpRoot = await Directory.systemTemp.createTemp('task_applicator_test_');
 
-      // Create minimal Flutter-ish structure
+      // Minimal Flutter-ish structure
       await File('${tmpRoot.path}/pubspec.yaml').writeAsString('name: task_applicator_test');
 
       final libDir = Directory('${tmpRoot.path}/lib');
@@ -23,7 +23,7 @@ void main() {
       await assetsFile.parent.create(recursive: true);
       await assetsFile.writeAsString('image placeholder');
 
-      // Create typical dev / metadata folders that must be ignored
+      // Dev / metadata folders that must be ignored
       final buildFile = File('${tmpRoot.path}/build/ignore_me.txt');
       await buildFile.parent.create(recursive: true);
       await buildFile.writeAsString('should not be touched');
@@ -52,18 +52,26 @@ void main() {
       final content = await fooFile.readAsString();
       expect(content.contains('//TODO do something'), isTrue);
 
-      // Ensure no duplicated lib/lib/... was created
+      // Ensure no duplicated lib/lib/... was created (directory or file)
       final libLibDir = Directory('${tmpRoot.path}/lib/lib');
       expect(await libLibDir.exists(), isFalse);
+
+      // Also make sure no path under lib contains a duplicated /lib/lib/ segment
+      await for (final entity in Directory('${tmpRoot.path}/lib').list(recursive: true)) {
+        final norm = entity.path.replaceAll('\\', '/');
+        expect(norm.contains('/lib/lib/'), isFalse);
+      }
 
       expect(report.appliedCount, 1);
       expect(report.createdFiles, isEmpty);
       expect(report.failures, isEmpty);
       expect(report.tasksPerFile.length, 1);
       expect(report.tasksPerFile.keys.first, fooFile.path);
+      expect(report.tasksPerFile[fooFile.path], contains('do something'));
     });
 
-    test('existing asset file: appends TODO in assets/ui/button.png without creating lib/assets or src/assets',
+    test(
+        'existing asset file: appends TODO in assets/ui/button.png without creating lib/assets or src/assets',
         () async {
       final report = await TaskApplicator.apply(
         tasks: const ['describe asset work'],
@@ -85,9 +93,11 @@ void main() {
       expect(report.failures, isEmpty);
       expect(report.tasksPerFile.length, 1);
       expect(report.tasksPerFile.keys.first, assetFile.path);
+      expect(report.tasksPerFile[assetFile.path], contains('describe asset work'));
     });
 
-    test('root config file: appends TODO in pubspec.yaml at root without creating lib/pubspec.yaml or src/pubspec.yaml',
+    test(
+        'root config file: appends TODO in pubspec.yaml at root without creating lib/pubspec.yaml or src/pubspec.yaml',
         () async {
       final report = await TaskApplicator.apply(
         tasks: const ['update dependencies'],
@@ -108,10 +118,43 @@ void main() {
       expect(report.failures, isEmpty);
       expect(report.tasksPerFile.length, 1);
       expect(report.tasksPerFile.keys.first, pubspec.path);
+      expect(report.tasksPerFile[pubspec.path], contains('update dependencies'));
+    });
+
+    test('TaskApplicator does not record tasks for dev/metadata paths', () async {
+      // Create dev-only files that share basenames with requested fileNames.
+      final devCache = File('${tmpRoot.path}/.dart_tool/some_cache.dart');
+      await devCache.parent.create(recursive: true);
+      await devCache.writeAsString('dev only');
+
+      final buildGen = File('${tmpRoot.path}/build/generated.dart');
+      await buildGen.parent.create(recursive: true);
+      await buildGen.writeAsString('dev only');
+
+      final report = await TaskApplicator.apply(
+        tasks: const ['dev task 1', 'dev task 2'],
+        fileNames: const ['some_cache.dart', 'generated.dart'],
+        rootPath: tmpRoot.path,
+      );
+
+      // Ensure no tasks were applied into .dart_tool or build locations.
+      for (final path in report.tasksPerFile.keys) {
+        final norm = path.replaceAll('\\', '/');
+        expect(norm.contains('/.dart_tool/'), isFalse,
+            reason: 'Tasks must not be applied under .dart_tool');
+        expect(norm.contains('/build/'), isFalse,
+            reason: 'Tasks must not be applied under build');
+      }
+
+      // Optionally check that new files, if any, live outside dev folders.
+      for (final created in report.createdFiles) {
+        final norm = created.replaceAll('\\', '/');
+        expect(norm.contains('/.dart_tool/'), isFalse);
+        expect(norm.contains('/build/'), isFalse);
+      }
     });
 
     test('DevPathFilter excludes dev/metadata folders from consideration', () async {
-      // Sanity-check DevPathFilter behavior used by TaskApplicator
       expect(
         DevPathFilter.shouldExcludePath('${tmpRoot.path}/build/ignore_me.txt', isDirectory: false),
         isTrue,
@@ -123,4 +166,3 @@ void main() {
     });
   });
 }
-//TODO Implement proper integration tests for `TaskApplicator` path resolution under `test/task_applicator_path_test.dart`, based on the logic already present in `lib/test/task_applicator_path_test.dart`. Implementation details: - Create a Dart test file at `test/task_applicator_path_test.dart` with imports: ```dart import 'dart:io'; import 'package:flutter_test/flutter_test.dart'; import 'package:ai_project_shaper/modules/code_assistant_page/utils/task_applicator.dart'; import 'package:ai_project_shaper/modules/editor_browser/data/utils/path_filters.dart'; ``` - In a `group('TaskApplicator path behavior in Flutter-like project', ...)`, set up a temporary project root using `Directory.systemTemp.createTemp()` in `setUp()`. Within that root: - Write a minimal `pubspec.yaml`. - Create `lib/foo.dart` with dummy contents (`void main() {}`) so it exists. - Create `assets/ui/button.png` (text placeholder is fine). - Create `build/` and `.dart_tool/` subtrees with dummy files to verify they are ignored. - Port over and run the following test cases (one test each): 1. *Existing Dart file*: call `TaskApplicator.apply` with `tasks: ['do something']`, `fileNames: ['lib/foo.dart']`, `rootPath: tmpRoot.path`. Assert: - `<tmpRoot>/lib/foo.dart` exists and contains a `//TODO do something` line. - No `<tmpRoot>/lib/lib/foo.dart` directory or file exists (no duplicated `lib/`). - The returned `TaskApplyReport` shows `appliedCount == 1`, empty `createdFiles`/`failures`, and exactly one `tasksPerFile` entry keyed by the absolute path of `lib/foo.dart`. 2. *Existing asset file*: call `TaskApplicator.apply` with `fileNames: ['assets/ui/button.png']`. Assert: - `<tmpRoot>/assets/ui/button.png` contains the appended `//TODO describe asset work`. - No `<tmpRoot>/lib/assets` or `<tmpRoot>/src/assets` directories exist. 3. *Root config (`pubspec.yaml`)*: call `TaskApplicator.apply` with `fileNames: ['pubspec.yaml']`. Assert: - `<tmpRoot>/pubspec.yaml` is modified with `//TODO update dependencies`. - No `<tmpRoot>/lib/pubspec.yaml` or `<tmpRoot>/src/pubspec.yaml` exists. 4. *DevPathFilter sanity check*: assert that `DevPathFilter.shouldExcludePath` returns true for paths under `build/` and `.dart_tool/` created in `setUp`, confirming they are excluded from candidate search. - Clean up the temporary directory in `tearDown()`. - Optionally remove or comment out `lib/test/task_applicator_path_test.dart` once the `test/` version is in place, to avoid redundant maintenance. - Run `flutter test` and ensure this file runs and passes.

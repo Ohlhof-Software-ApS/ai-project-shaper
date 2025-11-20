@@ -4,6 +4,7 @@ import 'dart:ui';
 
 import 'package:ai_project_shaper/constants.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/widgets/code_text_view.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/utils/job_path_resolver.dart';
 import 'package:ai_project_shaper/modules/new_project_modal/ui/widgets/markdown_utils.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -16,7 +17,6 @@ import 'image_mask_editor_page.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_plan_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_evaluation_result.dart';
 import 'package:ai_project_shaper/modules/editor_browser/presentation/pages/editor_file_picker_modal_page.dart';
-import 'package:ai_project_shaper/modules/editor_browser/data/utils/path_filters.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/global_job_starter.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/project_snapshot_builder.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/task_applicator.dart';
@@ -50,6 +50,7 @@ class _JobResultViewerState extends State<JobResultViewer> {
   late List<GenerationJob> _allJobs;
   int _jobIndex = 0;
   late GenerationJob _currentJob;
+  late JobPathResolver _pathResolver;
 
   Map<String, String> _files = const {};
   List<String> _orderedKeys = const [];
@@ -70,7 +71,7 @@ class _JobResultViewerState extends State<JobResultViewer> {
 
   final Map<String, Set<int>> _addedByJobId = {};
 
-  final TextEditingController _iterCtrl = TextEditingController(text: '3');
+  final TextEditingController _iterCtrl = TextEditingController(text: '10');
   bool _autoLoopRunning = false;
   String? _autoLoopStatus;
 
@@ -91,6 +92,7 @@ class _JobResultViewerState extends State<JobResultViewer> {
     }
 
     _currentJob = _allJobs[_jobIndex];
+    _pathResolver = JobPathResolver(_currentJob.basePathSnapshot);
     _refreshFromJob(_currentJob);
   }
 
@@ -157,7 +159,7 @@ class _JobResultViewerState extends State<JobResultViewer> {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text('Results • ${_currentJob.type.label}'),
+        title: Text('Results - ${_currentJob.type.label}'),
         actions: [
           if (_allJobs.length > 1) ...[
             IconButton(
@@ -173,8 +175,7 @@ class _JobResultViewerState extends State<JobResultViewer> {
             ),
             IconButton(
               tooltip: 'Next result',
-              onPressed:
-                  _jobIndex < _allJobs.length - 1 ? () => _setJobIndex(_jobIndex + 1) : null,
+              onPressed: _jobIndex < _allJobs.length - 1 ? () => _setJobIndex(_jobIndex + 1) : null,
               icon: const Icon(Icons.skip_next),
             ),
             const VerticalDivider(width: 1),
@@ -195,9 +196,8 @@ class _JobResultViewerState extends State<JobResultViewer> {
             if (_orderedKeys.length > 1)
               IconButton(
                 tooltip: 'Next file',
-                onPressed: _selectedIndex < _orderedKeys.length - 1
-                    ? () => _setIndex(_selectedIndex + 1)
-                    : null,
+                onPressed:
+                    _selectedIndex < _orderedKeys.length - 1 ? () => _setIndex(_selectedIndex + 1) : null,
                 icon: const Icon(Icons.chevron_right),
               ),
             const SizedBox(width: 8),
@@ -254,6 +254,7 @@ class _JobResultViewerState extends State<JobResultViewer> {
     setState(() {
       _jobIndex = idx.clamp(0, _allJobs.length - 1);
       _currentJob = _allJobs[_jobIndex];
+      _pathResolver = JobPathResolver(_currentJob.basePathSnapshot);
       _refreshFromJob(_currentJob);
     });
   }
@@ -399,9 +400,7 @@ class _JobResultViewerState extends State<JobResultViewer> {
   bool _thumbVisibleForPlatform(BuildContext context) {
     if (kIsWeb) return true;
     final p = Theme.of(context).platform;
-    return p == TargetPlatform.macOS ||
-        p == TargetPlatform.windows ||
-        p == TargetPlatform.linux;
+    return p == TargetPlatform.macOS || p == TargetPlatform.windows || p == TargetPlatform.linux;
   }
 
   Widget _buildViewer() {
@@ -425,8 +424,7 @@ class _JobResultViewerState extends State<JobResultViewer> {
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
-                if (_savedFilePaths != null &&
-                    _savedFilePaths!.length > _selectedIndex)
+                if (_savedFilePaths != null && _savedFilePaths!.length > _selectedIndex)
                   Text(
                     _savedFilePaths![_selectedIndex],
                     style: Theme.of(context).textTheme.bodySmall,
@@ -555,16 +553,12 @@ class _JobResultViewerState extends State<JobResultViewer> {
             children: [
               const Icon(Icons.rule_folder_outlined),
               const SizedBox(width: 8),
-              Text('Plan workflow',
-                  style: Theme.of(context).textTheme.titleMedium),
+              Text('Plan workflow', style: Theme.of(context).textTheme.titleMedium),
               const Spacer(),
               if (_autoLoopRunning)
                 Text(
-                  'Auto-loop running…',
-                  style: Theme.of(context)
-                      .textTheme
-                      .bodySmall
-                      ?.copyWith(color: cs.primary),
+                  'Auto-loop running',
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(color: cs.primary),
                 ),
             ],
           ),
@@ -617,8 +611,7 @@ class _JobResultViewerState extends State<JobResultViewer> {
           ),
           if (_autoLoopStatus != null) ...[
             const SizedBox(height: 8),
-            Text(_autoLoopStatus!,
-                style: Theme.of(context).textTheme.bodySmall),
+            Text(_autoLoopStatus!, style: Theme.of(context).textTheme.bodySmall),
           ],
         ],
       ),
@@ -645,7 +638,7 @@ class _JobResultViewerState extends State<JobResultViewer> {
           content: report.toMarkdown(),
         );
       },
-      titleSuffix: 'apply • manual',
+      titleSuffix: 'apply manual',
       parentId: _currentJob.id,
       groupId: _currentJob.id,
       iteration: null,
@@ -663,7 +656,7 @@ class _JobResultViewerState extends State<JobResultViewer> {
       type: JobType.update,
       prompt: snapshot,
       generator: (p) => ds.continueCode(p),
-      titleSuffix: 'update • manual',
+      titleSuffix: 'update manual',
       parentId: _currentJob.id,
       groupId: _currentJob.id,
       iteration: null,
@@ -686,7 +679,7 @@ class _JobResultViewerState extends State<JobResultViewer> {
           input: snapshot,
           acceptanceCriteria: criteria,
         ),
-        titleSuffix: 'review • manual',
+        titleSuffix: 'review manual',
         parentId: _currentJob.id,
         groupId: _currentJob.id,
         iteration: null,
@@ -706,7 +699,7 @@ class _JobResultViewerState extends State<JobResultViewer> {
 
     setState(() {
       _autoLoopRunning = true;
-      _autoLoopStatus = 'Auto-loop running (max $maxIters iterations)…';
+      _autoLoopStatus = 'Auto-loop running (max $maxIters iterations)';
     });
 
     final sw = Stopwatch()..start();
@@ -767,8 +760,7 @@ class _JobResultViewerState extends State<JobResultViewer> {
             children: [
               const Icon(Icons.task_alt),
               const SizedBox(width: 8),
-              Text('Proposed tasks',
-                  style: Theme.of(context).textTheme.titleMedium),
+              Text('Proposed tasks', style: Theme.of(context).textTheme.titleMedium),
             ],
           ),
           const SizedBox(height: 8),
@@ -782,8 +774,7 @@ class _JobResultViewerState extends State<JobResultViewer> {
                 final isAdded = addedSet.contains(_encodeTaskKey(it));
                 return ListTile(
                   minLeadingWidth: 72,
-                  contentPadding:
-                      const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
                   leading: Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     mainAxisSize: MainAxisSize.min,
@@ -796,8 +787,7 @@ class _JobResultViewerState extends State<JobResultViewer> {
                       IconButton(
                         tooltip: 'Add TODO to file',
                         icon: const Icon(Icons.add_task),
-                        onPressed:
-                            isAdded ? null : () => _handleAddTask(it),
+                        onPressed: isAdded ? null : () => _handleAddTask(it),
                       ),
                     ],
                   ),
@@ -805,9 +795,7 @@ class _JobResultViewerState extends State<JobResultViewer> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        it.fileLabel.isEmpty
-                            ? 'No file specified'
-                            : it.fileLabel,
+                        it.fileLabel.isEmpty ? 'No file specified' : it.fileLabel,
                         style: Theme.of(context).textTheme.labelLarge,
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -818,10 +806,8 @@ class _JobResultViewerState extends State<JobResultViewer> {
                       ),
                     ],
                   ),
-                  trailing: isAdded
-                      ? Icon(Icons.check_circle,
-                          color: Theme.of(context).colorScheme.primary)
-                      : null,
+                  trailing:
+                      isAdded ? Icon(Icons.check_circle, color: Theme.of(context).colorScheme.primary) : null,
                 );
               },
             ),
@@ -838,29 +824,27 @@ class _JobResultViewerState extends State<JobResultViewer> {
   }
 
   int _encodeTaskKey(_TaskItem item) {
-    return item.source == _TaskSource.plan
-        ? (1000000 + item.index)
-        : (-(1000000 + item.index));
+    return item.source == _TaskSource.plan ? (1000000 + item.index) : (-(1000000 + item.index));
   }
 
   Future<void> _handleAddTask(_TaskItem item) async {
-    String? resolvedPath = await _locateFilePathSmart(item.fileLabel);
+    String? resolvedPath = await _pathResolver.locateFilePathSmart(item.fileLabel);
 
     if (resolvedPath == null) {
-      final logicalDefault = item.fileLabel.isEmpty
-          ? 'lib/new_file.dart'
-          : item.fileLabel;
-      final suggestedRel =
-          PersistantFileHelper.resolveProjectPath(logicalDefault, projectRoot: currentGlobalEditorRootPath);
+      final logicalDefault = item.fileLabel.isEmpty ? 'lib/new_file.dart' : item.fileLabel;
+      final suggestedRel = PersistantFileHelper.resolveProjectPath(
+        logicalDefault,
+        projectRoot: _currentJob.basePathSnapshot,
+      );
       final res = await _showFileNotFoundDialog(suggestedRel);
       if (res == null) return;
 
       if (res.action == _NotFoundAction.createNew) {
         final projectRel = PersistantFileHelper.resolveProjectPath(
           res.editedRelativePath,
-          projectRoot: currentGlobalEditorRootPath,
+          projectRoot: _currentJob.basePathSnapshot,
         );
-        final abs = _absPath(projectRel);
+        final abs = _pathResolver.absPath(projectRel);
         try {
           await File(abs).parent.create(recursive: true);
           await File(abs).writeAsString('');
@@ -906,79 +890,11 @@ class _JobResultViewerState extends State<JobResultViewer> {
     return task.replaceAll(RegExp(r'\s+'), ' ').trim();
   }
 
-  /// Framework-aware resolution of [proposed] using shared resolver.
-  ///
-  /// - Accepts absolute or relative paths.
-  /// - Uses [PersistantFileHelper.ensureProjectRelative] to normalize into
-  ///   a project-relative path, then checks for existence under
-  ///   [currentGlobalEditorRootPath].
-  /// - Falls back to scanning by basename across usable project paths.
-  Future<String?> _locateFilePathSmart(String proposed) async {
-    if (proposed.trim().isNotEmpty) {
-      final p = proposed.replaceAll('\\', '/');
-      if (p.startsWith('/') || RegExp(r'^[A-Za-z]:/').hasMatch(p)) {
-        final f = File(p);
-        if (await f.exists()) return f.path;
-      }
-    }
-
-    final root = currentGlobalEditorRootPath.replaceAll('\\', '/');
-
-    final logical = proposed.trim().isNotEmpty ? proposed : 'lib/main.dart';
-    final rel = PersistantFileHelper.resolveProjectPath(logical, projectRoot: root);
-    final candidate = '$root/$rel';
-    if (await File(candidate).exists()) return candidate;
-
-    final baseName = _basename(rel);
-    final found = await _searchByFileName(root, baseName);
-    if (found != null) return found;
-
-    return null;
-  }
-
-  String _absPath(String relative) {
-    final root = currentGlobalEditorRootPath.replaceAll('\\', '/');
-    final rel = PersistantFileHelper.resolveProjectPath(relative, projectRoot: root);
-    return '$root/$rel';
-  }
-
   String _relPath(String absolute) {
     final root = currentGlobalEditorRootPath.replaceAll('\\', '/');
     final a = absolute.replaceAll('\\', '/');
     if (a.startsWith(root)) return a.substring(root.length + 1);
     return absolute;
-  }
-
-  Future<String?> _searchByFileName(String root, String baseName) async {
-    try {
-      final queue = <Directory>[Directory(root)];
-      final visited = <String>{};
-      while (queue.isNotEmpty) {
-        final dir = queue.removeLast();
-        final dirPath = dir.path;
-        if (!visited.add(dirPath)) continue;
-        await for (final entity in dir.list(recursive: false, followLinks: false)) {
-          final p = entity.path;
-          final type = await FileSystemEntity.type(p, followLinks: false);
-          if (type == FileSystemEntityType.directory) {
-            if (DevPathFilter.shouldExcludePath(p, isDirectory: true)) continue;
-            queue.add(Directory(p));
-          } else if (type == FileSystemEntityType.file) {
-            if (DevPathFilter.shouldExcludePath(p, isDirectory: false)) continue;
-            if (_basename(p) == baseName) {
-              return p;
-            }
-          }
-        }
-      }
-    } catch (_) {}
-    return null;
-  }
-
-  String _basename(String p) {
-    final norm = p.replaceAll('\\', '/');
-    final idx = norm.lastIndexOf('/');
-    return idx == -1 ? norm : norm.substring(idx + 1);
   }
 
   Future<_NotFoundResult?> _showFileNotFoundDialog(String suggestedRelative) async {
@@ -1061,9 +977,7 @@ class _SideFileList extends StatelessWidget {
   bool _thumbVisibleForPlatform(BuildContext context) {
     if (kIsWeb) return true;
     final p = Theme.of(context).platform;
-    return p == TargetPlatform.macOS ||
-        p == TargetPlatform.windows ||
-        p == TargetPlatform.linux;
+    return p == TargetPlatform.macOS || p == TargetPlatform.windows || p == TargetPlatform.linux;
   }
 
   @override
@@ -1078,8 +992,7 @@ class _SideFileList extends StatelessWidget {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
             alignment: Alignment.centerLeft,
-            child: Text('$title (${fileNames.length})',
-                style: Theme.of(context).textTheme.titleSmall),
+            child: Text('$title (${fileNames.length})', style: Theme.of(context).textTheme.titleSmall),
           ),
           const Divider(height: 1),
           Expanded(
@@ -1094,10 +1007,7 @@ class _SideFileList extends StatelessWidget {
                   final selected = i == selectedIndex;
                   return Material(
                     color: selected
-                        ? Theme.of(context)
-                            .colorScheme
-                            .primary
-                            .withOpacity(0.12)
+                        ? Theme.of(context).colorScheme.primary.withOpacity(0.12)
                         : Colors.transparent,
                     child: ListTile(
                       dense: true,
@@ -1110,8 +1020,7 @@ class _SideFileList extends StatelessWidget {
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontWeight:
-                              selected ? FontWeight.w600 : FontWeight.w400,
+                          fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
                         ),
                       ),
                       onTap: () => onSelected(i),

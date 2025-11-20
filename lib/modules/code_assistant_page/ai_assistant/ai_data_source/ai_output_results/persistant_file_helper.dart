@@ -2,8 +2,6 @@ import 'dart:io';
 
 import 'package:ai_project_shaper/constants.dart';
 
-//PLAN make sure tests end up in the root/test/ folder not in root/lib/test despite them ending with .dart. Test files in Dart end with the suffix _test.dart
-
 /// Helper for all persistence-related concerns: directory resolution, timestamp
 /// formatting, file/path normalization, and writing files.
 class PersistantFileHelper {
