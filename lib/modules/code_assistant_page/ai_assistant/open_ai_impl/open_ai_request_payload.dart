@@ -27,7 +27,7 @@ abstract class OpenAiRequestPayload implements BaseRequestPayload {
   @override
   Map<String, dynamic> toJson() {
     Map<String, dynamic> output = {
-      'model': 'gpt-5.1',
+      'model': 'gpt-5-2025-08-07',
       'instructions': instructions,
       'input': [
         {

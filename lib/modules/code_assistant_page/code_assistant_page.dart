@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:ai_project_shaper/constants.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistable_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/services/code_file_import_service.dart';
 import 'package:ai_project_shaper/modules/editor_browser/data/utils/marker_comment_cleaner.dart';
 import 'package:ai_project_shaper/modules/editor_browser/presentation/widgets/editor_file_picker_button.dart';
@@ -165,7 +166,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
   void _startJob(
     JobType type,
     String prompt, {
-    Future<dynamic> Function(String)? overrideGenerator,
+    Future<PersistableResult> Function(String)? overrideGenerator,
     String? titleSuffix,
   }) {
     if (prompt.trim().isEmpty && type != JobType.update && type != JobType.evaluate && type != JobType.plan) {
@@ -175,7 +176,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
     // Snapshot current path at the time the job starts.
     final basePath = currentGlobalEditorRootPath;
 
-    Future<dynamic> Function(String) generator;
+    Future<PersistableResult> Function(String) generator;
     if (overrideGenerator != null) {
       generator = overrideGenerator;
     } else {

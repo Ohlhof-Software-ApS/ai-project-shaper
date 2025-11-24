@@ -1,361 +1,312 @@
-## Overall review against acceptance criteria
+## Interpreting the `//PLAN` instructions
 
-I evaluated the repository against the path-handling and testing criteria specified for TaskApplicator, JobPathResolver, and JobResultViewer.
+The core planning instruction is embedded in the OpenAI payload `CreateImplementationPlanRequestPayload`:
 
-Files inspected that are directly relevant:
-- `test/task_applicator_path_test.dart`
-- `test/job_result_viewer_path_test.dart`
-- `test/path_resolver_test.dart`
-- `lib/modules/code_assistant_page/utils/task_applicator.dart`
-- `lib/modules/code_assistant_page/utils/job_path_resolver.dart`
-- `lib/modules/code_assistant_page/widgets/job_result_viewer.dart`
-- `lib/modules/editor_browser/data/utils/path_filters.dart`
-- `lib/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistant_file_helper.dart`
+> You are given one or more project code files in a single string. In the project file you find comments starting with //PLAN which contain questions, statements where the user needs help planning an implementation of a desired feature or functionality. ...
+>
+> Your output structure consists of three parts...
 
-All other files were skimmed only as needed for context.
+This is not a TODO about the app’s behavior; it is the *spec* for how the AI should respond when the user runs a **Plan implementation** job. The good news is that the surrounding plumbing is already wired:
 
----
+- `CreateImplementationPlanRequestPayload` defines the JSON schema for a plan.
+- `CodePlanResult` implements the corresponding Dart model + persistence.
+- `OpenAiDataSource.planImplementation` calls that payload and parses the result.
+- `AiCodeAssistantPage` exposes a **Plan implementation** button that:
+  - Collects files via `EditorFilePickerButton` → `EditorFilePickerModalPage`.
+  - Builds a combined prompt via `CodeFileImportService.buildPromptFromPickedFiles`.
+  - Starts a `JobType.plan` job using `OpenAiDataSource.planImplementation`.
+- `JobList` and `JobResultViewer` handle display of generic `PersistableResult`s.
+- `JobResultViewer` has special handling for `CodePlanResult` including:
+  - Rendering `result.md` (plan markdown) and related files.
+  - Exposing **Plan workflow** actions (apply tasks, run update, run review, auto-loop).
+- `WorkflowOrchestrator` can run an automatic plan→apply→update→review loop based on a `CodePlanResult`.
 
-### 1. `test/task_applicator_path_test.dart` structure and cleanup
+So the `//PLAN` requirements are already implemented at an architectural level. What remains to get full value is mostly **verification and polish** rather than new core features.
 
-**Requirement**
-- File exists under `test/`.
-- Contains at least three tests.
-- Each test uses a temporary project root (`Directory.systemTemp.createTemp`) with minimal Flutter-like structure: `pubspec.yaml`, `lib/foo.dart`, `assets/ui/button.png`.
-- Each test cleans up temp directory in `tearDown` or via `addTearDown`.
-
-**What’s implemented**
-- `test/task_applicator_path_test.dart` exists.
-- It declares `group('TaskApplicator path behavior in Flutter-like project', () { ... })`.
-- In `setUp`:
-  - Creates `tmpRoot` via `Directory.systemTemp.createTemp('task_applicator_test_');`.
-  - Writes:
-    - `${tmpRoot.path}/pubspec.yaml`
-    - `${tmpRoot.path}/lib/foo.dart`
-    - `${tmpRoot.path}/assets/ui/button.png`
-  - Also creates dev-only folders: `${tmpRoot.path}/build/ignore_me.txt`, `${tmpRoot.path}/.dart_tool/ignore_me.txt`.
-- In `tearDown` it deletes `tmpRoot` recursively if it exists.
-- It defines 5 tests:
-  1. `existing Dart file: appends TODO to lib/foo.dart without creating lib/lib/foo.dart`
-  2. `existing asset file: appends TODO in assets/ui/button.png without creating lib/assets or src/assets`
-  3. `root config file: appends TODO in pubspec.yaml at root without creating lib/pubspec.yaml or src/pubspec.yaml`
-  4. `TaskApplicator does not record tasks for dev/metadata paths`
-  5. `DevPathFilter excludes dev/metadata folders from consideration`
-
-**Assessment**
-- All structural requirements (temp project, minimal Flutter-like layout, cleanup, and ≥3 tests) are satisfied.
-
-**Status: Fully met.**
+Below I break the original spec into concrete aspects and derive implementation/verification tasks from it.
 
 ---
 
-### 2. TaskApplicator Dart-file behavior
+## 1. Ensure `//PLAN` markers are correctly detected and routed into prompts
 
-**Requirement**
-For the Dart-file test, after calling `TaskApplicator.apply` targeting `lib/foo.dart`:
-- `<tmp>/lib/foo.dart` exists.
-- File content contains a new line starting with `//TODO do something`.
-- A recursive scan of `<tmp>/lib` confirms no path with `.../lib/lib/...`.
+Although the AI instructions talk about `//PLAN` comments, the app must ensure those comments survive into the text that is fed to `planImplementation`.
 
-**What’s implemented**
-Test `existing Dart file: appends TODO to lib/foo.dart without creating lib/lib/foo.dart`:
-- Calls:
-  ```dart
-  final report = await TaskApplicator.apply(
-    tasks: const ['do something'],
-    fileNames: const ['lib/foo.dart'],
-    rootPath: tmpRoot.path,
-  );
-  ```
-- Asserts:
-  - `File('${tmpRoot.path}/lib/foo.dart')` exists.
-  - Content `contains('//TODO do something')`.
-  - `Directory('${tmpRoot.path}/lib/lib')` does not exist.
-  - Recursively iterates `Directory('${tmpRoot.path}/lib').list(recursive: true)` and asserts each normalized path does **not** contain `/lib/lib/`.
-- Additional checks on `TaskApplyReport`:
-  - `appliedCount == 1`
-  - `createdFiles` empty
-  - `failures` empty
-  - `tasksPerFile` has exactly one key equal to the absolute path of `lib/foo.dart` containing `'do something'`.
+### Current behavior
 
-**Assessment**
-- Exact required behaviors are verified, including the recursive `lib/lib` check.
+- `EditorFilePickerModalPage` lets users pick files from the selected project root.
+- `CodeFileImportService.buildPromptFromPickedFiles`:
+  - Reads each selected file.
+  - Removes comment lines that contain **file paths** using `FilePathCommentLineCleaner`.
+  - Prepends a header line `//beginning of new file. file name: <path>`.
+  - Concatenates files.
+- Nothing here strips `//PLAN` comments.
+- The project-wide snapshot builder `ProjectSnapshotBuilder.buildSnapshot` also does not remove `//PLAN` markers—only path-embed comments.
 
-**Status: Fully met.**
+### Implications
 
----
+- Existing `//PLAN` comments inside project files arrive intact in the model input.
+- The `CreateImplementationPlanRequestPayload` can rely on those markers to drive its behavior.
 
-### 3. TaskApplicator asset-file behavior
+### Gaps and tasks
 
-**Requirement**
-For asset test targeting `assets/ui/button.png`:
-- `<tmp>/assets/ui/button.png` contains a `//TODO describe asset work` line.
-- Neither `<tmp>/lib/assets` nor `<tmp>/src/assets` directories (or their contents) exist.
+1. **Verify `//PLAN` survives prompt construction**
+   - Manually create a Dart file in a test project with a `//PLAN` comment.
+   - Use **Plan implementation** on that file only.
+   - Inspect the prompt that goes to OpenAI (e.g., by temporary logging in `OpenAiDataSource.planImplementation` or in the HTTP payload) and ensure the comment is present.
 
-**What’s implemented**
-Test `existing asset file: appends TODO in assets/ui/button.png without creating lib/assets or src/assets`:
-- Calls:
-  ```dart
-  final report = await TaskApplicator.apply(
-    tasks: const ['describe asset work'],
-    fileNames: const ['assets/ui/button.png'],
-    rootPath: tmpRoot.path,
-  );
-  ```
-- Asserts:
-  - File `${tmpRoot.path}/assets/ui/button.png` exists.
-  - Content contains `//TODO describe asset work`.
-  - `Directory('${tmpRoot.path}/lib/assets')` and `Directory('${tmpRoot.path}/src/assets')` both do not exist.
-- `TaskApplyReport` assertions analogous to the Dart test.
+2. **Verify directory-level counts and cleanup respect PLAN markers**
+   - `FileSystemDataSourceIo` uses `PlanDetector.isPlanLine` to count markers per file/dir.
+   - `MarkerCommentCleaner` can remove PLAN markers via the ‘Clean comments’ popup.
+   - Confirm that cleaning PLAN comments:
+     - Decrements the `planCount` in the file browser.
+     - No longer shows those lines in the plan prompts for newly run Plan jobs.
 
-**Assessment**
-- The asset path is respected and no mirror directories under `lib/` or `src/` appear.
-
-**Status: Fully met.**
+This mostly requires tests/sanity checks rather than code changes.
 
 ---
 
-### 4. TaskApplicator pubspec/config test & dev-only path exclusions
+## 2. Verify the Plan job’s output matches the 3‑part schema
 
-**Requirement**
-For config test applied to `pubspec.yaml`:
-- `<tmp>/pubspec.yaml` contains `//TODO update dependencies`.
-- No `pubspec.yaml` copies under `<tmp>/lib` or `<tmp>/src`.
+The spec requires:
 
-Additional assertions:
-- Any dev-only folders under `.dart_tool` or `build` (or files in them) are not referenced in `TaskApplyReport.tasksPerFile` paths.
+1. `result` – markdown answer string explaining the plan and mapping from original `//PLAN` comments.
+2. `tasks` – list of detailed implementation tasks.
+3. `fileNames` – list of corresponding file names, index-aligned with `tasks`.
+4. `acceptanceCriteria` – list of acceptance criteria strings.
 
-**What’s implemented**
-Test `root config file: appends TODO in pubspec.yaml at root without creating lib/pubspec.yaml or src/pubspec.yaml`:
-- Calls:
-  ```dart
-  final report = await TaskApplicator.apply(
-    tasks: const ['update dependencies'],
-    fileNames: const ['pubspec.yaml'],
-    rootPath: tmpRoot.path,
-  );
-  ```
-- Asserts:
-  - Root `pubspec.yaml` contains `//TODO update dependencies`.
-  - No `${tmpRoot.path}/lib/pubspec.yaml` or `${tmpRoot.path}/src/pubspec.yaml` exist.
-  - Report counters: correct `appliedCount`, no `createdFiles` or `failures`, single `tasksPerFile` entry keyed by root `pubspec.yaml`.
+### Current mapping
 
-Test `TaskApplicator does not record tasks for dev/metadata paths`:
-- Creates matching-basenames in dev-only dirs:
-  - `${tmpRoot.path}/.dart_tool/some_cache.dart`
-  - `${tmpRoot.path}/build/generated.dart`
-- Calls `TaskApplicator.apply` with fileNames `some_cache.dart` and `generated.dart` so `_searchByFileName` could find them.
-- Asserts that for each path in `report.tasksPerFile.keys` and `report.createdFiles`:
-  - Normalized path does **not** contain `/.dart_tool/` or `/build/`.
+- `CreateImplementationPlanRequestPayload` builds a JSON schema matching `CodePlanResult.payloadProperties()`:
+  - `result` (string, max 99999 chars)
+  - `fileNames` (string array)
+  - `tasks` (string array)
+  - `acceptanceCriteria` (string array)
+- `OpenAiRequestPayload` and the Responses API schema wiring enforce required fields via JSON-schema.
+- `OpenAiDataSource.planImplementation`:
+  - Calls `_post(CreateImplementationPlanRequestPayload)`.
+  - Extracts the first `json` content part.
+  - Parses to `CodePlanResult.fromJson`.
+- `CodePlanResult` persists:
+  - `result.md`
+  - `fileNames.md`
+  - `acceptanceCriteria.md`
+  - `tasks.md`
 
-Separate test `DevPathFilter excludes dev/metadata folders from consideration` verifies `DevPathFilter.shouldExcludePath` returns `true` for dev paths under this temp root.
+### Gaps and possible refinements
 
-**Assessment**
-- All explicit behavior about root configs and dev-only exclusions is correctly implemented and tested.
+1. **Enforce alignment between `tasks` and `fileNames` at use sites**
+   - Currently, `WorkflowOrchestrator` trusts that `currentTasks` and `currentFiles` have matching length and index semantics.
+   - If the model outputs fewer `fileNames` than `tasks`, some tasks will get `''` as target in `TaskApplicator.apply` (handled by creating `lib/new_file.dart`), but that might be surprising.
+   - Consider:
+     - Adding a small normalizer in `WorkflowOrchestrator.runAutoPlanCycle` to pad `fileNames` with `''` until it matches `tasks.length`.
 
-**Status: Fully met.**
+2. **Human clarity in `result.md`**
+   - The spec asks to mention how split questions/plan-parts correlate with original comments.
+   - This is handled purely at the prompt level; code can’t enforce it, but you might:
+     - Add light system-guidance, e.g. change the instructions to explicitly encourage headings per original PLAN marker (optional).
 
----
+3. **Viewer integration**
+   - `JobResultViewer` already:
+     - Recognizes `CodePlanResult`.
+     - Exposes `_planTasks`, `_planFileNames`, `_planAcceptanceCriteria` for the Plan workflow & Proposed tasks panel.
+   - The mapping from `fileNames`+`tasks` to UI is correct.
 
-### 5. `JobPathResolver` implementation and DevPathFilter usage
-
-**Requirement**
-- `lib/modules/code_assistant_page/utils/job_path_resolver.dart` exists.
-- Defines class `JobPathResolver` with:
-  - `JobPathResolver(String projectRoot)`
-  - `Future<String?> locateFilePathSmart(String proposed)`
-  - `String absPath(String relative)`
-- Internally uses `PersistantFileHelper.resolveProjectPath` and a basename scan that respects `DevPathFilter.shouldExcludePath`.
-- Behavior logically matches prior inline `_locateFilePathSmart` and `_absPath` in JobResultViewer.
-
-**What’s implemented**
-The file exists and defines:
-```dart
-class JobPathResolver {
-  final String projectRoot;
-  JobPathResolver(this.projectRoot);
-
-  Future<String?> locateFilePathSmart(String proposed) async { ... }
-  String absPath(String relative) { ... }
-  // private helpers: _isAbsolute, _basename, _searchByFileName
-}
-```
-
-`locateFilePathSmart` logic:
-1. If `proposed` is an absolute path and file exists, return it.
-2. Else, normalize with `PersistantFileHelper.resolveProjectPath(logical, projectRoot: root)` where `logical` is `'lib/main.dart'` if empty, otherwise `proposed`.
-3. Construct `candidate = '$root/$rel'` and return it if exists.
-4. Otherwise, compute basename and perform `_searchByFileName` over `projectRoot`.
-
-`_searchByFileName`:
-- BFS traversal over directories.
-- Skips directories/files where `DevPathFilter.shouldExcludePath(p, isDirectory: ...)` is true.
-- Returns first match on basename.
-
-`absPath(relative)`:
-- Uses `PersistantFileHelper.resolveProjectPath(relative, projectRoot: root)` and joins with root.
-
-**Assessment**
-- Implementation uses the shared project-aware resolver correctly.
-- Dev/metadata filtering is consistent with TaskApplicator’s behavior.
-
-**Status: Fully met.**
+This area is mostly fine; the only code-level improvement worth considering is explicit alignment padding where tasks > fileNames.
 
 ---
 
-### 6. JobResultViewer usage of JobPathResolver (helper removal)
+## 3. Plan workflow: from PLAN → TODOs → updates → reviews
 
-**Requirement**
-- `JobResultViewer` should *stop* defining/using its own `_locateFilePathSmart`, `_absPath`, `_searchByFileName`, `_basename` helpers.
-- Instead it must:
-  - Import `JobPathResolver`.
-  - Hold a `JobPathResolver` instance (based on the job’s `basePathSnapshot`).
-  - Use `resolver.locateFilePathSmart` / `resolver.absPath` for resolution (e.g., in `_handleAddTask`).
-- The old helpers should be gone.
+The spec implies that the plan should lead to actionable steps; your code already implements a fairly sophisticated loop.
 
-**What’s implemented**
-`lib/modules/code_assistant_page/widgets/job_result_viewer.dart` now:
-- Imports `JobPathResolver`.
-- Has a `late JobPathResolver _pathResolver;` field.
-- In `initState`:
-  ```dart
-  _currentJob = _allJobs[_jobIndex];
-  _pathResolver = JobPathResolver(_currentJob.basePathSnapshot);
-  _refreshFromJob(_currentJob);
-  ```
-- In `_setJobIndex`:
-  ```dart
-  _currentJob = _allJobs[_jobIndex];
-  _pathResolver = JobPathResolver(_currentJob.basePathSnapshot);
-  _refreshFromJob(_currentJob);
-  ```
-- `_handleAddTask` uses:
-  ```dart
-  String? resolvedPath = await _pathResolver.locateFilePathSmart(item.fileLabel);
+### Current high‑level flow
 
-  // When creating a new file:
-  final projectRel = PersistantFileHelper.resolveProjectPath(
-    res.editedRelativePath,
-    projectRoot: _currentJob.basePathSnapshot,
-  );
-  final abs = _pathResolver.absPath(projectRel);
-  ```
-- There is no longer any `_locateFilePathSmart`, `_absPath`, `_searchByFileName`, or `_basename` method in `_JobResultViewerState`.
+1. User selects files with `//PLAN` and runs **Plan implementation**.
+2. OpenAI returns `CodePlanResult`.
+3. User opens that job in `JobResultViewer`.
+4. From there:
+   - **Plan workflow** panel allows:
+     - `Apply tasks` → converts tasks + fileNames into `//TODO` comments using `TaskApplicator.apply`.
+     - `Run Update from TODOs` → builds a snapshot via `ProjectSnapshotBuilder` and calls `continueCode`.
+     - `Run Review` → builds snapshot and calls `reviewImplementation` with stored `acceptanceCriteria`.
+     - `Auto-loop` → uses `GlobalJobStarter.runPlanWorkflowAuto` → `WorkflowOrchestrator.runAutoPlanCycle` to iterate apply→update→review until:
+       - Tasks empty, or
+       - Review tasks repeat (no progress), or
+       - `maxIterations` hit.
+5. Review results are again `CodePlanResult`-shaped (but without acceptanceCriteria) and feed back into the task set for the next iteration.
 
-**Assessment**
-- The refactor is complete: JobResultViewer delegates to JobPathResolver for path handling.
-- No duplicate helper implementations remain.
+### Implementation quality
 
-**Status: Fully met.**
+This architecture aligns perfectly with the PLAN spec:
+
+- The first PLAN job produces the structured plan.
+- Derived tasks are applied as TODO markers.
+- Subsequent LLM calls operate on the updated codebase and acceptance criteria.
+
+### Gaps and small improvements
+
+1. **Task/file length mismatches in `WorkflowOrchestrator`**
+   - Same as above: if `fileNames.length < tasks.length`, some tasks will get default `lib/new_file.dart` in `TaskApplicator.apply`.
+   - Consider padding or logging.
+
+2. **Surface which tasks are already applied**
+   - `TaskApplicator` returns a Markdown report, persisted via `SimpleTextResult`.
+   - Users can inspect this via `JobResultViewer`, but it’s decoupled from the original plan view.
+   - This is fine for now; deeper cross-linking is optional polish.
+
+Overall, the PLAN lifecycle is sound and already implemented.
 
 ---
 
-### 7. `test/job_result_viewer_path_test.dart` for JobPathResolver
+## 4. Leverage PLAN tasks in the editor UI (manual path)
 
-**Requirement**
-- Tests must construct a temp project with:
-  - `pubspec.yaml`
-  - `lib/foo.dart`
-  - `lib/feature/widget.dart`
-  - `assets/ui/button.png`
-- Assertions for JobPathResolver:
-  - `locateFilePathSmart('lib/foo.dart')` → `<tmp>/lib/foo.dart`.
-  - `locateFilePathSmart('feature/widget.dart')` → `<tmp>/lib/feature/widget.dart`.
-  - Absolute lib path passed in returns itself.
-  - `locateFilePathSmart('assets/ui/button.png')` → correct assets path.
-  - `locateFilePathSmart('pubspec.yaml')` → root pubspec path.
-  - `absPath('pubspec.yaml')`, `absPath('assets/ui/button.png')`, and `absPath('feature/widget.dart')` return normalized absolute paths.
+Apart from the automatic loop, `JobResultViewer`’s **Proposed tasks** panel gives a manual workflow:
 
-**What’s implemented**
-`test/job_result_viewer_path_test.dart`:
-- `setUp` constructs exactly that structure under a temp root.
-- Creates a `JobPathResolver(tmpRoot.path)` instance.
-- Tests:
-  - `locateFilePathSmart('lib/foo.dart')` equals `${tmpRoot.path}/lib/foo.dart`.
-  - `locateFilePathSmart('feature/widget.dart')` equals `${tmpRoot.path}/lib/feature/widget.dart`.
-  - `locateFilePathSmart(abs)` (`abs` = `${tmpRoot.path}/lib/feature/widget.dart`) returns the same absolute value.
-  - `locateFilePathSmart('assets/ui/button.png')` equals `${tmpRoot.path}/assets/ui/button.png`.
-  - `locateFilePathSmart('pubspec.yaml')` equals `${tmpRoot.path}/pubspec.yaml`.
-  - `absPath('pubspec.yaml')`, `absPath('assets/ui/button.png')`, `absPath('feature/widget.dart')` all return the correct normalized values.
-- `tearDown` removes the temp directory recursively.
+- For each plan task:
+  - Shows `fileLabel` from `fileNames[index]`.
+  - Allows:
+    - Copying the task to clipboard.
+    - Applying it as a `//TODO` directly to a resolved file via `_handleAddTask`.
+- `_handleAddTask` uses `JobPathResolver` to resolve `fileLabel` smartly and offers dialogs when not found.
 
-**Assessment**
-- Tests cover all required scenarios and directly exercise JobPathResolver.
+This is a manual complement to the PLAN automation and already satisfies the “help the user get started” part of the spec.
 
-**Status: Fully met.**
+There are no obvious missing pieces here.
 
 ---
 
-### 8. `test/path_resolver_test.dart` for PersistantFileHelper
+## 5. How this all maps back to the single `//PLAN` specification
 
-**Requirement**
-- Tests must validate project-aware resolver for:
-  - Flutter projects (pubspec at root, assets under `assets/`, Dart under `lib/`, dedupe `lib/lib/...`).
-  - Web React/Tailwind projects (package.json, tailwind config at root, `src` paths, absolute normalization).
-- Additional tests for `dedupeLeadingSegments`.
+The original `//PLAN`-spec comment has effectively been decomposed into these concrete behaviors, which are implemented as follows:
 
-**What’s implemented**
-`test/path_resolver_test.dart` contains three groups:
-1. Flutter project tests: create temp Flutter-like root and assert `resolveForTest` results:
-   - `'pubspec.yaml'` → `'pubspec.yaml'`.
-   - `'assets/images/logo.png'` → `'assets/images/logo.png'`.
-   - `'feature/widget.dart'` → `'lib/feature/widget.dart'`.
-   - Absolute `<root>/lib/feature/widget.dart` → `'lib/feature/widget.dart'`.
-   - `'lib/lib/feature/foo.dart'` → `'lib/feature/foo.dart'`.
-2. Web project tests: temp web root with `package.json`, `src`, `public`, `assets`:
-   - `'package.json'` → `'package.json'`.
-   - `'tailwind.config.js'` → `'tailwind.config.js'`.
-   - `'src/components/Button.tsx'` → `'src/components/Button.tsx'`.
-   - Absolute `.../src/components/Button.tsx` → `'src/components/Button.tsx'`.
-3. `dedupeLeadingSegments` group tests directly:
-   - `('lib/lib/feature/foo.dart')` → `'lib/feature/foo.dart'`.
-   - `('src/src/lib/src/foo.dart')` collapse only leading repeats.
-   - `('lib/src/lib/src/foo.dart')` → `'lib/src/foo.dart'`.
+1. **“Review the input, understand it thoroughly”**
+   - `CodeFileImportService` and `ProjectSnapshotBuilder` gather relevant code and structure.
+   - OpenAI is given the full multi-file snapshot with markers.
 
-All tests use `PersistantFileHelper.resolveForTest` and `PersistantFileHelper.dedupeLeadingSegments` as specified.
+2. **“Work through all the comments starting with //PLAN”**
+   - Achieved via the `CreateImplementationPlanRequestPayload` instructions; no extra app code required.
 
-**Assessment**
-- PersistantFileHelper’s path rules are thoroughly tested.
+3. **“Sometimes it makes sense to reformulate the plan comments into multiple questions, implementation steps or investigation tasks”**
+   - Model behavior driven by the prompt; results are materialized into `CodePlanResult.tasks` and `CodePlanResult.result`.
 
-**Status: Fully met.**
+4. **“Your output structure consists of three parts”**
+   - Materialized in the JSON schema and `CodePlanResult` implementation.
+
+5. **“The answer must be actionable and help the user get started”**
+   - Directly supported by:
+     - Task lists + file labels.
+     - Manual task application in `JobResultViewer`.
+     - Automated apply/update/review loop in `WorkflowOrchestrator`.
+
+There is no missing core feature tied to the PLAN spec; remaining work is limited to validation and minor robustness improvements.
 
 ---
 
-### 9. `flutter test` expectations and overall behavior
+## Implementation task list (for an AI or human implementer)
 
-The repository’s `test/` directory contains:
-- `test/task_applicator_path_test.dart`
-- `test/job_result_viewer_path_test.dart`
-- `test/path_resolver_test.dart`
-- `test/job_result_viewer_scroll_test.dart`
-- `test/widget_test.dart`
+Below each task is labeled with the target file.
 
-All of these import correctly from `lib/` via package imports and reference existing classes. There are no dangling references to the old JobResultViewer helper methods; they’ve been replaced by JobPathResolver calls.
+1. **Add optional normalization for mismatched `tasks`/`fileNames` in the plan workflow**  
+   File: `lib/modules/code_assistant_page/utils/workflow_orchestrator.dart`
+   - Before calling `TaskApplicator.apply` in `runAutoPlanCycle`, insert logic:
+     - If `currentFiles.length < currentTasks.length`, extend `currentFiles` by appending empty strings until lengths match.
+     - Optionally log (or include in `applyPrompt`) a short note about missing file labels to make behavior visible.
 
-Given the code structure and the presence of matching imports, there’s no apparent compile-time or runtime conflict:
-- TaskApplicator’s new behavior is covered and in sync with PersistantFileHelper.
-- JobResultViewer delegates to JobPathResolver, which is validated by its own tests.
-- DevPathFilter is consistently used in TaskApplicator, JobPathResolver, and editor-related filesystem scanning.
+2. **(Optional, similar guard in JobResultViewer manual PLAN tasks)**  
+   File: `lib/modules/code_assistant_page/widgets/job_result_viewer.dart`
+   - When building `_planTasks` and `_planFileNames` in `_refreshFromJob`, verify that if `fileNames.length < tasks.length`:
+     - Pad `fileNames` with `''` or `'Unspecified'` to the same length so the UI never indexes out of range.
 
-Assuming a standard Flutter tooling environment, `flutter test` should run and all tests should pass with the current code.
+3. **Manual sanity test hooks for PLAN input visibility (temporary logging)**  
+   File: `lib/modules/code_assistant_page/ai_assistant/open_ai_impl/openai_data_source.dart`
+   - Add (and later remove) a guarded debug print around `_post(CreateImplementationPlanRequestPayload)`:
+     - E.g., log the first 500–1000 characters of `input` for a Plan call (behind a bool or assert) to visually confirm that `//PLAN` comments appear.
+   - Ensure logs are concise and do not leak secrets; remove in production or gate by Dart assert.
 
-**Status: Functionally and structurally fully met.**
+4. **Add a short developer README note on the PLAN flow (non-code task)**  
+   File: `lib/README.md` or a new `docs/plan_workflow.md` (not present yet)
+   - Document:
+     - How to use **Plan implementation** from the Code Assistant page.
+     - How `//PLAN` markers in source drive the AI planner.
+     - How to run the automatic plan workflow and interpret the generated plan files (`result.md`, `tasks.md`, etc.).
+   - This is purely documentation but makes the feature discoverable.
+
+5. **Unit tests for PLAN marker detection and cleanup**  
+   Suggested new test files (if you maintain tests):
+   - `test/editor_browser/plan_detector_test.dart`
+     - Ensure `PlanDetector.isPlanLine` returns true for typical variants like:
+       - `//PLAN add support for artwork pipeline presets`
+       - `//  PLAN: investigate persistence`
+       - `/// PLAN rewrite orchestrator`
+   - `test/editor_browser/marker_comment_cleaner_plan_test.dart`
+     - Create a temp directory with `.dart` and `.md` files containing PLAN, TODO, QUESTION lines.
+     - Run `MarkerCommentCleaner.cleanProject` with `{MarkerKind.plan}` and verify:
+       - PLAN lines removed.
+       - Other markers untouched.
+       - Summary counters match.
+
+6. **High-level integration test of Plan → Apply → Update → Review loop**  
+   This can be partly manual or implemented as an integration test harness.  
+   Files touched: no production changes; create `test/plan_workflow_orchestrator_smoke_test.dart`.
+   - Use a fake `AiDataSource` implementation that:
+     - For `planImplementation`, returns a fixed `CodePlanResult` with 1–2 tasks and simple fileNames.
+     - For `continueCode`, returns a no-op `CodeUpdateResult`.
+     - For `reviewImplementation`, returns either:
+       - A `CodePlanResult` with empty `tasks` to simulate “all criteria met”, or
+       - Another `CodePlanResult` with modified tasks to test iteration.
+   - Assert that `WorkflowOrchestrator.runAutoPlanCycle`:
+     - Calls `TaskApplicator.apply` via the JobManager (can be verified via a spy/stub or the presence of `SimpleTextResult` jobs).
+     - Stops when tasks are empty or when tasks repeat across iterations.
+
+7. **(Optional) Minor UX copy clarifications for PLAN features**  
+   Files: primarily `lib/modules/code_assistant_page/widgets/job_result_viewer.dart`
+   - In the **Plan workflow** panel, add a short explanatory subtitle text (e.g., under the title `Plan workflow`) explaining that this is driven by `//PLAN` markers and the created acceptance criteria.
+   - Keep it concise, e.g. a `Text` widget with `bodySmall` style.
+
+These tasks are intentionally small and focused; the existing architecture already meets the PLAN spec.
 
 ---
 
-## Summary
+## Acceptance criteria
 
-Per the acceptance criteria:
-- TaskApplicator’s path-aware behavior for Dart files, assets, and root configs is correctly implemented and well tested.
-- Dev/metadata directories (`.dart_tool`, `build`, etc.) are consistently excluded via DevPathFilter, including in TaskApplyReport’s `tasksPerFile`.
-- A centralized JobPathResolver exists, is used by JobResultViewer, and is tested via a dedicated path test.
-- PersistantFileHelper’s project-aware resolution is shared across TaskApplicator and JobPathResolver and tested for both Flutter and web project topologies.
-- All requested tests under `test/` exist and follow the described patterns using temporary directories.
+These criteria can be used by a human or an automated checker to confirm that the PLAN-related functionality behaves as intended.
 
-No additional code changes are required to meet the stated acceptance criteria.
+1. **PLAN markers preserved into prompts**  
+   - When a file containing a `//PLAN ...` comment is selected via the **Plan implementation** button, the HTTP request payload sent by `OpenAiDataSource.planImplementation` contains that comment text in its `input` field (barring only stripping of path-embedding comments).
 
----
+2. **Plan job produces complete, structured outputs**  
+   - Running a Plan job against a small test project produces output persisted under the project root with the following files at least:
+     - `result.md` containing a human-readable markdown plan.
+     - `tasks.md` with a newline-separated list of tasks.
+     - `fileNames.md` listing file names (one per line) corresponding in order to the tasks.
+     - `acceptanceCriteria.md` listing acceptance criteria items.
+   - The JSON unmarshalled into `CodePlanResult` exposes non-empty `result` and, for a non-trivial input, non-empty `tasks` and `acceptanceCriteria`.
 
-## Coding tasks for further adjustment
+3. **Task/file alignment does not crash workflows**  
+   - If the underlying model returns more `tasks` than `fileNames`, both the automatic orchestrator and the manual plan workflow still run without throwing, and every task is applied either to its explicit fileName or to a sensible default (`lib/new_file.dart` or similar) rather than causing an index error.
 
-All specified acceptance criteria are currently satisfied. No further coding tasks are required.
+4. **Manual PLAN workflow operations are usable from JobResultViewer**  
+   - Opening a Plan job in `JobResultViewer` shows a **Plan workflow** section with enabled controls when `CodePlanResult.tasks` is non-empty.
+   - Clicking **Apply tasks** starts a `JobType.taskApply` job and, after completion, a new file (e.g., `applied_tasks_plan.md`) exists in the project recording which tasks were added to which files.
+   - Clicking **Run Update from TODOs** creates a `JobType.update` job that completes successfully and writes code updates to disk.
+   - Clicking **Run Review** creates a `JobType.review` job that completes successfully and writes a review report + new plan tasks to disk.
+
+5. **Automatic plan loop terminates correctly**  
+   - When invoking **Auto-loop** from `JobResultViewer` for a Plan job and using a fake or controlled AI that:
+     - Returns an empty task list on the first review → `runPlanWorkflowAuto` runs exactly one iteration and stops.
+     - Returns the same task list for two consecutive iterations → `runPlanWorkflowAuto` stops without entering an infinite loop.
+   - The UI’s auto-loop status text (`_autoLoopStatus`) is updated to indicate completion or failure, and `_autoLoopRunning` is set back to `false` at the end.
+
+6. **PLAN comment counts and cleanup behave as expected**  
+   - In the file picker tree (`EditorFilePickerModalPage`), directories and files containing lines like `//PLAN some idea` show a non-zero `planCount` badge.
+   - Using the **Clean comments** popup and choosing **Remove PLAN comments** causes:
+     - Those PLAN lines to be removed from the source files on disk.
+     - Subsequent openings of the file picker to show updated `planCount` values reflecting removal.
+
+7. **Manual task application from Plan/Evaluation results works end-to-end**  
+   - In `JobResultViewer`’s **Proposed tasks** panel:
+     - Clicking the copy icon next to a task copies a sanitized `//TODO`-ready text to the clipboard.
+     - Clicking **Add TODO to file** for a task whose `fileLabel` resolves to an existing file path adds a `//TODO ...` line to that file.
+     - If the `fileLabel` does not resolve, the user is prompted to either create a new file or pick an existing one; after selection, the TODO is appended to the chosen file and the task row displays a check mark.
+
+If all these criteria hold, the system’s PLAN handling—from `//PLAN` markers in code, through AI planning and acceptance criteria, to both automatic and manual task application—can be considered correctly implemented and aligned with the original specification.

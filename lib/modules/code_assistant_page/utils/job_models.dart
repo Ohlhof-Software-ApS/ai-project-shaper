@@ -4,7 +4,7 @@ import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_da
 import 'package:flutter/material.dart';
 
 /// Represents a generator function used to produce a job's result.
-typedef JobGenerator = Future<dynamic> Function(String prompt);
+typedef JobGenerator = Future<PersistableResult> Function(String prompt);
 
 /// Types of AI code generation jobs supported by the page.
 enum JobType {

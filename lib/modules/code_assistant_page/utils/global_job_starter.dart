@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/image_result.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistable_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/black_forest_impl/black_forest_ds_impl.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/job_manager.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/job_models.dart';
@@ -69,7 +70,7 @@ class GlobalJobStarter {
   GenerationJob? startSubJob({
     required JobType type,
     required String prompt,
-    required Future<dynamic> Function(String) generator,
+    required Future<PersistableResult> Function(String) generator,
     String? titleSuffix,
     String? parentId,
     String? groupId,

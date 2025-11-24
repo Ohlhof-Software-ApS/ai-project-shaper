@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_update_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistable_result.dart';
 import 'package:flutter/foundation.dart';
 
@@ -87,6 +88,10 @@ class AiCodeJobManager extends ChangeNotifier {
       notifyListeners();
 
       final res = await job.generator(job.prompt);
+
+      if (res is CodeUpdateResult) {
+        print('job done: ${res.fileNames}');
+      }
 
       // If cancelled while the network call was inflight, stop here and do not persist anything.
       if (job.isCancelled) {
