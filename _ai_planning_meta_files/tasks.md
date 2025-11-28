@@ -1,26 +1,39 @@
-Extend GitWorkflowContext to store baseBranch/baseCommit alongside workingBranch. Introduce GitBranchInfo with fields {String? workingBranch, String? baseBranch, String? baseCommit}. Replace the internal _branchByRoot with Map<String, GitBranchInfo>. Add:
-- void setAllForRoot(String root, {required String workingBranch, required String baseBranch, required String baseCommit})
-- void setPlanBaseForRoot(String root, {required String baseBranch, required String baseCommit})
-- String? getWorkingBranchForRoot(String root)
-- String? getBaseBranchForRoot(String root)
-- String? getBaseCommitForRoot(String root)
-Keep existing setBranchForRoot/getBranchForRoot as wrappers mapping to workingBranch for backward compatibility. Ensure ensureOnBranch() reads the workingBranch from the new store.
+Add a new JobType.gitSummary and provide label/icon mappings so it displays in the job list. Details:
+- In the JobType enum, add `gitSummary` at the end to avoid shifting existing indexes.
+- In JobTypeX.label switch, map to 'Git Summary'.
+- In JobTypeX.icon switch, map to Icons.history (or Icons.description) for a clear summary visual.
+- Verify JobList uses .label and .icon (it does) so no additional UI changes are needed.
 
-Add new JobType.gitSummary to the JobType enum and extend JobTypeX label/icon mappings. Use label “Git Summary” and an appropriate icon (e.g., Icons.history or Icons.description). Verify JobList doesn’t need special-casing (it already renders PersistableResult).
+Schedule the final Git Summary job at the end of WorkflowOrchestrator.runAutoPlanCycle. Implementation steps:
+- Track the number of fully completed apply->update->review cycles. For example: introduce `int performedIterations = 0;` and increment it after a successful review step each loop.
+- After the loop (regardless of stop reason), schedule a child job:
+  ```dart
+  final baseBranch = GitWorkflowContext.instance.getBaseBranchForRoot(root);
+  final baseCommit = GitWorkflowContext.instance.getBaseCommitForRoot(root);
+  final git = const GitClient();
+  manager.startJob(
+    type: JobType.gitSummary,
+    prompt: 'Git summary',
+    generator: (_) => GitSummaryService.build(
+      projectRoot: root,
+      git: git,
+      baseBranch: baseBranch,
+      baseCommit: baseCommit,
+      iteration: performedIterations,
+    ),
+    basePathSnapshot: root,
+    titleSuffix: 'summary • iter $performedIterations',
+    parentId: planJob.id,
+    groupId: planJob.id,
+    iteration: performedIterations == 0 ? null : performedIterations,
+  );
+  ```
+- Add imports: `git_client.dart`, `git_summary_service.dart`, and `git_workflow_context.dart` at top of file.
+- Ensure errors from build() are converted to a GitSummaryResult internally (already handled) so no try/catch is necessary here.
 
-Create GitSummaryResult (extends PersistableResult) with constructor GitSummaryResult({required String markdown, String? fileName, String? commitMessage}). filesToPersist() should return a single markdown file. If fileName is empty, default to something like ai_git_summary_<timestamp>.md; relying on existing markdown routing will place it under kPlanningMetaDir when no explicit folder is included.
-
-Create GitSummaryService with static Future<GitSummaryResult> build({required String projectRoot, required GitClient git, required String? baseBranch, required String? baseCommit, int? iteration}) that:
-- Detects current branch via git rev-parse --abbrev-ref HEAD
-- If baseCommit is missing or repo check fails, returns a GitSummaryResult with a markdown explaining missing repo/base context
-- Else collects: commitCount (git rev-list --count base..HEAD), oneline log (git log --oneline base..HEAD), nameStatus (git diff --name-status base..HEAD), per-file diffs by parsing second column of nameStatus and calling git diff base..HEAD -- <file>
-- Builds a markdown report with sections: header (base/current, commitCount), commit log, name-status, and a “Diffs per file” section with fenced ```diff blocks.
-- Names the output file predictably, e.g., ai_git_summary_iter_<iter or final>_<yyyyMMddHHmmss>.md.
-
-Hook the summary job into the end of WorkflowOrchestrator.runAutoPlanCycle. Track how many full apply->update->review cycles completed (performedIterations). After the loop ends (either tasks empty or max reached), schedule a child job via manager.startJob with type JobType.gitSummary, parentId and groupId equal to the plan job id, titleSuffix like 'summary • iter <performedIterations>', and generator that calls GitSummaryService.build() using GitWorkflowContext.instance.getBaseBranchForRoot(...) and getBaseCommitForRoot(...). Ensure errors are caught and converted into a markdown explanation rather than failing the job.
-
-Harden branch creation in AiCodeAssistantPage for the Plan implementation flow:
-- Replace _promptBranchName() to sanitize: lowercase, keep [a-z0-9-], collapse multiple dashes, trim, and ensure it starts with 'ai/'. If the dialog returns empty/null, auto-generate 'ai/<yyyyMMddHHmmss>' as fallback.
-- Before creating the branch, capture baseBranch = git rev-parse --abbrev-ref HEAD and baseCommit = git rev-parse HEAD in the selected project root. Then run git checkout -b <finalBranch>.
-- Store all values into GitWorkflowContext via setAllForRoot(root: ..., workingBranch: finalBranch, baseBranch: baseBranch, baseCommit: baseCommit).
-- Change the current logic to always create the ai/ branch for Plan runs (no “skip branch” mode) as per spec. If any git command fails (non-repo, etc.), proceed with plan jobs but keep context empty; the summary job will emit a helpful message. Verify AiCodeJobManager still reads the working branch for auto-commits. Also adjust any getBranchForRoot calls to continue working (wrapper retained).
+Tighten GitSummaryService text to match acceptance phrasing for edge cases:
+- If repo is missing: return markdown that includes advice, e.g., "This folder is not a git repository. Initialize git (git init) and create a branch first, then run the plan summary again.".
+- If base commit is missing: state that base commit wasn’t recorded and advise to create an ai/ branch first from the Plan flow, then re-run, e.g., "No recorded base commit. Create an ai/ branch from the Plan button to record base and run changes; then re-run summary.".
+- When commitCount == 0: under the 'Commits since base' section, print `0` (current behavior) and additionally add a line like "No commits since base" so it’s explicit.
+- Keep existing sections for oneline log, name-status, and per-file diffs; they already show '(no commits)' / '(no changes)' / '(no changes to diff)' when empty. 
+- Keep file naming with iteration/final suffix via _fileName().
