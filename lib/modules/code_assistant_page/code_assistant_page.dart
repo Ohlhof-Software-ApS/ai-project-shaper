@@ -239,6 +239,8 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
           throw StateError('Artwork pipeline/prompt/imagine should be started via dedicated orchestrator.');
         case JobType.imageBatch:
           throw StateError('ImageBatch should be started with explicit generator to write a summary.');
+        case JobType.gitSummary:
+          throw StateError('gitSummary is scheduled by the orchestrator and requires an explicit generator.');
       }
     }
 
@@ -589,21 +591,53 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                               initialFilePaths: filePaths,
                                             );
 
-                                            // Prompt for branch name (optional)
-                                            final branch = await _promptBranchName();
-                                            if ((branch ?? '').trim().isNotEmpty) {
-                                              final git = GitClient();
-                                              try {
-                                                await git.run(['checkout', '-b', branch!],
-                                                    workingDirectory: currentGlobalEditorRootPath);
-                                                GitWorkflowContext.instance
-                                                    .setBranchForRoot(currentGlobalEditorRootPath, branch);
-                                              } catch (_) {
-                                                // ignore branch errors, proceed without changing branch
+                                            // Prompt for branch name (always create ai/ branch)
+                                            final requested = await _promptBranchName();
+                                            final branch = _sanitizeAiBranchName(requested);
+
+                                            final git = const GitClient();
+                                            String? baseBranch;
+                                            String? baseCommit;
+                                            try {
+                                              final b = await git.run(
+                                                  ['rev-parse', '--abbrev-ref', 'HEAD'],
+                                                  workingDirectory: currentGlobalEditorRootPath);
+                                              if (b.isSuccess) baseBranch = b.stdout.trim();
+                                              final c = await git.run(['rev-parse', 'HEAD'],
+                                                  workingDirectory: currentGlobalEditorRootPath);
+                                              if (c.isSuccess) baseCommit = c.stdout.trim();
+                                            } catch (_) {}
+
+                                            try {
+                                              final co = await git.run(
+                                                  ['checkout', '-b', branch],
+                                                  workingDirectory: currentGlobalEditorRootPath);
+                                              if (co.isSuccess) {
+                                                GitWorkflowContext.instance.setAllForRoot(
+                                                  currentGlobalEditorRootPath,
+                                                  workingBranch: branch,
+                                                  baseBranch: baseBranch ?? '',
+                                                  baseCommit: baseCommit ?? '',
+                                                );
+                                              } else {
+                                                // Store base info if available; working branch unknown
+                                                if ((baseBranch ?? '').isNotEmpty && (baseCommit ?? '').isNotEmpty) {
+                                                  GitWorkflowContext.instance.setPlanBaseForRoot(
+                                                    currentGlobalEditorRootPath,
+                                                    baseBranch: baseBranch!,
+                                                    baseCommit: baseCommit!,
+                                                  );
+                                                }
                                               }
-                                            } else {
-                                              GitWorkflowContext.instance
-                                                  .setBranchForRoot(currentGlobalEditorRootPath, null);
+                                            } catch (_) {
+                                              // proceed without git context
+                                              if ((baseBranch ?? '').isNotEmpty && (baseCommit ?? '').isNotEmpty) {
+                                                GitWorkflowContext.instance.setPlanBaseForRoot(
+                                                  currentGlobalEditorRootPath,
+                                                  baseBranch: baseBranch!,
+                                                  baseCommit: baseCommit!,
+                                                );
+                                              }
                                             }
 
                                             // Ensure additional instructions provider is set
@@ -1002,22 +1036,33 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
     return showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Create and switch to branch (optional)'),
+        title: const Text('Create and switch to ai/ branch'),
         content: TextField(
           controller: ctrl,
           decoration: const InputDecoration(
-            labelText: 'Branch name (leave empty to skip)',
+            labelText: 'Branch name (suffix after ai/)',
+            hintText: 'e.g. feature-x',
             border: OutlineInputBorder(),
           ),
           autofocus: true,
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.of(ctx).pop(null), child: const Text('Skip')),
-          ElevatedButton(
-              onPressed: () => Navigator.of(ctx).pop(ctrl.text.trim()), child: const Text('Create')),
+          TextButton(onPressed: () => Navigator.of(ctx).pop(ctrl.text.trim()), child: const Text('Create')),
         ],
       ),
     );
+  }
+
+  String _sanitizeAiBranchName(String? input) {
+    final suffixRaw = (input ?? '').trim().toLowerCase();
+    String suffix = suffixRaw.replaceAll(RegExp(r'[^a-z0-9-]+'), '-');
+    suffix = suffix.replaceAll(RegExp(r'-+'), '-');
+    suffix = suffix.replaceAll(RegExp(r'^-+'), '').replaceAll(RegExp(r'-+$'), '');
+    if (suffix.isEmpty) {
+      final ts = PersistantFileHelper.timestampYYYYMMddHHmmsss(DateTime.now());
+      return 'ai/$ts';
+    }
+    return 'ai/$suffix';
   }
 
   Widget _actionButton({
@@ -1042,4 +1087,3 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
     );
   }
 }
-//TODO Harden branch creation in AiCodeAssistantPage for the Plan implementation flow: - Replace _promptBranchName() to sanitize: lowercase, keep [a-z0-9-], collapse multiple dashes, trim, and ensure it starts with 'ai/'. If the dialog returns empty/null, auto-generate 'ai/<yyyyMMddHHmmss>' as fallback. - Before creating the branch, capture baseBranch = git rev-parse --abbrev-ref HEAD and baseCommit = git rev-parse HEAD in the selected project root. Then run git checkout -b <finalBranch>. - Store all values into GitWorkflowContext via setAllForRoot(root: ..., workingBranch: finalBranch, baseBranch: baseBranch, baseCommit: baseCommit). - Change the current logic to always create the ai/ branch for Plan runs (no “skip branch” mode) as per spec. If any git command fails (non-repo, etc.), proceed with plan jobs but keep context empty; the summary job will emit a helpful message. Verify AiCodeJobManager still reads the working branch for auto-commits. Also adjust any getBranchForRoot calls to continue working (wrapper retained).
