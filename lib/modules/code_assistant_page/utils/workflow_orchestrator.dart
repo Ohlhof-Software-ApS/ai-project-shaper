@@ -237,3 +237,4 @@ class WorkflowOrchestrator {
     }
   }
 }
+//TODO Hook the summary job into the end of WorkflowOrchestrator.runAutoPlanCycle. Track how many full apply->update->review cycles completed (performedIterations). After the loop ends (either tasks empty or max reached), schedule a child job via manager.startJob with type JobType.gitSummary, parentId and groupId equal to the plan job id, titleSuffix like 'summary • iter <performedIterations>', and generator that calls GitSummaryService.build() using GitWorkflowContext.instance.getBaseBranchForRoot(...) and getBaseCommitForRoot(...). Ensure errors are caught and converted into a markdown explanation rather than failing the job.

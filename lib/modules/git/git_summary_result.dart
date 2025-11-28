@@ -1,0 +1,2 @@
+
+//TODO Create GitSummaryResult (extends PersistableResult) with constructor GitSummaryResult({required String markdown, String? fileName, String? commitMessage}). filesToPersist() should return a single markdown file. If fileName is empty, default to something like ai_git_summary_<timestamp>.md; relying on existing markdown routing will place it under kPlanningMetaDir when no explicit folder is included.

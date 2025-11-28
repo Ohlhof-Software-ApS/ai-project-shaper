@@ -38,3 +38,4 @@ class GitWorkflowContext {
     }
   }
 }
+//TODO Extend GitWorkflowContext to store baseBranch/baseCommit alongside workingBranch. Introduce GitBranchInfo with fields {String? workingBranch, String? baseBranch, String? baseCommit}. Replace the internal _branchByRoot with Map<String, GitBranchInfo>. Add: - void setAllForRoot(String root, {required String workingBranch, required String baseBranch, required String baseCommit}) - void setPlanBaseForRoot(String root, {required String baseBranch, required String baseCommit}) - String? getWorkingBranchForRoot(String root) - String? getBaseBranchForRoot(String root) - String? getBaseCommitForRoot(String root) Keep existing setBranchForRoot/getBranchForRoot as wrappers mapping to workingBranch for backward compatibility. Ensure ensureOnBranch() reads the workingBranch from the new store.
