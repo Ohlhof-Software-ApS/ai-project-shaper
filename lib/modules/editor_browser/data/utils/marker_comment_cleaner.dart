@@ -42,7 +42,19 @@ class MarkerCommentCleaner {
   MarkerCommentCleaner._();
 
   static const List<String> allowedExt = <String>[
-    '.dart', '.md', '.markdown', '.mdown', '.yaml', '.yml', '.json'
+    '.dart',
+    '.md',
+    '.markdown',
+    '.mdown',
+    '.yaml',
+    '.yml',
+    '.json',
+    '.js',
+    '.jsx',
+    '.tsx',
+    '.ts',
+    '.html',
+    '.css'
   ];
 
   static Future<MarkerCleanupReport> cleanProject({
@@ -109,7 +121,8 @@ class MarkerCommentCleaner {
                 removedTodo += 1;
                 remove = true;
               }
-              if (!remove && kinds.contains(MarkerKind.question) &&
+              if (!remove &&
+                  kinds.contains(MarkerKind.question) &&
                   QuestionDetector.isQuestionLine(trimmedLeft)) {
                 removedQuestion += 1;
                 remove = true;
