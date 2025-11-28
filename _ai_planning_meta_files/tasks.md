@@ -1,31 +1,10 @@
-Fix compile error in GitSummaryService: replace the backslash-continued advice string with valid Dart string concatenation or adjacent literals. Concretely, change:
+Fix compile error in _sanitizeAiBranchName trailing-hyphen trimming: replace the invalid raw string containing a newline with a correct pattern. In lib/modules/code_assistant_page/code_assistant_page.dart, change:
 
-final advice = 'This folder is not a git repository. '\n            'Initialize git (git init) and create a working branch (e.g., ai/feature-xyz) with the Plan button, then re-run the summary.';
+suffix = suffix.replaceAll(RegExp(r'^-+'), '').replaceAll(RegExp(r'-+
+$'), '');
 
-to either adjacent literals without the backslash or explicit concatenation, for example:
+to:
 
-final advice = 'This folder is not a git repository. '
-               'Initialize git (git init) and create a working branch (e.g., ai/feature-xyz) with the Plan button, then re-run the summary.';
+suffix = suffix.replaceAll(RegExp(r'^-+'), '').replaceAll(RegExp(r'-+$'), '');
 
-No logic changes; keep the rest of the method intact.
-
-Change the default branch naming fallback to the exact required format yyyyMMddHHmmss. In _AiCodeAssistantPageState (Plan flow), modify _sanitizeAiBranchName so that when the sanitized suffix is empty, it uses a local formatter that includes seconds instead of PersistantFileHelper.timestampYYYYMMddHHmmsss (which uses microseconds). Add a helper:
-
-String _timestampYmdHms(DateTime dt) {
-  String two(int n) => n.toString().padLeft(2, '0');
-  return '${dt.year.toString().padLeft(4, '0')}'
-         '${two(dt.month)}'
-         '${two(dt.day)}'
-         '${two(dt.hour)}'
-         '${two(dt.minute)}'
-         '${two(dt.second)}';
-}
-
-Then, in _sanitizeAiBranchName, replace the default branch return with:
-
-if (suffix.isEmpty) {
-  final ts = _timestampYmdHms(DateTime.now());
-  return 'ai/$ts';
-}
-
-Keep the existing sanitization rules and 'ai/' prefix enforcement unchanged.
+This preserves the intended sanitization (only lowercase letters, digits, and hyphens; no leading/trailing hyphens), keeps the guaranteed 'ai/' prefix and the blank-input fallback 'ai/<yyyyMMddHHmmss>', and restores a clean compile.
