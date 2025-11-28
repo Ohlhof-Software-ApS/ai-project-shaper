@@ -17,7 +17,7 @@ class CodeUpdateResult extends PersistableResult {
 
   static List<JsonPropery> payloadProperties() => [
         ArrayPropery('code', itemsType: JsonPropertyType.string, maxItems: 999, itemsMaxLength: 9999999),
-        ArrayPropery('fileNames', itemsType: JsonPropertyType.string, maxItems: 999, itemsMaxLength: 1500),
+        ArrayPropery('fileNames', itemsType: JsonPropertyType.string, maxItems: 999, itemsMaxLength: 3000),
       ];
 
   factory CodeUpdateResult.fromJson(Map<String, dynamic> json) {

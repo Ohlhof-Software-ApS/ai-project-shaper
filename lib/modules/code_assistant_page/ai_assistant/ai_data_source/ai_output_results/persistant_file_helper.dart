@@ -46,7 +46,7 @@ class PersistantFileHelper {
   static String sanitizeFileName(String name) {
     var n = name.trim();
     n = n.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_');
-    if (n.isEmpty || n == '.' || n == '..') return '_';
+    if (n.isEmpty || n == '.' || n == '..') return '';
     return n;
   }
 

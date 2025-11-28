@@ -549,61 +549,59 @@ class _AssetsImageViewerPageState extends State<AssetsImageViewerPage> {
       return _singleViewer(_images[idx]);
     }
 
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.all(12),
-      child: Row(
-        children: grouped.map((f) => _smartViewerItem(f)).toList(growable: false),
-      ),
+    return Row(
+      children: grouped.map((f) => _smartViewerItem(f)).toList(growable: false),
     );
   }
 
   Widget _smartViewerItem(File f) {
     final name = _baseName(f.path);
-    return Padding(
-      padding: const EdgeInsets.only(right: 12),
-      child: SizedBox(
-        width: 420,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Expanded(
-              child: Stack(
-                children: [
-                  Positioned.fill(
-                    child: Container(
-                      color: Theme.of(context).colorScheme.surface,
-                      child: InteractiveViewer(
-                        minScale: 0.25,
-                        maxScale: 8,
-                        child: Image.file(
-                          f,
-                          fit: BoxFit.contain,
-                          errorBuilder: (_, __, ___) => const Center(child: Icon(Icons.broken_image)),
+    return Expanded(
+      child: Padding(
+        padding: const EdgeInsets.only(right: 12),
+        child: SizedBox(
+          width: 420,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(
+                child: Stack(
+                  children: [
+                    Positioned.fill(
+                      child: Container(
+                        color: Theme.of(context).colorScheme.surface,
+                        child: InteractiveViewer(
+                          minScale: 0.25,
+                          maxScale: 8,
+                          child: Image.file(
+                            f,
+                            fit: BoxFit.contain,
+                            errorBuilder: (_, __, ___) => const Center(child: Icon(Icons.broken_image)),
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                  Positioned(
-                    top: 8,
-                    right: 8,
-                    child: FilledButton.tonalIcon(
-                      onPressed: () => _saveAs(f),
-                      icon: const Icon(Icons.save_alt),
-                      label: const Text('Save As'),
+                    Positioned(
+                      top: 8,
+                      right: 8,
+                      child: FilledButton.tonalIcon(
+                        onPressed: () => _saveAs(f),
+                        icon: const Icon(Icons.save_alt),
+                        label: const Text('Save As'),
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              name,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              textAlign: TextAlign.center,
-            ),
-          ],
+              const SizedBox(height: 6),
+              Text(
+                name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+              ),
+            ],
+          ),
         ),
       ),
     );

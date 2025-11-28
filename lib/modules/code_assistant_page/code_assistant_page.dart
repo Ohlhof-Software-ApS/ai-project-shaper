@@ -6,6 +6,7 @@ import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_da
 import 'package:ai_project_shaper/modules/code_assistant_page/services/code_file_import_service.dart';
 import 'package:ai_project_shaper/modules/editor_browser/data/utils/marker_comment_cleaner.dart';
 import 'package:ai_project_shaper/modules/editor_browser/presentation/widgets/editor_file_picker_button.dart';
+import 'package:ai_project_shaper/modules/git/git_client.dart';
 import 'package:ai_project_shaper/random_widgets/module_modal_button/modal_presentation.dart';
 import 'package:flutter/material.dart';
 
@@ -380,7 +381,9 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
             SizedBox(height: 8),
             Text('Markers affected: TODO / QUESTION / PLAN (based on your choice).'),
             SizedBox(height: 8),
-            Text('File types: .dart, .md, .markdown, .mdown, .yaml, .yml, .json'),
+            Text(
+              'File types: .dart, .md, .markdown, .mdown, .yaml, .yml, .json, .js, .ts, .html, .jsx, .tsx, .css',
+            ),
             SizedBox(height: 8),
             Text(
                 'Excluded: dev/metadata like .git, .dart_tool, build, node_modules, Pods, DerivedData, *.lock'),
@@ -877,6 +880,27 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                       await _openMaskEditorForFile(imagePath);
                                     },
                                   ),
+                                  TextButton(
+                                      onPressed: () {
+                                        final git = GitClient();
+
+// e.g. "git status --short" in some repo:
+                                        Future<void> showStatus(String repoPath) async {
+                                          final result = await git.run(
+                                            ['status', '--short'],
+                                            workingDirectory: repoPath,
+                                          );
+
+                                          if (result.isSuccess) {
+                                            print('Git status:\n${result.stdout}');
+                                          } else {
+                                            print('Git error:\n${result.stderr}');
+                                          }
+                                        }
+
+                                        showStatus(currentGlobalEditorRootPath);
+                                      },
+                                      child: Text('git test')),
                                 ],
                               ),
                             ),
@@ -918,4 +942,3 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
     );
   }
 }
-//TODO Add an AppBar action in AiCodeAssistantPage to open the new viewer. Implementation details: - In AppBar.actions of AiCodeAssistantPage, after the existing actions, add an IconButton with tooltip 'Assets Viewer' and icon Icons.photo_library_outlined. - onPressed: Navigator.push(MaterialPageRoute(fullscreenDialog: true, builder: (_) => AssetsImageViewerPage(rootAssetsPath: '$currentGlobalEditorRootPath/assets'))) with a null‑safe guard: if currentGlobalEditorRootPath is empty or assets folder missing, still open the page; the page will show an empty view with guidance. - Keep spacing consistent with other actions. Toggle placement to the right of Clean comments popup. - No business logic changes to jobs or pipelines. The viewer is read‑only (besides Save As copies).

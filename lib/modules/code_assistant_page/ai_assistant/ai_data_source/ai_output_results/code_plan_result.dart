@@ -17,7 +17,7 @@ class CodePlanResult extends PersistableResult {
   static List<JsonPropery> payloadProperties({bool includeAcceptanceCritera = true}) => [
         StringPropery('result', maxLength: 99999),
         ArrayPropery('fileNames', itemsType: JsonPropertyType.string, maxItems: 99, itemsMaxLength: 3000),
-        ArrayPropery('tasks', itemsType: JsonPropertyType.string, maxItems: 99, itemsMaxLength: 10000),
+        ArrayPropery('tasks', itemsType: JsonPropertyType.string, maxItems: 99, itemsMaxLength: 30000),
         if (includeAcceptanceCritera)
           ArrayPropery('acceptanceCriteria',
               itemsType: JsonPropertyType.string, maxItems: 99, itemsMaxLength: 4000),

@@ -111,7 +111,7 @@ class AiCodeJobManager extends ChangeNotifier {
         return;
       }
 
-      await (res as PersistableResult).saveToDisk(basePath: job.basePathSnapshot);
+      await res.saveToDisk(basePath: job.basePathSnapshot);
 
       if (job.isCancelled) {
         job.status = JobStatus.cancelled;
