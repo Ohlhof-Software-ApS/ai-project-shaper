@@ -24,10 +24,30 @@ import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_da
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/openai_data_source.dart';
 
 class JobResultViewer extends StatefulWidget {
-  const JobResultViewer({super.key, required this.job, this.allJobs});
+  const JobResultViewer({
+    super.key,
+    required this.job,
+    this.allJobs,
+    this.viewerScrollController,
+    this.leftListScrollController,
+    this.fileViewerControllers,
+  });
 
   final GenerationJob job;
   final List<GenerationJob>? allJobs;
+
+  /// Optional external ScrollController for the right-hand viewer area.
+  /// If provided, the viewer will not dispose it.
+  final ScrollController? viewerScrollController;
+
+  /// Optional external ScrollController for the left file list.
+  /// If provided, the viewer will not dispose it.
+  final ScrollController? leftListScrollController;
+
+  /// Optional per-file controllers keyed by the displayed file name. When
+  /// provided, the viewer will use the matching controller for the active file
+  /// (Markdown/Dart/plain) and will not dispose any of these controllers.
+  final Map<String, ScrollController>? fileViewerControllers;
 
   static Future<void> open({
     required BuildContext context,
@@ -56,8 +76,17 @@ class _JobResultViewerState extends State<JobResultViewer> {
   List<String> _orderedKeys = const [];
   int _selectedIndex = 0;
 
-  late final ScrollController _viewerScrollController;
-  late final ScrollController _leftListController;
+  // Viewer controllers (right pane)
+  ScrollController? _viewerScrollController;
+  bool _disposeViewerCtrl = false;
+
+  // Optional per-file external controllers map
+  Map<String, ScrollController>? get _fileControllers => widget.fileViewerControllers;
+
+  // Left list controller
+  ScrollController? _leftListController;
+  bool _disposeLeftCtrl = false;
+
   final Map<String, double> _scrollOffsets = <String, double>{};
 
   bool _isImageMode = false;
@@ -78,8 +107,13 @@ class _JobResultViewerState extends State<JobResultViewer> {
   @override
   void initState() {
     super.initState();
-    _viewerScrollController = ScrollController();
-    _leftListController = ScrollController();
+
+    // Wire viewer and left list controllers (use external if supplied)
+    _viewerScrollController = widget.viewerScrollController ?? ScrollController();
+    _disposeViewerCtrl = widget.viewerScrollController == null;
+
+    _leftListController = widget.leftListScrollController ?? ScrollController();
+    _disposeLeftCtrl = widget.leftListScrollController == null;
 
     final provided = widget.allJobs;
     if (provided != null && provided.isNotEmpty) {
@@ -99,9 +133,22 @@ class _JobResultViewerState extends State<JobResultViewer> {
   @override
   void dispose() {
     _iterCtrl.dispose();
-    _viewerScrollController.dispose();
-    _leftListController.dispose();
+    if (_disposeViewerCtrl) {
+      _viewerScrollController?.dispose();
+    }
+    if (_disposeLeftCtrl) {
+      _leftListController?.dispose();
+    }
     super.dispose();
+  }
+
+  ScrollController _activeViewerControllerForCurrent() {
+    if (_orderedKeys.isNotEmpty && _fileControllers != null) {
+      final key = _orderedKeys[_selectedIndex];
+      final c = _fileControllers![key];
+      if (c != null) return c;
+    }
+    return _viewerScrollController!;
   }
 
   void _refreshFromJob(GenerationJob job) {
@@ -147,8 +194,11 @@ class _JobResultViewerState extends State<JobResultViewer> {
     _selectedIndex = 0;
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (_viewerScrollController.hasClients) {
-        _viewerScrollController.jumpTo(0);
+      final ctrl = _activeViewerControllerForCurrent();
+      if (ctrl.hasClients) {
+        try {
+          ctrl.jumpTo(0);
+        } catch (_) {}
       }
     });
   }
@@ -159,7 +209,8 @@ class _JobResultViewerState extends State<JobResultViewer> {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text('Results - ${_currentJob.type.label}'),
+        title: Text('Results - ${_currentJob.type.label}')
+            ,
         actions: [
           if (_allJobs.length > 1) ...[
             IconButton(
@@ -232,7 +283,7 @@ class _JobResultViewerState extends State<JobResultViewer> {
                   fileNames: _orderedKeys,
                   selectedIndex: _selectedIndex,
                   onSelected: _setIndex,
-                  controller: _leftListController,
+                  controller: _leftListController!,
                 ),
                 const VerticalDivider(width: 1),
                 Expanded(
@@ -261,21 +312,27 @@ class _JobResultViewerState extends State<JobResultViewer> {
 
   void _saveCurrentScrollOffset() {
     if (_isImageMode || _orderedKeys.isEmpty) return;
+    // Only track offsets when using a single viewer controller (no per-file map)
+    if (_fileControllers != null) return;
     final key = _orderedKeys[_selectedIndex];
-    if (_viewerScrollController.hasClients) {
-      _scrollOffsets[key] = _viewerScrollController.offset;
+    final ctrl = _viewerScrollController!;
+    if (ctrl.hasClients) {
+      _scrollOffsets[key] = ctrl.offset;
     }
   }
 
   void _restoreScrollOffsetFor(String key) {
-    if (!_viewerScrollController.hasClients) return;
+    // Only needed when using a single controller
+    if (_fileControllers != null) return;
+    final ctrl = _viewerScrollController!;
+    if (!ctrl.hasClients) return;
     final target = _scrollOffsets[key] ?? 0.0;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!_viewerScrollController.hasClients) return;
-      final max = _viewerScrollController.position.maxScrollExtent;
+      if (!ctrl.hasClients) return;
+      final max = ctrl.position.maxScrollExtent;
       final clamped = target.clamp(0.0, max);
       try {
-        _viewerScrollController.jumpTo(clamped);
+        ctrl.jumpTo(clamped);
       } catch (_) {}
     });
   }
@@ -320,6 +377,10 @@ class _JobResultViewerState extends State<JobResultViewer> {
   }
 
   Future<void> _saveAsSelectedImage() async {
+    if (_isImageMode || _orderedKeys.isEmpty == true) return;
+  }
+
+  Future<void> _saveAsSelectedImageInternal() async {
     if (!_isImageMode || _orderedKeys.isEmpty) return;
 
     final suggested = _orderedKeys[_selectedIndex].replaceAll(RegExp(r'\.[^.]*'), '').trim();
@@ -462,6 +523,7 @@ class _JobResultViewerState extends State<JobResultViewer> {
     final isDart = ext == '.dart';
 
     final thumbVisibility = _thumbVisibleForPlatform(context);
+    final viewCtrl = _activeViewerControllerForCurrent();
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -490,29 +552,29 @@ class _JobResultViewerState extends State<JobResultViewer> {
               padding: const EdgeInsets.fromLTRB(50, 25, 50, 30),
               child: isMarkdown
                   ? Scrollbar(
-                      controller: _viewerScrollController,
+                      controller: viewCtrl,
                       thumbVisibility: thumbVisibility,
                       child: SingleChildScrollView(
-                        controller: _viewerScrollController,
+                        controller: viewCtrl,
                         primary: false,
                         child: MarkdownRender(markdown: content),
                       ),
                     )
                   : isDart
                       ? Scrollbar(
-                          controller: _viewerScrollController,
+                          controller: viewCtrl,
                           thumbVisibility: thumbVisibility,
                           child: CodeTextView(
                             text: content,
-                            controller: _viewerScrollController,
+                            controller: viewCtrl,
                             showScrollbar: false,
                           ),
                         )
                       : Scrollbar(
-                          controller: _viewerScrollController,
+                          controller: viewCtrl,
                           thumbVisibility: thumbVisibility,
                           child: SingleChildScrollView(
-                            controller: _viewerScrollController,
+                            controller: viewCtrl,
                             primary: false,
                             padding: const EdgeInsets.all(16),
                             child: SelectableText(
