@@ -132,6 +132,27 @@ class PersistantFileHelper {
     }
 
     // From here `p` is treated as project-scoped (relative) candidate.
+    final normRel = p.replaceAll('\\', '/');
+
+    // Special rule: route markdown files without explicit folders to planning meta dir.
+    final lowerNorm = normRel.toLowerCase();
+    final isMarkdown = lowerNorm.endsWith('.md') || lowerNorm.endsWith('.markdown') || lowerNorm.endsWith('.mdown');
+    if (isMarkdown) {
+      final baseName = _basename(normRel);
+      final lowerBase = baseName.toLowerCase();
+      // Keep special markdown at root
+      if (lowerBase == 'readme.md' || lowerBase == 'summary.md') {
+        return sanitizeRelativePath(baseName);
+      }
+      // Respect explicit folders and existing meta dir
+      if (normRel.contains('/')) {
+        return sanitizeRelativePath(normRel);
+      }
+      if (normRel.startsWith('$kPlanningMetaDir/')) {
+        return sanitizeRelativePath(normRel);
+      }
+      return sanitizeRelativePath('$kPlanningMetaDir/$baseName');
+    }
 
     // Early-accept if it already starts with an existing top-level folder.
     final projectKind = _detectProjectKind(root);
@@ -141,6 +162,8 @@ class PersistantFileHelper {
     final rootLike = <String>{
       'README.md',
       'readme.md',
+      'SUMMARY.md',
+      'summary.md',
       'pubspec.yaml',
       'pubspec.lock',
       'analysis_options.yaml',
@@ -160,7 +183,6 @@ class PersistantFileHelper {
       return sanitizeRelativePath(baseName);
     }
 
-    final normRel = p.replaceAll('\\', '/');
     for (final dir in existingTop) {
       if (normRel == dir || normRel.startsWith('$dir/')) {
         return sanitizeRelativePath(_dedupeLeadingSegments(normRel, const ['lib', 'src']));

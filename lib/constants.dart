@@ -6,3 +6,6 @@ const kUnknown = 'unknown';
 
 const kOpenAiApiKey = String.fromEnvironment('OPEN_AI_KEY', defaultValue: kUnknown);
 const kBlackForestAiApiKey = String.fromEnvironment('BF_AI_KEY', defaultValue: kUnknown);
+/// Centralized folder name for planning/meta markdown files
+/// All generated .md files without an explicit folder will be routed here.
+const String kPlanningMetaDir = '_ai_planning_meta_files';

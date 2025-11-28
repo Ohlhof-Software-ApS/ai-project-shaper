@@ -1,89 +1,102 @@
-# Acceptance review against A/B/C criteria
+# Review: Markdown routing to _ai_planning_meta_files
 
-I audited the current codebase focusing on the plan workflow, auto‑loop/auto‑resume, project config propagation, and Git integration. Below is a criterion‑by‑criterion verdict with concrete file/class references.
+I audited the path resolution, persistence, and job save pipeline to verify that project-generated markdown files are routed to <projectRoot>/_ai_planning_meta_files/ with the documented exceptions and behaviors. The relevant logic is centralized in:
 
-A1. Always auto‑run checkbox
-- Implemented in AiCodeAssistantPage (lib/modules/code_assistant_page/code_assistant_page.dart), state field `_alwaysAutoRun` defaulting to true. UI is rendered right below the “Plan implementation” button (Row with Checkbox and label "always auto-run").
-- Behavior affects only new plan runs: the value is read after the plan job completes successfully to decide whether to kick off the auto‑loop.
-- Verdict: Fully met.
+- lib/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistant_file_helper.dart (ensureProjectRelative, writeFile, sanitizeRelativePath, resolveProjectPath)
+- lib/constants.dart (kPlanningMetaDir = '_ai_planning_meta_files')
+- lib/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistable_result.dart (saveToDisk)
+- lib/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_plan_result.dart (filesToPersist)
+- lib/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_evaluation_result.dart (filesToPersist)
+- lib/modules/code_assistant_page/utils/job_manager.dart (AiCodeJobManager._run) – passes project root to saveToDisk
+- lib/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/image_result.dart – image save path is overridden, unaffected by markdown routing
 
-A2. Auto-loop sequence with maxIterations=10 when checkbox ON
-- After the initial plan job succeeds and `_alwaysAutoRun` is true, the page calls `GlobalJobStarter.instance.runPlanWorkflowAuto(job, maxIterations: 10)` (code_assistant_page.dart).
-- Workflow implementation: WorkflowOrchestrator.runAutoPlanCycle (lib/modules/.../utils/workflow_orchestrator.dart) performs TaskApply → Update → Review, repeating until: tasks empty, max iterations reached, or a step fails (see A3). Tasks and acceptance criteria are derived from the initial CodePlanResult.
-- Verdict: Fully met.
+Below I evaluate each acceptance criterion and cite the exact places where it is implemented.
 
-A3. Retry logic (3 attempts, ≥500 ms delay) and halting on repeated failure
-- Implemented via `_startWithRetries` in WorkflowOrchestrator. Each step is started and awaited, with up to `maxAttempts=3` and a delay of 600 ms between attempts. Returns null after final failure, causing the loop to halt. Failure is surfaced as the job’s normal error state in the list; manual controls remain available in JobResultViewer.
-- Verdict: Fully met.
+---
 
-A4. Resume after rerun tied to the toggle (auto‑resume)
-- UI rerun in JobList (lib/modules/.../widgets/job_list.dart) calls `GlobalJobStarter.instance.watchAndMaybeResume(newJob)`.
-- GlobalJobStarter (utils/global_job_starter.dart) now maintains a per‑plan‑group auto‑resume registry `_autoResumeGroups`, with `registerAutoResumeForGroup(groupId, true)` invoked from `runPlanWorkflowAuto(...)`. `watchAndMaybeResume` resumes only if the job succeeded, belongs to a registered group, and is of type update/review/taskApply. WorkflowOrchestrator.resumeFromJob(...) schedules the next appropriate step(s), continuing the loop when needed.
-- Because registration happens only when auto‑run is triggered (which itself happens only if the checkbox was ON when the plan finished), auto‑resume is effectively tied to the toggle and scoped to newly started plan flows.
-- Verdict: Fully met.
+1) CodePlanResult markdown files save into <projectRoot>/_ai_planning_meta_files/
 
-B1. Optional .ai_shaper.json; proceed with defaults when missing/invalid
-- ProjectConfig (utils/project_config.dart) loads `.ai_shaper.json` from the project root. Load failures return null; ProjectConfigProvider sets empty defaults. The app runs normally without the file.
-- Verdict: Fully met.
+- CodePlanResult.filesToPersist() returns keys: 'result.md', 'fileNames.md', 'acceptanceCriteria.md', 'tasks.md'.
+- PersistableResult.saveToDisk() calls PersistantFileHelper.writeFile(outDir, entry.key, entry.value, projectRoot: basePath) when treatBaseAsProjectRoot is true (default). AiCodeJobManager._run passes basePathSnapshot (the selected project root) to saveToDisk.
+- PersistantFileHelper.ensureProjectRelative() has a special markdown rule placed before framework-specific logic:
+  - Detects markdown by extension (.md/.markdown/.mdown)
+  - If basename is README.md or SUMMARY.md, keep at root
+  - If the provided path already includes a folder, pass through unchanged
+  - If it already starts with _ai_planning_meta_files/, pass through unchanged
+  - Otherwise, prepend kPlanningMetaDir so the final project-relative path is "_ai_planning_meta_files/<baseName>"
+- kPlanningMetaDir is defined centrally in lib/constants.dart.
 
-B2. Inject additionalAiInstructions into all OpenAI requests (Plan, Update, Review, Evaluate, UI, Functionality, All‑in‑One)
-- OpenAiDataSource (open_ai_impl/openai_data_source.dart) uses `ProjectConfigProvider.currentAdditional` and passes it as `additionalInstructions` to every relevant payload constructor: RateInput, CreateSummary, SearchInspiration, CodeUiInOneFile, CodeFunctionalityInOneFile, Refactor, ContinueCoding, CodeAllInOne, CodeAllInOneGame, CodeAllInOneWeb, EvaluateCurrentState, CreateImplementationPlan, ReviewImplementation.
-- Verdict: Fully met.
+Conclusion: When a CodePlanResult is saved at the project root, the four markdown outputs are created at <root>/_ai_planning_meta_files/ with exactly those file names. Fully met.
 
-B3. allowedFileExtensions filtering; always allow .md
-- PersistableResult.saveToDisk (ai_data_source/.../persistable_result.dart) checks `ProjectConfigProvider.isAllowedExtension(basePath, entry.key)` and skips disallowed files. `.md` (and `.markdown`/`.mdown`) are always allowed.
-- Paths are normalized as project‑relative via PersistantFileHelper.writeFile(... projectRoot: basePath), eliminating path normalization false positives.
-- Verdict: Fully met.
+---
 
-C1. Prompt for optional branch name and create/switch branch
-- AiCodeAssistantPage prompts the user before starting the plan job; when provided, uses GitClient to run `git checkout -b <branch>` and stores the branch per root in GitWorkflowContext (lib/modules/git/git_workflow_context.dart). All failures are caught and ignored to continue the plan flow.
-- Verdict: Fully met.
+2) CodeEvaluationResult markdown files save into <projectRoot>/_ai_planning_meta_files/ (not lib/ or src/)
 
-C2. Ensure target branch and auto‑commit with AI commit_message after each job in plan loop (and child jobs)
-- AiCodeJobManager._run (utils/job_manager.dart) performs branch enforcement and commit around every job’s save:
-  - Before save: `GitWorkflowContext.ensureOnBranch(...)` to switch to the desired branch if needed.
-  - Save always proceeds via the result’s `saveToDisk()` regardless of git state.
-  - After save: ensure branch again, then run `git add -A` and `git commit -m <commitMessage or 'AI update'>`. Errors are caught and do not fail the job.
-- commit_message is parsed and available as `commitMessage` on all result models listed in C3.
-- Verdict: Fully met.
+- CodeEvaluationResult.filesToPersist() returns 'result.md', 'requirements.md', 'tasks.md'.
+- Same pipeline and markdown routing rule as above. No Flutter lib/src routing is applied to markdown.
 
-C3. Result models carry commitMessage (CodePlanResult, CodeUpdateResult, CodeResult, CodeEvaluationResult, SimpleTextResult)
-- All listed models include an optional `commitMessage` field parsed from `commit_message` where applicable:
-  - CodePlanResult (ai_output_results/code_plan_result.dart)
-  - CodeUpdateResult (ai_output_results/code_update_result.dart)
-  - CodeResult (ai_output_results/code_result.dart)
-  - CodeEvaluationResult (ai_output_results/code_evaluation_result.dart)
-  - SimpleTextResult (ai_output_results/simple_text_result.dart)
-- Verdict: Fully met.
+Conclusion: The three evaluation markdown files go under the meta folder by default, never into lib/src. Fully met.
 
-C4. Branch safety checks before saving and again before committing; save even if switching fails; no commit or branch changes when no branch provided
-- Implemented in AiCodeJobManager._run as described in C2. If no branch was set for the root, git actions are skipped entirely; if ensure fails, files are still saved and commits are skipped.
-- Verdict: Fully met.
+---
 
-Non‑regressions and related UI ergonomics
-- Manual controls in JobResultViewer (widgets/job_result_viewer.dart) still function: Apply tasks, Update from TODOs, Review, and manual Auto‑loop buttons.
-- Retry/loop orchestration is isolated in WorkflowOrchestrator.
-- JobResultViewer and CodeTextView scrolling enhancements from the listed requirements are present:
-  - CodeTextView (widgets/code_text_view.dart) accepts an external ScrollController and a `showScrollbar` flag.
-  - JobResultViewer provides explicit ScrollControllers to the right‑hand viewer and the left ListView, wrapping with a single Scrollbar to avoid duplication.
-  - Tests (test/job_result_viewer_scroll_test.dart) verify the controller wiring and absence of double scrollbars.
-- Project‑aware path resolution and persistence remain robust (PersistantFileHelper; TaskApplicator; JobPathResolver) with tests in test/path_resolver_test.dart, test/task_applicator_path_test.dart, and test/job_result_viewer_path_test.dart.
+3) Explicit markdown paths with a folder are respected (no reroute)
 
-Overall result
-- A1–A4: Fully met.
-- B1–B3: Fully met.
-- C1–C4: Fully met.
-- No regressions observed; unrelated features unaffected.
+- In PersistantFileHelper.ensureProjectRelative(), when isMarkdown is true and the relative path contains a '/', the function returns sanitizeRelativePath(normRel) immediately (no re-prefixing).
+- Additionally, if the path starts with '_ai_planning_meta_files/', it is returned as-is.
 
+Conclusion: 'docs/notes.md' or '_ai_planning_meta_files/notes.md' are saved exactly at those relative locations. Fully met.
 
-## Notes on where each requirement is implemented
-- Checkbox & auto‑run trigger: code_assistant_page.dart (_alwaysAutoRun, plan start block)
-- Orchestration & retries: utils/workflow_orchestrator.dart
-- Auto‑resume per group: utils/global_job_starter.dart (+ JobList rerun hookup)
-- Config loading/injection/filtering: utils/project_config.dart, open_ai_impl/openai_data_source.dart, ai_output_results/persistable_result.dart
-- Git branch context & commits: git_workflow_context.dart, git_client.dart, utils/job_manager.dart
-- commit_message propagation: ai_output_results/* (plan, update, result, evaluation, simple text)
+---
 
+4) Special root-level markdown names (README.md, SUMMARY.md) remain at project root
 
-# Conclusion
-All acceptance criteria A1–A4, B1–B3, and C1–C4 are fully satisfied in the current codebase.
+- The markdown rule explicitly checks baseName.toLowerCase() against 'readme.md' and 'summary.md' and returns the base name unchanged, keeping them at <projectRoot>.
+
+Conclusion: README.md and SUMMARY.md are not moved into the meta folder. Fully met.
+
+---
+
+5) Non-markdown files resolve as before; image logic unchanged
+
+- The new markdown routing only triggers for .md/.markdown/.mdown.
+- All other path resolution uses the existing framework-aware logic (Flutter: Dart → lib/, assets under assets/, root config at root; Web: src/public/assets, root configs at root). This behavior is implemented in _resolveFlutterRelative/_resolveWebRelative/_resolveGenericRelative and exercised throughout TaskApplicator, JobPathResolver, and tests.
+- ImageResult overrides saveToDisk() and writes to <root>/assets/generated/…; it bypasses markdown rules and continues unchanged.
+
+Conclusion: Non-markdown routing semantics and the existing image output behavior remain unchanged. Fully met.
+
+---
+
+6) The meta folder is created automatically if missing; no errors on first write
+
+- PersistantFileHelper.writeFile() calls await file.parent.create(recursive: true) before writing content. If _ai_planning_meta_files doesn’t exist, it will be created automatically.
+
+Conclusion: No manual setup needed; first markdown write succeeds. Fully met.
+
+---
+
+7) Path sanitization and safety checks remain intact; no traversal; avoid duplicate prefixes
+
+- sanitizeRelativePath() cleans unsafe characters per segment and removes leading empty segments; combined with the safety check in writeFile() that ensures the final absolute path starts with the base directory, path traversal is prevented.
+- Deduplication helpers for lib/src are in place (_dedupeLeadingSegments), and markdown paths are not re-prefixed when already under _ai_planning_meta_files/.
+
+Conclusion: Sanitization and the base-directory safety guard remain in force; duplicate prefixes and traversal are avoided. Fully met.
+
+---
+
+8) Applies equally to Flutter and web projects
+
+- The markdown rule in ensureProjectRelative() runs before project kind detection and the framework-specific resolvers, so it applies uniformly. Framework distinction only runs for non-markdown files.
+
+Conclusion: The behavior is identical for Flutter and web projects. Fully met.
+
+---
+
+Additional corroboration
+
+- Tests cover the resolver matrix for Flutter and web (test/path_resolver_test.dart), TaskApplicator behavior (test/task_applicator_path_test.dart), and Job viewer resolution via JobPathResolver (test/job_result_viewer_path_test.dart). While they don’t explicitly assert the meta-folder routing for markdown, the code-level routing is clearly implemented in ensureProjectRelative() ahead of other logic and used by PersistableResult.saveToDisk() for plan/evaluation results.
+
+---
+
+Overall assessment
+
+All acceptance criteria for markdown routing and special-case handling are implemented and satisfied by the current code. No gaps or regressions observed. The change is centralized (PersistantFileHelper.ensureProjectRelative), uses a named constant for the folder, and is invoked consistently via PersistableResult.saveToDisk with projectRoot scoping.
