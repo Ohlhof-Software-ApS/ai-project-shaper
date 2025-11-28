@@ -11,6 +11,9 @@ import 'package:ai_project_shaper/modules/code_assistant_page/utils/job_models.d
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/project_snapshot_builder.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/task_applicator.dart';
 import 'project_config.dart';
+import 'package:ai_project_shaper/modules/git/git_client.dart';
+import 'package:ai_project_shaper/modules/git/git_summary_service.dart';
+import 'package:ai_project_shaper/modules/git/git_workflow_context.dart';
 
 /// Orchestrates automatic cycles: apply tasks -> update -> review.
 class WorkflowOrchestrator {
@@ -32,6 +35,7 @@ class WorkflowOrchestrator {
     Set<String> lastTaskSet = <String>{};
 
     int iteration = 1;
+    int performedIterations = 0; // count completed apply->update->review cycles
     while (iteration <= maxIterations) {
       if (currentTasks.isEmpty) break; // nothing to do
 
@@ -82,6 +86,9 @@ class WorkflowOrchestrator {
       );
       if (reviewJob == null || reviewJob.status != JobStatus.success) break;
 
+      // One full cycle performed successfully
+      performedIterations += 1;
+
       // Extract next tasks
       if (reviewJob.result is CodePlanResult) {
         final r = reviewJob.result as CodePlanResult;
@@ -104,6 +111,28 @@ class WorkflowOrchestrator {
       iteration += 1;
       if (iteration > maxIterations) break;
     }
+
+    // Always schedule a final Git summary job at the end of the cycle
+    final baseBranch = GitWorkflowContext.instance.getBaseBranchForRoot(root);
+    final baseCommit = GitWorkflowContext.instance.getBaseCommitForRoot(root);
+    final git = const GitClient();
+
+    manager.startJob(
+      type: JobType.gitSummary,
+      prompt: 'Git summary',
+      generator: (_) => GitSummaryService.build(
+        projectRoot: root,
+        git: git,
+        baseBranch: baseBranch,
+        baseCommit: baseCommit,
+        iteration: performedIterations,
+      ),
+      basePathSnapshot: root,
+      titleSuffix: 'summary • iter $performedIterations',
+      parentId: planJob.id,
+      groupId: planJob.id,
+      iteration: performedIterations == 0 ? null : performedIterations,
+    );
   }
 
   Future<void> resumeFromJob(GenerationJob lastJob) async {
@@ -237,5 +266,3 @@ class WorkflowOrchestrator {
     }
   }
 }
-//TODO Hook the summary job into the end of WorkflowOrchestrator.runAutoPlanCycle. Track how many full apply->update->review cycles completed (performedIterations). After the loop ends (either tasks empty or max reached), schedule a child job via manager.startJob with type JobType.gitSummary, parentId and groupId equal to the plan job id, titleSuffix like 'summary • iter <performedIterations>', and generator that calls GitSummaryService.build() using GitWorkflowContext.instance.getBaseBranchForRoot(...) and getBaseCommitForRoot(...). Ensure errors are caught and converted into a markdown explanation rather than failing the job.
-//TODO Schedule the final Git Summary job at the end of WorkflowOrchestrator.runAutoPlanCycle. Implementation steps: - Track the number of fully completed apply->update->review cycles. For example: introduce `int performedIterations = 0;` and increment it after a successful review step each loop. - After the loop (regardless of stop reason), schedule a child job: ```dart final baseBranch = GitWorkflowContext.instance.getBaseBranchForRoot(root); final baseCommit = GitWorkflowContext.instance.getBaseCommitForRoot(root); final git = const GitClient(); manager.startJob( type: JobType.gitSummary, prompt: 'Git summary', generator: (_) => GitSummaryService.build( projectRoot: root, git: git, baseBranch: baseBranch, baseCommit: baseCommit, iteration: performedIterations, ), basePathSnapshot: root, titleSuffix: 'summary • iter $performedIterations', parentId: planJob.id, groupId: planJob.id, iteration: performedIterations == 0 ? null : performedIterations, ); ``` - Add imports: `git_client.dart`, `git_summary_service.dart`, and `git_workflow_context.dart` at top of file. - Ensure errors from build() are converted to a GitSummaryResult internally (already handled) so no try/catch is necessary here.

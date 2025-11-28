@@ -1,5 +1,3 @@
-// lib/modules/code_assistant_page/utils/job_models.dart
-
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistable_result.dart';
 import 'package:flutter/material.dart';
 
@@ -29,6 +27,8 @@ enum JobType {
   artworkImagine,
   // NEW: parent grouping for batches of imageCreate jobs
   imageBatch,
+  // NEW: Git summary job
+  gitSummary,
 }
 
 /// Status of a job in the job manager.
@@ -125,6 +125,8 @@ extension JobTypeX on JobType {
         return 'Imagine Artwork';
       case JobType.imageBatch:
         return 'Image Batch';
+      case JobType.gitSummary:
+        return 'Git Summary';
     }
   }
 
@@ -166,8 +168,8 @@ extension JobTypeX on JobType {
         return Icons.auto_stories;
       case JobType.imageBatch:
         return Icons.collections;
+      case JobType.gitSummary:
+        return Icons.history;
     }
   }
 }
-//TODO Add new JobType.gitSummary to the JobType enum and extend JobTypeX label/icon mappings. Use label “Git Summary” and an appropriate icon (e.g., Icons.history or Icons.description). Verify JobList doesn’t need special-casing (it already renders PersistableResult).
-//TODO Add a new JobType.gitSummary and provide label/icon mappings so it displays in the job list. Details: - In the JobType enum, add `gitSummary` at the end to avoid shifting existing indexes. - In JobTypeX.label switch, map to 'Git Summary'. - In JobTypeX.icon switch, map to Icons.history (or Icons.description) for a clear summary visual. - Verify JobList uses .label and .icon (it does) so no additional UI changes are needed.

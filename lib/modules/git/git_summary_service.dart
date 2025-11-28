@@ -16,8 +16,10 @@ class GitSummaryService {
       // Check repo
       final inside = await git.run(['rev-parse', '--is-inside-work-tree'], workingDirectory: projectRoot);
       if (!inside.isSuccess) {
+        final advice = 'This folder is not a git repository. '\
+            'Initialize git (git init) and create a working branch (e.g., ai/feature-xyz) with the Plan button, then re-run the summary.';
         return GitSummaryResult(
-          markdown: _mdHeader('Not a git repository at $projectRoot'),
+          markdown: _mdHeader('Not a git repository at $projectRoot') + '\n\n' + advice,
           fileName: _fileName(iteration),
         );
       }
@@ -26,9 +28,10 @@ class GitSummaryService {
       final currentBranch = currentBranchRes.isSuccess ? currentBranchRes.stdout.trim() : '(unknown)';
 
       if ((baseCommit ?? '').trim().isEmpty) {
+        final advice = 'No recorded base commit. Create an ai/ branch from the Plan button to record the base and run changes; then re-run the summary.';
         return GitSummaryResult(
           markdown: _mdHeader('Missing base commit information') +
-              '\n\nCould not compute summary because no base commit was recorded.\n\n' +
+              '\n\n$advice\n\n' +
               _mdContext(baseBranch, baseCommit, currentBranch),
           fileName: _fileName(iteration),
         );
@@ -74,6 +77,7 @@ class GitSummaryService {
         ..writeln()
         ..writeln('## Commits since base')
         ..writeln(commitCount)
+        ..writeln(commitCount == '0' ? '\nNo commits since base' : '')
         ..writeln()
         ..writeln('## Commit log (oneline)')
         ..writeln(oneline.isEmpty ? '(no commits)' : oneline)
@@ -107,4 +111,3 @@ class GitSummaryService {
     return 'ai_git_summary_${iter}_$ts.md';
   }
 }
-//TODO Tighten GitSummaryService text to match acceptance phrasing for edge cases: - If repo is missing: return markdown that includes advice, e.g., "This folder is not a git repository. Initialize git (git init) and create a branch first, then run the plan summary again.". - If base commit is missing: state that base commit wasn’t recorded and advise to create an ai/ branch first from the Plan flow, then re-run, e.g., "No recorded base commit. Create an ai/ branch from the Plan button to record base and run changes; then re-run summary.". - When commitCount == 0: under the 'Commits since base' section, print `0` (current behavior) and additionally add a line like "No commits since base" so it’s explicit. - Keep existing sections for oneline log, name-status, and per-file diffs; they already show '(no commits)' / '(no changes)' / '(no changes to diff)' when empty. - Keep file naming with iteration/final suffix via _fileName().
