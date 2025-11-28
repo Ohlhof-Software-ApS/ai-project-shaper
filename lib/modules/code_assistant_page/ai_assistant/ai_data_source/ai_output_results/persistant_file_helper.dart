@@ -132,6 +132,27 @@ class PersistantFileHelper {
     }
 
     // From here `p` is treated as project-scoped (relative) candidate.
+    final normRel = p.replaceAll('\\', '/');
+
+    // Special rule: route markdown files without explicit folders to planning meta dir.
+    final lowerNorm = normRel.toLowerCase();
+    final isMarkdown = lowerNorm.endsWith('.md') || lowerNorm.endsWith('.markdown') || lowerNorm.endsWith('.mdown');
+    if (isMarkdown) {
+      final baseName = _basename(normRel);
+      final lowerBase = baseName.toLowerCase();
+      // Keep special markdown at root
+      if (lowerBase == 'readme.md' || lowerBase == 'summary.md') {
+        return sanitizeRelativePath(baseName);
+      }
+      // Respect explicit folders and existing meta dir
+      if (normRel.contains('/')) {
+        return sanitizeRelativePath(normRel);
+      }
+      if (normRel.startsWith('$kPlanningMetaDir/')) {
+        return sanitizeRelativePath(normRel);
+      }
+      return sanitizeRelativePath('$kPlanningMetaDir/$baseName');
+    }
 
     // Early-accept if it already starts with an existing top-level folder.
     final projectKind = _detectProjectKind(root);
@@ -141,6 +162,8 @@ class PersistantFileHelper {
     final rootLike = <String>{
       'README.md',
       'readme.md',
+      'SUMMARY.md',
+      'summary.md',
       'pubspec.yaml',
       'pubspec.lock',
       'analysis_options.yaml',
@@ -160,7 +183,6 @@ class PersistantFileHelper {
       return sanitizeRelativePath(baseName);
     }
 
-    final normRel = p.replaceAll('\\', '/');
     for (final dir in existingTop) {
       if (normRel == dir || normRel.startsWith('$dir/')) {
         return sanitizeRelativePath(_dedupeLeadingSegments(normRel, const ['lib', 'src']));
@@ -473,4 +495,3 @@ class PersistantFileHelper {
 }
 
 enum _ProjectKind { flutterDart, webReactLike, generic }
-//TODO Modify PersistantFileHelper.ensureProjectRelative to route markdown files without an explicit folder into the new meta folder: - Detect markdown via extension (.md, .markdown, .mdown). - Exempt base names README.md and SUMMARY.md so they remain at project root. - If the provided path already contains a folder (contains '/'), respect it and do not rewrite. - If the provided path already starts with _ai_planning_meta_files/, leave it as-is. - Otherwise, return '_ai_planning_meta_files/<originalFileName>' as the project-relative path. Keep this check before the framework-specific (Flutter/web/generic) resolution so it applies uniformly. Ensure sanitized output and avoid duplicate leading segments with the existing sanitization/dedup helpers.
