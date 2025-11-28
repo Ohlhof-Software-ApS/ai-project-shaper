@@ -16,7 +16,7 @@ class GitSummaryService {
       // Check repo
       final inside = await git.run(['rev-parse', '--is-inside-work-tree'], workingDirectory: projectRoot);
       if (!inside.isSuccess) {
-        final advice = 'This folder is not a git repository. '\
+        final advice = 'This folder is not a git repository. '
             'Initialize git (git init) and create a working branch (e.g., ai/feature-xyz) with the Plan button, then re-run the summary.';
         return GitSummaryResult(
           markdown: _mdHeader('Not a git repository at $projectRoot') + '\n\n' + advice,
@@ -111,5 +111,3 @@ class GitSummaryService {
     return 'ai_git_summary_${iter}_$ts.md';
   }
 }
-//TODO Fix invalid string concatenation and strengthen guidance text in GitSummaryService for non-git folders and missing base commits. Concrete changes in lib/modules/git/git_summary_service.dart: - Replace the incorrect backslash-continued string assignment with valid adjacent literals (or +): ```dart final advice = 'This folder is not a git repository. ' 'Initialize git (git init) and create a working branch (e.g., ai/feature-xyz) with the Plan button, then re-run the summary.'; ``` - Ensure the missing-base-commit case also clearly advises to create an ai/ branch first (current code already does; keep or refine wording). - Keep the explicit line under "## Commits since base" when commitCount == '0': ```dart ..writeln(commitCount == '0' ? '\nNo commits since base' : '') ``` so the summary always states this explicitly, as required.
-//TODO Fix compile error in GitSummaryService: replace the backslash-continued advice string with valid Dart string concatenation or adjacent literals. Concretely, change: final advice = 'This folder is not a git repository. '\n 'Initialize git (git init) and create a working branch (e.g., ai/feature-xyz) with the Plan button, then re-run the summary.'; to either adjacent literals without the backslash or explicit concatenation, for example: final advice = 'This folder is not a git repository. ' 'Initialize git (git init) and create a working branch (e.g., ai/feature-xyz) with the Plan button, then re-run the summary.'; No logic changes; keep the rest of the method intact.

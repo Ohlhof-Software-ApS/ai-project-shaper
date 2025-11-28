@@ -1053,13 +1053,24 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
     );
   }
 
+  String _timestampYmdHms(DateTime dt) {
+    String two(int n) => n.toString().padLeft(2, '0');
+    return '${dt.year.toString().padLeft(4, '0')}'
+        '${two(dt.month)}'
+        '${two(dt.day)}'
+        '${two(dt.hour)}'
+        '${two(dt.minute)}'
+        '${two(dt.second)}';
+  }
+
   String _sanitizeAiBranchName(String? input) {
     final suffixRaw = (input ?? '').trim().toLowerCase();
     String suffix = suffixRaw.replaceAll(RegExp(r'[^a-z0-9-]+'), '-');
     suffix = suffix.replaceAll(RegExp(r'-+'), '-');
-    suffix = suffix.replaceAll(RegExp(r'^-+'), '').replaceAll(RegExp(r'-+$'), '');
+    suffix = suffix.replaceAll(RegExp(r'^-+'), '').replaceAll(RegExp(r'-+
+$'), '');
     if (suffix.isEmpty) {
-      final ts = PersistantFileHelper.timestampYYYYMMddHHmmsss(DateTime.now());
+      final ts = _timestampYmdHms(DateTime.now());
       return 'ai/$ts';
     }
     return 'ai/$suffix';
@@ -1087,5 +1098,3 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
     );
   }
 }
-//TODO Branch default naming: change the blank-input fallback from using PersistantFileHelper.timestampYYYYMMddHHmmsss (microseconds) to the required yyyyMMddHHmmss format (seconds). Implement a small local formatter and use it when suffix is empty. Concrete changes in _AiCodeAssistantPageState (lib/modules/code_assistant_page/code_assistant_page.dart): - Add a private helper: ```dart String _timestampYmdHms(DateTime dt) { String two(int n) => n.toString().padLeft(2, '0'); return '${dt.year.toString().padLeft(4, '0')}' '${two(dt.month)}' '${two(dt.day)}' '${two(dt.hour)}' '${two(dt.minute)}' '${two(dt.second)}'; } ``` - In _sanitizeAiBranchName, replace the current default branch construction: ```dart if (suffix.isEmpty) { final ts = _timestampYmdHms(DateTime.now()); return 'ai/$ts'; } ``` - Keep the rest of the sanitization (lowercasing, replacing invalid chars with '-') unchanged so all inputs are silently converted to a safe branch name starting with ai/.
-//TODO Change the default branch naming fallback to the exact required format yyyyMMddHHmmss. In _AiCodeAssistantPageState (Plan flow), modify _sanitizeAiBranchName so that when the sanitized suffix is empty, it uses a local formatter that includes seconds instead of PersistantFileHelper.timestampYYYYMMddHHmmsss (which uses microseconds). Add a helper: String _timestampYmdHms(DateTime dt) { String two(int n) => n.toString().padLeft(2, '0'); return '${dt.year.toString().padLeft(4, '0')}' '${two(dt.month)}' '${two(dt.day)}' '${two(dt.hour)}' '${two(dt.minute)}' '${two(dt.second)}'; } Then, in _sanitizeAiBranchName, replace the default branch return with: if (suffix.isEmpty) { final ts = _timestampYmdHms(DateTime.now()); return 'ai/$ts'; } Keep the existing sanitization rules and 'ai/' prefix enforcement unchanged.
