@@ -377,7 +377,9 @@ class _JobResultViewerState extends State<JobResultViewer> {
   }
 
   Future<void> _saveAsSelectedImage() async {
-    if (_isImageMode || _orderedKeys.isEmpty == true) return;
+    // Should only operate in image mode when we actually have images
+    if (!_isImageMode || _orderedKeys.isEmpty) return;
+    await _saveAsSelectedImageInternal();
   }
 
   Future<void> _saveAsSelectedImageInternal() async {
@@ -516,7 +518,7 @@ class _JobResultViewerState extends State<JobResultViewer> {
       );
     }
 
-    final fileName = _orderedKeys.isEmpty ? '' : _orderedKeys[_selectedIndex];
+    final fileName = _orderedKeys.isNotEmpty ? _orderedKeys[_selectedIndex] : '';
     final content = _files[fileName] ?? '';
     final ext = _extensionOf(fileName);
     final isMarkdown = ext == '.md' || ext == '.markdown' || ext == '.mdown';
