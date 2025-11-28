@@ -1,1 +1,8 @@
--
+-When a CodePlanResult is saved with files named ['result.md','fileNames.md','acceptanceCriteria.md','tasks.md'] and the project root is selected, the files are created under <projectRoot>/_ai_planning_meta_files/ with exactly those names.
+-When a CodeEvaluationResult is saved with files named ['result.md','requirements.md','tasks.md'], they are placed under <projectRoot>/_ai_planning_meta_files/ and not anywhere under lib/ or src/ by default.
+-If a markdown file path is explicitly set with a folder (e.g., 'docs/notes.md' or '_ai_planning_meta_files/notes.md'), the file is saved exactly at that relative path (no automatic rerouting).
+-Special root-level markdown names README.md and SUMMARY.md remain at the project root (i.e., <projectRoot>/README.md, <projectRoot>/SUMMARY.md) even without an explicit folder.
+-Non-markdown files (e.g., .dart, .json, .yaml, .txt) continue to resolve as before (Dart into lib/, assets under assets/, config files at root, etc.). Existing image output logic under assets/generated remains unchanged.
+-The meta folder _ai_planning_meta_files is automatically created if missing and no errors are thrown when saving the first markdown file there.
+-Path sanitization remains intact: no path traversal is possible; duplicate prefixes like '_ai_planning_meta_files/_ai_planning_meta_files/file.md' are avoided by the existing sanitization/deduplication helpers where applicable.
+-The change applies to Flutter and web projects alike because the markdown routing happens before framework-specific path resolution and returns a project-relative path.
