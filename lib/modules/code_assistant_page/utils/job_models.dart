@@ -170,3 +170,4 @@ extension JobTypeX on JobType {
   }
 }
 //TODO Add new JobType.gitSummary to the JobType enum and extend JobTypeX label/icon mappings. Use label “Git Summary” and an appropriate icon (e.g., Icons.history or Icons.description). Verify JobList doesn’t need special-casing (it already renders PersistableResult).
+//TODO Add a new JobType.gitSummary and provide label/icon mappings so it displays in the job list. Details: - In the JobType enum, add `gitSummary` at the end to avoid shifting existing indexes. - In JobTypeX.label switch, map to 'Git Summary'. - In JobTypeX.icon switch, map to Icons.history (or Icons.description) for a clear summary visual. - Verify JobList uses .label and .icon (it does) so no additional UI changes are needed.
