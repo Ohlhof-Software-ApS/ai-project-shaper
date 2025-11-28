@@ -1,12 +1,14 @@
 import 'dart:io';
 
+import '../../../utils/project_config.dart';
 import 'persistant_file_helper.dart';
 
 /// Base class that provides a uniform, clean way to persist result objects
 /// to disk. Subclasses only need to implement [filesToPersist] to declare
 /// which files should be written and with what contents.
 abstract class PersistableResult {
-  const PersistableResult();
+  final String? commitMessage;
+  const PersistableResult({this.commitMessage});
 
   /// Subclasses declare the files to write: key = relative or logical path
   /// (can include subfolders), value = contents.
@@ -35,7 +37,12 @@ abstract class PersistableResult {
 
     for (final entry in files.entries) {
       if (treatBaseAsProjectRoot) {
-        // Let the project-aware resolver normalize the raw logical path.
+        // Optional extension gating via project config
+        final allowed = await ProjectConfigProvider.isAllowedExtension(basePath, entry.key);
+        if (!allowed) {
+          // skip writing this file
+          continue;
+        }
         await PersistantFileHelper.writeFile(
           outDir,
           entry.key,
@@ -43,8 +50,6 @@ abstract class PersistableResult {
           projectRoot: basePath,
         );
       } else {
-        // Legacy ai_output behavior: delegate to writeFile without projectRoot,
-        // which uses ensureCorrectRelative internally.
         await PersistantFileHelper.writeFile(outDir, entry.key, entry.value);
       }
     }

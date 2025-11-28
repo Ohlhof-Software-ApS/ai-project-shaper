@@ -4,11 +4,13 @@ import 'package:ai_project_shaper/constants.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_data_source.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_plan_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_update_result.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistable_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/simple_text_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/job_manager.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/job_models.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/project_snapshot_builder.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/task_applicator.dart';
+import 'project_config.dart';
 
 /// Orchestrates automatic cycles: apply tasks -> update -> review.
 class WorkflowOrchestrator {
@@ -33,65 +35,54 @@ class WorkflowOrchestrator {
     while (iteration <= maxIterations) {
       if (currentTasks.isEmpty) break; // nothing to do
 
-      // 1) Apply tasks as TODOs
-      final applyPrompt = 'Apply ${currentTasks.length} tasks as //TODO comments to the project.';
-      Future<SimpleTextResult> applyGenerator(String _) async {
-        final report = await TaskApplicator.apply(
-          tasks: currentTasks,
-          fileNames: currentFiles,
-          rootPath: root,
-        );
-        final md = report.toMarkdown();
-        return SimpleTextResult(fileName: 'applied_tasks_iteration_$iteration.md', content: md);
-      }
-
-      final applyJob = manager.startJob(
+      // Apply tasks
+      final applyJob = await _startWithRetries(
         type: JobType.taskApply,
-        prompt: applyPrompt,
-        generator: applyGenerator,
-        basePathSnapshot: root,
+        prompt: 'Apply ${currentTasks.length} tasks as //TODO comments to the project.',
+        generator: (_) async {
+          final report =
+              await TaskApplicator.apply(tasks: currentTasks, fileNames: currentFiles, rootPath: root);
+          return SimpleTextResult(
+              fileName: 'applied_tasks_iteration_$iteration.md', content: report.toMarkdown());
+        },
+        root: root,
         titleSuffix: 'apply • iter $iteration',
         parentId: planJob.id,
         groupId: groupId,
         iteration: iteration,
       );
-      await _waitForCompletion(applyJob);
-      if (applyJob.status == JobStatus.cancelled || applyJob.status == JobStatus.error) break;
+      if (applyJob == null || applyJob.status != JobStatus.success) break;
 
-      // 2) Build snapshot and run update
+      // Update
       final snapshot = await ProjectSnapshotBuilder.buildSnapshot(rootPath: root);
-      final updateJob = manager.startJob(
+      final updateJob = await _startWithRetries(
         type: JobType.update,
         prompt: snapshot,
         generator: (p) => aiDataSource.continueCode(p),
-        basePathSnapshot: root,
+        root: root,
         titleSuffix: 'update • iter $iteration',
         parentId: planJob.id,
         groupId: groupId,
         iteration: iteration,
       );
-      await _waitForCompletion(updateJob);
-      if (updateJob.status == JobStatus.cancelled || updateJob.status == JobStatus.error) break;
+      if (updateJob == null || updateJob.status != JobStatus.success) break;
 
-      // 3) Review against acceptance criteria
+      // Review
       final snapshotAfter = await ProjectSnapshotBuilder.buildSnapshot(rootPath: root);
-      final reviewJob = manager.startJob(
+      final reviewJob = await _startWithRetries(
         type: JobType.review,
         prompt: 'Review project vs acceptance criteria',
-        generator: (_) => aiDataSource.reviewImplementation(
-          input: snapshotAfter,
-          acceptanceCriteria: acceptanceCriteria,
-        ),
-        basePathSnapshot: root,
+        generator: (_) =>
+            aiDataSource.reviewImplementation(input: snapshotAfter, acceptanceCriteria: acceptanceCriteria),
+        root: root,
         titleSuffix: 'review • iter $iteration',
         parentId: planJob.id,
         groupId: groupId,
         iteration: iteration,
       );
-      await _waitForCompletion(reviewJob);
-      if (reviewJob.status != JobStatus.success) break;
+      if (reviewJob == null || reviewJob.status != JobStatus.success) break;
 
-      // Extract next set of tasks from review result
+      // Extract next tasks
       if (reviewJob.result is CodePlanResult) {
         final r = reviewJob.result as CodePlanResult;
         final nextTasks = List<String>.from(r.tasks);
@@ -103,21 +94,143 @@ class WorkflowOrchestrator {
           // No changes, stop to avoid infinite loop
           break;
         }
-        // Prepare for next iteration
         currentTasks = nextTasks;
         currentFiles = nextFiles;
         lastTaskSet = nextSet;
       } else {
-        break; // cannot proceed without structured review result
+        break;
       }
 
       iteration += 1;
+      if (iteration > maxIterations) break;
     }
+  }
+
+  Future<void> resumeFromJob(GenerationJob lastJob) async {
+    if (lastJob.groupId == null) return;
+    // Ensure provider for additional instructions is set
+    await ProjectConfigProvider.setCurrentForRoot(lastJob.basePathSnapshot);
+
+    final planJob = manager.jobs.firstWhere(
+      (j) => j.id == lastJob.groupId && j.type == JobType.plan && j.result is CodePlanResult,
+      orElse: () => manager.jobs.firstWhere(
+        (j) => j.id == lastJob.groupId,
+        orElse: () => lastJob,
+      ),
+    );
+
+    if (planJob.result is! CodePlanResult) return;
+    final root = planJob.basePathSnapshot;
+    final criteria = (planJob.result as CodePlanResult).acceptanceCriteria.join('\n');
+
+    if (lastJob.type == JobType.update) {
+      // Run review next
+      final snapshotAfter = await ProjectSnapshotBuilder.buildSnapshot(rootPath: root);
+      await _startWithRetries(
+        type: JobType.review,
+        prompt: 'Review project vs acceptance criteria',
+        generator: (_) =>
+            aiDataSource.reviewImplementation(input: snapshotAfter, acceptanceCriteria: criteria),
+        root: root,
+        titleSuffix: 'review (resume)',
+        parentId: planJob.id,
+        groupId: planJob.id,
+        iteration: (lastJob.iteration ?? 0) + 1,
+      );
+      return;
+    }
+
+    if (lastJob.type == JobType.review && lastJob.result is CodePlanResult) {
+      // If review found tasks, continue apply -> update -> review until done
+      final r = lastJob.result as CodePlanResult;
+      final tasks = List<String>.from(r.tasks);
+      final files = List<String>.from(r.fileNames);
+      if (tasks.isEmpty) return;
+
+      // apply
+      final applyJob = await _startWithRetries(
+        type: JobType.taskApply,
+        prompt: 'Apply ${tasks.length} tasks as //TODO comments to the project.',
+        generator: (_) async {
+          final report = await TaskApplicator.apply(tasks: tasks, fileNames: files, rootPath: root);
+          return SimpleTextResult(fileName: 'applied_tasks_resume.md', content: report.toMarkdown());
+        },
+        root: root,
+        titleSuffix: 'apply (resume)',
+        parentId: planJob.id,
+        groupId: planJob.id,
+        iteration: (lastJob.iteration ?? 0) + 1,
+      );
+      if (applyJob == null || applyJob.status != JobStatus.success) return;
+
+      final snapshot = await ProjectSnapshotBuilder.buildSnapshot(rootPath: root);
+      final upd = await _startWithRetries(
+        type: JobType.update,
+        prompt: snapshot,
+        generator: (p) => aiDataSource.continueCode(p),
+        root: root,
+        titleSuffix: 'update (resume)',
+        parentId: planJob.id,
+        groupId: planJob.id,
+        iteration: (lastJob.iteration ?? 0) + 1,
+      );
+      if (upd == null || upd.status != JobStatus.success) return;
+
+      final snapshotAfter = await ProjectSnapshotBuilder.buildSnapshot(rootPath: root);
+      await _startWithRetries(
+        type: JobType.review,
+        prompt: 'Review project vs acceptance criteria',
+        generator: (_) =>
+            aiDataSource.reviewImplementation(input: snapshotAfter, acceptanceCriteria: criteria),
+        root: root,
+        titleSuffix: 'review (resume)',
+        parentId: planJob.id,
+        groupId: planJob.id,
+        iteration: (lastJob.iteration ?? 0) + 1,
+      );
+    }
+  }
+
+  Future<GenerationJob?> _startWithRetries({
+    required JobType type,
+    required String prompt,
+    required Future<PersistableResult> Function(String) generator,
+    required String root,
+    required String titleSuffix,
+    required String parentId,
+    required String groupId,
+    required int iteration,
+    int maxAttempts = 3,
+  }) async {
+    int attempt = 0;
+    while (attempt < maxAttempts) {
+      attempt += 1;
+      // Ensure provider state for this root
+      await ProjectConfigProvider.setCurrentForRoot(root);
+
+      final job = manager.startJob(
+        type: type,
+        prompt: prompt,
+        generator: generator,
+        basePathSnapshot: root,
+        titleSuffix: titleSuffix,
+        parentId: parentId,
+        groupId: groupId,
+        iteration: iteration,
+      );
+      await _waitForCompletion(job);
+      if (job.status == JobStatus.success) return job;
+      // Wait a bit then retry
+      await Future.delayed(const Duration(milliseconds: 600));
+    }
+    return null;
   }
 
   Future<void> _waitForCompletion(GenerationJob job) async {
     while (true) {
-      if (job.status == JobStatus.success || job.status == JobStatus.error || job.status == JobStatus.cancelled) {
+      if (job.status == JobStatus.success ||
+          job.status == JobStatus.error ||
+          job.status == JobStatus.cancelled) {
         return;
       }
       await Future.delayed(const Duration(milliseconds: 250));

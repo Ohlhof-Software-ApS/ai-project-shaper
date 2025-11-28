@@ -5,7 +5,8 @@ class SimpleTextResult extends PersistableResult {
   final String fileName; // relative file name, e.g. applied_tasks.md
   final String content;
 
-  SimpleTextResult({required this.fileName, required this.content});
+  SimpleTextResult({required this.fileName, required this.content, String? commitMessage})
+      : super(commitMessage: commitMessage);
 
   @override
   Map<String, String> filesToPersist() {

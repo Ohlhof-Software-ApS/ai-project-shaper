@@ -20,17 +20,19 @@ import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/proje
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/project_brainstorming/summary.dart';
 import 'package:http/http.dart' as http;
 
+import '../../utils/project_config.dart';
+
 class OpenAiDataSource implements AiDataSource {
   final String apiKey;
   final http.Client _http;
   final Uri _defaultEndpoint;
 
-  OpenAiDataSource({
-    required this.apiKey,
-    http.Client? httpClient,
-    String baseUrl = 'https://api.openai.com/v1/responses',
-  })  : _http = httpClient ?? http.Client(),
+  OpenAiDataSource(
+      {required this.apiKey, http.Client? httpClient, String baseUrl = 'https://api.openai.com/v1/responses'})
+      : _http = httpClient ?? http.Client(),
         _defaultEndpoint = Uri.parse(baseUrl);
+
+  String get _addIns => ProjectConfigProvider.currentAdditional;
 
   @override
   Future<Rating> rateInput(String input) async {
@@ -59,11 +61,14 @@ class OpenAiDataSource implements AiDataSource {
   }
 
   @override
-  Future<CodeResult> codeUi(String input) => _codeRequest(CodeUiInOneFileRequestPayload(input: input));
+  Future<CodeResult> codeUi(String input) => _codeRequest(CodeUiInOneFileRequestPayload(
+        input: input,
+      ));
 
   @override
-  Future<CodeResult> codeFunctionality(String input) =>
-      _codeRequest(CodeFunctionalityInOneFileRequestPayload(input: input));
+  Future<CodeResult> codeFunctionality(String input) => _codeRequest(CodeFunctionalityInOneFileRequestPayload(
+        input: input,
+      ));
 
   Future<CodeResult> _codeRequest(OpenAiRequestPayload payload) async {
     final resp = await _post(payload);
@@ -74,7 +79,9 @@ class OpenAiDataSource implements AiDataSource {
 
   @override
   Future<CodeUpdateResult> askForRefactoring(String prompt) async {
-    final resp = await _post(RefactorCodeRequestPayload(input: prompt));
+    final resp = await _post(RefactorCodeRequestPayload(
+      input: prompt,
+    ));
     final jsonOut = _extractFirstJson(resp);
     if (jsonOut == null) throw UnexpectedResponseException(200, 'Structured JSON not found in response.');
     return CodeUpdateResult.fromJson(jsonOut);
@@ -82,7 +89,7 @@ class OpenAiDataSource implements AiDataSource {
 
   @override
   Future<CodeUpdateResult> continueCode(String input) async {
-    final resp = await _post(ContinueCodingRequestPayload(input: input));
+    final resp = await _post(ContinueCodingRequestPayload(input: input, additionalInstructions: _addIns));
     final jsonOut = _extractFirstJson(resp);
     if (jsonOut == null) throw UnexpectedResponseException(200, 'Structured JSON not found in response.');
     return CodeUpdateResult.fromJson(jsonOut);
@@ -90,7 +97,9 @@ class OpenAiDataSource implements AiDataSource {
 
   @override
   Future<CodeUpdateResult> codeAllInOne(String input) async {
-    final resp = await _post(CodeAllInOneRequestPayload(input: input));
+    final resp = await _post(CodeAllInOneRequestPayload(
+      input: input,
+    ));
     final jsonOut = _extractFirstJson(resp);
     if (jsonOut == null) throw UnexpectedResponseException(200, 'Structured JSON not found in response.');
     return CodeUpdateResult.fromJson(jsonOut);
@@ -98,7 +107,7 @@ class OpenAiDataSource implements AiDataSource {
 
   @override
   Future<CodeUpdateResult> codeAllInOneGame(String input) async {
-    final resp = await _post(CodeAllInOneGameRequestPayload(input: input));
+    final resp = await _post(CodeAllInOneGameRequestPayload(input: input, additionalInstructions: _addIns));
     final jsonOut = _extractFirstJson(resp);
     if (jsonOut == null) throw UnexpectedResponseException(200, 'Structured JSON not found in response.');
     return CodeUpdateResult.fromJson(jsonOut);
@@ -106,7 +115,7 @@ class OpenAiDataSource implements AiDataSource {
 
   @override
   Future<CodeUpdateResult> codeAllInOneWeb(String input) async {
-    final resp = await _post(CodeAllInOneWebRequestPayload(input: input));
+    final resp = await _post(CodeAllInOneWebRequestPayload(input: input, additionalInstructions: _addIns));
     final jsonOut = _extractFirstJson(resp);
     if (jsonOut == null) throw UnexpectedResponseException(200, 'Structured JSON not found in response.');
     return CodeUpdateResult.fromJson(jsonOut);
@@ -119,7 +128,8 @@ class OpenAiDataSource implements AiDataSource {
 
   @override
   Future<CodeEvaluationResult> evaluateCode(String input) async {
-    final resp = await _post(EvaluateCurrentStateRequestPayload(input: input));
+    final resp =
+        await _post(EvaluateCurrentStateRequestPayload(input: input, additionalInstructions: _addIns));
     final jsonOut = _extractFirstJson(resp);
     if (jsonOut == null) throw UnexpectedResponseException(200, 'Structured JSON not found in response.');
     return CodeEvaluationResult.fromJson(jsonOut);
@@ -127,7 +137,8 @@ class OpenAiDataSource implements AiDataSource {
 
   @override
   Future<CodePlanResult> planImplementation(String input) async {
-    final resp = await _post(CreateImplementationPlanRequestPayload(input: input));
+    final resp =
+        await _post(CreateImplementationPlanRequestPayload(input: input, additionalInstructions: _addIns));
     final jsonOut = _extractFirstJson(resp);
     if (jsonOut == null) throw UnexpectedResponseException(200, 'Structured JSON not found in response.');
     return CodePlanResult.fromJson(jsonOut);
@@ -136,8 +147,8 @@ class OpenAiDataSource implements AiDataSource {
   @override
   Future<CodePlanResult> reviewImplementation(
       {required String input, required String acceptanceCriteria}) async {
-    final resp =
-        await _post(ReviewImplementationRequestPayload(input: input, acceptanceCriteria: acceptanceCriteria));
+    final resp = await _post(ReviewImplementationRequestPayload(
+        input: input, additionalInstructions: _addIns, acceptanceCriteria: acceptanceCriteria));
     final jsonOut = _extractFirstJson(resp);
     if (jsonOut == null) throw UnexpectedResponseException(200, 'Structured JSON not found in response.');
     return CodePlanResult.fromJson(jsonOut);
@@ -186,7 +197,6 @@ class OpenAiDataSource implements AiDataSource {
         input: input, artworkPresetInstructions: artworkPresetInstructions);
     final resp = await _post(payload);
     final jsonOut = _extractFirstJson(resp);
-
     if (jsonOut == null) throw UnexpectedResponseException(200, 'Structured JSON not found in response.');
     return ArtworkPromptResult.fromJson(jsonOut);
   }

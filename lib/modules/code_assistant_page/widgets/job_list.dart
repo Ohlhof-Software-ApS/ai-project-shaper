@@ -6,6 +6,7 @@ import '../utils/job_models.dart';
 import 'job_result_viewer.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistable_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/image_result.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/utils/global_job_starter.dart';
 
 // Added: ability to view results of finished jobs (Markdown and Dart code)
 class JobList extends StatelessWidget {
@@ -59,15 +60,16 @@ class JobList extends StatelessWidget {
 
                       // Build navigation list of finished jobs with viewable results
                       final navigableJobs = jobs
-                          .where((e) =>
-                              e.status == JobStatus.success &&
-                              (e.result is PersistableResult || e.result is ImageResult))
+                          .where((e) => e.status == JobStatus.success && (e.result is PersistableResult || e.result is ImageResult))
                           .toList();
 
                       return _JobTile(
                         job: j,
                         onRemove: () => manager.removeJob(j.id),
-                        onRerun: () => manager.rerunJob(j),
+                        onRerun: () {
+                          final newJob = manager.rerunJob(j);
+                          GlobalJobStarter.instance.watchAndMaybeResume(newJob);
+                        },
                         onOpenResults: canOpen
                             ? () => JobResultViewer.open(
                                   context: context,
@@ -151,8 +153,7 @@ class _JobTile extends StatelessWidget {
 
     final isChild = job.parentId != null;
     final chipTexts = <String>[];
-    if (job.groupId != null)
-      chipTexts.add('group ${job.groupId!.substring(0, job.groupId!.length >= 6 ? 6 : job.groupId!.length)}');
+    if (job.groupId != null) chipTexts.add('group ${job.groupId!.substring(0, job.groupId!.length >= 6 ? 6 : job.groupId!.length)}');
     if (job.iteration != null) chipTexts.add('iter ${job.iteration}');
     chipTexts.add(job.type.label.toLowerCase());
 

@@ -2,11 +2,13 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:ai_project_shaper/constants.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_plan_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistable_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/services/code_file_import_service.dart';
 import 'package:ai_project_shaper/modules/editor_browser/data/utils/marker_comment_cleaner.dart';
 import 'package:ai_project_shaper/modules/editor_browser/presentation/widgets/editor_file_picker_button.dart';
 import 'package:ai_project_shaper/modules/git/git_client.dart';
+import 'package:ai_project_shaper/modules/git/git_workflow_context.dart';
 import 'package:ai_project_shaper/random_widgets/module_modal_button/modal_presentation.dart';
 import 'package:flutter/material.dart';
 
@@ -35,6 +37,7 @@ import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_da
 import 'utils/image_batch_input_parser.dart';
 import 'ai_assistant/ai_data_source/ai_output_results/persistant_file_helper.dart';
 import 'widgets/assets_image_viewer_page.dart';
+import 'utils/project_config.dart';
 
 /// Page: prompt input + multiple generation buttons; supports parallel jobs with a job list.
 class AiCodeAssistantPage extends StatefulWidget {
@@ -142,6 +145,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
   ImageContextSettings _selectedArtworkContext = kArtworkPresets.first; // default "None"
 
   bool _cleanupBusy = false;
+  bool _alwaysAutoRun = true;
 
   // Artwork pipeline controls
   int _imagesPerScene = 3;
@@ -164,18 +168,28 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
     super.dispose();
   }
 
-  void _startJob(
+  GenerationJob _startJob(
     JobType type,
     String prompt, {
     Future<PersistableResult> Function(String)? overrideGenerator,
     String? titleSuffix,
   }) {
     if (prompt.trim().isEmpty && type != JobType.update && type != JobType.evaluate && type != JobType.plan) {
-      return;
+      return _jobManager.startJob(
+        type: type,
+        prompt: prompt,
+        generator: (_) async => SimpleTextResult(fileName: 'noop.md', content: ''),
+        basePathSnapshot: currentGlobalEditorRootPath,
+      );
     }
 
     // Snapshot current path at the time the job starts.
     final basePath = currentGlobalEditorRootPath;
+
+    // Ensure project config is loaded for additional instructions
+    // (best-effort; no need to await synchronously here)
+    // ignore: unawaited_futures
+    ProjectConfigProvider.setCurrentForRoot(basePath);
 
     Future<PersistableResult> Function(String) generator;
     if (overrideGenerator != null) {
@@ -228,13 +242,22 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
       }
     }
 
-    _jobManager.startJob(
+    return _jobManager.startJob(
       type: type,
       prompt: prompt,
       generator: generator,
       basePathSnapshot: basePath,
       titleSuffix: titleSuffix,
     );
+  }
+
+  Future<void> _awaitJob(GenerationJob job) async {
+    while (true) {
+      if (job.status == JobStatus.success ||
+          job.status == JobStatus.error ||
+          job.status == JobStatus.cancelled) break;
+      await Future.delayed(const Duration(milliseconds: 250));
+    }
   }
 
   Future<void> _openArtworkContextSelector() async {
@@ -456,7 +479,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
   }
 
   String _firstWords(String text, int maxWords) {
-    return text.split(RegExp(r"\s+")).where((s) => s.trim().isNotEmpty).take(maxWords).join(' ');
+    return text.split(RegExp("\\s+")).where((s) => s.trim().isNotEmpty).take(maxWords).join(' ');
   }
 
   String _slugFromText(String text) => PersistantFileHelper.toSnakeSlug(text);
@@ -553,23 +576,77 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                             Expanded(
                               child: Column(
                                 children: [
-                                  EditorFilePickerButton(
-                                    label: 'Plan implementation',
-                                    iconData: Icons.rule_folder_outlined,
-                                    onFilesPicked: (List<String> filePaths) async {
-                                      final result = await CodeFileImportService.buildPromptFromPickedFiles(
-                                        context: context,
-                                        initialFilePaths: filePaths,
-                                      );
-                                      _startJob(
-                                        JobType.plan,
-                                        result.prompt,
-                                        overrideGenerator: (p) async {
-                                          final AiDataSource ds = OpenAiDataSource(apiKey: kOpenAiApiKey);
-                                          return ds.planImplementation(p);
-                                        },
-                                      );
-                                    },
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: EditorFilePickerButton(
+                                          label: 'Plan implementation',
+                                          iconData: Icons.rule_folder_outlined,
+                                          onFilesPicked: (List<String> filePaths) async {
+                                            final result =
+                                                await CodeFileImportService.buildPromptFromPickedFiles(
+                                              context: context,
+                                              initialFilePaths: filePaths,
+                                            );
+
+                                            // Prompt for branch name (optional)
+                                            final branch = await _promptBranchName();
+                                            if ((branch ?? '').trim().isNotEmpty) {
+                                              final git = GitClient();
+                                              try {
+                                                await git.run(['checkout', '-b', branch!],
+                                                    workingDirectory: currentGlobalEditorRootPath);
+                                                GitWorkflowContext.instance
+                                                    .setBranchForRoot(currentGlobalEditorRootPath, branch);
+                                              } catch (_) {
+                                                // ignore branch errors, proceed without changing branch
+                                              }
+                                            } else {
+                                              GitWorkflowContext.instance
+                                                  .setBranchForRoot(currentGlobalEditorRootPath, null);
+                                            }
+
+                                            // Ensure additional instructions provider is set
+                                            await ProjectConfigProvider.setCurrentForRoot(
+                                                currentGlobalEditorRootPath);
+
+                                            final job = _startJob(
+                                              JobType.plan,
+                                              result.prompt,
+                                              overrideGenerator: (p) async {
+                                                final AiDataSource ds =
+                                                    OpenAiDataSource(apiKey: kOpenAiApiKey);
+                                                return ds.planImplementation(p);
+                                              },
+                                            );
+
+                                            await _awaitJob(job);
+                                            if (!mounted) return;
+
+                                            if (job.status == JobStatus.success &&
+                                                job.result is CodePlanResult &&
+                                                _alwaysAutoRun) {
+                                              // Register auto-resume for this plan group implicitly via runPlanWorkflowAuto
+                                              await GlobalJobStarter.instance
+                                                  .runPlanWorkflowAuto(job, maxIterations: 10);
+                                            }
+                                          },
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  Align(
+                                    alignment: Alignment.centerLeft,
+                                    child: Row(
+                                      children: [
+                                        Checkbox(
+                                          value: _alwaysAutoRun,
+                                          onChanged: (v) =>
+                                              setState(() => _alwaysAutoRun = v ?? _alwaysAutoRun),
+                                        ),
+                                        const Text('always auto-run'),
+                                      ],
+                                    ),
                                   ),
                                   const SizedBox(height: 8),
                                   Align(
@@ -916,6 +993,29 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
             Expanded(child: JobList(manager: _jobManager)),
           ],
         ),
+      ),
+    );
+  }
+
+  Future<String?> _promptBranchName() async {
+    final ctrl = TextEditingController();
+    return showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Create and switch to branch (optional)'),
+        content: TextField(
+          controller: ctrl,
+          decoration: const InputDecoration(
+            labelText: 'Branch name (leave empty to skip)',
+            border: OutlineInputBorder(),
+          ),
+          autofocus: true,
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(null), child: const Text('Skip')),
+          ElevatedButton(
+              onPressed: () => Navigator.of(ctx).pop(ctrl.text.trim()), child: const Text('Create')),
+        ],
       ),
     );
   }

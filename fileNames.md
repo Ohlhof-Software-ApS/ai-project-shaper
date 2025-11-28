@@ -1,8 +1,1 @@
--lib/modules/code_assistant_page/utils/workflow_orchestrator.dart
-lib/modules/code_assistant_page/widgets/job_result_viewer.dart
-lib/modules/code_assistant_page/ai_assistant/open_ai_impl/openai_data_source.dart
-lib/README.md
-test/editor_browser/plan_detector_test.dart
-test/editor_browser/marker_comment_cleaner_plan_test.dart
-test/plan_workflow_orchestrator_smoke_test.dart
-lib/modules/code_assistant_page/widgets/job_result_viewer.dart
+-

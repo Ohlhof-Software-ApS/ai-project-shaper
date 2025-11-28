@@ -4,15 +4,15 @@ class CodeResult extends PersistableResult {
   final String code;
   final String reprompt;
 
-  CodeResult({
-    required this.code,
-    required this.reprompt,
-  });
+  CodeResult({required this.code, required this.reprompt, String? commitMessage})
+      : super(commitMessage: commitMessage);
 
   factory CodeResult.fromJson(Map<String, dynamic> json) {
+    final cm = (json['commit_message'] ?? '').toString();
     return CodeResult(
       code: json['code'] as String,
       reprompt: json['reprompt'] as String,
+      commitMessage: cm.isEmpty ? null : cm,
     );
   }
 
