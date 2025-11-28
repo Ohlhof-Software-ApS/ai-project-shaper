@@ -9,14 +9,14 @@ I reviewed the implementation across the plan flow, Git integration, and summary
 - Where: lib/modules/code_assistant_page/code_assistant_page.dart in _AiCodeAssistantPageState, inside the EditorFilePickerButton with label "Plan implementation".
 - Behavior:
   - The user is prompted for a branch suffix. _sanitizeAiBranchName() silently sanitizes input: lowercases, replaces any non [a–z0–9-] with '-', collapses dashes, trims edges, and always prefixes with "ai/".
-  - If the input is blank, it defaults to "ai/<yyyyMMddHHmmss>" via a local _timestampYmdHms() helper (seconds precision).
+  - If the input is blank, it defaults to "ai/<yyyyMMddHHmmss>" via the local _timestampYmdHms() helper (seconds precision).
   - It then runs, in the selected project root:
     - git rev-parse --abbrev-ref HEAD (base branch)
     - git rev-parse HEAD (base commit)
     - git checkout -b <sanitized_branch>
   - On success it records workingBranch, baseBranch, baseCommit via GitWorkflowContext.setAllForRoot(...). If checkout fails (e.g., not a repo), baseBranch/baseCommit (if available) are still recorded via setPlanBaseForRoot.
 - Sanitization and UX: Spaces, uppercase, slashes and other invalid characters are sanitized into hyphens without throwing.
-- Gap: A small bug in the regex used to trim trailing hyphens: suffix.replaceAll(RegExp(r'-+
+- Gap: A small bug in the regex used to trim trailing hyphens: suffix.replaceAll(RegExp(r'^-+'), '').replaceAll(RegExp(r'-+
 $'), '') contains an accidental newline in the raw string literal which will not compile. It should be RegExp(r'-+$').
 
 Conclusion: Functionality and UX are correct, but a minor compile-time issue must be fixed.
