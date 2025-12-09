@@ -1,0 +1,7 @@
+{
+  "projectName": "project-shaper-tool",
+  "projectKind": "flutter",
+  "allowedFileExtensions": [".dart"],
+  "additionalAiInstructions": "",
+  "coreProjectFolderName" : "lib"
+}
