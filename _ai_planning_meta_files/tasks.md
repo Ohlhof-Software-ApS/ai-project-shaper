@@ -1,11 +1,17 @@
-Create GeminiApiClient with generateContent and (optional) imagegeneration endpoints. Implement POST with key support (x-goog-api-key header and ?key= param), timeouts, and error mapping to AiApiException. Implement a helper to extract the first JSON object from candidates[].content.parts[].text, and an image downloader for imagegeneration if used.
+Add 30s request timeouts and robust network error mapping in GeminiApiClient.generateContent:
+- Introduce a configurable requestTimeout (default Duration(seconds: 30)) on the client.
+- Wrap the POST in a try/catch and call .timeout(requestTimeout).
+- Map TimeoutException to AiApiException(408, 'Request timeout …').
+- Map SocketException and http.ClientException to AiApiException(503, 'Network error contacting Gemini …').
+- Keep existing mappings for 401/429/400 and UnexpectedResponseException for other non-2xx codes.
+- Ensure the single http.Client instance is reused (no change to current behavior).
 
-Create GeminiRequestPayload base that mirrors OpenAI abstraction but produces Gemini request shape: contents (user parts), optional images via inline_data, and generation_config with response_mime_type = application/json and response_schema assembled from existing JsonPropery types. Expose toJson().
+Change the default model in GeminiDataSource to the stable documented default:
+- In GeminiDataSource constructor, set the default model parameter to 'gemini-1.5-pro-latest' (the API path builder already adds 'models/' in the URL).
+- Optionally keep the model parameter configurable for overrides.
 
-Implement gemini_payloads.dart with concrete payload builders per feature: (1) ContinueCodingPayload, (2) CodeAllInOneGamePayload, (3) CodeAllInOneWebPayload, (4) EvaluateCurrentStatePayload, (5) CreateImplementationPlanPayload, (6) ReviewImplementationPayload, (7) CodeUiInOneFilePayload, (8) CodeFunctionalityInOneFilePayload, (9) ImagineArtworkPayload, (10) CreateBfArtworkPromptPayload. Use the same instruction strings as in open_ai_impl payloads but adapted for Gemini (include commit_message field in response_schema).
-
-Implement gemini_image_payloads.dart: (1) RateImagePayload that accepts base64 and requirements and constructs a multimodal request (inline image + text) with structured JSON schema defined by ImageRatingResult.payloadProperties(). (2) Optional ImageGenerationPayload for text-to-image (if using models/imagegeneration:generateImage), mapping prompt plus background fields; return bytes list suitable for ImageResult.fromBase64List or direct bytes list.
-
-Implement GeminiDataSource methods to parity-match AiDataSource using GeminiApiClient + payloads. For each method, build payload, post, extract first JSON, and construct the corresponding *Result (CodeResult, CodeUpdateResult, CodePlanResult, CodeEvaluationResult, ImageRatingResult, ArtworkPromptResult, ArtworkDescriptionResult). For createImage/createImageFromImage/updateImage: wire to optional imagegeneration endpoint; otherwise throw UnimplementedError with a clear message that BlackForest is the default for images. Use ProjectConfigProvider.currentAdditional like OpenAI.
-
-Write a short README with usage notes: default models, how structured output is configured, and a note that the UI still defaults to OpenAI/BlackForest; include a snippet showing how to switch AiCodeAssistantPage generators to GeminiDataSource for testing.
+Add README.md under gemini_data_source_impl/ explaining:
+- Default text model: models/gemini-1.5-pro-latest (and how to override via the GeminiDataSource constructor).
+- How structured output is achieved with generation_config.response_mime_type=application/json and response_schema built from our JsonPropery classes.
+- A short snippet showing how to switch AiCodeAssistantPage to Gemini for local testing, e.g. replace OpenAiDataSource(...) with GeminiDataSource(apiKey: kGeminiApiKey) inside the static generator methods or pass a GeminiDataSource instance when wiring your page.
+- Mention that image generation is intentionally unimplemented here and BlackForestDatasourceImpl is the default image generator in this app.
