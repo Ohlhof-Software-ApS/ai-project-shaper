@@ -84,3 +84,4 @@ class GeminiApiClient {
     return body;
   }
 }
+//TODO Add 30s request timeouts and robust network error mapping in GeminiApiClient.generateContent: - Introduce a configurable requestTimeout (default Duration(seconds: 30)) on the client. - Wrap the POST in a try/catch and call .timeout(requestTimeout). - Map TimeoutException to AiApiException(408, 'Request timeout …'). - Map SocketException and http.ClientException to AiApiException(503, 'Network error contacting Gemini …'). - Keep existing mappings for 401/429/400 and UnexpectedResponseException for other non-2xx codes. - Ensure the single http.Client instance is reused (no change to current behavior).

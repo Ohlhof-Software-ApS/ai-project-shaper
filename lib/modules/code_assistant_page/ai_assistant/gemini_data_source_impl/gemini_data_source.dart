@@ -231,3 +231,4 @@ class GeminiDataSource extends AiDataSource {
     throw UnimplementedError('Gemini updateImage not configured. Use BlackForestDatasourceImpl.');
   }
 }
+//TODO Change the default model in GeminiDataSource to the stable documented default: - In GeminiDataSource constructor, set the default model parameter to 'gemini-1.5-pro-latest' (the API path builder already adds 'models/' in the URL). - Optionally keep the model parameter configurable for overrides.
