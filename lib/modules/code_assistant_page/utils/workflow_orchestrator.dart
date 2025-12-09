@@ -59,7 +59,7 @@ class WorkflowOrchestrator {
 
       // Update
       final snapshot = await ProjectSnapshotBuilder.buildWholeCoreProjectFolderSnapshot(rootPath: root);
-      print('snapshot: $snapshot');
+
       final updateJob = await _startWithRetries(
         type: JobType.update,
         prompt: snapshot,
@@ -74,7 +74,7 @@ class WorkflowOrchestrator {
 
       // Review
       final snapshotAfter = await ProjectSnapshotBuilder.buildWholeCoreProjectFolderSnapshot(rootPath: root);
-      print('snapshotAfter: $snapshotAfter');
+
       final reviewJob = await _startWithRetries(
         type: JobType.review,
         prompt: 'Review project vs acceptance criteria',
