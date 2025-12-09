@@ -1,2 +1,1 @@
--lib/modules/code_assistant_page/ai_assistant/ai_source_factory.dart
-lib/modules/code_assistant_page/code_assistant_page.dart
+-lib/modules/code_assistant_page/code_assistant_page.dart

@@ -1,8 +1,1 @@
--A dropdown to switch between Gemini and OpenAI appears in the AiCodeAssistantPage AppBar actions. The control is compact and does not break layout on desktop. It shows the currently active provider.
--Default provider selection on app start is Gemini when both GEMINI_API_KEY and OPEN_AI_KEY are defined. If only one is available, that one becomes the initial selection. If none are available, the UI still shows Gemini as selected but attempts to switch to another unavailable provider are prevented and a SnackBar warns about the missing key.
--Switching the dropdown updates a global selection in AiSourceFactory via setPreferred and all generic AI calls (UI generation, functionality, refactor, all-in-one, evaluation, plan, review, artwork imagine/prompt crafting) that use AiSourceFactory.preferred() route to the selected provider for new jobs without requiring an app restart.
--The 'Continue Implementation' update flow (EditorFilePickerButton leading to JobType.update) no longer hardcodes Gemini; it uses AiSourceFactory.preferred() and therefore follows the dropdown selection.
--Explicit BlackForestDatasourceImpl usages (createImage, createImageFromImage, updateImage, finetune) are unaffected by the dropdown and continue to call BlackForest endpoints regardless of selection.
--If the user selects a provider for which the corresponding API key is not present (kUnknown), the selection is not applied. A SnackBar is shown explaining the missing key. The previous valid selection remains active.
--The change does not introduce compile errors. All modified files build and existing features (project picker, job management, cleanup menu, assets viewer, plan workflow) continue to function.
--No persistence is required; selection is in-memory for the running session. Reloading the app recomputes the initial default as specified (Gemini preferred).
+-
