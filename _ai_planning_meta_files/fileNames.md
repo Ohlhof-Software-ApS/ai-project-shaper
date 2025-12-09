@@ -1,2 +1,1 @@
--lib/modules/code_assistant_page/ai_assistant/gemini_data_source_impl/gemini_api_client.dart
-lib/modules/code_assistant_page/ai_assistant/gemini_data_source_impl/README.md
+-lib/modules/code_assistant_page/ai_assistant/gemini_data_source_impl/README.md
