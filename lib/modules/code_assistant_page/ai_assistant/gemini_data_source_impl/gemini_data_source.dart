@@ -20,8 +20,6 @@ import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/gemin
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_exceptions.dart';
 import '../../utils/project_config.dart';
 
-//PLAN implement Google's Ai gemini for text and image generation to match functionality of the open ai implementation. Create own set of payload abstractions to enable easy configuration for new services like I implemented for the various files in the open_ai_impl folder (so all files with).
-
 class GeminiDataSource extends AiDataSource {
   GeminiDataSource({required this.apiKey, String model = 'gemini-3-pro-preview'})
       : _client = GeminiApiClient(apiKey: apiKey),

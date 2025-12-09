@@ -35,13 +35,12 @@ class GeminiApiClient {
         'x-goog-api-key': apiKey,
       };
 
-      res = await _http
-          .post(
-            uri,
-            headers: headers,
-            body: jsonEncode(payload),
-          )
-          .timeout(requestTimeout);
+      var body = jsonEncode(payload);
+      res = await _http.post(
+        uri,
+        headers: headers,
+        body: body,
+      );
     } on TimeoutException {
       throw AiApiException(408, 'Request timeout contacting Gemini ($model). Please try again.');
     } on SocketException catch (e) {

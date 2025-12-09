@@ -2,7 +2,7 @@ enum JsonPropertyType {
   number,
   array,
   string,
-  object, // NEW: support objects
+  object,
 }
 
 abstract class JsonPropery {
@@ -12,7 +12,7 @@ abstract class JsonPropery {
 
   JsonPropery(this.name, this.type, {this.required = true});
 
-  Map<String, dynamic> toJson();
+  Map<String, dynamic> toJson({bool compatibilityMode = false});
 }
 
 class NumberPropery extends JsonPropery {
@@ -26,18 +26,22 @@ class NumberPropery extends JsonPropery {
         );
 
   @override
-  Map<String, dynamic> toJson() {
+  Map<String, dynamic> toJson({bool compatibilityMode = false}) {
     final result = <String, dynamic>{'type': type.name};
-    if (minimum != null) result['minimum'] = minimum;
-    if (maximum != null) result['maximum'] = maximum;
+
+    // Gemini does not support min/max range validation in JsonSchema
+    if (!compatibilityMode) {
+      if (minimum != null) result['minimum'] = minimum;
+      if (maximum != null) result['maximum'] = maximum;
+    }
+
     return result;
   }
 }
 
-/// Optional, generic object property in case consumers need it at top-level too.
 class ObjectPropery extends JsonPropery {
   final Map<String, JsonPropery> properties;
-  final List<String>? requiredProperties; // if null, defaults to all properties
+  final List<String>? requiredProperties;
   final bool additionalProperties;
 
   ObjectPropery(
@@ -50,18 +54,25 @@ class ObjectPropery extends JsonPropery {
   }
 
   @override
-  Map<String, dynamic> toJson() {
+  Map<String, dynamic> toJson({bool compatibilityMode = false}) {
     final req = requiredProperties ?? properties.keys.toList(growable: false);
-    return {
+
+    final result = <String, dynamic>{
       'type': type.name,
-      'properties': properties.map((k, v) => MapEntry(k, v.toJson())),
+      // IMPORTANT: Pass compatibilityMode recursively to children
+      'properties': properties.map((k, v) => MapEntry(k, v.toJson(compatibilityMode: compatibilityMode))),
       'required': req,
-      'additionalProperties': additionalProperties,
     };
+
+    // Gemini does not support additionalProperties
+    if (!compatibilityMode) {
+      result['additionalProperties'] = additionalProperties;
+    }
+
+    return result;
   }
 }
 
-// ArrayPropery now supports items of type object in addition to strings (and numbers)
 class ArrayPropery extends JsonPropery {
   final JsonPropertyType itemsType;
   final int maxItems;
@@ -71,8 +82,8 @@ class ArrayPropery extends JsonPropery {
 
   // Used when itemsType == object
   final Map<String, JsonPropery> objectProperties;
-  final List<String>? requiredItemProperties; // if null, all objectProperties are required
-  final bool itemsAdditionalProperties; // for object items
+  final List<String>? requiredItemProperties;
+  final bool itemsAdditionalProperties;
 
   ArrayPropery(
     String name, {
@@ -97,11 +108,15 @@ class ArrayPropery extends JsonPropery {
   }
 
   @override
-  Map<String, dynamic> toJson() {
+  Map<String, dynamic> toJson({bool compatibilityMode = false}) {
     final result = <String, dynamic>{
       'type': type.name,
-      'maxItems': maxItems,
     };
+
+    // Gemini does not support maxItems on arrays
+    if (!compatibilityMode) {
+      result['maxItems'] = maxItems;
+    }
 
     // Build the items schema based on itemsType
     Map<String, dynamic> itemsSchema;
@@ -109,25 +124,35 @@ class ArrayPropery extends JsonPropery {
       case JsonPropertyType.string:
         itemsSchema = {
           'type': JsonPropertyType.string.name,
-          'maxLength': itemsMaxLength,
         };
+        // Gemini does not support maxLength on strings
+        if (!compatibilityMode) {
+          itemsSchema['maxLength'] = itemsMaxLength;
+        }
         break;
+
       case JsonPropertyType.number:
         itemsSchema = {
           'type': JsonPropertyType.number.name,
         };
         break;
+
       case JsonPropertyType.object:
         final req = requiredItemProperties ?? objectProperties.keys.toList(growable: false);
         itemsSchema = {
           'type': JsonPropertyType.object.name,
-          'properties': objectProperties.map((k, v) => MapEntry(k, v.toJson())),
-          'required': req, // By default, all properties are required as requested
-          'additionalProperties': itemsAdditionalProperties,
+          // Recursively pass compatibilityMode
+          'properties':
+              objectProperties.map((k, v) => MapEntry(k, v.toJson(compatibilityMode: compatibilityMode))),
+          'required': req,
         };
+        // Gemini does not support additionalProperties
+        if (!compatibilityMode) {
+          itemsSchema['additionalProperties'] = itemsAdditionalProperties;
+        }
         break;
+
       case JsonPropertyType.array:
-        // Not a primary target here, but keep a minimal compliant schema for nested arrays
         itemsSchema = {
           'type': JsonPropertyType.array.name,
         };
@@ -145,10 +170,16 @@ class StringPropery extends JsonPropery {
   StringPropery(String name, {required this.maxLength}) : super(name, JsonPropertyType.string);
 
   @override
-  Map<String, dynamic> toJson() {
-    return {
+  Map<String, dynamic> toJson({bool compatibilityMode = false}) {
+    final result = <String, dynamic>{
       'type': type.name,
-      'maxLength': maxLength,
     };
+
+    // Gemini does not support maxLength
+    if (!compatibilityMode) {
+      result['maxLength'] = maxLength;
+    }
+
+    return result;
   }
 }

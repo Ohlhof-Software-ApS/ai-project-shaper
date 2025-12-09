@@ -52,9 +52,9 @@ class GeminiRequestPayload implements BaseRequestPayload {
           ],
         }
       ],
-      'generation_config': {
-        'response_mime_type': 'application/json',
-        'response_schema': _buildResponseSchema(properties),
+      'generationConfig': {
+        'responseMimeType': 'application/json',
+        'responseJsonSchema': _buildResponseSchema(properties),
       },
     };
   }
@@ -62,7 +62,7 @@ class GeminiRequestPayload implements BaseRequestPayload {
   Map<String, dynamic> _buildResponseSchema(List<JsonPropery> props) {
     final Map<String, dynamic> schemaProps = {};
     for (final p in props) {
-      schemaProps[p.name] = p.toJson();
+      schemaProps[p.name] = p.toJson(compatibilityMode: true);
     }
     // Always request commit message like in OpenAI payloads
     schemaProps['commit_message'] = StringPropery('commit_message', maxLength: 1000).toJson();
@@ -74,7 +74,6 @@ class GeminiRequestPayload implements BaseRequestPayload {
         ...props.map((e) => e.name),
         'commit_message',
       ],
-      'additionalProperties': false,
     };
     return result;
   }
