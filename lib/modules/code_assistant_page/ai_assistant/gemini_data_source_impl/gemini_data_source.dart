@@ -10,7 +10,7 @@ import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_da
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/project_brainstorming/rating.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/project_brainstorming/summary.dart';
 
-//TODO implement Google's Ai gemini for text and image generation to match functionality of the open ai implementation. Create own set of payload abstractions to enable easy configuration for new services like I implemented for the various files in the open_ai_impl folder (so all files with).
+//PLAN implement Google's Ai gemini for text and image generation to match functionality of the open ai implementation. Create own set of payload abstractions to enable easy configuration for new services like I implemented for the various files in the open_ai_impl folder (so all files with).
 
 class GeminiDataSource extends AiDataSource {
   @override

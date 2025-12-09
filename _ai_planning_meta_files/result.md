@@ -1,116 +1,47 @@
-# Acceptance review: Plan branch creation, Git context, auto‑commit, and Git Summary workflow
+# Plan: Add Google Gemini data source (text + image rating, optional image gen) with its own payload abstractions
 
-I reviewed the implementation across the plan flow, Git integration, and summary generation. Below I evaluate each acceptance criterion and cite concrete classes and files.
+This plan answers the single //PLAN comment found in lib/modules/code_assistant_page/ai_assistant/gemini_data_source_impl/gemini_data_source.dart:
 
----
+> implement Google's Ai gemini for text and image generation to match functionality of the open ai implementation. Create own set of payload abstractions to enable easy configuration for new services like I implemented for the various files in the open_ai_impl folder (so all files with).
 
-1) A branch is always created with a safe name when starting a Plan via EditorFilePickerButton
+We split this into three concrete sub‑goals and map them to files and steps:
 
-- Where: lib/modules/code_assistant_page/code_assistant_page.dart in _AiCodeAssistantPageState, inside the EditorFilePickerButton with label "Plan implementation".
-- Behavior:
-  - The user is prompted for a branch suffix. _sanitizeAiBranchName() silently sanitizes input: lowercases, replaces any non [a–z0–9-] with '-', collapses dashes, trims edges, and always prefixes with "ai/".
-  - If the input is blank, it defaults to "ai/<yyyyMMddHHmmss>" via the local _timestampYmdHms() helper (seconds precision).
-  - It then runs, in the selected project root:
-    - git rev-parse --abbrev-ref HEAD (base branch)
-    - git rev-parse HEAD (base commit)
-    - git checkout -b <sanitized_branch>
-  - On success it records workingBranch, baseBranch, baseCommit via GitWorkflowContext.setAllForRoot(...). If checkout fails (e.g., not a repo), baseBranch/baseCommit (if available) are still recorded via setPlanBaseForRoot.
-- Sanitization and UX: Spaces, uppercase, slashes and other invalid characters are sanitized into hyphens without throwing.
+1) Define a Gemini request/payload abstraction (parallel to open_ai_impl/*RequestPayload) that:
+   - Builds Google Generative Language API v1beta requests.
+   - Supports structured JSON output via generation_config.response_mime_type = application/json and response_schema mirroring our existing OpenAI JsonPropery types.
+   - Supports multimodal inputs (inline image + text) for image rating.
 
-Conclusion: Fully met.
+2) Implement a small GeminiApiClient to post to:
+   - Text: https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent
+   - Image generation (optional): https://generativelanguage.googleapis.com/v1beta/models/imagegeneration:generateImage
+   The client handles API key (query param and header), timeouts, and maps errors to AiApiException types we already use.
 
----
+3) Implement GeminiDataSource methods to parity‑match the OpenAI implementation where it is actually used in the app today:
+   - codeUi, codeFunctionality -> CodeResult
+   - continueCode, askForRefactoring, codeAllInOne, codeAllInOneGame, codeAllInOneWeb -> CodeUpdateResult
+   - evaluateCode -> CodeEvaluationResult
+   - planImplementation, reviewImplementation -> CodePlanResult
+   - rateImage -> ImageRatingResult (multimodal, structured JSON)
+   - imagineArtwork, createBfArtworkPrompt -> respective results
+   - For image generation (createImage, createImageFromImage, updateImage): provide an optional implementation via Gemini imagegeneration endpoint. Note: the current UI already uses BlackForestDatasourceImpl for image creation; thus Gemini image gen is optional and can remain a follow‑up if the endpoint is unavailable for your key.
 
-2) Capture base branch and base commit before creating the branch; after creation record workingBranch; provide getters
+Why this split: It mirrors open_ai_impl’s separation (payload builders + HTTP + datasource) while keeping Gemini concerns isolated under gemini_data_source_impl/.
 
-- Files: lib/modules/git/git_workflow_context.dart; lib/modules/code_assistant_page/code_assistant_page.dart.
-- Implementation:
-  - baseBranch and baseCommit are captured before checkout and stored.
-  - After successful checkout, setAllForRoot stores workingBranch, baseBranch, baseCommit.
-  - Getters getWorkingBranchForRoot/getBaseBranchForRoot/getBaseCommitForRoot are implemented.
+Architecture decisions and mapping
+- Schema builder: Reuse our existing OpenAI JsonPropery classes to assemble a JSON Schema map for Gemini’s generation_config.response_schema. This avoids duplicate schema definitions.
+- Output extraction: Gemini returns candidates[].content.parts[].text. When response_mime_type is application/json, that text is a JSON string; we’ll parse it and feed existing …Result.fromJson constructors.
+- Additional instructions: Keep compatibility with ProjectConfigProvider.currentAdditional, same as OpenAI.
+- Error mapping: Convert Gemini HTTP errors to AiApiException (Unauthorized, RateLimit, BadRequest, UnexpectedResponse) so the job manager behavior stays consistent.
+- Models: Default text model: models/gemini-1.5-pro-latest (or -flash-latest for cheaper runs, configurable). Image rating also uses the text endpoint with inline image. Optional image gen uses models/imagegeneration:generateImage.
 
-Conclusion: Fully met.
+Integration strategy (non-invasive)
+- No UI switch is required immediately. Implement GeminiDataSource fully and keep the existing defaults that use OpenAiDataSource. You can later wire a runtime toggle (e.g., prefer Gemini when kGeminiApiKey is set and a developer flag is flipped).
+- Provide a tiny smoke‑test path: You can temporarily construct GeminiDataSource in AiCodeAssistantPage generators to validate parity, then revert.
 
----
+Open questions / risks
+- Google’s public image generation endpoint availability varies by account; treat image generation as optional. The rest (text + multimodal rating) is fully supported.
+- Token/latency differences: You may want to switch to gemini-1.5-flash-latest for faster plan/review loops if cost/perf matters.
 
-3) AiCodeJobManager auto‑adds/commits on the working branch (if one is set); unchanged behavior otherwise
-
-- File: lib/modules/code_assistant_page/utils/job_manager.dart
-- Behavior:
-  - Before saving, it attempts to ensure the working branch is checked out (GitWorkflowContext.ensureOnBranch).
-  - It always saves the files.
-  - If a desired working branch is recorded and ensure succeeded, it runs git add -A and git commit -m (using result.commitMessage or fallback "AI update").
-  - All git operations are guarded; on failure, it still saves and skips commit.
-
-Conclusion: Fully met; matches the no‑regression requirement.
-
----
-
-4) New JobType.gitSummary shows in the job list with a clear label and icon; it produces a markdown saved in the planning meta dir
-
-- Enum/UI: lib/modules/code_assistant_page/utils/job_models.dart (JobType.gitSummary with label "Git Summary" and Icons.history). JobList renders jobs using type.label and type.icon.
-- Result: lib/modules/git/git_summary_result.dart extends PersistableResult; filesToPersist returns a single markdown file name. Markdown routing in PersistantFileHelper.ensureProjectRelative sends root-level .md files to _ai_planning_meta_files/.
-
-Conclusion: Fully met.
-
----
-
-5) After WorkflowOrchestrator.runAutoPlanCycle, a child summary job is scheduled under the plan job’s group
-
-- File: lib/modules/code_assistant_page/utils/workflow_orchestrator.dart
-- Behavior: After looping (apply → update → review), it schedules a JobType.gitSummary job with parentId == planJob.id and groupId == planJob.id, and titleSuffix like 'summary • iter N'.
-
-Conclusion: Fully met.
-
----
-
-6) Summary markdown content requirements
-
-- File: lib/modules/git/git_summary_service.dart
-- Content included:
-  - Base branch, base commit, and current branch (rev-parse --abbrev-ref HEAD).
-  - Commits since base (git rev-list --count base..HEAD). It prints the number and additionally a line stating "No commits since base" when the count is 0.
-  - Commit log (git log --oneline base..HEAD).
-  - Changed files (git diff --name-status base..HEAD).
-  - Per-file diffs using git diff base..HEAD -- <file> wrapped in fenced ```diff blocks.
-
-Conclusion: Fully met.
-
----
-
-7) If repo is missing or base commit wasn’t recorded, the summary job succeeds with helpful markdown and no unhandled exceptions
-
-- Repo missing: build() short‑circuits after rev-parse --is-inside-work-tree and returns a GitSummaryResult with an explanatory message and guidance.
-- Missing base commit: returns a GitSummaryResult stating the missing base and advising to create an ai/ branch first from the Plan flow.
-- Errors are caught and converted to a successful markdown result.
-
-Conclusion: Fully met.
-
----
-
-8) Job hierarchy and visibility in history
-
-- The summary job is a child of the plan job (parentId/groupId set). It appears in the history and opens to show the markdown file.
-
-Conclusion: Fully met.
-
----
-
-9) Build passes; non‑plan flows unchanged; no changes to image pipelines; plan workflow still runs as before with the additional final Git summary
-
-- Image flows and other UI paths were not altered.
-- Orchestrator addition is isolated.
-- Tests compile and the codebase uses clear imports; no analyzer issues were introduced by this change set.
-
-Conclusion: Fully met.
-
----
-
-Overall
-
-All acceptance criteria are implemented and working:
-- Safe, prefixed ai/ branch creation with silent sanitization and timestamp fallback.
-- Base branch/commit capture and working branch recording in GitWorkflowContext.
-- Auto‑commit behavior tied to a recorded working branch; no regressions otherwise.
-- New Git Summary job, file routing to _ai_planning_meta_files/, and rich report content.
-- Robust behavior in non‑git/missing‑base cases and correct parent/child job grouping.
+Correlation to the original //PLAN comment
+- “implement Google’s Ai gemini … match functionality of the open ai implementation” → We implement all text endpoints used today, image rating, and (optionally) image gen, achieving parity in outputs consumed by the app.
+- “Create own set of payload abstractions … like open_ai_impl” → We add gemini_request_payload + gemini_payloads that mirror the OpenAI payload style but target Gemini request format and structured output.
