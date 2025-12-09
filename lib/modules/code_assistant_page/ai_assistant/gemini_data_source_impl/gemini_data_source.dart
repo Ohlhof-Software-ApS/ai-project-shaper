@@ -129,3 +129,4 @@ class GeminiDataSource extends AiDataSource {
     throw UnimplementedError();
   }
 }
+//TODO Implement GeminiDataSource methods to parity-match AiDataSource using GeminiApiClient + payloads. For each method, build payload, post, extract first JSON, and construct the corresponding *Result (CodeResult, CodeUpdateResult, CodePlanResult, CodeEvaluationResult, ImageRatingResult, ArtworkPromptResult, ArtworkDescriptionResult). For createImage/createImageFromImage/updateImage: wire to optional imagegeneration endpoint; otherwise throw UnimplementedError with a clear message that BlackForest is the default for images. Use ProjectConfigProvider.currentAdditional like OpenAI.

@@ -14,3 +14,4 @@ A few resources to get you started if this is your first Flutter project:
 For help getting started with Flutter development, view the
 [online documentation](https://docs.flutter.dev/), which offers tutorials,
 samples, guidance on mobile development, and a full API reference.
+//TODO Write a short README with usage notes: default models, how structured output is configured, and a note that the UI still defaults to OpenAI/BlackForest; include a snippet showing how to switch AiCodeAssistantPage generators to GeminiDataSource for testing.

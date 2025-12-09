@@ -1,0 +1,2 @@
+
+//TODO Implement gemini_image_payloads.dart: (1) RateImagePayload that accepts base64 and requirements and constructs a multimodal request (inline image + text) with structured JSON schema defined by ImageRatingResult.payloadProperties(). (2) Optional ImageGenerationPayload for text-to-image (if using models/imagegeneration:generateImage), mapping prompt plus background fields; return bytes list suitable for ImageResult.fromBase64List or direct bytes list.

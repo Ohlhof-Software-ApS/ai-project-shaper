@@ -1,0 +1,2 @@
+
+//TODO Implement gemini_payloads.dart with concrete payload builders per feature: (1) ContinueCodingPayload, (2) CodeAllInOneGamePayload, (3) CodeAllInOneWebPayload, (4) EvaluateCurrentStatePayload, (5) CreateImplementationPlanPayload, (6) ReviewImplementationPayload, (7) CodeUiInOneFilePayload, (8) CodeFunctionalityInOneFilePayload, (9) ImagineArtworkPayload, (10) CreateBfArtworkPromptPayload. Use the same instruction strings as in open_ai_impl payloads but adapted for Gemini (include commit_message field in response_schema).
