@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:ai_project_shaper/constants.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_plan_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistable_result.dart';
@@ -1088,7 +1091,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
         content: TextField(
           controller: ctrl,
           decoration: const InputDecoration(
-            labelText: 'Branch name (suffix after ai/') ,
+            labelText: 'Branch name (suffix after ai/',
             hintText: 'e.g. feature-x',
             border: OutlineInputBorder(),
           ),
@@ -1146,4 +1149,3 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
     );
   }
 }
-//TODO In the AppBar provider menu in AiCodeAssistantPage, allow users to attempt selecting unavailable providers so the SnackBar warning is actually shown and the previous valid selection remains active. - Locate the PopupMenuButton<AiProvider> inside AppBar.actions. - In itemBuilder, for each PopupMenuItem<AiProvider>, remove the property `enabled: AiSourceFactory.isAvailable(p)` so items are always selectable. - Keep the existing lock icon to signal unavailable providers visually. - Keep the onSelected guard as-is: it checks `AiSourceFactory.isAvailable(choice)` and, if false, shows a SnackBar and returns without applying the selection. - This change meets the acceptance criteria: attempts to switch are prevented and a SnackBar warns about the missing key.
