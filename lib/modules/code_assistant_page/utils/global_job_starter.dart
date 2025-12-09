@@ -9,6 +9,7 @@ import 'image_finetune_mode.dart';
 import 'workflow_orchestrator.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/openai_data_source.dart';
 import 'project_config.dart';
+import '../ai_assistant/ai_source_factory.dart';
 
 /// Global starter to allow starting new jobs from deeper parts of the UI (e.g. result viewers, editors)
 class GlobalJobStarter {
@@ -123,7 +124,7 @@ class GlobalJobStarter {
     // Enable auto-resume only for this group when this automated run is initiated
     registerAutoResumeForGroup(planJob.id, true);
 
-    final ds = OpenAiDataSource(apiKey: kOpenAiApiKey);
+    final ds = AiSourceFactory.preferred();
     final orchestrator = WorkflowOrchestrator(manager: m, aiDataSource: ds);
     await orchestrator.runAutoPlanCycle(planJob: planJob, maxIterations: maxIterations);
   }
@@ -151,7 +152,7 @@ class GlobalJobStarter {
 
     await ProjectConfigProvider.setCurrentForRoot(job.basePathSnapshot);
 
-    final ds = OpenAiDataSource(apiKey: kOpenAiApiKey);
+    final ds = AiSourceFactory.preferred();
     final orchestrator = WorkflowOrchestrator(manager: m, aiDataSource: ds);
     await orchestrator.resumeFromJob(job);
   }

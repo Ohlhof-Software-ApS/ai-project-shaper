@@ -22,6 +22,7 @@ import 'package:ai_project_shaper/modules/code_assistant_page/utils/project_snap
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/task_applicator.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/simple_text_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/openai_data_source.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_source_factory.dart';
 
 class JobResultViewer extends StatefulWidget {
   const JobResultViewer({
@@ -713,7 +714,7 @@ class _JobResultViewerState extends State<JobResultViewer> {
   Future<void> _onRunUpdateFromTodos() async {
     final root = _currentJob.basePathSnapshot;
     final snapshot = await ProjectSnapshotBuilder.buildWholeCoreProjectFolderSnapshot(rootPath: root);
-    final ds = OpenAiDataSource(apiKey: kOpenAiApiKey);
+    final ds = AiSourceFactory.preferred();
 
     GlobalJobStarter.instance.startSubJob(
       type: JobType.update,
@@ -733,7 +734,7 @@ class _JobResultViewerState extends State<JobResultViewer> {
     final snapshot = await ProjectSnapshotBuilder.buildWholeCoreProjectFolderSnapshot(rootPath: root);
     final criteria = _planAcceptanceCriteria.join('\n');
     if (criteria.trim().isNotEmpty) {
-      final ds = OpenAiDataSource(apiKey: kOpenAiApiKey);
+      final ds = AiSourceFactory.preferred();
 
       GlobalJobStarter.instance.startSubJob(
         type: JobType.review,
