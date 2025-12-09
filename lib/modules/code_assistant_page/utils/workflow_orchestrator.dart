@@ -58,7 +58,8 @@ class WorkflowOrchestrator {
       if (applyJob == null || applyJob.status != JobStatus.success) break;
 
       // Update
-      final snapshot = await ProjectSnapshotBuilder.buildSnapshot(rootPath: root);
+      final snapshot = await ProjectSnapshotBuilder.buildWholeCoreProjectFolderSnapshot(rootPath: root);
+      print('snapshot: $snapshot');
       final updateJob = await _startWithRetries(
         type: JobType.update,
         prompt: snapshot,
@@ -72,7 +73,8 @@ class WorkflowOrchestrator {
       if (updateJob == null || updateJob.status != JobStatus.success) break;
 
       // Review
-      final snapshotAfter = await ProjectSnapshotBuilder.buildSnapshot(rootPath: root);
+      final snapshotAfter = await ProjectSnapshotBuilder.buildWholeCoreProjectFolderSnapshot(rootPath: root);
+      print('snapshotAfter: $snapshotAfter');
       final reviewJob = await _startWithRetries(
         type: JobType.review,
         prompt: 'Review project vs acceptance criteria',
@@ -154,7 +156,7 @@ class WorkflowOrchestrator {
 
     if (lastJob.type == JobType.update) {
       // Run review next
-      final snapshotAfter = await ProjectSnapshotBuilder.buildSnapshot(rootPath: root);
+      final snapshotAfter = await ProjectSnapshotBuilder.buildWholeCoreProjectFolderSnapshot(rootPath: root);
       await _startWithRetries(
         type: JobType.review,
         prompt: 'Review project vs acceptance criteria',
@@ -192,7 +194,7 @@ class WorkflowOrchestrator {
       );
       if (applyJob == null || applyJob.status != JobStatus.success) return;
 
-      final snapshot = await ProjectSnapshotBuilder.buildSnapshot(rootPath: root);
+      final snapshot = await ProjectSnapshotBuilder.buildWholeCoreProjectFolderSnapshot(rootPath: root);
       final upd = await _startWithRetries(
         type: JobType.update,
         prompt: snapshot,
@@ -205,7 +207,7 @@ class WorkflowOrchestrator {
       );
       if (upd == null || upd.status != JobStatus.success) return;
 
-      final snapshotAfter = await ProjectSnapshotBuilder.buildSnapshot(rootPath: root);
+      final snapshotAfter = await ProjectSnapshotBuilder.buildWholeCoreProjectFolderSnapshot(rootPath: root);
       await _startWithRetries(
         type: JobType.review,
         prompt: 'Review project vs acceptance criteria',

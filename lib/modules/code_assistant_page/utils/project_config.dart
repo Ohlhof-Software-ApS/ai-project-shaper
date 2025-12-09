@@ -5,26 +5,28 @@ import 'dart:io';
 class ProjectConfig {
   final String? additionalAiInstructions;
   final List<String>? allowedFileExtensions;
+  final String? coreProjectFolderName;
 
-  const ProjectConfig({this.additionalAiInstructions, this.allowedFileExtensions});
+  const ProjectConfig(
+      {this.additionalAiInstructions, this.allowedFileExtensions, this.coreProjectFolderName});
 
   factory ProjectConfig.fromJson(Map<String, dynamic> json) {
-    final add = (json['additionalAiInstructions'] ?? json['additional_instructions'] ?? '')
-        .toString()
-        .trim();
+    final add = (json['additionalAiInstructions'] ?? json['additional_instructions'] ?? '').toString().trim();
+    final coreFolderName =
+        (json['coreProjectFolderName'] ?? json['core_project_folder_name'] ?? '').toString().trim();
     final exts = (json['allowedFileExtensions'] as List?)?.map((e) => e.toString().trim()).toList();
     return ProjectConfig(
       additionalAiInstructions: add.isEmpty ? null : add,
       allowedFileExtensions: exts == null || exts.isEmpty ? null : exts,
+      coreProjectFolderName: coreFolderName.isEmpty ? null : coreFolderName,
     );
   }
 
   Map<String, dynamic> toJson() => {
         'additionalAiInstructions': additionalAiInstructions,
         'allowedFileExtensions': allowedFileExtensions,
+        'coreFolderName': coreProjectFolderName,
       };
-
-  static final Map<String, ProjectConfig?> _cache = HashMap();
 
   /// Loads .ai_shaper.json from [projectRoot]. Returns null if missing or invalid.
   static Future<ProjectConfig?> loadFor(String projectRoot) async {
@@ -57,17 +59,16 @@ class ProjectConfigProvider {
   static Future<void> setCurrentForRoot(String projectRoot) async {
     // Use cache when available; if not cached, load and cache it.
     ProjectConfig? cfg;
-    if (_cache.containsKey(projectRoot)) {
-      cfg = _cache[projectRoot];
-    } else {
-      cfg = await ProjectConfig.loadFor(projectRoot);
-      _cache[projectRoot] = cfg;
-    }
+    cfg = await ProjectConfig.loadFor(projectRoot);
     setCurrentAdditional(cfg?.additionalAiInstructions);
   }
 
-  // internal cache for fast reuse across sessions in one runtime
-  static final Map<String, ProjectConfig?> _cache = <String, ProjectConfig?>{};
+  static Future<String> getCoreProjectFolderPath(String projectRoot) async {
+    final ProjectConfig? cfg = await ProjectConfig.loadFor(projectRoot);
+    if (cfg == null || cfg.coreProjectFolderName == null) return projectRoot;
+    final projectRootFormatted = projectRoot.endsWith('/') ? projectRoot : '$projectRoot/';
+    return '$projectRootFormatted${cfg.coreProjectFolderName}';
+  }
 
   /// Returns true when [path] (relative or absolute) has an allowed extension per project config.
   /// .md files are always allowed. If config missing or list empty, true.
@@ -77,13 +78,7 @@ class ProjectConfigProvider {
     if (ext == '.md' || ext == '.markdown' || ext == '.mdown') return true;
 
     ProjectConfig? cfg;
-    if (_cache.containsKey(projectRoot)) {
-      cfg = _cache[projectRoot];
-      // Lazy refresh only when not present; keep simple.
-    } else {
-      cfg = await ProjectConfig.loadFor(projectRoot);
-      _cache[projectRoot] = cfg;
-    }
+    cfg = await ProjectConfig.loadFor(projectRoot);
 
     final allowed = cfg?.allowedFileExtensions;
     if (allowed == null || allowed.isEmpty) return true;

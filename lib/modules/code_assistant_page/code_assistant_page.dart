@@ -550,6 +550,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
           children: [
             // Top card with a minimum height, remains usable even when job list grows.
             Expanded(
+              flex: 2,
               child: Card(
                 elevation: 2,
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
@@ -599,8 +600,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                             String? baseBranch;
                                             String? baseCommit;
                                             try {
-                                              final b = await git.run(
-                                                  ['rev-parse', '--abbrev-ref', 'HEAD'],
+                                              final b = await git.run(['rev-parse', '--abbrev-ref', 'HEAD'],
                                                   workingDirectory: currentGlobalEditorRootPath);
                                               if (b.isSuccess) baseBranch = b.stdout.trim();
                                               final c = await git.run(['rev-parse', 'HEAD'],
@@ -609,8 +609,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                             } catch (_) {}
 
                                             try {
-                                              final co = await git.run(
-                                                  ['checkout', '-b', branch],
+                                              final co = await git.run(['checkout', '-b', branch],
                                                   workingDirectory: currentGlobalEditorRootPath);
                                               if (co.isSuccess) {
                                                 GitWorkflowContext.instance.setAllForRoot(
@@ -621,7 +620,8 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                                 );
                                               } else {
                                                 // Store base info if available; working branch unknown
-                                                if ((baseBranch ?? '').isNotEmpty && (baseCommit ?? '').isNotEmpty) {
+                                                if ((baseBranch ?? '').isNotEmpty &&
+                                                    (baseCommit ?? '').isNotEmpty) {
                                                   GitWorkflowContext.instance.setPlanBaseForRoot(
                                                     currentGlobalEditorRootPath,
                                                     baseBranch: baseBranch!,
@@ -631,7 +631,8 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                               }
                                             } catch (_) {
                                               // proceed without git context
-                                              if ((baseBranch ?? '').isNotEmpty && (baseCommit ?? '').isNotEmpty) {
+                                              if ((baseBranch ?? '').isNotEmpty &&
+                                                  (baseCommit ?? '').isNotEmpty) {
                                                 GitWorkflowContext.instance.setPlanBaseForRoot(
                                                   currentGlobalEditorRootPath,
                                                   baseBranch: baseBranch!,
@@ -1024,7 +1025,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
               ),
             ),
             const SizedBox(height: 16),
-            Expanded(child: JobList(manager: _jobManager)),
+            Expanded(flex: 3, child: JobList(manager: _jobManager)),
           ],
         ),
       ),

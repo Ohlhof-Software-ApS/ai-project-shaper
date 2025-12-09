@@ -65,20 +65,23 @@ class JobList extends StatelessWidget {
                               (e.result is PersistableResult || e.result is ImageResult))
                           .toList();
 
-                      return JobTile(
-                        job: j,
-                        onRemove: () => manager.removeJob(j.id),
-                        onRerun: () {
-                          final newJob = manager.rerunJob(j);
-                          GlobalJobStarter.instance.watchAndMaybeResume(newJob);
-                        },
-                        onOpenResults: canOpen
-                            ? () => JobResultViewer.open(
-                                  context: context,
-                                  job: j,
-                                  allJobs: navigableJobs,
-                                )
-                            : null,
+                      return Padding(
+                        padding: index == 0 ? const EdgeInsets.only(top: 40.0) : EdgeInsets.zero,
+                        child: JobTile(
+                          job: j,
+                          onRemove: () => manager.removeJob(j.id),
+                          onRerun: () {
+                            final newJob = manager.rerunJob(j);
+                            GlobalJobStarter.instance.watchAndMaybeResume(newJob);
+                          },
+                          onOpenResults: canOpen
+                              ? () => JobResultViewer.open(
+                                    context: context,
+                                    job: j,
+                                    allJobs: navigableJobs,
+                                  )
+                              : null,
+                        ),
                       );
                     },
                   ),

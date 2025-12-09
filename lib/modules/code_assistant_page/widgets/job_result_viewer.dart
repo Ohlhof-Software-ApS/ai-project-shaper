@@ -209,8 +209,7 @@ class _JobResultViewerState extends State<JobResultViewer> {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text('Results - ${_currentJob.type.label}')
-            ,
+        title: Text('Results - ${_currentJob.type.label}'),
         actions: [
           if (_allJobs.length > 1) ...[
             IconButton(
@@ -713,7 +712,7 @@ class _JobResultViewerState extends State<JobResultViewer> {
 
   Future<void> _onRunUpdateFromTodos() async {
     final root = _currentJob.basePathSnapshot;
-    final snapshot = await ProjectSnapshotBuilder.buildSnapshot(rootPath: root);
+    final snapshot = await ProjectSnapshotBuilder.buildWholeCoreProjectFolderSnapshot(rootPath: root);
     final ds = OpenAiDataSource(apiKey: kOpenAiApiKey);
 
     GlobalJobStarter.instance.startSubJob(
@@ -731,7 +730,7 @@ class _JobResultViewerState extends State<JobResultViewer> {
 
   Future<void> _onRunReview() async {
     final root = _currentJob.basePathSnapshot;
-    final snapshot = await ProjectSnapshotBuilder.buildSnapshot(rootPath: root);
+    final snapshot = await ProjectSnapshotBuilder.buildWholeCoreProjectFolderSnapshot(rootPath: root);
     final criteria = _planAcceptanceCriteria.join('\n');
     if (criteria.trim().isNotEmpty) {
       final ds = OpenAiDataSource(apiKey: kOpenAiApiKey);

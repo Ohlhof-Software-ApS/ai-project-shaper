@@ -12,7 +12,7 @@ class WorkingPreview extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
 
     return Transform.translate(
-      offset: Offset(-150, -25),
+      offset: Offset(-250, -25),
       child: Transform.scale(
         scale: 3.5,
         child: ClipRRect(

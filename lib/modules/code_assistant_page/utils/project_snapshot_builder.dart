@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:ai_project_shaper/constants.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/file_path_comment_line_cleaner.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/utils/project_config.dart';
 import 'package:ai_project_shaper/modules/editor_browser/data/utils/path_filters.dart';
 
 /// Utility: produce a single string snapshot of a project suitable for prompting.
@@ -13,18 +14,15 @@ import 'package:ai_project_shaper/modules/editor_browser/data/utils/path_filters
 /// - For each file: removes header lines that reference the file path when commented
 ///   and prepends a header marker used elsewhere in the app.
 class ProjectSnapshotBuilder {
-  static const List<String> _allowedExt = [
-    '.dart', '.md', '.markdown', '.mdown', '.yaml', '.yml', '.json'
-  ];
-
   ProjectSnapshotBuilder._();
 
-  static Future<String> buildSnapshot({String? rootPath}) async {
+  static Future<String> buildWholeCoreProjectFolderSnapshot({String? rootPath}) async {
     final base = (rootPath ?? currentGlobalEditorRootPath).replaceAll('\\', '/');
+    final coreProjectFolder = await ProjectConfigProvider.getCoreProjectFolderPath(base);
     final buffer = StringBuffer();
 
     final visited = <String>{};
-    final dirs = <Directory>[Directory(base)];
+    final dirs = <Directory>[Directory(coreProjectFolder)];
 
     while (dirs.isNotEmpty) {
       final dir = dirs.removeLast();
@@ -43,9 +41,8 @@ class ProjectSnapshotBuilder {
           }
           if (type != FileSystemEntityType.file) continue;
           if (DevPathFilter.shouldExcludePath(path, isDirectory: false)) continue;
-
-          final lower = path.toLowerCase();
-          if (!_allowedExt.any((e) => lower.endsWith(e))) continue;
+          final allowedFileExtension = await ProjectConfigProvider.isAllowedExtension(base, path);
+          if (!allowedFileExtension) continue;
 
           try {
             final file = File(path);
@@ -55,6 +52,7 @@ class ProjectSnapshotBuilder {
             buffer.writeln();
             buffer.writeln(cleaned);
             buffer.writeln();
+            print('added $path');
           } catch (_) {
             // Skip unreadable files (binary or encoding issues)
           }

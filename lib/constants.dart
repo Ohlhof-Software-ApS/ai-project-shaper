@@ -5,7 +5,9 @@ const String kAiProjectsFolderPath = '/Users/frankohlhof/Development/ai_projects
 const kUnknown = 'unknown';
 
 const kOpenAiApiKey = String.fromEnvironment('OPEN_AI_KEY', defaultValue: kUnknown);
+const kGeminiApiKey = String.fromEnvironment('GEMINI_API_KEY', defaultValue: kUnknown);
 const kBlackForestAiApiKey = String.fromEnvironment('BF_AI_KEY', defaultValue: kUnknown);
+
 /// Centralized folder name for planning/meta markdown files
 /// All generated .md files without an explicit folder will be routed here.
 const String kPlanningMetaDir = '_ai_planning_meta_files';
