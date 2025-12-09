@@ -2,26 +2,94 @@ import 'package:ai_project_shaper/constants.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_data_source.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/gemini_data_source_impl/gemini_data_source.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/openai_data_source.dart';
+import 'package:flutter/foundation.dart';
 
-/// Central factory to choose the best available AI data source at runtime.
+/// Central factory to choose the AI data source at runtime, honoring a
+/// user-selected provider with sensible fallbacks.
 ///
-/// Preference order:
-/// 1) OpenAI (if OPEN_AI_KEY is provided)
-/// 2) Gemini (if GEMINI_API_KEY is provided)
-/// 3) Fallback to OpenAI with the (likely missing) key to keep behavior
-///    predictable (will error with Unauthorized on first call)
+/// Behavior
+/// - Default preference is Gemini when available; if not, OpenAI; if neither
+///   key is configured, Gemini is used (and will likely error until a key is provided).
+/// - The selection can be changed at runtime via [setPreferredProvider].
+/// - Explicit BlackForest flows in the app intentionally bypass this factory.
+enum AiProvider { gemini, openai }
+
 class AiSourceFactory {
   AiSourceFactory._();
 
+  /// Holds the user-selected provider. When null, default selection applies
+  /// (Gemini preferred when available).
+  static AiProvider? _userPreferred;
+
+  /// Notifier exposing the current effective provider for UI widgets.
+  static final ValueNotifier<AiProvider> providerNotifier =
+      ValueNotifier<AiProvider>(_computeEffective());
+
+  /// Returns the current effective provider (taking availability into account).
+  static AiProvider effectiveProvider() => providerNotifier.value;
+
+  /// Create a new AiDataSource instance for the current effective provider.
   static AiDataSource preferred() {
-    final hasOpenAi = (kOpenAiApiKey.trim() != kUnknown);
-    if (hasOpenAi) return OpenAiDataSource(apiKey: kOpenAiApiKey);
+    final p = effectiveProvider();
+    switch (p) {
+      case AiProvider.gemini:
+        return GeminiDataSource(apiKey: kGeminiApiKey);
+      case AiProvider.openai:
+        return OpenAiDataSource(apiKey: kOpenAiApiKey);
+    }
+  }
 
-    final hasGemini = (kGeminiApiKey.trim() != kUnknown);
-    if (hasGemini) return GeminiDataSource(apiKey: kGeminiApiKey);
+  /// Update the user-selected provider. If the chosen provider is not
+  /// available (no API key), the effective provider will fall back to the
+  /// other available one (if any), otherwise remain the chosen one and likely
+  /// fail on first use.
+  static void setPreferredProvider(AiProvider provider) {
+    _userPreferred = provider;
+    providerNotifier.value = _computeEffective();
+  }
 
-    // Fallback (will likely throw Unauthorized when used)
-    return OpenAiDataSource(apiKey: kOpenAiApiKey);
+  /// Returns true if the provider has a configured API key.
+  static bool isAvailable(AiProvider provider) {
+    switch (provider) {
+      case AiProvider.gemini:
+        return kGeminiApiKey.trim() != kUnknown;
+      case AiProvider.openai:
+        return kOpenAiApiKey.trim() != kUnknown;
+    }
+  }
+
+  /// Provider label helper for UI.
+  static String providerLabel(AiProvider p) {
+    switch (p) {
+      case AiProvider.gemini:
+        return 'Gemini';
+      case AiProvider.openai:
+        return 'OpenAI';
+    }
+  }
+
+  /// Compute current effective provider based on user preference and
+  /// availability. Default preference is Gemini when available.
+  static AiProvider _computeEffective() {
+    final hasGemini = isAvailable(AiProvider.gemini);
+    final hasOpenAi = isAvailable(AiProvider.openai);
+
+    // If user explicitly chose one, honor it when possible, else fall back.
+    if (_userPreferred != null) {
+      final chosen = _userPreferred!;
+      if (isAvailable(chosen)) return chosen;
+      // Fallback to the other one if available
+      final other = chosen == AiProvider.gemini ? AiProvider.openai : AiProvider.gemini;
+      if (isAvailable(other)) return other;
+      // Neither available -> default to chosen (will likely error on use)
+      return chosen;
+    }
+
+    // Default path: Gemini preferred
+    if (hasGemini) return AiProvider.gemini;
+    if (hasOpenAi) return AiProvider.openai;
+
+    // No keys -> default to Gemini
+    return AiProvider.gemini;
   }
 }
-//TODO In lib/modules/code_assistant_page/ai_assistant/ai_source_factory.dart: Introduce enum AiProvider { gemini, openai }. Add static private field to hold current provider (default null) and expose: (a) AiProvider get currentProvider; (b) void setPreferred(AiProvider p); (c) bool isAvailable(AiProvider p). Update preferred() to honor the current provider if set: return GeminiDataSource when provider is gemini and key present; otherwise fallback to OpenAI if available; otherwise return the originally requested provider instance (will likely error at runtime). If no provider has been set yet (first call), pick initial provider as: Gemini if kGeminiApiKey != kUnknown; else OpenAI if kOpenAiApiKey != kUnknown; else Gemini. Keep existing imports and remove the rigid OpenAI-first preference.

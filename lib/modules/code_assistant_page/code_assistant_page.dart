@@ -1,6 +1,3 @@
-import 'dart:convert';
-import 'dart:io';
-
 import 'package:ai_project_shaper/constants.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_plan_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistable_result.dart';
@@ -91,8 +88,8 @@ class AiCodeAssistantPage extends StatefulWidget {
   }
 
   static Future<CodeUpdateResult> _updateCodeGenerator(String prompt) async {
-    // final AiDataSource ds = A
-    final ds = GeminiDataSource(apiKey: kGeminiApiKey);
+    // Honor the global provider selection
+    final AiDataSource ds = AiSourceFactory.preferred();
     final result = await ds.continueCode(prompt);
     return result;
   }
@@ -122,7 +119,7 @@ class AiCodeAssistantPage extends StatefulWidget {
   }
 
   static Future<ImageResult> _createImageGenerator(String prompt) async {
-    // final AiDataSource ds = OpenAiDataSource(apiKey: kOpenAiApiKey);
+    // Explicit BlackForest usage remains unaffected by provider dropdown
     final ds = BlackForestDatasourceImpl();
     final result = await ds.createImage(prompt);
     return result;
@@ -501,6 +498,55 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
           },
         ),
         actions: [
+          // Provider selector (Gemini/OpenAI). Defaults to Gemini when available.
+          ValueListenableBuilder<AiProvider>(
+            valueListenable: AiSourceFactory.providerNotifier,
+            builder: (context, provider, _) {
+              final label = AiSourceFactory.providerLabel(provider);
+              return PopupMenuButton<AiProvider>(
+                tooltip: 'AI Provider ($label)'.trim(),
+                onSelected: (choice) {
+                  if (!AiSourceFactory.isAvailable(choice)) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text('${AiSourceFactory.providerLabel(choice)} key not configured.')),
+                    );
+                    return;
+                  }
+                  AiSourceFactory.setPreferredProvider(choice);
+                },
+                itemBuilder: (ctx) => [
+                  for (final p in AiProvider.values)
+                    PopupMenuItem<AiProvider>(
+                      value: p,
+                      enabled: AiSourceFactory.isAvailable(p),
+                      child: Row(
+                        children: [
+                          Icon(p == AiProvider.gemini ? Icons.auto_awesome : Icons.psychology),
+                          const SizedBox(width: 8),
+                          Text(AiSourceFactory.providerLabel(p)),
+                          const Spacer(),
+                          if (provider == p) const Icon(Icons.check, size: 16),
+                          if (!AiSourceFactory.isAvailable(p)) ...[
+                            const SizedBox(width: 8),
+                            const Icon(Icons.lock, size: 14),
+                          ]
+                        ],
+                      ),
+                    ),
+                ],
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 8.0),
+                  child: Row(
+                    children: [
+                      Icon(provider == AiProvider.gemini ? Icons.auto_awesome : Icons.psychology),
+                      const SizedBox(width: 6),
+                      Text(label),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
           const SizedBox(width: 6),
           PopupMenuButton<_CleanChoice>(
             enabled: !_cleanupBusy,
@@ -1043,7 +1089,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
         content: TextField(
           controller: ctrl,
           decoration: const InputDecoration(
-            labelText: 'Branch name (suffix after ai/)',
+            labelText: 'Branch name (suffix after ai/') ,
             hintText: 'e.g. feature-x',
             border: OutlineInputBorder(),
           ),
@@ -1101,4 +1147,3 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
     );
   }
 }
-//TODO In lib/modules/code_assistant_page/code_assistant_page.dart: Add UI state to _AiCodeAssistantPageState to hold the selected AiProvider (initialized from AiSourceFactory.currentProvider). In the AppBar actions list, insert a DropdownButton<AiProvider> (or a PopupMenu) labeled with the current provider (e.g., 'AI: Gemini' / 'AI: OpenAI'). On selection, if AiSourceFactory.isAvailable(newProvider) is false, show a SnackBar explaining the missing API key and do not change selection; otherwise call AiSourceFactory.setPreferred(newProvider) and setState. Include minimal padding so it fits alongside existing actions.
