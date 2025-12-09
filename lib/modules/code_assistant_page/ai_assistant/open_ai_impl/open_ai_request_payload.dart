@@ -61,7 +61,7 @@ abstract class OpenAiRequestPayload implements BaseRequestPayload {
         },
       },
     };
-    print('output payload: $output');
+
     return output;
   }
 
