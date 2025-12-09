@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:ai_project_shaper/constants.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_plan_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistable_result.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/gemini_data_source_impl/gemini_data_source.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/services/code_file_import_service.dart';
 import 'package:ai_project_shaper/modules/editor_browser/data/utils/marker_comment_cleaner.dart';
 import 'package:ai_project_shaper/modules/editor_browser/presentation/widgets/editor_file_picker_button.dart';
@@ -38,6 +39,7 @@ import 'utils/image_batch_input_parser.dart';
 import 'ai_assistant/ai_data_source/ai_output_results/persistant_file_helper.dart';
 import 'widgets/assets_image_viewer_page.dart';
 import 'utils/project_config.dart';
+import 'ai_assistant/ai_source_factory.dart';
 
 /// Page: prompt input + multiple generation buttons; supports parallel jobs with a job list.
 class AiCodeAssistantPage extends StatefulWidget {
@@ -71,62 +73,63 @@ class AiCodeAssistantPage extends StatefulWidget {
   final Future<ImageRatingResult> Function(String imageBase64, String requirements) onRateImage;
 
   static Future<CodeResult> _uiGenerator(String prompt) async {
-    final AiDataSource ds = OpenAiDataSource(apiKey: kOpenAiApiKey);
+    final AiDataSource ds = AiSourceFactory.preferred();
     final result = await ds.codeUi(prompt);
     return result;
   }
 
   static Future<CodeResult> _functionalityGenerator(String prompt) async {
-    final AiDataSource ds = OpenAiDataSource(apiKey: kOpenAiApiKey);
+    final AiDataSource ds = AiSourceFactory.preferred();
     final result = await ds.codeFunctionality(prompt);
     return result;
   }
 
   static Future<CodeUpdateResult> _refactoringGenerator(String prompt) async {
-    final AiDataSource ds = OpenAiDataSource(apiKey: kOpenAiApiKey);
+    final AiDataSource ds = AiSourceFactory.preferred();
     final result = await ds.askForRefactoring(prompt);
     return result;
   }
 
   static Future<CodeUpdateResult> _updateCodeGenerator(String prompt) async {
-    final AiDataSource ds = OpenAiDataSource(apiKey: kOpenAiApiKey);
+    // Honor the global provider selection
+    final AiDataSource ds = AiSourceFactory.preferred();
     final result = await ds.continueCode(prompt);
     return result;
   }
 
   static Future<CodeUpdateResult> _allInOneCodeGenerator(String prompt) async {
-    final AiDataSource ds = OpenAiDataSource(apiKey: kOpenAiApiKey);
+    final AiDataSource ds = AiSourceFactory.preferred();
     final result = await ds.codeAllInOne(prompt);
     return result;
   }
 
   static Future<CodeUpdateResult> _allInOneGameCodeGenerator(String prompt) async {
-    final AiDataSource ds = OpenAiDataSource(apiKey: kOpenAiApiKey);
+    final AiDataSource ds = AiSourceFactory.preferred();
     final result = await ds.codeAllInOneGame(prompt);
     return result;
   }
 
   static Future<CodeUpdateResult> _allInOneWebCodeGenerator(String prompt) async {
-    final AiDataSource ds = OpenAiDataSource(apiKey: kOpenAiApiKey);
+    final AiDataSource ds = AiSourceFactory.preferred();
     final result = await ds.codeAllInOneWeb(prompt);
     return result;
   }
 
   static Future<CodeEvaluationResult> _codeEvaluationGenerator(String prompt) async {
-    final AiDataSource ds = OpenAiDataSource(apiKey: kOpenAiApiKey);
+    final AiDataSource ds = AiSourceFactory.preferred();
     final result = await ds.evaluateCode(prompt);
     return result;
   }
 
   static Future<ImageResult> _createImageGenerator(String prompt) async {
-    // final AiDataSource ds = OpenAiDataSource(apiKey: kOpenAiApiKey);
+    // Explicit BlackForest usage remains unaffected by provider dropdown
     final ds = BlackForestDatasourceImpl();
     final result = await ds.createImage(prompt);
     return result;
   }
 
   static Future<ImageRatingResult> _rateImageGenerator(String imageBase64, String requirements) async {
-    final AiDataSource ds = OpenAiDataSource(apiKey: kOpenAiApiKey);
+    final AiDataSource ds = AiSourceFactory.preferred();
     final result = await ds.rateImage(imageBase64: imageBase64, requirements: requirements);
     return result;
   }
@@ -325,16 +328,16 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
         type: JobType.artworkImagine,
         prompt: 'Imagine artwork for scene $i',
         generator: (_) async {
-          final openAi = OpenAiDataSource(apiKey: kOpenAiApiKey);
-          final imagineRes = await openAi.imagineArtwork(input: promptInput);
+          final ds = AiSourceFactory.preferred();
+          final imagineRes = await ds.imagineArtwork(input: promptInput);
 
           // Once imagine is done, spawn prompt crafting as a child job
           GlobalJobStarter.instance.startSubJob(
             type: JobType.artworkPrompt,
             prompt: 'Artwork scene $i prompt',
             generator: (_) async {
-              final openAiInner = OpenAiDataSource(apiKey: kOpenAiApiKey);
-              final promptRes = await openAiInner.createBfArtworkPrompt(
+              final dsInner = AiSourceFactory.preferred();
+              final promptRes = await dsInner.createBfArtworkPrompt(
                 input: imagineRes.description,
                 artworkPresetInstructions: presetInstructions,
               );
@@ -498,6 +501,54 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
           },
         ),
         actions: [
+          // Provider selector (Gemini/OpenAI). Defaults to Gemini when available.
+          ValueListenableBuilder<AiProvider>(
+            valueListenable: AiSourceFactory.providerNotifier,
+            builder: (context, provider, _) {
+              final label = AiSourceFactory.providerLabel(provider);
+              return PopupMenuButton<AiProvider>(
+                tooltip: 'AI Provider ($label)'.trim(),
+                onSelected: (choice) {
+                  if (!AiSourceFactory.isAvailable(choice)) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text('${AiSourceFactory.providerLabel(choice)} key not configured.')),
+                    );
+                    return;
+                  }
+                  AiSourceFactory.setPreferredProvider(choice);
+                },
+                itemBuilder: (ctx) => [
+                  for (final p in AiProvider.values)
+                    PopupMenuItem<AiProvider>(
+                      value: p,
+                      child: Row(
+                        children: [
+                          Icon(p == AiProvider.gemini ? Icons.auto_awesome : Icons.psychology),
+                          const SizedBox(width: 8),
+                          Text(AiSourceFactory.providerLabel(p)),
+                          const Spacer(),
+                          if (provider == p) const Icon(Icons.check, size: 16),
+                          if (!AiSourceFactory.isAvailable(p)) ...[
+                            const SizedBox(width: 8),
+                            const Icon(Icons.lock, size: 14),
+                          ]
+                        ],
+                      ),
+                    ),
+                ],
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 8.0),
+                  child: Row(
+                    children: [
+                      Icon(provider == AiProvider.gemini ? Icons.auto_awesome : Icons.psychology),
+                      const SizedBox(width: 6),
+                      Text(label),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
           const SizedBox(width: 6),
           PopupMenuButton<_CleanChoice>(
             enabled: !_cleanupBusy,
@@ -649,8 +700,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                               JobType.plan,
                                               result.prompt,
                                               overrideGenerator: (p) async {
-                                                final AiDataSource ds =
-                                                    OpenAiDataSource(apiKey: kOpenAiApiKey);
+                                                final AiDataSource ds = AiSourceFactory.preferred();
                                                 return ds.planImplementation(p);
                                               },
                                             );
@@ -1041,7 +1091,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
         content: TextField(
           controller: ctrl,
           decoration: const InputDecoration(
-            labelText: 'Branch name (suffix after ai/)',
+            labelText: 'Branch name (suffix after ai/',
             hintText: 'e.g. feature-x',
             border: OutlineInputBorder(),
           ),

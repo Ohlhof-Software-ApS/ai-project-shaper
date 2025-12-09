@@ -6,6 +6,7 @@ import 'package:ai_project_shaper/random_widgets/project_modal_button/project_in
 import 'package:flutter/material.dart';
 
 import 'project_list_view.dart';
+import '../../modules/code_assistant_page/ai_assistant/ai_source_factory.dart';
 
 class ProjectListPage extends StatelessWidget {
   const ProjectListPage({
@@ -28,7 +29,7 @@ class ProjectListPage extends StatelessWidget {
         title: Text(title),
         actions: [
           NewProjectButton(
-              aiDataSource: OpenAiDataSource(apiKey: kOpenAiApiKey),
+              aiDataSource: AiSourceFactory.preferred(),
               projectsFolderPath: kAiProjectsFolderPath),
           SizedBox(
             width: 10,

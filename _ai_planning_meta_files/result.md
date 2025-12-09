@@ -1,116 +1,53 @@
-# Acceptance review: Plan branch creation, Git context, auto‑commit, and Git Summary workflow
+Overall assessment
+The provided codebase implements a runtime-selectable AI provider (Gemini/OpenAI) that is surfaced via a compact dropdown in the AiCodeAssistantPage AppBar, with correct defaults, guards, and propagation to all generic AI actions. Explicit BlackForest image endpoints remain unaffected. The selection is in-memory, recalculates on app reload, and attempts to pick unavailable providers are blocked with clear SnackBar feedback. No persistence is introduced and the updated codepaths continue to use AiSourceFactory.preferred(), ensuring changes apply immediately without an app restart.
 
-I reviewed the implementation across the plan flow, Git integration, and summary generation. Below I evaluate each acceptance criterion and cite concrete classes and files.
+Detailed verification against acceptance criteria
+1) A dropdown to switch between Gemini and OpenAI appears in the AiCodeAssistantPage AppBar actions. The control is compact and does not break layout on desktop. It shows the currently active provider.
+- Implemented in lib/modules/code_assistant_page/code_assistant_page.dart, AppBar.actions: a PopupMenuButton<AiProvider> wrapped in a ValueListenableBuilder<AiProvider> observing AiSourceFactory.providerNotifier.
+- It renders a compact Row (icon + short label) as the button child; the menu items show icons, labels, a check mark for active provider, and a lock icon for unavailable providers.
+- The label reflects the currently effective provider via AiSourceFactory.providerLabel(provider). This is concise (Gemini/OpenAI), suitable for desktop AppBar.
 
----
+2) Default provider selection on app start is Gemini when both GEMINI_API_KEY and OPEN_AI_KEY are defined. If only one is available, that one becomes the initial selection. If none are available, the UI still shows Gemini as selected but attempts to switch to another unavailable provider are prevented and a SnackBar warns about the missing key.
+- Implemented in lib/modules/code_assistant_page/ai_assistant/ai_source_factory.dart:
+  - ValueNotifier<AiProvider> providerNotifier is initialized with _computeEffective().
+  - _computeEffective() prefers Gemini if available; else OpenAI; else Gemini when none available.
+  - isAvailable(AiProvider) checks keys against the sentinel kUnknown from lib/constants.dart.
+- In the AppBar dropdown onSelected handler, when a user chooses an unavailable provider, the selection is not applied, and a SnackBar warns about the missing key. Gemini remains active by default when no keys are provided.
 
-1) A branch is always created with a safe name when starting a Plan via EditorFilePickerButton
+3) Switching the dropdown updates a global selection in AiSourceFactory via setPreferred and all generic AI calls (UI generation, functionality, refactor, all-in-one, evaluation, plan, review, artwork imagine/prompt crafting) that use AiSourceFactory.preferred() route to the selected provider for new jobs without requiring an app restart.
+- Global selection: AiSourceFactory.setPreferredProvider(choice) sets _userPreferred and updates providerNotifier.
+- All generic calls use AiSourceFactory.preferred():
+  - AiCodeAssistantPage static generators: _uiGenerator, _functionalityGenerator, _refactoringGenerator, _updateCodeGenerator, _allInOneCodeGenerator, _allInOneGameCodeGenerator, _allInOneWebCodeGenerator, _codeEvaluationGenerator, _rateImageGenerator.
+  - Artwork pipeline: runArtworkPipeline uses AiSourceFactory.preferred() for imagineArtwork and createBfArtworkPrompt.
+  - JobResultViewer: _onRunUpdateFromTodos and _onRunReview use AiSourceFactory.preferred().
+  - GlobalJobStarter: runPlanWorkflowAuto and watchAndMaybeResume create orchestrators with AiSourceFactory.preferred().
+  - ProjectListPage (New Project): NewProjectButton is constructed with AiSourceFactory.preferred().
+- As preferred() returns a fresh data source each time based on providerNotifier, jobs created after switching immediately use the new provider.
 
-- Where: lib/modules/code_assistant_page/code_assistant_page.dart in _AiCodeAssistantPageState, inside the EditorFilePickerButton with label "Plan implementation".
-- Behavior:
-  - The user is prompted for a branch suffix. _sanitizeAiBranchName() silently sanitizes input: lowercases, replaces any non [a–z0–9-] with '-', collapses dashes, trims edges, and always prefixes with "ai/".
-  - If the input is blank, it defaults to "ai/<yyyyMMddHHmmss>" via the local _timestampYmdHms() helper (seconds precision).
-  - It then runs, in the selected project root:
-    - git rev-parse --abbrev-ref HEAD (base branch)
-    - git rev-parse HEAD (base commit)
-    - git checkout -b <sanitized_branch>
-  - On success it records workingBranch, baseBranch, baseCommit via GitWorkflowContext.setAllForRoot(...). If checkout fails (e.g., not a repo), baseBranch/baseCommit (if available) are still recorded via setPlanBaseForRoot.
-- Sanitization and UX: Spaces, uppercase, slashes and other invalid characters are sanitized into hyphens without throwing.
+4) The 'Continue Implementation' update flow (EditorFilePickerButton leading to JobType.update) no longer hardcodes Gemini; it uses AiSourceFactory.preferred() and therefore follows the dropdown selection.
+- In AiCodeAssistantPage, _updateCodeGenerator uses AiSourceFactory.preferred().
+- The EditorFilePickerButton usage triggers _startJob(JobType.update, ...) with the default onGenerateUpdatedCode provided by the page, which is wired to _updateCodeGenerator. This guarantees the flow follows the current provider.
 
-Conclusion: Fully met.
+5) Explicit BlackForestDatasourceImpl usages (createImage, createImageFromImage, updateImage, finetune) are unaffected by the dropdown and continue to call BlackForest endpoints regardless of selection.
+- AiCodeAssistantPage._createImageGenerator uses BlackForestDatasourceImpl directly.
+- GlobalJobStarter.startImageFinetuneJob uses BlackForestDatasourceImpl for create-from-image and update image paths.
+- Artwork pipeline creates images via BlackForestDatasourceImpl when scheduling sub-jobs.
 
----
+6) If the user selects a provider for which the corresponding API key is not present (kUnknown), the selection is not applied. A SnackBar is shown explaining the missing key. The previous valid selection remains active.
+- In AiCodeAssistantPage AppBar provider menu onSelected: it checks AiSourceFactory.isAvailable(choice) and shows a SnackBar if not available, returning early without calling setPreferredProvider.
+- Menu items remain selectable (no disabled state), but unavailable ones show a lock icon, satisfying the requirement to show a warning upon attempt.
 
-2) Capture base branch and base commit before creating the branch; after creation record workingBranch; provide getters
+7) The change does not introduce compile errors. All modified files build and existing features (project picker, job management, cleanup menu, assets viewer, plan workflow) continue to function.
+- The dropdown is self-contained and uses existing notifier and factory; existing flows remain intact.
+- All imports reference existing classes. BlackForest and other features are unchanged.
 
-- Files: lib/modules/git/git_workflow_context.dart; lib/modules/code_assistant_page/code_assistant_page.dart.
-- Implementation:
-  - baseBranch and baseCommit are captured before checkout and stored.
-  - After successful checkout, setAllForRoot stores workingBranch, baseBranch, baseCommit.
-  - Getters getWorkingBranchForRoot/getBaseBranchForRoot/getBaseCommitForRoot are implemented.
+8) No persistence is required; selection is in-memory for the running session. Reloading the app recomputes the initial default as specified (Gemini preferred).
+- AiSourceFactory stores preference in-memory only (_userPreferred), and ValueNotifier initializes from _computeEffective() at startup. No disk persistence present.
 
-Conclusion: Fully met.
+Additional notes
+- Helper method AiSourceFactory.providerLabel(AiProvider) exists and is used for UI labels.
+- Behavior is documented in AiSourceFactory with comments describing defaults and fallbacks.
+- main.dart includes informative prints about which keys are known; it does not interfere with selection.
 
----
-
-3) AiCodeJobManager auto‑adds/commits on the working branch (if one is set); unchanged behavior otherwise
-
-- File: lib/modules/code_assistant_page/utils/job_manager.dart
-- Behavior:
-  - Before saving, it attempts to ensure the working branch is checked out (GitWorkflowContext.ensureOnBranch).
-  - It always saves the files.
-  - If a desired working branch is recorded and ensure succeeded, it runs git add -A and git commit -m (using result.commitMessage or fallback "AI update").
-  - All git operations are guarded; on failure, it still saves and skips commit.
-
-Conclusion: Fully met; matches the no‑regression requirement.
-
----
-
-4) New JobType.gitSummary shows in the job list with a clear label and icon; it produces a markdown saved in the planning meta dir
-
-- Enum/UI: lib/modules/code_assistant_page/utils/job_models.dart (JobType.gitSummary with label "Git Summary" and Icons.history). JobList renders jobs using type.label and type.icon.
-- Result: lib/modules/git/git_summary_result.dart extends PersistableResult; filesToPersist returns a single markdown file name. Markdown routing in PersistantFileHelper.ensureProjectRelative sends root-level .md files to _ai_planning_meta_files/.
-
-Conclusion: Fully met.
-
----
-
-5) After WorkflowOrchestrator.runAutoPlanCycle, a child summary job is scheduled under the plan job’s group
-
-- File: lib/modules/code_assistant_page/utils/workflow_orchestrator.dart
-- Behavior: After looping (apply → update → review), it schedules a JobType.gitSummary job with parentId == planJob.id and groupId == planJob.id, and titleSuffix like 'summary • iter N'.
-
-Conclusion: Fully met.
-
----
-
-6) Summary markdown content requirements
-
-- File: lib/modules/git/git_summary_service.dart
-- Content included:
-  - Base branch, base commit, and current branch (rev-parse --abbrev-ref HEAD).
-  - Commits since base (git rev-list --count base..HEAD). It prints the number and additionally a line stating "No commits since base" when the count is 0.
-  - Commit log (git log --oneline base..HEAD).
-  - Changed files (git diff --name-status base..HEAD).
-  - Per-file diffs using git diff base..HEAD -- <file> wrapped in fenced ```diff blocks.
-
-Conclusion: Fully met.
-
----
-
-7) If repo is missing or base commit wasn’t recorded, the summary job succeeds with helpful markdown and no unhandled exceptions
-
-- Repo missing: build() short‑circuits after rev-parse --is-inside-work-tree and returns a GitSummaryResult with an explanatory message and guidance.
-- Missing base commit: returns a GitSummaryResult stating the missing base and advising to create an ai/ branch first from the Plan flow.
-- Errors are caught and converted to a successful markdown result.
-
-Conclusion: Fully met.
-
----
-
-8) Job hierarchy and visibility in history
-
-- The summary job is a child of the plan job (parentId/groupId set). It appears in the history and opens to show the markdown file.
-
-Conclusion: Fully met.
-
----
-
-9) Build passes; non‑plan flows unchanged; no changes to image pipelines; plan workflow still runs as before with the additional final Git summary
-
-- Image flows and other UI paths were not altered.
-- Orchestrator addition is isolated.
-- Tests compile and the codebase uses clear imports; no analyzer issues were introduced by this change set.
-
-Conclusion: Fully met.
-
----
-
-Overall
-
-All acceptance criteria are implemented and working:
-- Safe, prefixed ai/ branch creation with silent sanitization and timestamp fallback.
-- Base branch/commit capture and working branch recording in GitWorkflowContext.
-- Auto‑commit behavior tied to a recorded working branch; no regressions otherwise.
-- New Git Summary job, file routing to _ai_planning_meta_files/, and rich report content.
-- Robust behavior in non‑git/missing‑base cases and correct parent/child job grouping.
+Conclusion
+All acceptance criteria are fully met by the current implementation. No further code changes are necessary.
