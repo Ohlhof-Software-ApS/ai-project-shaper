@@ -12,14 +12,13 @@ class GeminiApiClient {
   final http.Client _http;
   final String baseUrl; // e.g., https://generativelanguage.googleapis.com/v1beta
 
-  /// Request timeout for network calls (POST generateContent). Defaults to 30s.
   final Duration requestTimeout;
 
   GeminiApiClient({
     required this.apiKey,
     http.Client? httpClient,
     this.baseUrl = 'https://generativelanguage.googleapis.com/v1beta',
-    this.requestTimeout = const Duration(seconds: 30),
+    this.requestTimeout = const Duration(minutes: 30),
   }) : _http = (httpClient ?? http.Client());
 
   /// Calls models/{model}:generateContent with [payload].
@@ -27,11 +26,10 @@ class GeminiApiClient {
     required String model,
     required Map<String, dynamic> payload,
   }) async {
-    final uri = Uri.parse('$baseUrl/models/$model:generateContent?key=$apiKey');
+    final uri = Uri.parse('$baseUrl/models/$model:generateContent');
 
     http.Response res;
     try {
-      // Include both query parameter (?key=) and header-based API key for compatibility.
       final headers = <String, String>{
         'Content-Type': 'application/json',
         'x-goog-api-key': apiKey,

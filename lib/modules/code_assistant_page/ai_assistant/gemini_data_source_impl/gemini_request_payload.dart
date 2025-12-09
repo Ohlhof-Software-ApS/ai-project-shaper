@@ -34,23 +34,22 @@ class GeminiRequestPayload implements BaseRequestPayload {
 
   @override
   Map<String, dynamic> toJson() {
-    final mergedInstruction = (
-      '${instructions.trim()}\n\n'
-      'Summarize your work in a short commit message and output it in the commit_message property.'
-      '${additionalInstructions.trim().isEmpty ? '' : '\n\n' + additionalInstructions.trim()}'
-    ).trim();
-
-    final parts = <Map<String, dynamic>>[
-      if (mergedInstruction.isNotEmpty) {'text': mergedInstruction},
-      ...extraParts,
-      if (inputText.trim().isNotEmpty) {'text': inputText},
-    ];
+    final mergedInstruction = ('${instructions.trim()}\n\n'
+            'Summarize your work in a short commit message and output it in the commit_message property.'
+            '${additionalInstructions.trim().isEmpty ? '' : '\n\n' + additionalInstructions.trim()}')
+        .trim();
 
     return {
+      'system_instruction': {
+        'parts': [
+          {'text': mergedInstruction}
+        ]
+      },
       'contents': [
         {
-          'role': 'user',
-          'parts': parts,
+          'parts': [
+            {'text': inputText}
+          ],
         }
       ],
       'generation_config': {
@@ -68,7 +67,7 @@ class GeminiRequestPayload implements BaseRequestPayload {
     // Always request commit message like in OpenAI payloads
     schemaProps['commit_message'] = StringPropery('commit_message', maxLength: 1000).toJson();
 
-    return {
+    final result = {
       'type': 'object',
       'properties': schemaProps,
       'required': [
@@ -77,6 +76,7 @@ class GeminiRequestPayload implements BaseRequestPayload {
       ],
       'additionalProperties': false,
     };
+    return result;
   }
 
   /// Helper to create an inline image part for Gemini (multimodal).

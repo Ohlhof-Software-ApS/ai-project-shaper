@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:ai_project_shaper/constants.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_plan_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistable_result.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/gemini_data_source_impl/gemini_data_source.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/services/code_file_import_service.dart';
 import 'package:ai_project_shaper/modules/editor_browser/data/utils/marker_comment_cleaner.dart';
 import 'package:ai_project_shaper/modules/editor_browser/presentation/widgets/editor_file_picker_button.dart';
@@ -90,7 +91,8 @@ class AiCodeAssistantPage extends StatefulWidget {
   }
 
   static Future<CodeUpdateResult> _updateCodeGenerator(String prompt) async {
-    final AiDataSource ds = AiSourceFactory.preferred();
+    // final AiDataSource ds = A
+    final ds = GeminiDataSource(apiKey: kGeminiApiKey);
     final result = await ds.continueCode(prompt);
     return result;
   }
