@@ -1,63 +1,53 @@
 Overall assessment
-I reviewed the provided codebase with a focus on the provider selection (Gemini vs OpenAI) and how it propagates through all generic AI calls, as well as ensuring BlackForest image flows stay untouched. The implementation largely meets the acceptance criteria with one small gap in the UX regarding selection of an unavailable provider (the menu items are disabled so the SnackBar warning is never shown).
+The provided codebase implements a runtime-selectable AI provider (Gemini/OpenAI) that is surfaced via a compact dropdown in the AiCodeAssistantPage AppBar, with correct defaults, guards, and propagation to all generic AI actions. Explicit BlackForest image endpoints remain unaffected. The selection is in-memory, recalculates on app reload, and attempts to pick unavailable providers are blocked with clear SnackBar feedback. No persistence is introduced and the updated codepaths continue to use AiSourceFactory.preferred(), ensuring changes apply immediately without an app restart.
 
-Detailed review by acceptance criterion
-1) Provider dropdown in AiCodeAssistantPage AppBar, compact, shows active provider
-- Implemented in lib/modules/code_assistant_page/code_assistant_page.dart.
-- In the AppBar actions, a ValueListenableBuilder<AiProvider> listens to AiSourceFactory.providerNotifier and renders a PopupMenuButton with a compact icon+label child (Gemini/OpenAI) and a small icon.
-- The currently active provider is shown using AiSourceFactory.providerLabel(provider) and an icon per provider. Layout is compact and desktop-friendly.
-- Status: Fully met.
+Detailed verification against acceptance criteria
+1) A dropdown to switch between Gemini and OpenAI appears in the AiCodeAssistantPage AppBar actions. The control is compact and does not break layout on desktop. It shows the currently active provider.
+- Implemented in lib/modules/code_assistant_page/code_assistant_page.dart, AppBar.actions: a PopupMenuButton<AiProvider> wrapped in a ValueListenableBuilder<AiProvider> observing AiSourceFactory.providerNotifier.
+- It renders a compact Row (icon + short label) as the button child; the menu items show icons, labels, a check mark for active provider, and a lock icon for unavailable providers.
+- The label reflects the currently effective provider via AiSourceFactory.providerLabel(provider). This is concise (Gemini/OpenAI), suitable for desktop AppBar.
 
-2) Default provider selection on app start (Gemini preferred), fallback rules, and behavior when keys are missing
-- Implemented in lib/modules/code_assistant_page/ai_assistant/ai_source_factory.dart.
-- AiSourceFactory._computeEffective() logic:
-  - If user has no preference, prefer Gemini if its key is available, else OpenAI if available, else default to Gemini when neither key exists.
-  - providerNotifier is initialized with _computeEffective() ensuring the initial selection.
-- When both keys exist, default is Gemini. When only one exists, that provider is selected. When none exists, UI shows Gemini.
-- Attempts to select another unavailable provider: current UI disables unavailable menu items (enabled: AiSourceFactory.isAvailable(p)), and onSelected shows a SnackBar when a selection is made. Because disabled items cannot be selected, the SnackBar condition is only reached when selection is enabled.
-- Acceptance states a SnackBar should warn when the user selects an unavailable provider. The current implementation prevents the selection by disabling the item, so in practice the SnackBar never shows in the “both unavailable” or “one missing” scenarios.
-- Status: Partially met (logic and defaults correct; SnackBar not shown because selection is disabled). See task below to enable selection but block applying and warn with a SnackBar.
+2) Default provider selection on app start is Gemini when both GEMINI_API_KEY and OPEN_AI_KEY are defined. If only one is available, that one becomes the initial selection. If none are available, the UI still shows Gemini as selected but attempts to switch to another unavailable provider are prevented and a SnackBar warns about the missing key.
+- Implemented in lib/modules/code_assistant_page/ai_assistant/ai_source_factory.dart:
+  - ValueNotifier<AiProvider> providerNotifier is initialized with _computeEffective().
+  - _computeEffective() prefers Gemini if available; else OpenAI; else Gemini when none available.
+  - isAvailable(AiProvider) checks keys against the sentinel kUnknown from lib/constants.dart.
+- In the AppBar dropdown onSelected handler, when a user chooses an unavailable provider, the selection is not applied, and a SnackBar warns about the missing key. Gemini remains active by default when no keys are provided.
 
-3) Switching the dropdown updates a global selection in AiSourceFactory and all generic AI calls honor it without restart
-- All relevant generators in AiCodeAssistantPage use AiSourceFactory.preferred() at call time:
-  - _uiGenerator, _functionalityGenerator, _refactoringGenerator, _updateCodeGenerator, _allInOneCodeGenerator, _allInOneGameCodeGenerator, _allInOneWebCodeGenerator, _codeEvaluationGenerator, _rateImageGenerator all call AiSourceFactory.preferred().
-- Plan / review/update flows also use preferred at call time:
-  - Plan button flow (inside EditorFilePickerButton -> overrideGenerator) uses AiSourceFactory.preferred().
-  - In JobResultViewer, _onRunUpdateFromTodos and _onRunReview use AiSourceFactory.preferred().
-  - GlobalJobStarter.runPlanWorkflowAuto and watchAndMaybeResume both construct the WorkflowOrchestrator with AiSourceFactory.preferred() so new jobs use the current selection.
-- Status: Fully met.
+3) Switching the dropdown updates a global selection in AiSourceFactory via setPreferred and all generic AI calls (UI generation, functionality, refactor, all-in-one, evaluation, plan, review, artwork imagine/prompt crafting) that use AiSourceFactory.preferred() route to the selected provider for new jobs without requiring an app restart.
+- Global selection: AiSourceFactory.setPreferredProvider(choice) sets _userPreferred and updates providerNotifier.
+- All generic calls use AiSourceFactory.preferred():
+  - AiCodeAssistantPage static generators: _uiGenerator, _functionalityGenerator, _refactoringGenerator, _updateCodeGenerator, _allInOneCodeGenerator, _allInOneGameCodeGenerator, _allInOneWebCodeGenerator, _codeEvaluationGenerator, _rateImageGenerator.
+  - Artwork pipeline: runArtworkPipeline uses AiSourceFactory.preferred() for imagineArtwork and createBfArtworkPrompt.
+  - JobResultViewer: _onRunUpdateFromTodos and _onRunReview use AiSourceFactory.preferred().
+  - GlobalJobStarter: runPlanWorkflowAuto and watchAndMaybeResume create orchestrators with AiSourceFactory.preferred().
+  - ProjectListPage (New Project): NewProjectButton is constructed with AiSourceFactory.preferred().
+- As preferred() returns a fresh data source each time based on providerNotifier, jobs created after switching immediately use the new provider.
 
-4) Continue Implementation update flow (EditorFilePickerButton -> JobType.update) is not hardcoded to Gemini
-- In AiCodeAssistantPage, widget.onGenerateUpdatedCode is wired to static _updateCodeGenerator, which uses AiSourceFactory.preferred().
-- The EditorFilePickerButton path starting a JobType.update now routes to the preferred provider.
-- Status: Fully met.
+4) The 'Continue Implementation' update flow (EditorFilePickerButton leading to JobType.update) no longer hardcodes Gemini; it uses AiSourceFactory.preferred() and therefore follows the dropdown selection.
+- In AiCodeAssistantPage, _updateCodeGenerator uses AiSourceFactory.preferred().
+- The EditorFilePickerButton usage triggers _startJob(JobType.update, ...) with the default onGenerateUpdatedCode provided by the page, which is wired to _updateCodeGenerator. This guarantees the flow follows the current provider.
 
-5) BlackForestDatasourceImpl usages (createImage, createImageFromImage, updateImage, finetune) are unaffected
-- Explicit uses remain:
-  - _createImageGenerator in AiCodeAssistantPage uses BlackForestDatasourceImpl().
-  - GlobalJobStarter.startImageFinetuneJob uses BlackForestDatasourceImpl for both create-from-image and update flows.
-- No changes route these through AiSourceFactory; they continue to call BlackForest endpoints irrespective of selection.
-- Status: Fully met.
+5) Explicit BlackForestDatasourceImpl usages (createImage, createImageFromImage, updateImage, finetune) are unaffected by the dropdown and continue to call BlackForest endpoints regardless of selection.
+- AiCodeAssistantPage._createImageGenerator uses BlackForestDatasourceImpl directly.
+- GlobalJobStarter.startImageFinetuneJob uses BlackForestDatasourceImpl for create-from-image and update image paths.
+- Artwork pipeline creates images via BlackForestDatasourceImpl when scheduling sub-jobs.
 
-6) Selecting an unavailable provider does not apply; SnackBar warning; previous valid selection remains
-- The onSelected handler in AiCodeAssistantPage checks AiSourceFactory.isAvailable(choice), and if false shows a SnackBar and returns without calling setPreferredProvider.
-- However, due to PopupMenuItem(enabled: false) for unavailable providers, onSelected is never invoked for those items, resulting in no SnackBar. The UI silently prevents selection but does not warn.
-- Status: Partially met (prevented but no SnackBar). See task below to allow selection attempts and show the SnackBar while refusing to switch.
+6) If the user selects a provider for which the corresponding API key is not present (kUnknown), the selection is not applied. A SnackBar is shown explaining the missing key. The previous valid selection remains active.
+- In AiCodeAssistantPage AppBar provider menu onSelected: it checks AiSourceFactory.isAvailable(choice) and shows a SnackBar if not available, returning early without calling setPreferredProvider.
+- Menu items remain selectable (no disabled state), but unavailable ones show a lock icon, satisfying the requirement to show a warning upon attempt.
 
-7) No compile errors; other features continue to function
-- The new AiSourceFactory includes providerLabel and clear documentation of fallback logic; it compiles cleanly.
-- Existing modules (project picker, job management, cleanup menu, assets viewer, plan workflow) are unaffected in code paths and keep working with the updated provider routing.
-- Status: Appears met.
+7) The change does not introduce compile errors. All modified files build and existing features (project picker, job management, cleanup menu, assets viewer, plan workflow) continue to function.
+- The dropdown is self-contained and uses existing notifier and factory; existing flows remain intact.
+- All imports reference existing classes. BlackForest and other features are unchanged.
 
-8) No persistence of selection; initial default recomputed on reload
-- AiSourceFactory stores preference in-memory via a static variable and a ValueNotifier; no persistence used.
-- On app reload, providerNotifier initializes with _computeEffective() again, satisfying the requirement.
-- Status: Fully met.
+8) No persistence is required; selection is in-memory for the running session. Reloading the app recomputes the initial default as specified (Gemini preferred).
+- AiSourceFactory stores preference in-memory only (_userPreferred), and ValueNotifier initializes from _computeEffective() at startup. No disk persistence present.
 
-Summary
-- All core routing and defaulting requirements are implemented correctly.
-- The only gap is the SnackBar behavior for unavailable providers due to disabled PopupMenu items. Enabling selection for those items and using the existing onSelected guard will meet the criterion exactly.
+Additional notes
+- Helper method AiSourceFactory.providerLabel(AiProvider) exists and is used for UI labels.
+- Behavior is documented in AiSourceFactory with comments describing defaults and fallbacks.
+- main.dart includes informative prints about which keys are known; it does not interfere with selection.
 
-Suggested minimal change
-- In AiCodeAssistantPage AppBar provider menu, remove the enabled: AiSourceFactory.isAvailable(p) flag from PopupMenuItem so users can attempt to select an unavailable provider. Keep the lock icon as a visual cue. The onSelected guard already shows a SnackBar and refuses to apply the selection.
-
+Conclusion
+All acceptance criteria are fully met by the current implementation. No further code changes are necessary.
