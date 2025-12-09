@@ -109,3 +109,4 @@ class GeminiApiClient {
     return body;
   }
 }
+//TODO Add x-goog-api-key header support to GeminiApiClient while keeping the existing ?key= query parameter. In generateContent(), set headers to include both 'Content-Type': 'application/json' and 'x-goog-api-key': apiKey. Keep the current URI with ?key= to satisfy the dual mechanism requirement. Do not change timeout or error mapping.
