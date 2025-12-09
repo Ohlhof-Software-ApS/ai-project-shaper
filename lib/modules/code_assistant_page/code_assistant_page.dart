@@ -1149,3 +1149,4 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
     );
   }
 }
+//TODO Update `AiCodeAssistantPage._createImageGenerator` to use `AiSourceFactory.preferred()` instead of hardcoding `BlackForestDatasourceImpl`. This enables switching between Gemini, OpenAI, and falling back to Black Forest if necessary.

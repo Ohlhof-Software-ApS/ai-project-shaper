@@ -256,3 +256,4 @@ class GeminiDataSource extends AiDataSource {
     throw UnimplementedError('Gemini updateImage not configured. Use BlackForestDatasourceImpl.');
   }
 }
+//TODO Implement the `createImage` method in `GeminiDataSource`. Use the user-specified model `gemini-3-pro-image-preview` and construct the standard JSON payload (`instances` with prompts, `parameters` with sample count).

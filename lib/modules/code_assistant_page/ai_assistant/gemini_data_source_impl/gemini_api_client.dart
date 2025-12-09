@@ -108,3 +108,4 @@ class GeminiApiClient {
     return body;
   }
 }
+//TODO Update `GeminiApiClient` to include a `predict` method that targets the `...:predict` endpoint for image generation models.
