@@ -31,14 +31,16 @@ class GeminiApiClient {
 
     http.Response res;
     try {
+      // Include both query parameter (?key=) and header-based API key for compatibility.
+      final headers = <String, String>{
+        'Content-Type': 'application/json',
+        'x-goog-api-key': apiKey,
+      };
+
       res = await _http
           .post(
             uri,
-            headers: const {
-              'Content-Type': 'application/json',
-              // Some clients use the query param key only, but keep header for compatibility
-              // with various gateways/proxies.
-            },
+            headers: headers,
             body: jsonEncode(payload),
           )
           .timeout(requestTimeout);
@@ -109,4 +111,3 @@ class GeminiApiClient {
     return body;
   }
 }
-//TODO Add x-goog-api-key header support to GeminiApiClient while keeping the existing ?key= query parameter. In generateContent(), set headers to include both 'Content-Type': 'application/json' and 'x-goog-api-key': apiKey. Keep the current URI with ?key= to satisfy the dual mechanism requirement. Do not change timeout or error mapping.
