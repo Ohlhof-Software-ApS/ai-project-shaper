@@ -20,6 +20,8 @@ import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/gemin
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_exceptions.dart';
 import '../../utils/project_config.dart';
 
+//PLAN use gemini-3-pro-image-preview for image generation calls, how to optimally implement this
+
 class GeminiDataSource extends AiDataSource {
   GeminiDataSource({required this.apiKey, String model = 'gemini-3-pro-preview'})
       : _client = GeminiApiClient(apiKey: apiKey),
