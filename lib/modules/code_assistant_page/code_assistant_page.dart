@@ -2,19 +2,14 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:ai_project_shaper/constants.dart';
-import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_evaluation_result.dart';
-import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/black_forest_impl/black_forest_ds_impl.dart';
-import 'package:ai_project_shaper/random_widgets/module_modal_button/modal_presentation.dart';
-import 'package:ai_project_shaper/random_widgets/project_modal_button/project_picker_model_button.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_plan_result.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistable_result.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/services/code_file_import_service.dart';
+import 'package:ai_project_shaper/modules/editor_browser/data/utils/marker_comment_cleaner.dart';
 import 'package:ai_project_shaper/modules/editor_browser/presentation/widgets/editor_file_picker_button.dart';
-import 'package:ai_project_shaper/main.dart';
-import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_result.dart';
-import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_update_result.dart';
-import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/image_result.dart';
-import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_data_source.dart';
-import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/openai_data_source.dart';
-import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/image_rating_result.dart';
-import 'package:ai_project_shaper/random_widgets/module_modal_button/show_modules_button.dart';
+import 'package:ai_project_shaper/modules/git/git_client.dart';
+import 'package:ai_project_shaper/modules/git/git_workflow_context.dart';
+import 'package:ai_project_shaper/random_widgets/module_modal_button/modal_presentation.dart';
 import 'package:flutter/material.dart';
 
 import 'widgets/growing_multiline_field.dart';
@@ -28,6 +23,21 @@ import 'models/image_context_settings.dart';
 import 'utils/prompt_builder.dart';
 import 'utils/global_job_starter.dart';
 import 'widgets/image_mask_editor_page.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_evaluation_result.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_result.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_update_result.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/image_result.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/image_rating_result.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_data_source.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/openai_data_source.dart';
+import 'package:ai_project_shaper/random_widgets/project_modal_button/project_picker_model_button.dart';
+import 'widgets/job_result_viewer.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/black_forest_impl/black_forest_ds_impl.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/simple_text_result.dart';
+import 'utils/image_batch_input_parser.dart';
+import 'ai_assistant/ai_data_source/ai_output_results/persistant_file_helper.dart';
+import 'widgets/assets_image_viewer_page.dart';
+import 'utils/project_config.dart';
 
 /// Page: prompt input + multiple generation buttons; supports parallel jobs with a job list.
 class AiCodeAssistantPage extends StatefulWidget {
@@ -40,6 +50,7 @@ class AiCodeAssistantPage extends StatefulWidget {
     this.onGenerateUpdatedCode = _updateCodeGenerator,
     this.onGenerateAllInOne = _allInOneCodeGenerator,
     this.onGenerateAllInOneGame = _allInOneGameCodeGenerator,
+    this.onGenerateAllInOneWeb = _allInOneWebCodeGenerator,
     this.onGenerateCodeEvaluation = _codeEvaluationGenerator,
     this.onCreateImage = _createImageGenerator,
     this.onRateImage = _rateImageGenerator,
@@ -51,6 +62,7 @@ class AiCodeAssistantPage extends StatefulWidget {
   final Future<CodeUpdateResult> Function(String prompt) onGenerateUpdatedCode;
   final Future<CodeUpdateResult> Function(String prompt) onGenerateAllInOne;
   final Future<CodeUpdateResult> Function(String prompt) onGenerateAllInOneGame;
+  final Future<CodeUpdateResult> Function(String prompt) onGenerateAllInOneWeb;
   final Future<CodeEvaluationResult> Function(String prompt) onGenerateCodeEvaluation;
 
   // New: image generation
@@ -94,6 +106,12 @@ class AiCodeAssistantPage extends StatefulWidget {
     return result;
   }
 
+  static Future<CodeUpdateResult> _allInOneWebCodeGenerator(String prompt) async {
+    final AiDataSource ds = OpenAiDataSource(apiKey: kOpenAiApiKey);
+    final result = await ds.codeAllInOneWeb(prompt);
+    return result;
+  }
+
   static Future<CodeEvaluationResult> _codeEvaluationGenerator(String prompt) async {
     final AiDataSource ds = OpenAiDataSource(apiKey: kOpenAiApiKey);
     final result = await ds.evaluateCode(prompt);
@@ -117,12 +135,21 @@ class AiCodeAssistantPage extends StatefulWidget {
   State<AiCodeAssistantPage> createState() => _AiCodeAssistantPageState();
 }
 
+enum _CleanChoice { todo, question, plan, all }
+
 class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
   final _controller = TextEditingController();
   final _focusNode = FocusNode();
 
   late final AiCodeJobManager _jobManager;
   ImageContextSettings _selectedArtworkContext = kArtworkPresets.first; // default "None"
+
+  bool _cleanupBusy = false;
+  bool _alwaysAutoRun = true;
+
+  // Artwork pipeline controls
+  int _imagesPerScene = 3;
+  int _numberOfScenes = 20;
 
   @override
   void initState() {
@@ -141,18 +168,30 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
     super.dispose();
   }
 
-  void _startJob(
+  GenerationJob _startJob(
     JobType type,
     String prompt, {
-    Future<dynamic> Function(String)? overrideGenerator,
+    Future<PersistableResult> Function(String)? overrideGenerator,
     String? titleSuffix,
   }) {
-    if (prompt.trim().isEmpty && type != JobType.update && type != JobType.evaluate) return;
+    if (prompt.trim().isEmpty && type != JobType.update && type != JobType.evaluate && type != JobType.plan) {
+      return _jobManager.startJob(
+        type: type,
+        prompt: prompt,
+        generator: (_) async => SimpleTextResult(fileName: 'noop.md', content: ''),
+        basePathSnapshot: currentGlobalEditorRootPath,
+      );
+    }
 
     // Snapshot current path at the time the job starts.
     final basePath = currentGlobalEditorRootPath;
 
-    Future<dynamic> Function(String) generator;
+    // Ensure project config is loaded for additional instructions
+    // (best-effort; no need to await synchronously here)
+    // ignore: unawaited_futures
+    ProjectConfigProvider.setCurrentForRoot(basePath);
+
+    Future<PersistableResult> Function(String) generator;
     if (overrideGenerator != null) {
       generator = overrideGenerator;
     } else {
@@ -175,6 +214,9 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
         case JobType.allInOneGame:
           generator = (p) => widget.onGenerateAllInOneGame(p);
           break;
+        case JobType.allInOneWeb:
+          generator = (p) => widget.onGenerateAllInOneWeb(p);
+          break;
         case JobType.evaluate:
           generator = (p) => widget.onGenerateCodeEvaluation(p);
           break;
@@ -182,20 +224,42 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
           generator = (p) => widget.onCreateImage(p);
           break;
         case JobType.imageRate:
-          // imageRate requires an override generator with the selected image; ensure caller provides it
           throw StateError('imageRate requires generator override with selected image.');
         case JobType.imageFinetune:
           throw StateError('imageFinetune should use overrideGenerator to provide image and strength.');
+        case JobType.plan:
+          throw StateError('Plan implementation requires generator override.');
+        case JobType.review:
+          throw StateError('Review implementation requires generator override.');
+        case JobType.taskApply:
+          throw StateError('TaskApply implementation requires generator override.');
+        case JobType.artworkPipeline:
+        case JobType.artworkPrompt:
+        case JobType.artworkImagine:
+          throw StateError('Artwork pipeline/prompt/imagine should be started via dedicated orchestrator.');
+        case JobType.imageBatch:
+          throw StateError('ImageBatch should be started with explicit generator to write a summary.');
+        case JobType.gitSummary:
+          throw StateError('gitSummary is scheduled by the orchestrator and requires an explicit generator.');
       }
     }
 
-    _jobManager.startJob(
+    return _jobManager.startJob(
       type: type,
       prompt: prompt,
       generator: generator,
       basePathSnapshot: basePath,
       titleSuffix: titleSuffix,
     );
+  }
+
+  Future<void> _awaitJob(GenerationJob job) async {
+    while (true) {
+      if (job.status == JobStatus.success ||
+          job.status == JobStatus.error ||
+          job.status == JobStatus.cancelled) break;
+      await Future.delayed(const Duration(milliseconds: 250));
+    }
   }
 
   Future<void> _openArtworkContextSelector() async {
@@ -205,6 +269,196 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
     );
     if (selected != null && mounted) {
       setState(() => _selectedArtworkContext = selected);
+    }
+  }
+
+  String _composeArtworkPresetInstructions(ImageContextSettings settings) {
+    if (settings.isNeutral) {
+      return 'No specific style. Keep results tasteful, consistent and original. Avoid copyrighted characters.';
+    }
+    final sections = settings.toPromptSections();
+    final sb = StringBuffer()
+      ..writeln('Preset: ${settings.name}')
+      ..writeln('Use these constraints and cues:');
+    for (final e in sections.entries) {
+      if (e.value.isEmpty) continue;
+      sb.writeln('- ${e.key}: ${e.value.join(', ')}');
+    }
+    return sb.toString();
+  }
+
+  Future<void> _runArtworkPipeline() async {
+    final promptInput = _controller.text.trim();
+    if (promptInput.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Please enter a subject/description for the artwork pipeline.')),
+      );
+    }
+
+    final styleFolderName =
+        _selectedArtworkContext.isNeutral ? 'no specific style' : _selectedArtworkContext.name;
+    final titleSuffix = _selectedArtworkContext.isNeutral ? null : _selectedArtworkContext.name;
+
+    // 1) Create parent job summarizing the run
+    final summary = StringBuffer()
+      ..writeln('# Artwork Pipeline Run')
+      ..writeln('- preset: $styleFolderName')
+      ..writeln('- images per scene: $_imagesPerScene')
+      ..writeln('- scenes: $_numberOfScenes')
+      ..writeln('- started: ${DateTime.now()}');
+
+    final parentJob = _jobManager.startJob(
+      type: JobType.artworkPipeline,
+      prompt: promptInput,
+      generator: (_) async =>
+          SimpleTextResult(fileName: 'artwork_pipeline_summary.md', content: summary.toString()),
+      basePathSnapshot: currentGlobalEditorRootPath,
+      titleSuffix: titleSuffix,
+    );
+
+    // 2) For each scene: schedule an imagine job; inside it, schedule prompt crafting; inside that, schedule images
+    final presetInstructions = _composeArtworkPresetInstructions(_selectedArtworkContext);
+
+    for (int i = 1; i <= _numberOfScenes; i++) {
+      // All network actions are performed inside job generators to keep UI responsive and follow the job model
+      GlobalJobStarter.instance.startSubJob(
+        type: JobType.artworkImagine,
+        prompt: 'Imagine artwork for scene $i',
+        generator: (_) async {
+          final openAi = OpenAiDataSource(apiKey: kOpenAiApiKey);
+          final imagineRes = await openAi.imagineArtwork(input: promptInput);
+
+          // Once imagine is done, spawn prompt crafting as a child job
+          GlobalJobStarter.instance.startSubJob(
+            type: JobType.artworkPrompt,
+            prompt: 'Artwork scene $i prompt',
+            generator: (_) async {
+              final openAiInner = OpenAiDataSource(apiKey: kOpenAiApiKey);
+              final promptRes = await openAiInner.createBfArtworkPrompt(
+                input: imagineRes.description,
+                artworkPresetInstructions: presetInstructions,
+              );
+
+              // After crafting the prompt, spawn N image generation jobs for this scene
+              for (int j = 1; j <= _imagesPerScene; j++) {
+                final batchIndex = j; // capture loop var
+                GlobalJobStarter.instance.startSubJob(
+                  type: JobType.imageCreate,
+                  prompt: promptRes.bfPrompt,
+                  generator: (p) async {
+                    final bfDs = BlackForestDatasourceImpl();
+                    final res = await bfDs.createImage(p);
+                    res.styleFolderName = styleFolderName;
+                    res.baseFileName = promptRes.name;
+                    res.batchIndex = batchIndex;
+                    res.batchSize = _imagesPerScene;
+                    res.pairedText = imagineRes.description;
+                    return res;
+                  },
+                  titleSuffix: 'scene $i • image $j',
+                  parentId: parentJob.id,
+                  groupId: parentJob.id,
+                  iteration: i,
+                );
+              }
+
+              return promptRes;
+            },
+            titleSuffix: 'scene $i',
+            parentId: parentJob.id,
+            groupId: parentJob.id,
+            iteration: i,
+          );
+
+          return imagineRes;
+        },
+        titleSuffix: 'scene $i',
+        parentId: parentJob.id,
+        groupId: parentJob.id,
+        iteration: i,
+      );
+    }
+  }
+
+  Future<void> _confirmAndRunCleanup(Set<MarkerKind> kinds, String label) async {
+    if (_cleanupBusy) return;
+
+    final root = currentGlobalEditorRootPath.trim();
+    if (root.isEmpty || !Directory(root).existsSync()) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Pick a project first from the top-left project picker.')),
+      );
+      return;
+    }
+
+    final kindsText = kinds.isEmpty ? '' : kinds.map((k) => k.name.toUpperCase()).toList().join(', ');
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Remove $label comments?'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: const [
+            Text(
+                'This will remove full-line marker comments that begin with // or /// and start with the selected marker(s).'),
+            SizedBox(height: 8),
+            Text('Markers affected: TODO / QUESTION / PLAN (based on your choice).'),
+            SizedBox(height: 8),
+            Text(
+              'File types: .dart, .md, .markdown, .mdown, .yaml, .yml, .json, .js, .ts, .html, .jsx, .tsx, .css',
+            ),
+            SizedBox(height: 8),
+            Text(
+                'Excluded: dev/metadata like .git, .dart_tool, build, node_modules, Pods, DerivedData, *.lock'),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancel')),
+          ElevatedButton(onPressed: () => Navigator.of(ctx).pop(true), child: Text('Clean $kindsText')),
+        ],
+      ),
+    );
+
+    if (confirmed != true) return;
+
+    setState(() => _cleanupBusy = true);
+
+    // Progress dialog
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const Dialog(
+        child: Padding(
+          padding: EdgeInsets.all(16.0),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2)),
+              SizedBox(width: 12),
+              Text('Cleaning comments...'),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    try {
+      final report = await MarkerCommentCleaner.cleanProject(rootPath: root, kinds: kinds);
+      if (!mounted) return;
+      Navigator.of(context).pop(); // close progress
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(report.summary())),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      Navigator.of(context).pop();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Cleanup failed: $e')),
+      );
+    } finally {
+      if (mounted) setState(() => _cleanupBusy = false);
     }
   }
 
@@ -226,6 +480,12 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
     );
   }
 
+  String _firstWords(String text, int maxWords) {
+    return text.split(RegExp("\\s+")).where((s) => s.trim().isNotEmpty).take(maxWords).join(' ');
+  }
+
+  String _slugFromText(String text) => PersistantFileHelper.toSnakeSlug(text);
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -238,14 +498,50 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
           },
         ),
         actions: [
-          // Quick access from the top-right as well
-          Padding(
-            padding: const EdgeInsets.only(right: 6),
-            child: ArtworkContextButton(
-              selected: _selectedArtworkContext,
-              onPressed: _openArtworkContextSelector,
-            ),
-          )
+          const SizedBox(width: 6),
+          PopupMenuButton<_CleanChoice>(
+            enabled: !_cleanupBusy,
+            tooltip: 'Clean comments',
+            icon: const Icon(Icons.cleaning_services),
+            onSelected: (choice) {
+              switch (choice) {
+                case _CleanChoice.todo:
+                  _confirmAndRunCleanup({MarkerKind.todo}, 'TODO');
+                  break;
+                case _CleanChoice.question:
+                  _confirmAndRunCleanup({MarkerKind.question}, 'QUESTION');
+                  break;
+                case _CleanChoice.plan:
+                  _confirmAndRunCleanup({MarkerKind.plan}, 'PLAN');
+                  break;
+                case _CleanChoice.all:
+                  _confirmAndRunCleanup(
+                      {MarkerKind.todo, MarkerKind.question, MarkerKind.plan}, 'TODO, QUESTION, PLAN');
+                  break;
+              }
+            },
+            itemBuilder: (ctx) => const [
+              PopupMenuItem(value: _CleanChoice.todo, child: Text('Remove TODO comments')),
+              PopupMenuItem(value: _CleanChoice.question, child: Text('Remove QUESTION comments')),
+              PopupMenuItem(value: _CleanChoice.plan, child: Text('Remove PLAN comments')),
+              PopupMenuItem(value: _CleanChoice.all, child: Text('Remove all (TODO, QUESTION, PLAN)')),
+            ],
+          ),
+          // Assets Viewer action
+          IconButton(
+            tooltip: 'Assets Viewer',
+            icon: const Icon(Icons.photo_library_outlined),
+            onPressed: () {
+              final assetsPath = '${currentGlobalEditorRootPath.trim()}/assets';
+              Navigator.of(context).push(
+                MaterialPageRoute(
+                  fullscreenDialog: true,
+                  builder: (_) => AssetsImageViewerPage(rootAssetsPath: assetsPath),
+                ),
+              );
+            },
+          ),
+          const SizedBox(width: 8),
         ],
       ),
       body: Padding(
@@ -254,198 +550,474 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
           children: [
             // Top card with a minimum height, remains usable even when job list grows.
             Expanded(
+              flex: 2,
               child: Card(
                 elevation: 2,
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                 child: Padding(
                   padding: const EdgeInsets.all(16),
-                  child: Stack(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Expanded(
-                            child: GrowingMultilineField(
-                              controller: _controller,
-                              focusNode: _focusNode,
-                              hintText:
-                                  'Describe what you want (code or image). For images, this will be combined with the selected artwork context…',
-                              minLines: 8,
-                              maxHeight: 380,
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          SizedBox(
-                            width: 220,
-                            child: Column(
-                              children: [
-                                const Spacer(),
-                                _actionButton(
-                                  icon: Icons.all_inclusive,
-                                  label: 'Generate All in One',
-                                  onPressed: () => _startJob(
-                                    JobType.allInOneGame,
-                                    _controller.text.trim(),
+                      Expanded(
+                        flex: 2,
+                        child: GrowingMultilineField(
+                          controller: _controller,
+                          focusNode: _focusNode,
+                          hintText:
+                              'Describe what you want (code or image). For images, this will be combined with the selected artwork context…',
+                          minLines: 8,
+                          maxHeight: 380,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        flex: 1,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Expanded(
+                              child: Column(
+                                children: [
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: EditorFilePickerButton(
+                                          label: 'Plan implementation',
+                                          iconData: Icons.rule_folder_outlined,
+                                          onFilesPicked: (List<String> filePaths) async {
+                                            final result =
+                                                await CodeFileImportService.buildPromptFromPickedFiles(
+                                              context: context,
+                                              initialFilePaths: filePaths,
+                                            );
+
+                                            // Prompt for branch name (always create ai/ branch)
+                                            final requested = await _promptBranchName();
+                                            final branch = _sanitizeAiBranchName(requested);
+
+                                            final git = const GitClient();
+                                            String? baseBranch;
+                                            String? baseCommit;
+                                            try {
+                                              final b = await git.run(['rev-parse', '--abbrev-ref', 'HEAD'],
+                                                  workingDirectory: currentGlobalEditorRootPath);
+                                              if (b.isSuccess) baseBranch = b.stdout.trim();
+                                              final c = await git.run(['rev-parse', 'HEAD'],
+                                                  workingDirectory: currentGlobalEditorRootPath);
+                                              if (c.isSuccess) baseCommit = c.stdout.trim();
+                                            } catch (_) {}
+
+                                            try {
+                                              final co = await git.run(['checkout', '-b', branch],
+                                                  workingDirectory: currentGlobalEditorRootPath);
+                                              if (co.isSuccess) {
+                                                GitWorkflowContext.instance.setAllForRoot(
+                                                  currentGlobalEditorRootPath,
+                                                  workingBranch: branch,
+                                                  baseBranch: baseBranch ?? '',
+                                                  baseCommit: baseCommit ?? '',
+                                                );
+                                              } else {
+                                                // Store base info if available; working branch unknown
+                                                if ((baseBranch ?? '').isNotEmpty &&
+                                                    (baseCommit ?? '').isNotEmpty) {
+                                                  GitWorkflowContext.instance.setPlanBaseForRoot(
+                                                    currentGlobalEditorRootPath,
+                                                    baseBranch: baseBranch!,
+                                                    baseCommit: baseCommit!,
+                                                  );
+                                                }
+                                              }
+                                            } catch (_) {
+                                              // proceed without git context
+                                              if ((baseBranch ?? '').isNotEmpty &&
+                                                  (baseCommit ?? '').isNotEmpty) {
+                                                GitWorkflowContext.instance.setPlanBaseForRoot(
+                                                  currentGlobalEditorRootPath,
+                                                  baseBranch: baseBranch!,
+                                                  baseCommit: baseCommit!,
+                                                );
+                                              }
+                                            }
+
+                                            // Ensure additional instructions provider is set
+                                            await ProjectConfigProvider.setCurrentForRoot(
+                                                currentGlobalEditorRootPath);
+
+                                            final job = _startJob(
+                                              JobType.plan,
+                                              result.prompt,
+                                              overrideGenerator: (p) async {
+                                                final AiDataSource ds =
+                                                    OpenAiDataSource(apiKey: kOpenAiApiKey);
+                                                return ds.planImplementation(p);
+                                              },
+                                            );
+
+                                            await _awaitJob(job);
+                                            if (!mounted) return;
+
+                                            if (job.status == JobStatus.success &&
+                                                job.result is CodePlanResult &&
+                                                _alwaysAutoRun) {
+                                              // Register auto-resume for this plan group implicitly via runPlanWorkflowAuto
+                                              await GlobalJobStarter.instance
+                                                  .runPlanWorkflowAuto(job, maxIterations: 10);
+                                            }
+                                          },
+                                        ),
+                                      ),
+                                    ],
                                   ),
-                                  isBusy: false,
-                                ),
-                                const SizedBox(height: 8),
-                                _actionButton(
-                                  icon: Icons.image_outlined,
-                                  label: 'Create Image',
-                                  onPressed: () {
-                                    final prompt = PromptBuilder.composeImagePrompt(
-                                      _controller.text.trim(),
-                                      _selectedArtworkContext,
-                                    );
+                                  Align(
+                                    alignment: Alignment.centerLeft,
+                                    child: Row(
+                                      children: [
+                                        Checkbox(
+                                          value: _alwaysAutoRun,
+                                          onChanged: (v) =>
+                                              setState(() => _alwaysAutoRun = v ?? _alwaysAutoRun),
+                                        ),
+                                        const Text('always auto-run'),
+                                      ],
+                                    ),
+                                  ),
+                                  const SizedBox(height: 8),
+                                  Align(
+                                    alignment: Alignment.centerLeft,
+                                    child: Text('Artwork Pipeline',
+                                        style: Theme.of(context).textTheme.titleSmall),
+                                  ),
+                                  const SizedBox(height: 8),
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                          child: Text('Images/scene',
+                                              style: Theme.of(context).textTheme.bodySmall)),
+                                      DropdownButton<int>(
+                                        value: _imagesPerScene,
+                                        items: List.generate(5, (i) => i + 1)
+                                            .map((v) => DropdownMenuItem(value: v, child: Text('$v')))
+                                            .toList(),
+                                        onChanged: (v) =>
+                                            setState(() => _imagesPerScene = v ?? _imagesPerScene),
+                                      ),
+                                    ],
+                                  ),
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                          child:
+                                              Text('Scenes', style: Theme.of(context).textTheme.bodySmall)),
+                                      DropdownButton<int>(
+                                        value: _numberOfScenes,
+                                        items: List.generate(100, (i) => i + 1)
+                                            .map((v) => DropdownMenuItem(value: v, child: Text('$v')))
+                                            .toList(),
+                                        onChanged: (v) =>
+                                            setState(() => _numberOfScenes = v ?? _numberOfScenes),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 8),
+                                  _actionButton(
+                                    icon: Icons.hub,
+                                    label: 'Run Artwork Pipeline',
+                                    onPressed: _runArtworkPipeline,
+                                    isBusy: false,
+                                  ),
+                                  const SizedBox(height: 8),
+                                  _actionButton(
+                                    icon: Icons.image_outlined,
+                                    label: 'Create Image(s)',
+                                    onPressed: () async {
+                                      final raw = _controller.text.trim();
 
-                                    // Style name passed to ImageResult for subfoldering
-                                    final styleFolderName = _selectedArtworkContext.isNeutral
-                                        ? 'no specific style'
-                                        : _selectedArtworkContext.name;
+                                      // Early exit on empty/whitespace-only input
+                                      if (raw.isEmpty) {
+                                        ScaffoldMessenger.of(context).showSnackBar(
+                                          const SnackBar(content: Text('Please enter a prompt.')),
+                                        );
+                                        return;
+                                      }
 
-                                    final titleSuffix = _selectedArtworkContext.isNeutral
-                                        ? null
-                                        : _selectedArtworkContext.name;
+                                      final cap = ImageBatchInputParser.splitAndCap(raw);
 
-                                    _startJob(
-                                      JobType.imageCreate,
-                                      prompt,
-                                      // _controller.text.trim(),
-                                      titleSuffix: titleSuffix,
-                                      overrideGenerator: (p) async {
-                                        final res = await widget.onCreateImage(p);
-                                        res.styleFolderName = styleFolderName;
-                                        return res;
-                                      },
-                                    );
-                                  },
-                                  isBusy: false,
-                                ),
-                                const SizedBox(height: 8),
-                                EditorFilePickerButton(
-                                  onFilesPicked: (List<String> filePaths) async {
-                                    String generatedPrompt = '';
-                                    for (final filePath in filePaths) {
-                                      final file = File(filePath);
-                                      final rawContent = await file.readAsString();
-                                      // Remove header lines in the source that reference this file's path (absolute or lib-relative) if they are comment lines.
-                                      final content =
-                                          FilePathCommentLineCleaner.removeLinesWithFilePathComments(
-                                        rawContent,
-                                        filePath,
-                                      );
-                                      generatedPrompt +=
-                                          '//beginning of new file. file name: $filePath\n\n$content\n\n';
-                                    }
-                                    //
-                                    _startJob(JobType.update, generatedPrompt);
-                                  },
-                                  // Multiple jobs are allowed; keep UI responsive. We'll show busy state but don't disable.
-                                  // isGenerating: _jobManager.isBusy,
-                                ),
-                                const SizedBox(height: 8),
-                                EditorFilePickerButton(
-                                  label: 'Pick image to rate',
-                                  iconData: Icons.image_search,
-                                  onFilesPicked: (List<String> filePaths) async {
-                                    final String? imagePath = filePaths.firstWhere(
-                                      (p) {
-                                        final l = p.toLowerCase();
-                                        return l.endsWith('.png') ||
-                                            l.endsWith('.jpg') ||
-                                            l.endsWith('.jpeg') ||
-                                            l.endsWith('.webp');
-                                      },
-                                      orElse: () => '',
-                                    );
+                                      // Guard against inputs that parse to zero items (e.g., only separators)
+                                      if (cap.items.isEmpty) {
+                                        return;
+                                      }
 
-                                    if (imagePath == null || imagePath.isEmpty) {
-                                      ScaffoldMessenger.of(context).showSnackBar(
-                                        const SnackBar(
-                                            content:
-                                                Text('Please pick an image file (.png, .jpg, .jpeg, .webp)')),
-                                      );
-                                      return;
-                                    }
+                                      final items = cap.items;
+                                      final truncated = cap.truncatedCount;
 
-                                    try {
-                                      final bytes = await File(imagePath).readAsBytes();
-                                      final b64 = base64Encode(bytes);
-                                      final requirements = PromptBuilder.composeImageRequirementsForRating(
-                                        _controller.text.trim(),
-                                        _selectedArtworkContext,
-                                      );
+                                      if (truncated > 0) {
+                                        ScaffoldMessenger.of(context).showSnackBar(
+                                          SnackBar(
+                                              content: Text(
+                                                  'Only the first ${ImageBatchInputParser.maxBatch} items will be processed; $truncated items were ignored.')),
+                                        );
+                                      }
 
-                                      final titleSuffix = _selectedArtworkContext.isNeutral
+                                      // Common style/title suffix
+                                      final styleFolderName = _selectedArtworkContext.isNeutral
+                                          ? 'no specific style'
+                                          : _selectedArtworkContext.name;
+                                      final styleTitleSuffix = _selectedArtworkContext.isNeutral
                                           ? null
                                           : _selectedArtworkContext.name;
 
-                                      _startJob(
-                                        JobType.imageRate,
-                                        requirements,
-                                        titleSuffix: titleSuffix,
-                                        overrideGenerator: (p) => widget.onRateImage(b64, p),
-                                      );
-                                    } catch (e) {
-                                      ScaffoldMessenger.of(context).showSnackBar(
-                                        SnackBar(content: Text('Failed to read image: $e')),
-                                      );
-                                    }
-                                  },
-                                ),
-                                const SizedBox(height: 8),
-                                EditorFilePickerButton(
-                                  label: 'Pick files to evaluate',
-                                  iconData: Icons.fact_check_outlined, // distinct icon
-                                  onFilesPicked: (List<String> filePaths) async {
-                                    String generatedPrompt = '';
-                                    for (final filePath in filePaths) {
-                                      final file = File(filePath);
-                                      final rawContent = await file.readAsString();
-                                      // Remove header lines in the source that reference this file's path (absolute or lib-relative) if they are comment lines.
-                                      final content =
-                                          FilePathCommentLineCleaner.removeLinesWithFilePathComments(
-                                        rawContent,
-                                        filePath,
-                                      );
-                                      generatedPrompt +=
-                                          '//beginning of new file. file name: $filePath\n\n$content\n\n';
-                                    }
-                                    //
-                                    _startJob(JobType.evaluate, generatedPrompt);
-                                  },
-                                  // Multiple jobs are allowed; keep UI responsive. We'll show busy state but don't disable.
-                                  // isGenerating: _jobManager.isBusy,
-                                ),
-                                const SizedBox(height: 8),
-                                EditorFilePickerButton(
-                                  label: 'Finetune image (mask)',
-                                  iconData: Icons.brush_outlined,
-                                  onFilesPicked: (List<String> filePaths) async {
-                                    final String? imagePath = filePaths.firstWhere(
-                                      (p) {
-                                        final l = p.toLowerCase();
-                                        return l.endsWith('.png') ||
-                                            l.endsWith('.jpg') ||
-                                            l.endsWith('.jpeg');
-                                      },
-                                      orElse: () => '',
-                                    );
-                                    if (imagePath == null || imagePath.isEmpty) {
-                                      ScaffoldMessenger.of(context).showSnackBar(
-                                        const SnackBar(content: Text('Please pick a .png or .jpg image')),
-                                      );
-                                      return;
-                                    }
+                                      if (items.length <= 1) {
+                                        // Single-image flow (existing behavior)
+                                        final prompt = PromptBuilder.composeImagePrompt(
+                                          raw,
+                                          _selectedArtworkContext,
+                                        );
 
-                                    await _openMaskEditorForFile(imagePath);
-                                  },
-                                ),
-                              ],
+                                        _startJob(
+                                          JobType.imageCreate,
+                                          prompt,
+                                          titleSuffix: styleTitleSuffix,
+                                          overrideGenerator: (p) async {
+                                            final res = await widget.onCreateImage(p);
+                                            res.styleFolderName = styleFolderName;
+                                            // Optionally set a base name from prompt first words
+                                            final base = _slugFromText(_firstWords(raw, 6));
+                                            if (base.trim().isNotEmpty) res.baseFileName = base;
+                                            return res;
+                                          },
+                                        );
+                                        return;
+                                      }
+
+                                      // Batch flow: parent job + children
+                                      final started = DateTime.now();
+                                      int totalJobs = 0;
+                                      for (final it in items) totalJobs += (it.n <= 0 ? 1 : it.n);
+
+                                      final summary = StringBuffer()
+                                        ..writeln('# Image Batch Summary')
+                                        ..writeln('- preset/style: $styleFolderName')
+                                        ..writeln('- started: $started')
+                                        ..writeln('- batch items: ${items.length}')
+                                        ..writeln('- total image jobs: $totalJobs')
+                                        ..writeln()
+                                        ..writeln('## Items')
+                                        ..writeln();
+
+                                      for (int i = 0; i < items.length; i++) {
+                                        final it = items[i];
+                                        final preview = it.prompt.trim();
+                                        final head =
+                                            preview.length > 50 ? preview.substring(0, 50) + '…' : preview;
+                                        final name = (it.name ?? '').trim();
+                                        summary.writeln(
+                                            '- ${i + 1}. ${name.isEmpty ? head : '$name - $head'} (n=${it.n})');
+                                      }
+
+                                      final parentJob = _jobManager.startJob(
+                                        type: JobType.imageBatch,
+                                        prompt: raw,
+                                        generator: (_) async => SimpleTextResult(
+                                            fileName: 'batch_summary.md', content: summary.toString()),
+                                        basePathSnapshot: currentGlobalEditorRootPath,
+                                        titleSuffix: styleTitleSuffix,
+                                      );
+
+                                      for (int i = 0; i < items.length; i++) {
+                                        final it = items[i];
+                                        final composed = PromptBuilder.composeImagePrompt(
+                                            it.prompt, _selectedArtworkContext);
+                                        final n = it.n <= 0 ? 1 : it.n;
+                                        for (int k = 1; k <= n; k++) {
+                                          final runIndexWithinItem = k; // 1-based
+                                          GlobalJobStarter.instance.startSubJob(
+                                            type: JobType.imageCreate,
+                                            prompt: composed,
+                                            generator: (p) async {
+                                              final res = await widget.onCreateImage(p);
+                                              res.styleFolderName = styleFolderName;
+                                              // Base file name preference: explicit name else slug of first words of prompt
+                                              final baseName = (it.name ?? '').trim().isNotEmpty
+                                                  ? it.name!.trim()
+                                                  : _slugFromText(_firstWords(it.prompt, 6));
+                                              if (baseName.isNotEmpty) res.baseFileName = baseName;
+                                              res.batchIndex = runIndexWithinItem;
+                                              res.batchSize = n;
+                                              return res;
+                                            },
+                                            titleSuffix: styleTitleSuffix == null
+                                                ? 'item ${i + 1} • image $k'
+                                                : '${styleTitleSuffix!} • item ${i + 1} • image $k',
+                                            parentId: parentJob.id,
+                                            groupId: parentJob.id,
+                                            iteration: i + 1,
+                                          );
+                                        }
+                                      }
+
+                                      if (!mounted) return;
+                                      ScaffoldMessenger.of(context).showSnackBar(
+                                        SnackBar(
+                                            content: Text(
+                                                'Scheduled $totalJobs image jobs for ${items.length} prompts.')),
+                                      );
+                                    },
+                                    isBusy: false,
+                                  ),
+                                ],
+                              ),
                             ),
-                          ),
-                        ],
+                            SizedBox(
+                              width: 50,
+                            ),
+                            Expanded(
+                              child: Column(
+                                children: [
+                                  const SizedBox(height: 16),
+                                  _actionButton(
+                                    icon: Icons.sports_esports,
+                                    label: 'Generate All in One - Game',
+                                    onPressed: () => _startJob(
+                                      JobType.allInOneGame,
+                                      _controller.text.trim(),
+                                    ),
+                                    isBusy: false,
+                                  ),
+                                  const SizedBox(height: 8),
+                                  _actionButton(
+                                    icon: Icons.language,
+                                    label: 'Generate All in One - Web',
+                                    onPressed: () => _startJob(
+                                      JobType.allInOneWeb,
+                                      _controller.text.trim(),
+                                    ),
+                                    isBusy: false,
+                                  ),
+                                  const SizedBox(height: 8),
+                                  EditorFilePickerButton(
+                                    onFilesPicked: (List<String> filePaths) async {
+                                      final result = await CodeFileImportService.buildPromptFromPickedFiles(
+                                        context: context,
+                                        initialFilePaths: filePaths,
+                                      );
+                                      if (!mounted) return;
+                                      _startJob(JobType.update, result.prompt);
+                                    },
+                                  ),
+                                  const SizedBox(height: 8),
+                                  EditorFilePickerButton(
+                                    label: 'Pick image to rate',
+                                    iconData: Icons.image_search,
+                                    onFilesPicked: (List<String> filePaths) async {
+                                      final String? imagePath = filePaths.firstWhere(
+                                        (p) {
+                                          final l = p.toLowerCase();
+                                          return l.endsWith('.png') ||
+                                              l.endsWith('.jpg') ||
+                                              l.endsWith('.jpeg') ||
+                                              l.endsWith('.webp');
+                                        },
+                                        orElse: () => '',
+                                      );
+
+                                      if (imagePath == null || imagePath.isEmpty) {
+                                        ScaffoldMessenger.of(context).showSnackBar(
+                                          const SnackBar(
+                                              content: Text(
+                                                  'Please pick an image file (.png, .jpg, .jpeg, .webp)')),
+                                        );
+                                        return;
+                                      }
+
+                                      try {
+                                        final bytes = await File(imagePath).readAsBytes();
+                                        final b64 = base64Encode(bytes);
+                                        final requirements = PromptBuilder.composeImageRequirementsForRating(
+                                          _controller.text.trim(),
+                                          _selectedArtworkContext,
+                                        );
+
+                                        final titleSuffix = _selectedArtworkContext.isNeutral
+                                            ? null
+                                            : _selectedArtworkContext.name;
+
+                                        _startJob(
+                                          JobType.imageRate,
+                                          requirements,
+                                          titleSuffix: titleSuffix,
+                                          overrideGenerator: (p) => widget.onRateImage(b64, p),
+                                        );
+                                      } catch (e) {
+                                        ScaffoldMessenger.of(context).showSnackBar(
+                                          SnackBar(content: Text('Failed to read image: $e')),
+                                        );
+                                      }
+                                    },
+                                  ),
+                                  const SizedBox(height: 8),
+                                  EditorFilePickerButton(
+                                    label: 'Pick files to evaluate',
+                                    iconData: Icons.fact_check_outlined,
+                                    onFilesPicked: (List<String> filePaths) async {
+                                      final result = await CodeFileImportService.buildPromptFromPickedFiles(
+                                        context: context,
+                                        initialFilePaths: filePaths,
+                                      );
+                                      _startJob(JobType.evaluate, result.prompt);
+                                    },
+                                  ),
+                                  const SizedBox(height: 8),
+                                  EditorFilePickerButton(
+                                    label: 'Finetune image (mask)',
+                                    iconData: Icons.brush_outlined,
+                                    onFilesPicked: (List<String> filePaths) async {
+                                      final String? imagePath = filePaths.firstWhere(
+                                        (p) {
+                                          final l = p.toLowerCase();
+                                          return l.endsWith('.png') ||
+                                              l.endsWith('.jpg') ||
+                                              l.endsWith('.jpeg');
+                                        },
+                                        orElse: () => '',
+                                      );
+                                      if (imagePath == null || imagePath.isEmpty) {
+                                        ScaffoldMessenger.of(context).showSnackBar(
+                                          const SnackBar(content: Text('Please pick a .png or .jpg image')),
+                                        );
+                                        return;
+                                      }
+
+                                      await _openMaskEditorForFile(imagePath);
+                                    },
+                                  ),
+                                  TextButton(
+                                      onPressed: () {
+                                        final git = GitClient();
+
+// e.g. "git status --short" in some repo:
+                                        Future<void> showStatus(String repoPath) async {
+                                          final result = await git.run(
+                                            ['status', '--short'],
+                                            workingDirectory: repoPath,
+                                          );
+
+                                          if (result.isSuccess) {
+                                            print('Git status:\n${result.stdout}');
+                                          } else {
+                                            print('Git error:\n${result.stderr}');
+                                          }
+                                        }
+
+                                        showStatus(currentGlobalEditorRootPath);
+                                      },
+                                      child: Text('git test')),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ],
                   ),
@@ -453,12 +1025,56 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
               ),
             ),
             const SizedBox(height: 16),
-            // Job queue takes remaining space and becomes scrollable when large.
-            Expanded(child: JobList(manager: _jobManager)),
+            Expanded(flex: 3, child: JobList(manager: _jobManager)),
           ],
         ),
       ),
     );
+  }
+
+  Future<String?> _promptBranchName() async {
+    final ctrl = TextEditingController();
+    return showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Create and switch to ai/ branch'),
+        content: TextField(
+          controller: ctrl,
+          decoration: const InputDecoration(
+            labelText: 'Branch name (suffix after ai/)',
+            hintText: 'e.g. feature-x',
+            border: OutlineInputBorder(),
+          ),
+          autofocus: true,
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(ctrl.text.trim()), child: const Text('Create')),
+        ],
+      ),
+    );
+  }
+
+  String _timestampYmdHms(DateTime dt) {
+    String two(int n) => n.toString().padLeft(2, '0');
+    return '${dt.year.toString().padLeft(4, '0')}'
+        '${two(dt.month)}'
+        '${two(dt.day)}'
+        '${two(dt.hour)}'
+        '${two(dt.minute)}'
+        '${two(dt.second)}';
+  }
+
+  String _sanitizeAiBranchName(String? input) {
+    final suffixRaw = (input ?? '').trim().toLowerCase();
+    String suffix = suffixRaw.replaceAll(RegExp(r'[^a-z0-9-]+'), '-');
+    suffix = suffix.replaceAll(RegExp(r'-+'), '-');
+    // Fix trailing hyphen trimming regex (no newline in pattern)
+    suffix = suffix.replaceAll(RegExp(r'^-+'), '').replaceAll(RegExp(r'-+$'), '');
+    if (suffix.isEmpty) {
+      final ts = _timestampYmdHms(DateTime.now());
+      return 'ai/$ts';
+    }
+    return 'ai/$suffix';
   }
 
   Widget _actionButton({
@@ -467,7 +1083,6 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
     required VoidCallback onPressed,
     required bool isBusy,
   }) {
-    // Buttons remain enabled to allow parallel jobs; we just show an inline progress when any job is running.
     return SizedBox(
       width: double.infinity,
       child: ElevatedButton.icon(

@@ -6,7 +6,8 @@ class CodeEvaluationResult extends PersistableResult {
   final List<String> requirements;
   final List<String> tasks;
 
-  CodeEvaluationResult({required this.result, required this.requirements, required this.tasks});
+  CodeEvaluationResult({required this.result, required this.requirements, required this.tasks, String? commitMessage})
+      : super(commitMessage: commitMessage);
 
   static List<JsonPropery> payloadProperties() => [
         StringPropery('result', maxLength: 99999),
@@ -15,10 +16,12 @@ class CodeEvaluationResult extends PersistableResult {
       ];
 
   factory CodeEvaluationResult.fromJson(Map<String, dynamic> json) {
+    final cm = (json['commit_message'] ?? '').toString();
     return CodeEvaluationResult(
       requirements: (json['requirements'] as List?)?.map((e) => e.toString()).toList() ?? const [],
       tasks: (json['tasks'] as List?)?.map((e) => e.toString()).toList() ?? const [],
       result: json['result'],
+      commitMessage: cm.isEmpty ? null : cm,
     );
   }
 

@@ -1,0 +1,55 @@
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistable_result.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/open_ai_json_property.dart';
+
+class CodePlanResult extends PersistableResult {
+  final String result;
+  final List<String> fileNames;
+  final List<String> tasks;
+  final List<String> acceptanceCriteria;
+
+  CodePlanResult({
+    required this.result,
+    required this.fileNames,
+    required this.tasks,
+    required this.acceptanceCriteria,
+    String? commitMessage,
+  }) : super(commitMessage: commitMessage);
+
+  static List<JsonPropery> payloadProperties({bool includeAcceptanceCritera = true}) => [
+        StringPropery('result', maxLength: 99999),
+        ArrayPropery('fileNames', itemsType: JsonPropertyType.string, maxItems: 99, itemsMaxLength: 3000),
+        ArrayPropery('tasks', itemsType: JsonPropertyType.string, maxItems: 99, itemsMaxLength: 30000),
+        if (includeAcceptanceCritera)
+          ArrayPropery('acceptanceCriteria',
+              itemsType: JsonPropertyType.string, maxItems: 99, itemsMaxLength: 4000),
+      ];
+
+  factory CodePlanResult.fromJson(Map<String, dynamic> json) {
+    final cm = (json['commit_message'] ?? '').toString();
+    return CodePlanResult(
+      fileNames: (json['fileNames'] as List?)?.map((e) => e.toString()).toList() ?? const [],
+      tasks: (json['tasks'] as List?)?.map((e) => e.toString()).toList() ?? const [],
+      acceptanceCriteria:
+          (json['acceptanceCriteria'] as List?)?.map((e) => e.toString()).toList() ?? const [],
+      result: json['result'],
+      commitMessage: cm.isEmpty ? null : cm,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'result': result,
+        'fileNames': fileNames,
+        'tasks': tasks,
+        'acceptanceCriteria': acceptanceCriteria,
+      };
+
+  @override
+  Map<String, String> filesToPersist() {
+    return {
+      'result.md': result,
+      'fileNames.md': '-${fileNames.join('\n')}',
+      'acceptanceCriteria.md': '-${acceptanceCriteria.join('\n-')}',
+      'tasks.md': tasks.join('\n\n'),
+    };
+  }
+}

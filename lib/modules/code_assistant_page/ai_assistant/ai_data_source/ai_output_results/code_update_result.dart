@@ -10,20 +10,20 @@ class CodeUpdateResult extends PersistableResult {
   final List<String> code; // each entry = file contents
   final List<String> fileNames; // each entry = corresponding relative file name/path
 
-  CodeUpdateResult({
-    required this.code,
-    required this.fileNames,
-  });
+  CodeUpdateResult({required this.code, required this.fileNames, String? commitMessage})
+      : super(commitMessage: commitMessage);
 
   static List<JsonPropery> payloadProperties() => [
         ArrayPropery('code', itemsType: JsonPropertyType.string, maxItems: 999, itemsMaxLength: 9999999),
-        ArrayPropery('fileNames', itemsType: JsonPropertyType.string, maxItems: 999, itemsMaxLength: 1500),
+        ArrayPropery('fileNames', itemsType: JsonPropertyType.string, maxItems: 999, itemsMaxLength: 3000),
       ];
 
   factory CodeUpdateResult.fromJson(Map<String, dynamic> json) {
+    final cm = (json['commit_message'] ?? '').toString();
     return CodeUpdateResult(
       code: (json['code'] as List?)?.map((e) => e.toString()).toList() ?? const [],
       fileNames: (json['fileNames'] as List?)?.map((e) => e.toString()).toList() ?? const [],
+      commitMessage: cm.isEmpty ? null : cm,
     );
   }
 
@@ -31,10 +31,6 @@ class CodeUpdateResult extends PersistableResult {
         'code': code,
         'fileNames': fileNames,
       };
-
-  // Convenience forwarder; base class already implements the logic.
-  @override
-  Future<String> saveToDisk({required String basePath}) => super.saveToDisk(basePath: basePath);
 
   @override
   Map<String, String> filesToPersist() {
@@ -51,7 +47,6 @@ class CodeUpdateResult extends PersistableResult {
     for (var i = 0; i < code.length; i++) {
       final rawPath = fileNames[i].trim();
       final sanitizedPath = PersistantFileHelper.sanitizeRelativePath(rawPath);
-      // final finalPath = PersistantFileHelper.ensureDartExtension(sanitizedPath);
       files[sanitizedPath] = code[i];
     }
 

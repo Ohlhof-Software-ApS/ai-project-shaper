@@ -15,20 +15,26 @@ abstract class OpenAiRequestPayload implements BaseRequestPayload {
   @override
   final String endpointUrl;
 
-  OpenAiRequestPayload({
-    required this.instructions,
-    required this.input,
-    required this.outputName,
-    required this.outputObjectDescription,
-    required this.properties,
-    this.endpointUrl = '',
-  });
+  final String additionalInstructions;
+
+  final commitMessageProperty = StringPropery('commit_message', maxLength: 1000);
+
+  OpenAiRequestPayload(
+      {required this.instructions,
+      required this.input,
+      required this.outputName,
+      required this.outputObjectDescription,
+      required this.properties,
+      this.endpointUrl = '',
+      this.additionalInstructions = ''});
 
   @override
   Map<String, dynamic> toJson() {
     Map<String, dynamic> output = {
-      'model': 'gpt-5',
-      'instructions': instructions,
+      'model': 'gpt-5-2025-08-07',
+      'instructions':
+          '$instructions. Summarize your work in a short commit message and output it in the commit_message property. $additionalInstructions'
+              .trim(),
       'input': [
         {
           'role': 'user',
@@ -55,6 +61,7 @@ abstract class OpenAiRequestPayload implements BaseRequestPayload {
         },
       },
     };
+    print('output payload: $output');
     return output;
   }
 
@@ -63,6 +70,7 @@ abstract class OpenAiRequestPayload implements BaseRequestPayload {
     for (JsonPropery propery in properties) {
       result.add(propery.name);
     }
+    result.add(commitMessageProperty.name);
     return result;
   }
 
@@ -74,6 +82,11 @@ abstract class OpenAiRequestPayload implements BaseRequestPayload {
         () => propery.toJson(),
       );
     }
+
+    result.putIfAbsent(
+      commitMessageProperty.name,
+      () => commitMessageProperty.toJson(),
+    );
     return result;
   }
 }

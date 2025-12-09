@@ -2,7 +2,7 @@ import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_da
 import 'package:flutter/material.dart';
 
 /// Represents a generator function used to produce a job's result.
-typedef JobGenerator = Future<dynamic> Function(String prompt);
+typedef JobGenerator = Future<PersistableResult> Function(String prompt);
 
 /// Types of AI code generation jobs supported by the page.
 enum JobType {
@@ -12,10 +12,23 @@ enum JobType {
   update,
   allInOne,
   allInOneGame,
+  allInOneWeb,
   evaluate,
+  plan,
+  review, // NEW
+  taskApply, // NEW: applying TODO tasks into files
   imageCreate,
   imageRate,
   imageFinetune,
+  // NEW: artwork pipeline and prompt crafting
+  artworkPipeline,
+  artworkPrompt,
+  // NEW: imagination step before prompt crafting
+  artworkImagine,
+  // NEW: parent grouping for batches of imageCreate jobs
+  imageBatch,
+  // NEW: Git summary job
+  gitSummary,
 }
 
 /// Status of a job in the job manager.
@@ -37,6 +50,9 @@ class GenerationJob {
     required this.basePathSnapshot,
     required this.generator,
     this.titleSuffix,
+    this.parentId,
+    this.groupId,
+    this.iteration,
   })  : createdAt = DateTime.now(),
         status = JobStatus.queued;
 
@@ -48,6 +64,11 @@ class GenerationJob {
 
   // Optional style/context suffix for display in queues (e.g., selected artwork style)
   final String? titleSuffix;
+
+  // Grouping metadata
+  final String? parentId;
+  final String? groupId;
+  final int? iteration;
 
   // The generator function captured at job creation time, enabling re-run.
   final JobGenerator generator;
@@ -80,14 +101,32 @@ extension JobTypeX on JobType {
         return 'All in One';
       case JobType.allInOneGame:
         return 'All in One - Game';
+      case JobType.allInOneWeb:
+        return 'All in One - Web';
       case JobType.evaluate:
         return 'Generate Evaluation';
+      case JobType.plan:
+        return 'Plan Implementation';
+      case JobType.review:
+        return 'Review';
+      case JobType.taskApply:
+        return 'Apply Tasks';
       case JobType.imageCreate:
         return 'Create Image';
       case JobType.imageRate:
         return 'Rate Image';
       case JobType.imageFinetune:
         return 'Finetune Image';
+      case JobType.artworkPipeline:
+        return 'Artwork Pipeline';
+      case JobType.artworkPrompt:
+        return 'Artwork Prompt';
+      case JobType.artworkImagine:
+        return 'Imagine Artwork';
+      case JobType.imageBatch:
+        return 'Image Batch';
+      case JobType.gitSummary:
+        return 'Git Summary';
     }
   }
 
@@ -105,14 +144,32 @@ extension JobTypeX on JobType {
         return Icons.all_inclusive;
       case JobType.allInOneGame:
         return Icons.sports_esports;
+      case JobType.allInOneWeb:
+        return Icons.language;
       case JobType.evaluate:
         return Icons.checklist_rtl;
+      case JobType.plan:
+        return Icons.rule_folder_outlined;
+      case JobType.review:
+        return Icons.rate_review_outlined;
+      case JobType.taskApply:
+        return Icons.task_alt;
       case JobType.imageCreate:
         return Icons.image_outlined;
       case JobType.imageRate:
         return Icons.rate_review_outlined;
       case JobType.imageFinetune:
         return Icons.brush_outlined;
+      case JobType.artworkPipeline:
+        return Icons.hub;
+      case JobType.artworkPrompt:
+        return Icons.image_search;
+      case JobType.artworkImagine:
+        return Icons.auto_stories;
+      case JobType.imageBatch:
+        return Icons.collections;
+      case JobType.gitSummary:
+        return Icons.history;
     }
   }
 }

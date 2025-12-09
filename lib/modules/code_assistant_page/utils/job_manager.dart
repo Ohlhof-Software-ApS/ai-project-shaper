@@ -1,9 +1,12 @@
 import 'dart:async';
 
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_update_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistable_result.dart';
 import 'package:flutter/foundation.dart';
 
 import 'job_models.dart';
+import 'package:ai_project_shaper/modules/git/git_workflow_context.dart';
+import 'package:ai_project_shaper/modules/git/git_client.dart';
 
 /// Manages AI code generation jobs. Supports running multiple jobs in parallel.
 class AiCodeJobManager extends ChangeNotifier {
@@ -24,6 +27,9 @@ class AiCodeJobManager extends ChangeNotifier {
     required JobGenerator generator,
     required String basePathSnapshot,
     String? titleSuffix,
+    String? parentId,
+    String? groupId,
+    int? iteration,
   }) {
     final job = GenerationJob(
       id: DateTime.now().microsecondsSinceEpoch.toString(),
@@ -32,6 +38,9 @@ class AiCodeJobManager extends ChangeNotifier {
       basePathSnapshot: basePathSnapshot,
       titleSuffix: titleSuffix,
       generator: generator,
+      parentId: parentId,
+      groupId: groupId,
+      iteration: iteration,
     );
     _jobs.insert(0, job); // newest first
     notifyListeners();
@@ -49,6 +58,9 @@ class AiCodeJobManager extends ChangeNotifier {
       basePathSnapshot: source.basePathSnapshot,
       titleSuffix: source.titleSuffix,
       generator: source.generator,
+      parentId: source.parentId,
+      groupId: source.groupId,
+      iteration: source.iteration,
     );
     _jobs.insert(0, newJob);
     notifyListeners();
@@ -79,6 +91,10 @@ class AiCodeJobManager extends ChangeNotifier {
 
       final res = await job.generator(job.prompt);
 
+      if (res is CodeUpdateResult) {
+        print('job done: ${res.fileNames}');
+      }
+
       // If cancelled while the network call was inflight, stop here and do not persist anything.
       if (job.isCancelled) {
         job.status = JobStatus.cancelled;
@@ -97,7 +113,42 @@ class AiCodeJobManager extends ChangeNotifier {
         return;
       }
 
-      await (res as PersistableResult).saveToDisk(basePath: job.basePathSnapshot);
+      // --- Git branch safety & auto-commit (C2/C4) ---
+      // Determine desired branch for this project root, if any.
+      final String? desiredBranch = GitWorkflowContext.instance.getBranchForRoot(job.basePathSnapshot);
+      GitClient? git;
+      bool onBranchBefore = false;
+
+      try {
+        if (desiredBranch != null && desiredBranch.trim().isNotEmpty) {
+          git = const GitClient();
+          onBranchBefore = await GitWorkflowContext.instance
+              .ensureOnBranch(client: git, root: job.basePathSnapshot);
+          // If ensure fails, we continue and still save files, but might skip commit later.
+        }
+      } catch (_) {
+        // Ignore failures before saving.
+      }
+
+      // Always save files regardless of git state (branch switch may fail but saving must not).
+      await res.saveToDisk(basePath: job.basePathSnapshot);
+
+      // If no branch was chosen, skip committing entirely as per spec.
+      if (desiredBranch != null && desiredBranch.trim().isNotEmpty && git != null) {
+        try {
+          final onBranchNow = await GitWorkflowContext.instance
+              .ensureOnBranch(client: git, root: job.basePathSnapshot);
+          if (onBranchBefore && onBranchNow) {
+            await git.run(['add', '-A'], workingDirectory: job.basePathSnapshot);
+            final msg = ((res.commitMessage ?? '').trim().isNotEmpty)
+                ? res.commitMessage!.trim()
+                : 'AI update';
+            await git.run(['commit', '-m', msg], workingDirectory: job.basePathSnapshot);
+          }
+        } catch (_) {
+          // Swallow git errors; do not fail the job because of git issues.
+        }
+      }
 
       if (job.isCancelled) {
         job.status = JobStatus.cancelled;

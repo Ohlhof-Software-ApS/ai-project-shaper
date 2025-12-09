@@ -138,6 +138,8 @@ class _EditorFilePickerModalPageState extends State<EditorFilePickerModalPage> {
         folderColor = Colors.orange;
       } else if (node.questionCount > 0) {
         folderColor = Colors.blueAccent;
+      } else if (node.planCount > 0) {
+        folderColor = Colors.green;
       }
 
       final tile = ExpansionTile(
@@ -162,6 +164,7 @@ class _EditorFilePickerModalPageState extends State<EditorFilePickerModalPage> {
             Expanded(child: Text(node.name)),
             if (node.todoCount > 0) _todoBadge(context, node.todoCount),
             if (node.questionCount > 0) _questionBadge(context, node.questionCount),
+            if (node.planCount > 0) _planBadge(context, node.planCount),
             if (isLoading)
               const SizedBox(
                 width: 16,
@@ -221,6 +224,7 @@ class _EditorFilePickerModalPageState extends State<EditorFilePickerModalPage> {
           Expanded(child: Text(node.name)),
           if (node.todoCount > 0) _todoBadge(context, node.todoCount),
           if (node.questionCount > 0) _questionBadge(context, node.questionCount),
+          if (node.planCount > 0) _planBadge(context, node.planCount),
         ],
       ),
       secondary: isImage
@@ -229,7 +233,7 @@ class _EditorFilePickerModalPageState extends State<EditorFilePickerModalPage> {
               Icons.insert_drive_file,
               color: node.todoCount > 0
                   ? Colors.orange
-                  : (node.questionCount > 0 ? Colors.blueAccent : null),
+                  : (node.questionCount > 0 ? Colors.blueAccent : (node.planCount > 0 ? Colors.green : null)),
             ),
       controlAffinity: ListTileControlAffinity.leading,
       contentPadding: EdgeInsets.only(left: leftIndent, right: 8.0),
@@ -238,7 +242,11 @@ class _EditorFilePickerModalPageState extends State<EditorFilePickerModalPage> {
 
   bool _isImagePath(String path) {
     final l = path.toLowerCase();
-    return l.endsWith('.png') || l.endsWith('.jpg') || l.endsWith('.jpeg') || l.endsWith('.webp') || l.endsWith('.gif');
+    return l.endsWith('.png') ||
+        l.endsWith('.jpg') ||
+        l.endsWith('.jpeg') ||
+        l.endsWith('.webp') ||
+        l.endsWith('.gif');
   }
 
   Widget _imageThumb(String path) {
@@ -287,6 +295,23 @@ class _EditorFilePickerModalPageState extends State<EditorFilePickerModalPage> {
       child: Text(
         '$count QUESTION',
         style: TextStyle(color: colorScheme.onSecondaryContainer, fontSize: 12),
+      ),
+    );
+  }
+
+  Widget _planBadge(BuildContext context, int count) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      decoration: BoxDecoration(
+        color: colorScheme.primaryContainer,
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: colorScheme.primary.withOpacity(0.5)),
+      ),
+      margin: const EdgeInsets.only(left: 8),
+      child: Text(
+        '$count PLAN',
+        style: TextStyle(color: colorScheme.onPrimaryContainer, fontSize: 12),
       ),
     );
   }
