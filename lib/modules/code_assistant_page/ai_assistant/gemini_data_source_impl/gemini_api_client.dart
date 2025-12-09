@@ -1,3 +1,5 @@
+//beginning of new file. file name: /Users/frankohlhof/Development/internal/ai_project_shaper/lib/modules/code_assistant_page/ai_assistant/gemini_data_source_impl/gemini_api_client.dart
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -27,7 +29,20 @@ class GeminiApiClient {
     required Map<String, dynamic> payload,
   }) async {
     final uri = Uri.parse('$baseUrl/models/$model:generateContent');
+    return _post(uri, payload);
+  }
 
+  /// Calls models/{model}:predict with [payload].
+  /// Used for image generation models (e.g., gemini-3-pro-image-preview / imagen-3).
+  Future<Map<String, dynamic>> predict({
+    required String model,
+    required Map<String, dynamic> payload,
+  }) async {
+    final uri = Uri.parse('$baseUrl/models/$model:predict');
+    return _post(uri, payload);
+  }
+
+  Future<Map<String, dynamic>> _post(Uri uri, Map<String, dynamic> payload) async {
     http.Response res;
     try {
       final headers = <String, String>{
@@ -36,13 +51,15 @@ class GeminiApiClient {
       };
 
       var body = jsonEncode(payload);
-      res = await _http.post(
-        uri,
-        headers: headers,
-        body: body,
-      );
+      res = await _http
+          .post(
+            uri,
+            headers: headers,
+            body: body,
+          )
+          .timeout(requestTimeout);
     } on TimeoutException {
-      throw AiApiException(408, 'Request timeout contacting Gemini ($model). Please try again.');
+      throw AiApiException(408, 'Request timeout contacting Gemini. Please try again.');
     } on SocketException catch (e) {
       throw AiApiException(503, 'Network error contacting Gemini: ${e.message}');
     } on http.ClientException catch (e) {
@@ -108,4 +125,3 @@ class GeminiApiClient {
     return body;
   }
 }
-//TODO Update `GeminiApiClient` to include a `predict` method that targets the `...:predict` endpoint for image generation models.

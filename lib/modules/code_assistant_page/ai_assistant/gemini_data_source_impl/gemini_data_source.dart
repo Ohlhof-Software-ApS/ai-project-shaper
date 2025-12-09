@@ -1,3 +1,5 @@
+//beginning of new file. file name: /Users/frankohlhof/Development/internal/ai_project_shaper/lib/modules/code_assistant_page/ai_assistant/gemini_data_source_impl/gemini_data_source.dart
+
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_data_source.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/artwork_description_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/artwork_prompt_result.dart';
@@ -239,10 +241,41 @@ class GeminiDataSource extends AiDataSource {
   }
 
   @override
-  Future<ImageResult> createImage(String input, {int n = 1, String background = 'transparent'}) {
-    // Not wired to Gemini image generation in this app; BlackForest is default elsewhere.
-    throw UnimplementedError(
-        'Gemini text-to-image not configured in this app. Use BlackForestDatasourceImpl.');
+  Future<ImageResult> createImage(String input, {int n = 1, String background = 'auto'}) async {
+    final payload = {
+      'instances': [
+        {'prompt': input}
+      ],
+      'parameters': {
+        'sampleCount': n,
+      }
+    };
+
+    // Using the requested model name for image generation
+    final resp = await _client.predict(model: 'gemini-3-pro-image-preview', payload: payload);
+
+    final predictions = resp['predictions'];
+    if (predictions is! List) {
+      throw UnexpectedResponseException(200, 'Image response missing predictions array');
+    }
+
+    final List<String> b64s = [];
+    for (final item in predictions) {
+      // Structure might be simple string or object with bytesBase64Encoded
+      if (item is String) {
+        b64s.add(item);
+      } else if (item is Map) {
+        if (item['bytesBase64Encoded'] is String) {
+          b64s.add(item['bytesBase64Encoded']);
+        } else if (item['b64_json'] is String) {
+          b64s.add(item['b64_json']);
+        }
+      }
+    }
+
+    if (b64s.isEmpty) throw UnexpectedResponseException(200, 'No images found in response');
+
+    return ImageResult.fromBase64List(b64s);
   }
 
   @override
@@ -256,4 +289,3 @@ class GeminiDataSource extends AiDataSource {
     throw UnimplementedError('Gemini updateImage not configured. Use BlackForestDatasourceImpl.');
   }
 }
-//TODO Implement the `createImage` method in `GeminiDataSource`. Use the user-specified model `gemini-3-pro-image-preview` and construct the standard JSON payload (`instances` with prompts, `parameters` with sample count).

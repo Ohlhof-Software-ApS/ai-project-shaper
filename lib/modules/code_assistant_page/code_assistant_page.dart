@@ -1,3 +1,5 @@
+//beginning of new file. file name: /Users/frankohlhof/Development/internal/ai_project_shaper/lib/modules/code_assistant_page/code_assistant_page.dart
+
 import 'dart:convert';
 import 'dart:io';
 
@@ -122,10 +124,15 @@ class AiCodeAssistantPage extends StatefulWidget {
   }
 
   static Future<ImageResult> _createImageGenerator(String prompt) async {
-    // Explicit BlackForest usage remains unaffected by provider dropdown
-    final ds = BlackForestDatasourceImpl();
-    final result = await ds.createImage(prompt);
-    return result;
+    final AiDataSource ds = AiSourceFactory.preferred();
+    try {
+      return await ds.createImage(prompt);
+    } catch (e) {
+      // Fallback to Black Forest if the preferred provider fails or isn't configured for images
+      print('Preferred provider image gen failed: $e. Falling back to Black Forest.');
+      final bfDs = BlackForestDatasourceImpl();
+      return await bfDs.createImage(prompt);
+    }
   }
 
   static Future<ImageRatingResult> _rateImageGenerator(String imageBase64, String requirements) async {
@@ -1149,4 +1156,3 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
     );
   }
 }
-//TODO Update `AiCodeAssistantPage._createImageGenerator` to use `AiSourceFactory.preferred()` instead of hardcoding `BlackForestDatasourceImpl`. This enables switching between Gemini, OpenAI, and falling back to Black Forest if necessary.
