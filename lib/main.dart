@@ -2,6 +2,8 @@ import 'package:ai_project_shaper/constants.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/code_assistant_page.dart';
 import 'package:flutter/material.dart';
 
+//PLAN add dropdown for general data source selection to choose between open ai and gemini. This should not affect explicit BlackForestAi data source usages. Set gemini as default.
+
 void main() {
   final keyIsUnknown = kOpenAiApiKey.contains(kUnknown);
   print('open ai key is know: ${!keyIsUnknown}');
