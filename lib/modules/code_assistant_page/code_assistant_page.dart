@@ -518,7 +518,6 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                   for (final p in AiProvider.values)
                     PopupMenuItem<AiProvider>(
                       value: p,
-                      enabled: AiSourceFactory.isAvailable(p),
                       child: Row(
                         children: [
                           Icon(p == AiProvider.gemini ? Icons.auto_awesome : Icons.psychology),
