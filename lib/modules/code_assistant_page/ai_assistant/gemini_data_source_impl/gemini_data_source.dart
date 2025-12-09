@@ -23,7 +23,7 @@ import '../../utils/project_config.dart';
 //PLAN implement Google's Ai gemini for text and image generation to match functionality of the open ai implementation. Create own set of payload abstractions to enable easy configuration for new services like I implemented for the various files in the open_ai_impl folder (so all files with).
 
 class GeminiDataSource extends AiDataSource {
-  GeminiDataSource({required this.apiKey, String model = 'gemini-2.0-pro-exp-02-05'})
+  GeminiDataSource({required this.apiKey, String model = 'gemini-1.5-pro-latest'})
       : _client = GeminiApiClient(apiKey: apiKey),
         _model = model;
 
@@ -231,4 +231,3 @@ class GeminiDataSource extends AiDataSource {
     throw UnimplementedError('Gemini updateImage not configured. Use BlackForestDatasourceImpl.');
   }
 }
-//TODO Change the default model in GeminiDataSource to the stable documented default: - In GeminiDataSource constructor, set the default model parameter to 'gemini-1.5-pro-latest' (the API path builder already adds 'models/' in the URL). - Optionally keep the model parameter configurable for overrides.

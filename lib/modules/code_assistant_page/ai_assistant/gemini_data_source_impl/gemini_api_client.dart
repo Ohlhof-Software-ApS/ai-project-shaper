@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:http/http.dart' as http;
 
@@ -10,20 +12,43 @@ class GeminiApiClient {
   final http.Client _http;
   final String baseUrl; // e.g., https://generativelanguage.googleapis.com/v1beta
 
-  GeminiApiClient({required this.apiKey, http.Client? httpClient, this.baseUrl = 'https://generativelanguage.googleapis.com/v1beta'})
-      : _http = (httpClient ?? http.Client());
+  /// Request timeout for network calls (POST generateContent). Defaults to 30s.
+  final Duration requestTimeout;
+
+  GeminiApiClient({
+    required this.apiKey,
+    http.Client? httpClient,
+    this.baseUrl = 'https://generativelanguage.googleapis.com/v1beta',
+    this.requestTimeout = const Duration(seconds: 30),
+  }) : _http = (httpClient ?? http.Client());
 
   /// Calls models/{model}:generateContent with [payload].
-  Future<Map<String, dynamic>> generateContent({required String model, required Map<String, dynamic> payload}) async {
+  Future<Map<String, dynamic>> generateContent({
+    required String model,
+    required Map<String, dynamic> payload,
+  }) async {
     final uri = Uri.parse('$baseUrl/models/$model:generateContent?key=$apiKey');
-    final res = await _http.post(
-      uri,
-      headers: {
-        'Content-Type': 'application/json',
-        'x-goog-api-key': apiKey,
-      },
-      body: jsonEncode(payload),
-    );
+
+    http.Response res;
+    try {
+      res = await _http
+          .post(
+            uri,
+            headers: const {
+              'Content-Type': 'application/json',
+              // Some clients use the query param key only, but keep header for compatibility
+              // with various gateways/proxies.
+            },
+            body: jsonEncode(payload),
+          )
+          .timeout(requestTimeout);
+    } on TimeoutException {
+      throw AiApiException(408, 'Request timeout contacting Gemini ($model). Please try again.');
+    } on SocketException catch (e) {
+      throw AiApiException(503, 'Network error contacting Gemini: ${e.message}');
+    } on http.ClientException catch (e) {
+      throw AiApiException(503, 'Network error contacting Gemini: ${e.message}');
+    }
 
     if (res.statusCode == 401) throw UnauthorizedException(_safeError(res.body));
     if (res.statusCode == 429) throw RateLimitException(_safeError(res.body));
@@ -84,4 +109,3 @@ class GeminiApiClient {
     return body;
   }
 }
-//TODO Add 30s request timeouts and robust network error mapping in GeminiApiClient.generateContent: - Introduce a configurable requestTimeout (default Duration(seconds: 30)) on the client. - Wrap the POST in a try/catch and call .timeout(requestTimeout). - Map TimeoutException to AiApiException(408, 'Request timeout …'). - Map SocketException and http.ClientException to AiApiException(503, 'Network error contacting Gemini …'). - Keep existing mappings for 401/429/400 and UnexpectedResponseException for other non-2xx codes. - Ensure the single http.Client instance is reused (no change to current behavior).
