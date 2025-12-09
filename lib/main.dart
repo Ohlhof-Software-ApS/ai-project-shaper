@@ -1,28 +1,33 @@
-import 'package:ai_project_shaper/constants.dart';
-import 'package:ai_project_shaper/modules/code_assistant_page/code_assistant_page.dart';
 import 'package:flutter/material.dart';
+import 'package:rpg_calculator/models/rpg_character.dart';
+import 'package:rpg_calculator/screens/game_home.dart';
 
 void main() {
-  final keyIsUnknown = kOpenAiApiKey.contains(kUnknown);
-  print('open ai key is know: ${!keyIsUnknown}');
-  final geminiKeyIsUnknown = kGeminiApiKey.contains(kUnknown);
-  print('gemini key is know: ${!geminiKeyIsUnknown}');
-  runApp(const MyApp());
+  runApp(const RpgCalculatorApp());
 }
 
-class MyApp extends StatelessWidget {
-  const MyApp({super.key});
+class RpgCalculatorApp extends StatefulWidget {
+  const RpgCalculatorApp({super.key});
+
+  @override
+  State<RpgCalculatorApp> createState() => _RpgCalculatorAppState();
+}
+
+class _RpgCalculatorAppState extends State<RpgCalculatorApp> {
+  // Lifted state: The character profile used across the app
+  final RpgCharacter _character = RpgCharacter();
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'AI Project Shaper',
-      debugShowCheckedModeBanner: false,
+      title: 'RPG Calculator',
       theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: Colors.teal),
+        brightness: Brightness.dark,
+        primarySwatch: Colors.deepPurple,
+        scaffoldBackgroundColor: const Color(0xFF1E1E2C),
         useMaterial3: true,
       ),
-      home: const AiCodeAssistantPage(),
+      home: GameHome(character: _character),
     );
   }
 }

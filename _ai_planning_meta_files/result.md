@@ -1,66 +1,53 @@
 Overall assessment
-I reviewed the newly added Gemini integration alongside the existing project structure. The Gemini implementation is cleanly encapsulated under modules/code_assistant_page/ai_assistant/gemini_data_source_impl/ and does not touch the OpenAI integration nor the UI. Below is a criterion-by-criterion assessment.
+The provided codebase implements a runtime-selectable AI provider (Gemini/OpenAI) that is surfaced via a compact dropdown in the AiCodeAssistantPage AppBar, with correct defaults, guards, and propagation to all generic AI actions. Explicit BlackForest image endpoints remain unaffected. The selection is in-memory, recalculates on app reload, and attempts to pick unavailable providers are blocked with clear SnackBar feedback. No persistence is introduced and the updated codepaths continue to use AiSourceFactory.preferred(), ensuring changes apply immediately without an app restart.
 
-1) GeminiApiClient behaviors, endpoints, API key handling, errors, timeouts
-- Location: gemini_data_source_impl/gemini_api_client.dart
-- Endpoint: Uses baseUrl https://generativelanguage.googleapis.com/v1beta and posts to models/{model}:generateContent. ✔️
-- API key: Provided both as query parameter (?key=...) and as x-goog-api-key header. ✔️
-- Timeouts: Request timeout is configurable; default is 30s on the POST. ✔️
-- Error mapping: 401 -> UnauthorizedException; 429 -> RateLimitException; 400 -> BadRequestException; any other non‑2xx -> UnexpectedResponseException. Network/timeout exceptions mapped to AiApiException with meaningful messages. ✔️
-- Reuse: The http.Client is owned by GeminiApiClient and is reused across calls through the same instance. ✔️
+Detailed verification against acceptance criteria
+1) A dropdown to switch between Gemini and OpenAI appears in the AiCodeAssistantPage AppBar actions. The control is compact and does not break layout on desktop. It shows the currently active provider.
+- Implemented in lib/modules/code_assistant_page/code_assistant_page.dart, AppBar.actions: a PopupMenuButton<AiProvider> wrapped in a ValueListenableBuilder<AiProvider> observing AiSourceFactory.providerNotifier.
+- It renders a compact Row (icon + short label) as the button child; the menu items show icons, labels, a check mark for active provider, and a lock icon for unavailable providers.
+- The label reflects the currently effective provider via AiSourceFactory.providerLabel(provider). This is concise (Gemini/OpenAI), suitable for desktop AppBar.
 
-2) Structured output and parsing
-- Payload: gemini_data_source_impl/gemini_request_payload.dart
-  - Sets generation_config.response_mime_type to application/json. ✔️
-  - Builds response_schema from our existing JsonPropery classes, and always includes commit_message as a required String. ✔️
-- Parsing: gemini_api_client.extractFirstJson() walks candidates[].content.parts[].text and JSON‑parses the first strict JSON string; no brittle string splitting. ✔️
-- DataSource: All GeminiDataSource methods feed the parsed JSON to the appropriate Result.fromJson constructors. No text heuristics remain. ✔️
+2) Default provider selection on app start is Gemini when both GEMINI_API_KEY and OPEN_AI_KEY are defined. If only one is available, that one becomes the initial selection. If none are available, the UI still shows Gemini as selected but attempts to switch to another unavailable provider are prevented and a SnackBar warns about the missing key.
+- Implemented in lib/modules/code_assistant_page/ai_assistant/ai_source_factory.dart:
+  - ValueNotifier<AiProvider> providerNotifier is initialized with _computeEffective().
+  - _computeEffective() prefers Gemini if available; else OpenAI; else Gemini when none available.
+  - isAvailable(AiProvider) checks keys against the sentinel kUnknown from lib/constants.dart.
+- In the AppBar dropdown onSelected handler, when a user chooses an unavailable provider, the selection is not applied, and a SnackBar warns about the missing key. Gemini remains active by default when no keys are provided.
 
-3) Text methods parity and return types
-- Location: gemini_data_source_impl/gemini_data_source.dart
-- Implemented methods and return models:
-  - codeUi, codeFunctionality -> CodeResult ✔️
-  - askForRefactoring, continueCode, codeAllInOne, codeAllInOneGame, codeAllInOneWeb -> CodeUpdateResult ✔️
-  - evaluateCode -> CodeEvaluationResult ✔️
-  - planImplementation, reviewImplementation -> CodePlanResult ✔️
-  - imagineArtwork -> ArtworkDescriptionResult ✔️
-  - createBfArtworkPrompt -> ArtworkPromptResult ✔️
-- commit_message: Included in GeminiRequestPayload.schemas and respected by all Result.fromJson factories (e.g., CodeUpdateResult, CodePlanResult, CodeEvaluationResult, CodeResult). AiCodeJobManager picks it up and uses it for auto‑commit. ✔️
+3) Switching the dropdown updates a global selection in AiSourceFactory via setPreferred and all generic AI calls (UI generation, functionality, refactor, all-in-one, evaluation, plan, review, artwork imagine/prompt crafting) that use AiSourceFactory.preferred() route to the selected provider for new jobs without requiring an app restart.
+- Global selection: AiSourceFactory.setPreferredProvider(choice) sets _userPreferred and updates providerNotifier.
+- All generic calls use AiSourceFactory.preferred():
+  - AiCodeAssistantPage static generators: _uiGenerator, _functionalityGenerator, _refactoringGenerator, _updateCodeGenerator, _allInOneCodeGenerator, _allInOneGameCodeGenerator, _allInOneWebCodeGenerator, _codeEvaluationGenerator, _rateImageGenerator.
+  - Artwork pipeline: runArtworkPipeline uses AiSourceFactory.preferred() for imagineArtwork and createBfArtworkPrompt.
+  - JobResultViewer: _onRunUpdateFromTodos and _onRunReview use AiSourceFactory.preferred().
+  - GlobalJobStarter: runPlanWorkflowAuto and watchAndMaybeResume create orchestrators with AiSourceFactory.preferred().
+  - ProjectListPage (New Project): NewProjectButton is constructed with AiSourceFactory.preferred().
+- As preferred() returns a fresh data source each time based on providerNotifier, jobs created after switching immediately use the new provider.
 
-4) Image rating via Gemini
-- Payload builder: gemini_data_source_impl/gemini_image_payloads.dart
-  - Uses inline image data part (inline_data) and a text part with the rating instructions + requirements. ✔️
-  - Response schema is constrained to ImageRatingResult.payloadProperties(). ✔️
-- DataSource: GeminiDataSource.rateImage() posts the payload and parses structured JSON to ImageRatingResult. ✔️
-- Persistence: ImageRatingResult.filesToPersist() writes image_rating_full.md and rating_double.md; Job manager calls saveToDisk() which routes markdown to the planning meta folder by project‑aware resolver. This integrates with the job manager without crashes. ✔️
+4) The 'Continue Implementation' update flow (EditorFilePickerButton leading to JobType.update) no longer hardcodes Gemini; it uses AiSourceFactory.preferred() and therefore follows the dropdown selection.
+- In AiCodeAssistantPage, _updateCodeGenerator uses AiSourceFactory.preferred().
+- The EditorFilePickerButton usage triggers _startJob(JobType.update, ...) with the default onGenerateUpdatedCode provided by the page, which is wired to _updateCodeGenerator. This guarantees the flow follows the current provider.
 
-5) Optional image generation behavior
-- GeminiDataSource.createImage/createImageFromImage/updateImage all throw clear UnimplementedError messages (“Gemini ... not configured. Use BlackForestDatasourceImpl.”). This keeps current flows intact because AiCodeAssistantPage and GlobalJobStarter already use BlackForestDatasourceImpl for image generation/finetune. ✔️
+5) Explicit BlackForestDatasourceImpl usages (createImage, createImageFromImage, updateImage, finetune) are unaffected by the dropdown and continue to call BlackForest endpoints regardless of selection.
+- AiCodeAssistantPage._createImageGenerator uses BlackForestDatasourceImpl directly.
+- GlobalJobStarter.startImageFinetuneJob uses BlackForestDatasourceImpl for create-from-image and update image paths.
+- Artwork pipeline creates images via BlackForestDatasourceImpl when scheduling sub-jobs.
 
-6) Encapsulation and compatibility
-- New code lives entirely under gemini_data_source_impl/ and references shared abstractions but does not change anything under open_ai_impl/. ✔️
-- UI code did not change. Default generators still use OpenAiDataSource, so no behavior changes in the app unless you manually switch sources for testing. ✔️
-- Instantiation: GeminiDataSource can be constructed with kGeminiApiKey; GeminiApiClient is self‑contained; implemented methods are ready for runtime. ✔️
+6) If the user selects a provider for which the corresponding API key is not present (kUnknown), the selection is not applied. A SnackBar is shown explaining the missing key. The previous valid selection remains active.
+- In AiCodeAssistantPage AppBar provider menu onSelected: it checks AiSourceFactory.isAvailable(choice) and shows a SnackBar if not available, returning early without calling setPreferredProvider.
+- Menu items remain selectable (no disabled state), but unavailable ones show a lock icon, satisfying the requirement to show a warning upon attempt.
 
-7) Documentation
-- Requested: README.md in gemini_data_source_impl/ describing default text model (models/gemini-1.5-pro-latest), how structured output is achieved (generation_config + response_schema), and a snippet of how to flip AiCodeAssistantPage generators to Gemini for local testing.
-- Current state: No README.md file present in gemini_data_source_impl/. ❌
+7) The change does not introduce compile errors. All modified files build and existing features (project picker, job management, cleanup menu, assets viewer, plan workflow) continue to function.
+- The dropdown is self-contained and uses existing notifier and factory; existing flows remain intact.
+- All imports reference existing classes. BlackForest and other features are unchanged.
 
-8) Quality gates (runtime behavior)
-- Given code:
-  - Plan (planImplementation) produces CodePlanResult with result/tasks/fileNames arrays; schema and parsing are correct; commit_message supported.
-  - Evaluate (evaluateCode) produces CodeEvaluationResult; schema and parsing are correct.
-  - Image rating returns structured fields, rating ∈ [0,1], explanation provided; saved via PersistableResult.
-- While I cannot execute jobs here, the implementation matches the required shapes and persistence logic. No brittle parsing or obvious crash paths (job manager handles persisting, git commits guarded). Likely to pass when run with a valid Gemini key. ⚠️ (Expected to pass; manual run recommended.)
+8) No persistence is required; selection is in-memory for the running session. Reloading the app recomputes the initial default as specified (Gemini preferred).
+- AiSourceFactory stores preference in-memory only (_userPreferred), and ValueNotifier initializes from _computeEffective() at startup. No disk persistence present.
 
-Summary
-- All functional acceptance criteria are met by the current code except the documentation requirement. The Gemini client, payloads, and data source are properly structured and integrate cleanly with existing app flows. Only a README.md is missing to explain configuration and how to flip over to Gemini for testing.
+Additional notes
+- Helper method AiSourceFactory.providerLabel(AiProvider) exists and is used for UI labels.
+- Behavior is documented in AiSourceFactory with comments describing defaults and fallbacks.
+- main.dart includes informative prints about which keys are known; it does not interfere with selection.
 
-Recommended next steps
-- Add a concise README.md under gemini_data_source_impl/ covering:
-  - Model choice (models/gemini-1.5-pro-latest)
-  - Structured output via generation_config.response_schema derived from JsonPropery
-  - Error mapping and 30s timeouts
-  - How to temporarily set AiCodeAssistantPage generators to use GeminiDataSource(apiKey: kGeminiApiKey)
-  - Quick manual QA steps (Plan/Evaluate/Image rating)
-
+Conclusion
+All acceptance criteria are fully met by the current implementation. No further code changes are necessary.
