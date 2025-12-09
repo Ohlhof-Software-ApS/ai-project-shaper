@@ -24,3 +24,4 @@ class AiSourceFactory {
     return OpenAiDataSource(apiKey: kOpenAiApiKey);
   }
 }
+//TODO In lib/modules/code_assistant_page/ai_assistant/ai_source_factory.dart: Introduce enum AiProvider { gemini, openai }. Add static private field to hold current provider (default null) and expose: (a) AiProvider get currentProvider; (b) void setPreferred(AiProvider p); (c) bool isAvailable(AiProvider p). Update preferred() to honor the current provider if set: return GeminiDataSource when provider is gemini and key present; otherwise fallback to OpenAI if available; otherwise return the originally requested provider instance (will likely error at runtime). If no provider has been set yet (first call), pick initial provider as: Gemini if kGeminiApiKey != kUnknown; else OpenAI if kOpenAiApiKey != kUnknown; else Gemini. Keep existing imports and remove the rigid OpenAI-first preference.

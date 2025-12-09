@@ -1101,3 +1101,4 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
     );
   }
 }
+//TODO In lib/modules/code_assistant_page/code_assistant_page.dart: Add UI state to _AiCodeAssistantPageState to hold the selected AiProvider (initialized from AiSourceFactory.currentProvider). In the AppBar actions list, insert a DropdownButton<AiProvider> (or a PopupMenu) labeled with the current provider (e.g., 'AI: Gemini' / 'AI: OpenAI'). On selection, if AiSourceFactory.isAvailable(newProvider) is false, show a SnackBar explaining the missing API key and do not change selection; otherwise call AiSourceFactory.setPreferred(newProvider) and setState. Include minimal padding so it fits alongside existing actions.
