@@ -1,4 +1,1 @@
--The `GeminiDataSource.createImage` method is fully implemented and no longer throws `UnimplementedError`.
--Image generation requests for Gemini use the model name `gemini-3-pro-image-preview`.
--The `AiCodeAssistantPage` uses the currently selected AI provider (Gemini or OpenAI) for creating images.
--The application successfully parses the base64 image data from the Gemini API response.
+-
