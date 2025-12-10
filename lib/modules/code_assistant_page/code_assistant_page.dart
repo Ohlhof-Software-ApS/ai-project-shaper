@@ -694,25 +694,20 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                             String? integrationBranch;
                                             if ((baseBranch ?? '').isNotEmpty) {
                                               try {
-                                                int i = 0;
-                                                String candidate = 'dev';
-                                                while (true) {
-                                                  candidate = i == 0 ? 'dev' : 'dev_$i';
-                                                  final exists = await git.run(
-                                                      ['rev-parse', '--verify', candidate],
+                                                if (baseBranch == 'dev') {
+                                                  integrationBranch = 'dev';
+                                                } else {
+                                                  // Force delete 'dev' if it exists (ignore failure if it doesn't)
+                                                  await git.run(['branch', '-D', 'dev'],
                                                       workingDirectory: currentGlobalEditorRootPath);
-                                                  if (!exists.isSuccess) {
-                                                    // branch does not exist, safe to create
-                                                    break;
-                                                  }
-                                                  i++;
-                                                  if (i > 100) break;
-                                                }
 
-                                                final createDev = await git.run(['branch', candidate],
-                                                    workingDirectory: currentGlobalEditorRootPath);
-                                                if (createDev.isSuccess) {
-                                                  integrationBranch = candidate;
+                                                  // Create fresh 'dev' from current state
+                                                  final createDev = await git.run(['branch', 'dev'],
+                                                      workingDirectory: currentGlobalEditorRootPath);
+
+                                                  if (createDev.isSuccess) {
+                                                    integrationBranch = 'dev';
+                                                  }
                                                 }
                                               } catch (_) {}
                                             }
@@ -1187,4 +1182,3 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
     );
   }
 }
-//TODO In `lib/modules/code_assistant_page/code_assistant_page.dart`, remove the `//PLAN` comment at the top of the file concerning the dev branch strategy.
