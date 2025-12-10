@@ -1,1 +1,5 @@
--
+-When starting a plan from a branch other than 'dev' (e.g., 'main'), if a 'dev' branch already exists, it must be deleted and recreated pointing to the current HEAD.
+-When starting a plan from a branch other than 'dev', if 'dev' does not exist, it must be created pointing to the current HEAD.
+-When starting a plan while already on the 'dev' branch, the existing 'dev' branch must be preserved and used as the integration branch.
+-No numbered branches like 'dev_1', 'dev_2' shall be created.
+-The GitWorkflowContext integration branch must be set to 'dev' in all successful cases.
