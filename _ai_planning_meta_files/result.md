@@ -1,9 +1,7 @@
-All acceptance criteria are currently met by the provided code.
+I have planned the changes to the git workflow as requested. The plan involves three main modifications:
 
-1. **GeminiDataSource.createImage Implementation**: The method is correctly implemented in `lib/modules/code_assistant_page/ai_assistant/gemini_data_source_impl/gemini_data_source.dart` (lines 174-199), replacing the `UnimplementedError` with logic to construct a payload and call the API.
+1.  **State Management**: Update `GitWorkflowContext` to store the name of the `integrationBranch` (e.g., `dev` or `dev_1`) alongside the working AI branch.
+2.  **Initialization**: In `AiCodeAssistantPage` (specifically within the "Plan implementation" button logic), before checking out the AI feature branch, logic will be added to identify a unique `dev` branch name (incrementing suffixes if needed), create that branch pointing to the current HEAD, and store it in the context.
+3.  **Finalization**: In `WorkflowOrchestrator`, after the AI planning/coding loop completes but before the summary generation, logic will be added to check out the integration branch, merge the AI feature branch into it, and delete the AI feature branch. The summary will then generate based on this integration branch.
 
-2. **Model Name**: The implementation explicitly uses the model name `gemini-3-pro-image-preview` when calling `_client.predict` (line 182 of `gemini_data_source.dart`).
-
-3. **Provider Selection**: `AiCodeAssistantPage` delegates image creation to `_createImageGenerator`, which calls `AiSourceFactory.preferred()`. This ensures the currently selected AI provider (Gemini or OpenAI) is used, satisfying the requirement.
-
-4. **Base64 Parsing**: The `createImage` method parses the `predictions` array from the API response and correctly extracts base64 data from either string elements or maps containing keys like `bytesBase64Encoded` or `b64_json`.
+This ensures a clean history where AI work happens on a temporary branch and lands on a stable integration branch upon success.
