@@ -1,3 +1,5 @@
+//beginning of new file. file name: /Users/frankohlhof/Development/internal/ai_project_shaper/lib/modules/code_assistant_page/code_assistant_page.dart
+
 import 'dart:convert';
 import 'dart:io';
 
@@ -40,6 +42,9 @@ import 'ai_assistant/ai_data_source/ai_output_results/persistant_file_helper.dar
 import 'widgets/assets_image_viewer_page.dart';
 import 'utils/project_config.dart';
 import 'ai_assistant/ai_source_factory.dart';
+
+//PLAN create a new kind of generator, a generic prompt answer generator. It just takes a prompt and returns a SimpleTextResult for answer.md as filename and the content is what the ai outputs. The instructions should be generic in the sense of something like 'you are a generic digital assistant, you are given a text input and should try help the user with whatever he or she asked for. Output in human readable text, formatted in markdown. The property for your answer is called content'. Also we need to give SimpleTextResult the from and to json helper like the other result types. The new function needs to be available for any ai data source and work with the concrete gemini and open ai implementation (make sure to use compatibility mode for the json properties for gemini). It must generally fit the current structure.
+//PLAN Adjust the current Run Artwork Pipeline flow
 
 /// Page: prompt input + multiple generation buttons; supports parallel jobs with a job list.
 class AiCodeAssistantPage extends StatefulWidget {
@@ -122,10 +127,15 @@ class AiCodeAssistantPage extends StatefulWidget {
   }
 
   static Future<ImageResult> _createImageGenerator(String prompt) async {
-    // Explicit BlackForest usage remains unaffected by provider dropdown
-    final ds = BlackForestDatasourceImpl();
-    final result = await ds.createImage(prompt);
-    return result;
+    final AiDataSource ds = AiSourceFactory.preferred();
+    try {
+      return await ds.createImage(prompt);
+    } catch (e) {
+      // Fallback to Black Forest if the preferred provider fails or isn't configured for images
+      print('Preferred provider image gen failed: $e. Falling back to Black Forest.');
+      final bfDs = BlackForestDatasourceImpl();
+      return await bfDs.createImage(prompt);
+    }
   }
 
   static Future<ImageRatingResult> _rateImageGenerator(String imageBase64, String requirements) async {
@@ -277,7 +287,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
 
   String _composeArtworkPresetInstructions(ImageContextSettings settings) {
     if (settings.isNeutral) {
-      return 'No specific style. Keep results tasteful, consistent and original. Avoid copyrighted characters.';
+      return 'Always avoid copyrighted characters.';
     }
     final sections = settings.toPromptSections();
     final sb = StringBuffer()
@@ -291,15 +301,22 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
   }
 
   Future<void> _runArtworkPipeline() async {
-    final promptInput = _controller.text.trim();
+    String promptInput = _controller.text.trim();
+    String fileName = 'image';
+    if (promptInput.contains('::')) {
+      var split = promptInput.split('::');
+      promptInput = split.last;
+      fileName = split.first;
+      print('split prompt: $promptInput');
+      print('split name: $fileName');
+    }
     if (promptInput.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Please enter a subject/description for the artwork pipeline.')),
       );
     }
 
-    final styleFolderName =
-        _selectedArtworkContext.isNeutral ? 'no specific style' : _selectedArtworkContext.name;
+    final styleFolderName = _selectedArtworkContext.isNeutral ? 'generic' : _selectedArtworkContext.name;
     final titleSuffix = _selectedArtworkContext.isNeutral ? null : _selectedArtworkContext.name;
 
     // 1) Create parent job summarizing the run
@@ -320,7 +337,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
     );
 
     // 2) For each scene: schedule an imagine job; inside it, schedule prompt crafting; inside that, schedule images
-    final presetInstructions = _composeArtworkPresetInstructions(_selectedArtworkContext);
+    // final presetInstructions = _composeArtworkPresetInstructions(_selectedArtworkContext);
 
     for (int i = 1; i <= _numberOfScenes; i++) {
       // All network actions are performed inside job generators to keep UI responsive and follow the job model
@@ -332,46 +349,27 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
           final imagineRes = await ds.imagineArtwork(input: promptInput);
 
           // Once imagine is done, spawn prompt crafting as a child job
-          GlobalJobStarter.instance.startSubJob(
-            type: JobType.artworkPrompt,
-            prompt: 'Artwork scene $i prompt',
-            generator: (_) async {
-              final dsInner = AiSourceFactory.preferred();
-              final promptRes = await dsInner.createBfArtworkPrompt(
-                input: imagineRes.description,
-                artworkPresetInstructions: presetInstructions,
-              );
 
-              // After crafting the prompt, spawn N image generation jobs for this scene
-              for (int j = 1; j <= _imagesPerScene; j++) {
-                final batchIndex = j; // capture loop var
-                GlobalJobStarter.instance.startSubJob(
-                  type: JobType.imageCreate,
-                  prompt: promptRes.bfPrompt,
-                  generator: (p) async {
-                    final bfDs = BlackForestDatasourceImpl();
-                    final res = await bfDs.createImage(p);
-                    res.styleFolderName = styleFolderName;
-                    res.baseFileName = promptRes.name;
-                    res.batchIndex = batchIndex;
-                    res.batchSize = _imagesPerScene;
-                    res.pairedText = imagineRes.description;
-                    return res;
-                  },
-                  titleSuffix: 'scene $i • image $j',
-                  parentId: parentJob.id,
-                  groupId: parentJob.id,
-                  iteration: i,
-                );
-              }
-
-              return promptRes;
-            },
-            titleSuffix: 'scene $i',
-            parentId: parentJob.id,
-            groupId: parentJob.id,
-            iteration: i,
-          );
+          for (int j = 1; j <= _imagesPerScene; j++) {
+            final batchIndex = j; // capture loop var
+            GlobalJobStarter.instance.startSubJob(
+              type: JobType.imageCreate,
+              prompt: imagineRes.description,
+              generator: (p) async {
+                final res = await ds.createImage(p);
+                res.styleFolderName = styleFolderName;
+                res.baseFileName = fileName;
+                res.batchIndex = batchIndex;
+                res.batchSize = _imagesPerScene;
+                res.pairedText = imagineRes.description;
+                return res;
+              },
+              titleSuffix: 'scene $i • image $j',
+              parentId: parentJob.id,
+              groupId: parentJob.id,
+              iteration: i,
+            );
+          }
 
           return imagineRes;
         },
@@ -827,7 +825,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
 
                                         _startJob(
                                           JobType.imageCreate,
-                                          prompt,
+                                          raw,
                                           titleSuffix: styleTitleSuffix,
                                           overrideGenerator: (p) async {
                                             final res = await widget.onCreateImage(p);

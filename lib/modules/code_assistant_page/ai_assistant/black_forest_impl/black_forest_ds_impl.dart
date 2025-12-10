@@ -45,13 +45,15 @@ class BlackForestDatasourceImpl extends AiDataSource {
   }
 
   @override
-  Future<Summary> createSummary({required String newPrompt, String? existingSummary}) => throw UnimplementedError();
+  Future<Summary> createSummary({required String newPrompt, String? existingSummary}) =>
+      throw UnimplementedError();
 
   @override
   Future<CodeEvaluationResult> evaluateCode(String input) => throw UnimplementedError();
 
   @override
-  Future<ImageRatingResult> rateImage({required String imageBase64, required String requirements}) => throw UnimplementedError();
+  Future<ImageRatingResult> rateImage({required String imageBase64, required String requirements}) =>
+      throw UnimplementedError();
 
   @override
   Future<Rating> rateInput(String prompt) => throw UnimplementedError();
@@ -60,7 +62,8 @@ class BlackForestDatasourceImpl extends AiDataSource {
   Future<List<String>> searchForInspiration(String description) => throw UnimplementedError();
 
   @override
-  Future<ImageResult> createImageFromImage(String prompt, String imagePromptBase64, {double imagePromptStrength = 0.1}) async {
+  Future<ImageResult> createImageFromImage(String prompt, String imagePromptBase64,
+      {double imagePromptStrength = 0.1}) async {
     final usedApiKey = kBlackForestAiApiKey;
     if (usedApiKey.isEmpty) {
       throw UnauthorizedException('Black Forest AI API key is missing. Please provide kBlackForestAiApiKey.');
@@ -98,11 +101,15 @@ class BlackForestDatasourceImpl extends AiDataSource {
   Future<CodePlanResult> planImplementation(String input) => throw UnimplementedError();
 
   @override
-  Future<CodePlanResult> reviewImplementation({required String input, required String acceptanceCriteria}) => throw UnimplementedError();
+  Future<CodePlanResult> reviewImplementation({required String input, required String acceptanceCriteria}) =>
+      throw UnimplementedError();
 
   @override
-  Future<ArtworkPromptResult> createBfArtworkPrompt({required String input, required String artworkPresetInstructions}) => throw UnimplementedError();
+  Future<ArtworkPromptResult> createArtworkPrompt(
+          {required String input, required String artworkPresetInstructions}) =>
+      throw UnimplementedError();
 
   @override
-  Future<ArtworkDescriptionResult> imagineArtwork({required String input, String? context}) => throw UnimplementedError();
+  Future<ArtworkDescriptionResult> imagineArtwork({required String input, String? context}) =>
+      throw UnimplementedError();
 }

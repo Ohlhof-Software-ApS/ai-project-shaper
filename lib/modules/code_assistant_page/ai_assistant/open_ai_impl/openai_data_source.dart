@@ -191,7 +191,7 @@ class OpenAiDataSource implements AiDataSource {
   }
 
   @override
-  Future<ArtworkPromptResult> createBfArtworkPrompt(
+  Future<ArtworkPromptResult> createArtworkPrompt(
       {required String input, required String artworkPresetInstructions}) async {
     final payload = CreateBfArtworkPromptRequestPayload(
         input: input, artworkPresetInstructions: artworkPresetInstructions);
