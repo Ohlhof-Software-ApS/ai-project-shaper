@@ -305,3 +305,4 @@ class WorkflowOrchestrator {
     }
   }
 }
+//TODO In `WorkflowOrchestrator.runAutoPlanCycle`, update the `git merge` command inside the successful checkout block. Change it from `['merge', workingBranch]` to `['merge', '--no-ff', '-m', 'Merge branch \'workingBranch\' into integrationBranch', workingBranch]` to ensure a merge commit is always created and no interactive editor is triggered.
