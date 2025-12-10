@@ -29,6 +29,7 @@ enum JobType {
   imageBatch,
   // NEW: Git summary job
   gitSummary,
+  generic, // NEW: Generic assistant
 }
 
 /// Status of a job in the job manager.
@@ -127,6 +128,8 @@ extension JobTypeX on JobType {
         return 'Image Batch';
       case JobType.gitSummary:
         return 'Git Summary';
+      case JobType.generic:
+        return 'Generic Assistant';
     }
   }
 
@@ -170,6 +173,8 @@ extension JobTypeX on JobType {
         return Icons.collections;
       case JobType.gitSummary:
         return Icons.history;
+      case JobType.generic:
+        return Icons.assistant;
     }
   }
 }

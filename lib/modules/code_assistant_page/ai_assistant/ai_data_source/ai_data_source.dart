@@ -8,6 +8,7 @@ import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_da
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/image_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/project_brainstorming/rating.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/project_brainstorming/summary.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/simple_text_result.dart';
 
 /// Abstract AI data source interface used across the app.
 abstract class AiDataSource {
@@ -43,4 +44,7 @@ abstract class AiDataSource {
 
   /// New: imagine a rich character/scene description to seed the artwork pipeline.
   Future<ArtworkDescriptionResult> imagineArtwork({required String input, String? context});
+
+  /// Generic prompt response.
+  Future<SimpleTextResult> genericPrompt(String prompt);
 }

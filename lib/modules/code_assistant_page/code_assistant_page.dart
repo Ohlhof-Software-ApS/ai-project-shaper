@@ -1,4 +1,4 @@
-//beginning of new file. file name: /Users/frankohlhof/Development/internal/ai_project_shaper/lib/modules/code_assistant_page/code_assistant_page.dart
+
 
 import 'dart:convert';
 import 'dart:io';
@@ -60,6 +60,7 @@ class AiCodeAssistantPage extends StatefulWidget {
     this.onGenerateCodeEvaluation = _codeEvaluationGenerator,
     this.onCreateImage = _createImageGenerator,
     this.onRateImage = _rateImageGenerator,
+    this.onGenerateGeneric = _genericGenerator,
   });
 
   final Future<CodeResult> Function(String prompt) onGenerateUi;
@@ -75,6 +76,8 @@ class AiCodeAssistantPage extends StatefulWidget {
   final Future<ImageResult> Function(String prompt) onCreateImage;
   // New: image rating
   final Future<ImageRatingResult> Function(String imageBase64, String requirements) onRateImage;
+  // New: generic prompt
+  final Future<SimpleTextResult> Function(String prompt) onGenerateGeneric;
 
   static Future<CodeResult> _uiGenerator(String prompt) async {
     final AiDataSource ds = AiSourceFactory.preferred();
@@ -140,6 +143,12 @@ class AiCodeAssistantPage extends StatefulWidget {
   static Future<ImageRatingResult> _rateImageGenerator(String imageBase64, String requirements) async {
     final AiDataSource ds = AiSourceFactory.preferred();
     final result = await ds.rateImage(imageBase64: imageBase64, requirements: requirements);
+    return result;
+  }
+
+  static Future<SimpleTextResult> _genericGenerator(String prompt) async {
+    final AiDataSource ds = AiSourceFactory.preferred();
+    final result = await ds.genericPrompt(prompt);
     return result;
   }
 
@@ -234,6 +243,9 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
           break;
         case JobType.imageCreate:
           generator = (p) => widget.onCreateImage(p);
+          break;
+        case JobType.generic:
+          generator = (p) => widget.onGenerateGeneric(p);
           break;
         case JobType.imageRate:
           throw StateError('imageRate requires generator override with selected image.');
@@ -1060,6 +1072,16 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                         showStatus(currentGlobalEditorRootPath);
                                       },
                                       child: Text('git test')),
+                                  const SizedBox(height: 8),
+                                  _actionButton(
+                                    icon: Icons.assistant,
+                                    label: 'Ask Generic Assistant',
+                                    onPressed: () => _startJob(
+                                      JobType.generic,
+                                      _controller.text.trim(),
+                                    ),
+                                    isBusy: false,
+                                  ),
                                 ],
                               ),
                             ),
@@ -1146,5 +1168,3 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
     );
   }
 }
-//TODO In `lib/modules/code_assistant_page/code_assistant_page.dart`, inside the `onFilesPicked` callback for the Plan button: Implement logic to find an available branch name starting with 'dev' (e.g., dev, dev_1, dev_2) using `git branch --list`. Create this branch using `git branch <name>` (without checking it out yet) so it points to the current HEAD. Store this name in `GitWorkflowContext`. Then proceed with the existing flow of creating/checking out the `ai/...` branch.
-//TODO In `lib/modules/code_assistant_page/code_assistant_page.dart` inside the 'Plan implementation' button callback, implement logic to find a free `dev` branch name (starting with `dev` then `dev_1`, `dev_2` etc.) by listing existing branches. Before creating the `ai/...` branch, create this `dev_N` branch pointing to the current HEAD. Then create the `ai/...` branch. Pass the `dev_N` name as the `integrationBranch` parameter when calling `GitWorkflowContext.instance.setAllForRoot`.

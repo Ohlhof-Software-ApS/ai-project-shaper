@@ -1,5 +1,3 @@
-//beginning of new file. file name: /Users/frankohlhof/Development/internal/ai_project_shaper/lib/modules/code_assistant_page/ai_assistant/gemini_data_source_impl/gemini_data_source.dart
-
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_data_source.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/artwork_description_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/artwork_prompt_result.dart';
@@ -21,6 +19,7 @@ import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/gemin
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/gemini_data_source_impl/gemini_image_payloads.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_exceptions.dart';
 import '../../utils/project_config.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/simple_text_result.dart';
 
 class GeminiDataSource extends AiDataSource {
   GeminiDataSource({required this.apiKey, String model = 'gemini-3-pro-preview'})
@@ -391,5 +390,15 @@ class GeminiDataSource extends AiDataSource {
     }
 
     return ImageResult.fromBase64List(b64s);
+  }
+
+  @override
+  Future<SimpleTextResult> genericPrompt(String prompt) async {
+    final (instr, props) = GeminiPayloads.genericPrompt(_addIns);
+    final payload = GeminiRequestPayload(instructions: instr, inputText: prompt, properties: props);
+    final resp = await _client.generateContent(model: _model, payload: payload.toJson());
+    final jsonOut = GeminiApiClient.extractFirstJson(resp);
+    if (jsonOut == null) throw UnexpectedResponseException(200, 'Structured JSON not found in Gemini response.');
+    return SimpleTextResult.fromJson(jsonOut);
   }
 }

@@ -1,3 +1,4 @@
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/simple_text_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/open_ai_json_property.dart';
 
 /// Concrete Gemini payload builders (text-only) per feature, reusing the same
@@ -122,6 +123,15 @@ class GeminiPayloads {
     return (
       instr,
       [StringPropery('description', maxLength: 16000)],
+    );
+  }
+
+  static (String, List<JsonPropery>) genericPrompt(String additionalIns) {
+    final instr =
+        'You are a generic digital assistant, you are given a text input and should try help the user with whatever he or she asked for. Output in human readable text, formatted in markdown. The property for your answer is called content.';
+    return (
+      _addAdditional(instr, additionalIns),
+      SimpleTextResult.payloadProperties(),
     );
   }
 
