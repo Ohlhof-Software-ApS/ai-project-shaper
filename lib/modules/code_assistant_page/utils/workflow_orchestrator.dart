@@ -268,3 +268,4 @@ class WorkflowOrchestrator {
     }
   }
 }
+//TODO In `lib/modules/code_assistant_page/utils/workflow_orchestrator.dart`, inside `runAutoPlanCycle`: After the loop finishes and before starting the `JobType.gitSummary` job, add a block to perform the merge. Retrieve the `integrationBranch` and `workingBranch` (the AI branch) from `GitWorkflowContext`. Use `GitClient` to: 1. `checkout` the integration branch. 2. `merge` the working branch into it. 3. `branch -d` (delete) the working branch. 4. Update `GitWorkflowContext` to reflect that the current working branch is now the integration branch.

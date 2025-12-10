@@ -75,3 +75,4 @@ class GitWorkflowContext {
     }
   }
 }
+//TODO Update `GitBranchInfo` class to include a `String? integrationBranch` field. Update `GitWorkflowContext` to include `setIntegrationBranchForRoot` and `getIntegrationBranchForRoot` methods.

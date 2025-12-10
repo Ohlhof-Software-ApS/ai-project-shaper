@@ -1146,3 +1146,4 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
     );
   }
 }
+//TODO In `lib/modules/code_assistant_page/code_assistant_page.dart`, inside the `onFilesPicked` callback for the Plan button: Implement logic to find an available branch name starting with 'dev' (e.g., dev, dev_1, dev_2) using `git branch --list`. Create this branch using `git branch <name>` (without checking it out yet) so it points to the current HEAD. Store this name in `GitWorkflowContext`. Then proceed with the existing flow of creating/checking out the `ai/...` branch.
