@@ -1,35 +1,29 @@
-# Acceptance Criteria Review Report
+# Acceptance Criteria Review
 
-I have thoroughly reviewed the provided code against the acceptance criteria. Most criteria regarding the git workflow for the "Plan" feature are already implemented, but a critical safeguard for failure scenarios was missing.
+## 1. When starting a Plan, a new branch named `dev` (or `dev_N`) is created pointing to the starting commit.
+**Fully Met.**
+In `AiCodeAssistantPage` (file: `code_assistant_page.dart`), specifically within the `EditorFilePickerButton`'s `onFilesPicked` callback, the code identifies the current branch and attempts to create a `dev` or `dev_N` branch using `git branch candidate`. This occurs before any checkout to the `ai/` branch, ensuring `dev_N` points to the starting commit (HEAD).
 
-### 1. **Start Plan: Create `dev` (or `dev_N`) branch** - **Fully Met**
-- **File:** `AiCodeAssistantPage.dart`
-- **Analysis:** Inside `EditorFilePickerButton.onFilesPicked`, the code correctly identifies a base commit and iterates to find a non-conflicting branch name starting with `dev` (e.g., `dev`, `dev_1`). It creates this branch pointing to the starting commit before creating and checking out the `ai/...` feature branch. This ensures `dev` represents the baseline state.
+## 2. The AI work continues to happen on the `ai/...` specific feature branch.
+**Fully Met.**
+In `AiCodeAssistantPage`, immediately after creating the `dev` branch candidate, the code executes `git checkout -b ai/...`. It then registers this branch in `GitWorkflowContext`. The `AiCodeJobManager` enforces this branch is checked out before saving any files via `GitWorkflowContext.instance.ensureOnBranch`.
 
-### 2. **AI work on `ai/...` branch** - **Fully Met**
-- **File:** `AiCodeAssistantPage.dart`
-- **Analysis:** The code executes `git checkout -b ai/...` immediately after creating the `dev` branch anchor. All subsequent AI jobs (Plan, TaskApply, Update, Review) operate on the currently checked-out branch, which is this `ai/...` feature branch.
+## 3. After the AI Plan/Update/Review cycle completes successfully, the system automatically checks out the `dev_N` branch.
+**Fully Met.**
+In `WorkflowOrchestrator` (`workflow_orchestrator.dart`), the `runAutoPlanCycle` method contains logic that executes after the iteration loop finishes. If `!cycleFailed`, it retrieves the `integrationBranch` (which corresponds to `dev_N`) and executes `git checkout integrationBranch`.
 
-### 3. **Checkout `dev_N` after cycle** - **Fully Met**
-- **File:** `WorkflowOrchestrator.dart`
-- **Analysis:** In `runAutoPlanCycle`, the code retrieves the `integrationBranch` (e.g., `dev_N`) stored in `GitWorkflowContext` and executes `git checkout <integrationBranch>` after the loop finishes. 
+## 4. The `ai/...` feature branch is merged into the `dev_N` branch.
+**Fully Met.**
+Inside the same success block in `WorkflowOrchestrator`, after checking out the integration branch, the code executes `git merge workingBranch` (where `workingBranch` is the `ai/...` branch).
 
-### 4. **Merge `ai/...` into `dev_N`** - **Fully Met**
-- **File:** `WorkflowOrchestrator.dart`
-- **Analysis:** Immediately after checking out the integration branch, the code executes `git merge <workingBranch>` (the `ai/...` branch). It also handles merge failures by aborting the merge and switching back, which is good practice.
+## 5. The `ai/...` feature branch is deleted after the merge.
+**Fully Met.**
+Immediately following a successful merge in `WorkflowOrchestrator`, the code executes `git branch -d workingBranch` to delete the feature branch.
 
-### 5. **Delete `ai/...` branch after merge** - **Fully Met**
-- **File:** `WorkflowOrchestrator.dart`
-- **Analysis:** If the merge is successful, the code executes `git branch -d <workingBranch>`, cleaning up the feature branch.
+## 6. The final Git Summary report shows the status of the repository on the `dev_N` branch.
+**Fully Met.**
+In `WorkflowOrchestrator`, the `JobType.gitSummary` job is scheduled at the very end of the method. By this time, if the cycle was successful, the merge has occurred, and `GitWorkflowContext` has been updated to point to `integrationBranch` (`dev_N`). The job manager ensures this branch is checked out, and `GitSummaryService` runs `git diff` and `git log` on the current HEAD (`dev_N`).
 
-### 6. **Git Summary on `dev_N`** - **Fully Met**
-- **File:** `WorkflowOrchestrator.dart`
-- **Analysis:** The `gitSummary` job is scheduled at the very end of `runAutoPlanCycle`. Since the merge and checkout to `dev_N` happen immediately before this, the git summary report will reflect the status of the repository on the `dev_N` branch (showing the new history).
-
-### 7. **No merge on cancellation/failure** - **Not Met**
-- **File:** `WorkflowOrchestrator.dart`
-- **Analysis:** The current implementation of `runAutoPlanCycle` breaks out of the loop if a job fails (returns a status other than success). However, the code flow falls through directly to the merge logic block. There is no check to see *why* the loop exited. This means if the cycle fails on the first update step, the system might still attempt to merge the incomplete `ai/...` branch into `dev_N` and delete the `ai` branch, violating the requirement to preserve it for manual inspection.
-
-## Conclusion
-
-The implementation is solid but requires a fix in `WorkflowOrchestrator.dart` to track the success state of the cycle and prevent the auto-merge if the workflow was aborted due to errors or cancellation.
+## 7. If the AI cycle is cancelled or fails before completion, the merge does not happen.
+**Fully Met.**
+The `runAutoPlanCycle` method tracks a `cycleFailed` boolean. If any job in the loop fails or returns null (indicating cancellation/failure), `cycleFailed` is set to true. The merge block is guarded by `if (!cycleFailed ...)`, ensuring the `ai/...` branch is preserved and remains checked out for inspection upon failure.
