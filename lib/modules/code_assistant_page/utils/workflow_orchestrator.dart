@@ -36,6 +36,10 @@ class WorkflowOrchestrator {
 
     int iteration = 1;
     int performedIterations = 0; // count completed apply->update->review cycles
+
+    // Track failure to decide on final git merge
+    bool cycleFailed = false;
+
     while (iteration <= maxIterations) {
       if (currentTasks.isEmpty) break; // nothing to do
 
@@ -55,7 +59,10 @@ class WorkflowOrchestrator {
         groupId: groupId,
         iteration: iteration,
       );
-      if (applyJob == null || applyJob.status != JobStatus.success) break;
+      if (applyJob == null || applyJob.status != JobStatus.success) {
+        cycleFailed = true;
+        break;
+      }
 
       // Update
       final snapshot = await ProjectSnapshotBuilder.buildWholeCoreProjectFolderSnapshot(rootPath: root);
@@ -70,7 +77,10 @@ class WorkflowOrchestrator {
         groupId: groupId,
         iteration: iteration,
       );
-      if (updateJob == null || updateJob.status != JobStatus.success) break;
+      if (updateJob == null || updateJob.status != JobStatus.success) {
+        cycleFailed = true;
+        break;
+      }
 
       // Review
       final snapshotAfter = await ProjectSnapshotBuilder.buildWholeCoreProjectFolderSnapshot(rootPath: root);
@@ -86,7 +96,10 @@ class WorkflowOrchestrator {
         groupId: groupId,
         iteration: iteration,
       );
-      if (reviewJob == null || reviewJob.status != JobStatus.success) break;
+      if (reviewJob == null || reviewJob.status != JobStatus.success) {
+        cycleFailed = true;
+        break;
+      }
 
       // One full cycle performed successfully
       performedIterations += 1;
@@ -112,6 +125,30 @@ class WorkflowOrchestrator {
 
       iteration += 1;
       if (iteration > maxIterations) break;
+    }
+
+    final integrationBranch = GitWorkflowContext.instance.getIntegrationBranchForRoot(root);
+    final workingBranch = GitWorkflowContext.instance.getWorkingBranchForRoot(root);
+
+    // Only attempt merge if the cycle did NOT fail.
+    // If it failed, we leave the working branch checked out for manual inspection.
+    if (!cycleFailed && integrationBranch != null && workingBranch != null) {
+      final git = const GitClient();
+      try {
+        final co = await git.run(['checkout', integrationBranch], workingDirectory: root);
+        if (co.isSuccess) {
+          final merge = await git.run(['merge', workingBranch], workingDirectory: root);
+          if (merge.isSuccess) {
+            await git.run(['branch', '-d', workingBranch], workingDirectory: root);
+            GitWorkflowContext.instance.setBranchForRoot(root, integrationBranch);
+          } else {
+            await git.run(['merge', '--abort'], workingDirectory: root);
+            await git.run(['checkout', workingBranch], workingDirectory: root);
+          }
+        }
+      } catch (e) {
+        print('Auto-merge failed: $e');
+      }
     }
 
     // Always schedule a final Git summary job at the end of the cycle

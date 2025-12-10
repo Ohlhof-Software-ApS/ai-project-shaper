@@ -1,9 +1,29 @@
-All acceptance criteria are currently met by the provided code.
+# Acceptance Criteria Review
 
-1. **GeminiDataSource.createImage Implementation**: The method is correctly implemented in `lib/modules/code_assistant_page/ai_assistant/gemini_data_source_impl/gemini_data_source.dart` (lines 174-199), replacing the `UnimplementedError` with logic to construct a payload and call the API.
+## 1. When starting a Plan, a new branch named `dev` (or `dev_N`) is created pointing to the starting commit.
+**Fully Met.**
+In `AiCodeAssistantPage` (file: `code_assistant_page.dart`), specifically within the `EditorFilePickerButton`'s `onFilesPicked` callback, the code identifies the current branch and attempts to create a `dev` or `dev_N` branch using `git branch candidate`. This occurs before any checkout to the `ai/` branch, ensuring `dev_N` points to the starting commit (HEAD).
 
-2. **Model Name**: The implementation explicitly uses the model name `gemini-3-pro-image-preview` when calling `_client.predict` (line 182 of `gemini_data_source.dart`).
+## 2. The AI work continues to happen on the `ai/...` specific feature branch.
+**Fully Met.**
+In `AiCodeAssistantPage`, immediately after creating the `dev` branch candidate, the code executes `git checkout -b ai/...`. It then registers this branch in `GitWorkflowContext`. The `AiCodeJobManager` enforces this branch is checked out before saving any files via `GitWorkflowContext.instance.ensureOnBranch`.
 
-3. **Provider Selection**: `AiCodeAssistantPage` delegates image creation to `_createImageGenerator`, which calls `AiSourceFactory.preferred()`. This ensures the currently selected AI provider (Gemini or OpenAI) is used, satisfying the requirement.
+## 3. After the AI Plan/Update/Review cycle completes successfully, the system automatically checks out the `dev_N` branch.
+**Fully Met.**
+In `WorkflowOrchestrator` (`workflow_orchestrator.dart`), the `runAutoPlanCycle` method contains logic that executes after the iteration loop finishes. If `!cycleFailed`, it retrieves the `integrationBranch` (which corresponds to `dev_N`) and executes `git checkout integrationBranch`.
 
-4. **Base64 Parsing**: The `createImage` method parses the `predictions` array from the API response and correctly extracts base64 data from either string elements or maps containing keys like `bytesBase64Encoded` or `b64_json`.
+## 4. The `ai/...` feature branch is merged into the `dev_N` branch.
+**Fully Met.**
+Inside the same success block in `WorkflowOrchestrator`, after checking out the integration branch, the code executes `git merge workingBranch` (where `workingBranch` is the `ai/...` branch).
+
+## 5. The `ai/...` feature branch is deleted after the merge.
+**Fully Met.**
+Immediately following a successful merge in `WorkflowOrchestrator`, the code executes `git branch -d workingBranch` to delete the feature branch.
+
+## 6. The final Git Summary report shows the status of the repository on the `dev_N` branch.
+**Fully Met.**
+In `WorkflowOrchestrator`, the `JobType.gitSummary` job is scheduled at the very end of the method. By this time, if the cycle was successful, the merge has occurred, and `GitWorkflowContext` has been updated to point to `integrationBranch` (`dev_N`). The job manager ensures this branch is checked out, and `GitSummaryService` runs `git diff` and `git log` on the current HEAD (`dev_N`).
+
+## 7. If the AI cycle is cancelled or fails before completion, the merge does not happen.
+**Fully Met.**
+The `runAutoPlanCycle` method tracks a `cycleFailed` boolean. If any job in the loop fails or returns null (indicating cancellation/failure), `cycleFailed` is set to true. The merge block is guarded by `if (!cycleFailed ...)`, ensuring the `ai/...` branch is preserved and remains checked out for inspection upon failure.

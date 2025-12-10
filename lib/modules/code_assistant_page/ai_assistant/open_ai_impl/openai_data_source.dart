@@ -10,6 +10,7 @@ import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_da
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_update_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/image_rating_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/image_result.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/simple_text_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/base_request_payload.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/bf_artwork_prompt_request_payload.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/imagine_artwork_request_payload.dart';
@@ -210,6 +211,14 @@ class OpenAiDataSource implements AiDataSource {
     if (jsonOut == null) throw UnexpectedResponseException(200, 'Structured JSON not found in response.');
 
     return ArtworkDescriptionResult.fromJson(jsonOut);
+  }
+
+  @override
+  Future<SimpleTextResult> genericPrompt(String prompt) async {
+    final resp = await _post(GenericPromptRequestPayload(input: prompt, additionalInstructions: _addIns));
+    final jsonOut = _extractFirstJson(resp);
+    if (jsonOut == null) throw UnexpectedResponseException(200, 'Structured JSON not found in response.');
+    return SimpleTextResult.fromJson(jsonOut);
   }
 
   String _mergeImagineInput({required String input, String? context}) {

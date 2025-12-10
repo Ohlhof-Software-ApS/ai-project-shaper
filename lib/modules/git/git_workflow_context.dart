@@ -6,8 +6,14 @@ class GitBranchInfo {
   String? workingBranch;
   String? baseBranch;
   String? baseCommit;
+  String? integrationBranch;
 
-  GitBranchInfo({this.workingBranch, this.baseBranch, this.baseCommit});
+  GitBranchInfo({
+    this.workingBranch,
+    this.baseBranch,
+    this.baseCommit,
+    this.integrationBranch,
+  });
 }
 
 class GitWorkflowContext {
@@ -32,11 +38,13 @@ class GitWorkflowContext {
     required String workingBranch,
     required String baseBranch,
     required String baseCommit,
+    String? integrationBranch,
   }) {
     _infoByRoot[root] = GitBranchInfo(
       workingBranch: workingBranch.trim().isEmpty ? null : workingBranch.trim(),
       baseBranch: baseBranch.trim().isEmpty ? null : baseBranch.trim(),
       baseCommit: baseCommit.trim().isEmpty ? null : baseCommit.trim(),
+      integrationBranch: integrationBranch?.trim().isEmpty ?? true ? null : integrationBranch!.trim(),
     );
   }
 
@@ -46,6 +54,15 @@ class GitWorkflowContext {
     info.baseCommit = baseCommit.trim().isEmpty ? null : baseCommit.trim();
     _infoByRoot[root] = info;
   }
+
+  void setIntegrationBranchForRoot(String root, String? branchName) {
+    final info = _infoByRoot[root] ?? GitBranchInfo();
+    final b = (branchName ?? '').trim();
+    info.integrationBranch = b.isEmpty ? null : b;
+    _infoByRoot[root] = info;
+  }
+
+  String? getIntegrationBranchForRoot(String root) => _infoByRoot[root]?.integrationBranch;
 
   String? getWorkingBranchForRoot(String root) => _infoByRoot[root]?.workingBranch;
   String? getBaseBranchForRoot(String root) => _infoByRoot[root]?.baseBranch;

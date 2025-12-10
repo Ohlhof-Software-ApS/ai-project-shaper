@@ -12,6 +12,7 @@ import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_da
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/project_brainstorming/rating.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/project_brainstorming/summary.dart';
 import 'package:ai_project_shaper/constants.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/simple_text_result.dart';
 
 class BlackForestDatasourceImpl extends AiDataSource {
   @override
@@ -112,4 +113,7 @@ class BlackForestDatasourceImpl extends AiDataSource {
   @override
   Future<ArtworkDescriptionResult> imagineArtwork({required String input, String? context}) =>
       throw UnimplementedError();
+
+  @override
+  Future<SimpleTextResult> genericPrompt(String prompt) => throw UnimplementedError();
 }
