@@ -1,3 +1,2 @@
--lib/modules/git/git_workflow_context.dart
-lib/modules/code_assistant_page/code_assistant_page.dart
+-lib/modules/code_assistant_page/code_assistant_page.dart
 lib/modules/code_assistant_page/utils/workflow_orchestrator.dart

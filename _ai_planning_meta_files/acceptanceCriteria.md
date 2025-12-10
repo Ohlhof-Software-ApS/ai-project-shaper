@@ -1,7 +1,1 @@
--When starting a Plan, a new branch named `dev` (or `dev_N` if `dev` exists) is created pointing to the starting commit.
--The AI work continues to happen on the `ai/...` specific feature branch.
--After the AI Plan/Update/Review cycle completes successfully, the system automatically checks out the `dev_N` branch.
--The `ai/...` feature branch is merged into the `dev_N` branch.
--The `ai/...` feature branch is deleted after the merge.
--The final Git Summary report shows the status of the repository on the `dev_N` branch.
--If the AI cycle is cancelled or fails before completion, the merge does not happen (preserves the `ai/...` branch for manual inspection).
+-
