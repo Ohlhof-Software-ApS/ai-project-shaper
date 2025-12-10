@@ -1168,3 +1168,4 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
     );
   }
 }
+//TODO In `_AiCodeAssistantPageState` inside the `EditorFilePickerButton.onFilesPicked` callback for 'Plan implementation': 1. Before checking out the `ai/...` branch, initialize a `GitClient`. 2. Implement a loop to find a non-conflicting integration branch name starting with `dev` (e.g., `dev`, `dev_1`, `dev_2`...) by checking existence with `git rev-parse --verify`. 3. Create this `dev_N` branch pointing to the current HEAD using `git branch <name>`. 4. Proceed to create and checkout the `ai/...` branch as before. 5. When calling `GitWorkflowContext.instance.setAllForRoot`, pass the discovered `dev_N` name as the `integrationBranch` argument.
