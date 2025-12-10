@@ -41,7 +41,7 @@ import 'widgets/assets_image_viewer_page.dart';
 import 'utils/project_config.dart';
 import 'ai_assistant/ai_source_factory.dart';
 
-//PLAN create a new kind of generator, a generic prompt answer generator. It just takes a prompt and returns a SimpleTextResult for answer.md as filename and the content is what the ai outputs. The instructions should be generic in the sense of something like 'you are a generic digital assistant, you are given a text input and should try help the user with whatever he or she asked for. Output in human readable text, formatted in markdown. The property for your answer is called content'. Also we need to give SimpleTextResult the from and to json helper like the other result types. The new function needs to be available for any ai data source and work with the concrete gemini and open ai implementation (make sure to use compatibility mode for the json properties for gemini). It must generally fit the current structure.
+//PLAN update git flow to always create a full merge commit including all files when merging from the named branch into dev
 
 /// Page: prompt input + multiple generation buttons; supports parallel jobs with a job list.
 class AiCodeAssistantPage extends StatefulWidget {
