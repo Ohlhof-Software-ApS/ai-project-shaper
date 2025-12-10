@@ -619,13 +619,38 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                     children: [
                       Expanded(
                         flex: 2,
-                        child: GrowingMultilineField(
-                          controller: _controller,
-                          focusNode: _focusNode,
-                          hintText:
-                              'Describe what you want (code or image). For images, this will be combined with the selected artwork context…',
-                          minLines: 8,
-                          maxHeight: 380,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Expanded(
+                              flex: 2,
+                              child: GrowingMultilineField(
+                                controller: _controller,
+                                focusNode: _focusNode,
+                                hintText:
+                                    'Describe what you want (code or image). For images, this will be combined with the selected artwork context…',
+                                minLines: 8,
+                                maxHeight: 380,
+                              ),
+                            ),
+                            Expanded(
+                              flex: 1,
+                              child: Column(
+                                children: [
+                                  const SizedBox(height: 8),
+                                  _actionButton(
+                                    icon: Icons.assistant,
+                                    label: 'Ask Generic Assistant',
+                                    onPressed: () => _startJob(
+                                      JobType.generic,
+                                      _controller.text.trim(),
+                                    ),
+                                    isBusy: false,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                       const SizedBox(width: 12),
@@ -673,7 +698,8 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                                 String candidate = 'dev';
                                                 while (true) {
                                                   candidate = i == 0 ? 'dev' : 'dev_$i';
-                                                  final exists = await git.run(['rev-parse', '--verify', candidate],
+                                                  final exists = await git.run(
+                                                      ['rev-parse', '--verify', candidate],
                                                       workingDirectory: currentGlobalEditorRootPath);
                                                   if (!exists.isSuccess) {
                                                     // branch does not exist, safe to create
@@ -1074,37 +1100,6 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
 
                                       await _openMaskEditorForFile(imagePath);
                                     },
-                                  ),
-                                  TextButton(
-                                      onPressed: () {
-                                        final git = GitClient();
-
-// e.g. "git status --short" in some repo:
-                                        Future<void> showStatus(String repoPath) async {
-                                          final result = await git.run(
-                                            ['status', '--short'],
-                                            workingDirectory: repoPath,
-                                          );
-
-                                          if (result.isSuccess) {
-                                            print('Git status:\n${result.stdout}');
-                                          } else {
-                                            print('Git error:\n${result.stderr}');
-                                          }
-                                        }
-
-                                        showStatus(currentGlobalEditorRootPath);
-                                      },
-                                      child: Text('git test')),
-                                  const SizedBox(height: 8),
-                                  _actionButton(
-                                    icon: Icons.assistant,
-                                    label: 'Ask Generic Assistant',
-                                    onPressed: () => _startJob(
-                                      JobType.generic,
-                                      _controller.text.trim(),
-                                    ),
-                                    isBusy: false,
                                   ),
                                 ],
                               ),
