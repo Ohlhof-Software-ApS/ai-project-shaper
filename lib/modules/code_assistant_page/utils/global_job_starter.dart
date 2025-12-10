@@ -59,7 +59,7 @@ class GlobalJobStarter {
     final m = _manager;
     if (m == null) return; // not available
 
-    final ds = BlackForestDatasourceImpl();
+    final ds = AiSourceFactory.preferred();
     Future<ImageResult> generator(String _) async {
       if (mode == FinetuneMode.updateImage) {
         final res = await ds.updateImage(prompt: prompt, imagePromptBase64: imageBase64);
@@ -138,7 +138,9 @@ class GlobalJobStarter {
 
     // poll
     while (true) {
-      if (job.status == JobStatus.success || job.status == JobStatus.error || job.status == JobStatus.cancelled) {
+      if (job.status == JobStatus.success ||
+          job.status == JobStatus.error ||
+          job.status == JobStatus.cancelled) {
         break;
       }
       await Future.delayed(const Duration(milliseconds: 250));

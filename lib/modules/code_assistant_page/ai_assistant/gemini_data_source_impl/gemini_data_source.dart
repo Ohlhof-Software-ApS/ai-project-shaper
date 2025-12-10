@@ -204,7 +204,7 @@ class GeminiDataSource extends AiDataSource {
   }
 
   @override
-  Future<ArtworkPromptResult> createBfArtworkPrompt(
+  Future<ArtworkPromptResult> createArtworkPrompt(
       {required String input, required String artworkPresetInstructions}) async {
     // Reuse OpenAI wording for high-quality prompt structure
     final openAiCompat = CreateBfArtworkPromptRequestPayload(
@@ -260,6 +260,7 @@ class GeminiDataSource extends AiDataSource {
       ],
       'generationConfig': {
         'candidateCount': n,
+        'imageConfig': {'aspectRatio': '16:9', 'imageSize': '2K'}
       }
     };
 
@@ -308,12 +309,89 @@ class GeminiDataSource extends AiDataSource {
 
   @override
   Future<ImageResult> createImageFromImage(String prompt, String imagePromptBase64,
-      {double imagePromptStrength = 0.1}) {
-    throw UnimplementedError('Gemini createImageFromImage not configured. Use BlackForestDatasourceImpl.');
+      {double imagePromptStrength = 0.1}) async {
+    return _generateMultimodal(prompt, imagePromptBase64);
   }
 
   @override
-  Future<ImageResult> updateImage({required String prompt, required String imagePromptBase64}) {
-    throw UnimplementedError('Gemini updateImage not configured. Use BlackForestDatasourceImpl.');
+  Future<ImageResult> updateImage({required String prompt, required String imagePromptBase64}) async {
+    // Gemini does not support masking/inpainting via the standard generateContent endpoint yet.
+    // This acts as an "Image Variation" or "Image Prompting" request (Image + Text -> New Image).
+    return _generateMultimodal(prompt, imagePromptBase64);
+  }
+
+  /// Shared helper for multimodal (Text + Image) generation
+  Future<ImageResult> _generateMultimodal(String prompt, String base64Image) async {
+    // 1. Clean Base64 and detect MIME type
+    String cleanBase64 = base64Image;
+    String mimeType = 'image/jpeg'; // Default
+
+    if (base64Image.contains(',') && base64Image.contains(';base64')) {
+      // Handle "data:image/png;base64,AAAA..." format
+      final parts = base64Image.split(',');
+      cleanBase64 = parts.last;
+
+      // Extract mime, e.g., "data:image/png;base64" -> "image/png"
+      final header = parts.first;
+      if (header.contains(':') && header.contains(';')) {
+        mimeType = header.split(':')[1].split(';')[0];
+      }
+    }
+
+    // 2. Construct Payload
+    // Note: 'imagePromptStrength' is not supported by Gemini API yet
+    // and is omitted from the payload.
+    final payload = {
+      'contents': [
+        {
+          'parts': [
+            {'text': prompt},
+            {
+              'inlineData': {'mimeType': mimeType, 'data': cleanBase64}
+            }
+          ]
+        }
+      ],
+      'generationConfig': {
+        'candidateCount': 1,
+      }
+    };
+
+    // 3. Call API
+    final resp = await _client.generateContent(
+      model: 'gemini-3-pro-image-preview', // or 'gemini-2.5-flash-image'
+      payload: payload,
+    );
+
+    // 4. Parse Response (Identical logic to createImage)
+    final candidates = resp['candidates'];
+
+    if (candidates is! List) {
+      if (resp['promptFeedback'] != null) {
+        throw UnexpectedResponseException(400, 'Image generation blocked: ${resp['promptFeedback']}');
+      }
+      throw UnexpectedResponseException(200, 'Image response missing candidates array');
+    }
+
+    final List<String> b64s = [];
+    for (final candidate in candidates) {
+      if (candidate is Map<String, dynamic>) {
+        final content = candidate['content'];
+        if (content != null && content['parts'] is List) {
+          for (final part in content['parts']) {
+            // Check for inlineData
+            if (part['inlineData'] != null && part['inlineData']['data'] is String) {
+              b64s.add(part['inlineData']['data']);
+            }
+          }
+        }
+      }
+    }
+
+    if (b64s.isEmpty) {
+      throw UnexpectedResponseException(200, 'No images found in response');
+    }
+
+    return ImageResult.fromBase64List(b64s);
   }
 }

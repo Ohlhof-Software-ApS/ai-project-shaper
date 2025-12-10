@@ -49,7 +49,8 @@ class GeminiPayloads {
         StringPropery('result', maxLength: 99999),
         ArrayPropery('fileNames', itemsType: JsonPropertyType.string, maxItems: 99, itemsMaxLength: 3000),
         ArrayPropery('tasks', itemsType: JsonPropertyType.string, maxItems: 99, itemsMaxLength: 30000),
-        ArrayPropery('acceptanceCriteria', itemsType: JsonPropertyType.string, maxItems: 99, itemsMaxLength: 4000),
+        ArrayPropery('acceptanceCriteria',
+            itemsType: JsonPropertyType.string, maxItems: 99, itemsMaxLength: 4000),
       ],
     );
   }
@@ -97,18 +98,6 @@ class GeminiPayloads {
     return (
       instr,
       [StringPropery('description', maxLength: 16000)],
-    );
-  }
-
-  static (String, List<JsonPropery>) createBfArtworkPrompt() {
-    final instr =
-        'Craft a single, high-quality Black Forest (Flux) prompt based on the given input and preset context. Return a concise name and the optimized prompt in bfPrompt.';
-    return (
-      instr,
-      [
-        StringPropery('name', maxLength: 200),
-        StringPropery('bfPrompt', maxLength: 400),
-      ],
     );
   }
 

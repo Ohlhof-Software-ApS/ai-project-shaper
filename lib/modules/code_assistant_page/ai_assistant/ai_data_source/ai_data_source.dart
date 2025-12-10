@@ -31,13 +31,15 @@ abstract class AiDataSource {
 
   Future<ImageResult> createImage(String input, {int n = 1, String background});
 
-  Future<ImageResult> createImageFromImage(String prompt, String imagePromptBase64, {double imagePromptStrength = 0.1});
+  Future<ImageResult> createImageFromImage(String prompt, String imagePromptBase64,
+      {double imagePromptStrength = 0.1});
 
   Future<ImageResult> updateImage({required String prompt, required String imagePromptBase64});
 
   Future<ImageRatingResult> rateImage({required String imageBase64, required String requirements});
 
-  Future<ArtworkPromptResult> createBfArtworkPrompt({required String input, required String artworkPresetInstructions});
+  Future<ArtworkPromptResult> createArtworkPrompt(
+      {required String input, required String artworkPresetInstructions});
 
   /// New: imagine a rich character/scene description to seed the artwork pipeline.
   Future<ArtworkDescriptionResult> imagineArtwork({required String input, String? context});
