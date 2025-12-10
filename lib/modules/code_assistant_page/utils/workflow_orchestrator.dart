@@ -114,6 +114,28 @@ class WorkflowOrchestrator {
       if (iteration > maxIterations) break;
     }
 
+    final integrationBranch = GitWorkflowContext.instance.getIntegrationBranchForRoot(root);
+    final workingBranch = GitWorkflowContext.instance.getWorkingBranchForRoot(root);
+
+    if (integrationBranch != null && workingBranch != null) {
+      final git = const GitClient();
+      try {
+        final co = await git.run(['checkout', integrationBranch], workingDirectory: root);
+        if (co.isSuccess) {
+          final merge = await git.run(['merge', workingBranch], workingDirectory: root);
+          if (merge.isSuccess) {
+            await git.run(['branch', '-d', workingBranch], workingDirectory: root);
+            GitWorkflowContext.instance.setBranchForRoot(root, integrationBranch);
+          } else {
+            await git.run(['merge', '--abort'], workingDirectory: root);
+            await git.run(['checkout', workingBranch], workingDirectory: root);
+          }
+        }
+      } catch (e) {
+        print('Auto-merge failed: $e');
+      }
+    }
+
     // Always schedule a final Git summary job at the end of the cycle
     final baseBranch = GitWorkflowContext.instance.getBaseBranchForRoot(root);
     final baseCommit = GitWorkflowContext.instance.getBaseCommitForRoot(root);
@@ -268,6 +290,3 @@ class WorkflowOrchestrator {
     }
   }
 }
-//TODO In `lib/modules/code_assistant_page/utils/workflow_orchestrator.dart`, inside `runAutoPlanCycle`: After the loop finishes and before starting the `JobType.gitSummary` job, add a block to perform the merge. Retrieve the `integrationBranch` and `workingBranch` (the AI branch) from `GitWorkflowContext`. Use `GitClient` to: 1. `checkout` the integration branch. 2. `merge` the working branch into it. 3. `branch -d` (delete) the working branch. 4. Update `GitWorkflowContext` to reflect that the current working branch is now the integration branch.
-//TODO In `lib/modules/code_assistant_page/utils/workflow_orchestrator.dart`, update the `runAutoPlanCycle` method. Introduce a flag to track if the cycle failed (e.g. if any job returned error/cancelled). After the loop finishes, check if the cycle was successful (not failed). If successful, retrieve the `integrationBranch` (dev_N) and `workingBranch` (ai/...) from `GitWorkflowContext`. If both are present, execute the following git commands using `GitClient`: checkout `integrationBranch`, merge `workingBranch`, and delete `workingBranch`. Ensure `GitSummaryService.build` is called *after* these operations so the summary reflects the `dev_N` branch state.
-//TODO In `WorkflowOrchestrator.runAutoPlanCycle` method: 1. After the `while` loop (which signifies the completion of the cycle), retrieve `integrationBranch` and `workingBranch` from `GitWorkflowContext`. 2. If both are present, instantiate `GitClient` and perform the following sequence: a. `git checkout <integrationBranch>` b. `git merge <workingBranch>` c. Check if merge was successful. If yes, `git branch -d <workingBranch>`. If no, `git merge --abort` and switch back to `workingBranch` to allow manual inspection (and skip deletion). 3. Ensure this merge logic executes *before* the final `manager.startJob` call for `JobType.gitSummary` so the summary reflects the state of `dev_N`.

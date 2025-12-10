@@ -1,5 +1,3 @@
-
-
 import 'dart:convert';
 import 'dart:io';
 
@@ -668,6 +666,31 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                               if (c.isSuccess) baseCommit = c.stdout.trim();
                                             } catch (_) {}
 
+                                            String? integrationBranch;
+                                            if ((baseBranch ?? '').isNotEmpty) {
+                                              try {
+                                                int i = 0;
+                                                String candidate = 'dev';
+                                                while (true) {
+                                                  candidate = i == 0 ? 'dev' : 'dev_$i';
+                                                  final exists = await git.run(['rev-parse', '--verify', candidate],
+                                                      workingDirectory: currentGlobalEditorRootPath);
+                                                  if (!exists.isSuccess) {
+                                                    // branch does not exist, safe to create
+                                                    break;
+                                                  }
+                                                  i++;
+                                                  if (i > 100) break;
+                                                }
+
+                                                final createDev = await git.run(['branch', candidate],
+                                                    workingDirectory: currentGlobalEditorRootPath);
+                                                if (createDev.isSuccess) {
+                                                  integrationBranch = candidate;
+                                                }
+                                              } catch (_) {}
+                                            }
+
                                             try {
                                               final co = await git.run(['checkout', '-b', branch],
                                                   workingDirectory: currentGlobalEditorRootPath);
@@ -677,6 +700,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                                   workingBranch: branch,
                                                   baseBranch: baseBranch ?? '',
                                                   baseCommit: baseCommit ?? '',
+                                                  integrationBranch: integrationBranch,
                                                 );
                                               } else {
                                                 // Store base info if available; working branch unknown
@@ -1168,4 +1192,3 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
     );
   }
 }
-//TODO In `_AiCodeAssistantPageState` inside the `EditorFilePickerButton.onFilesPicked` callback for 'Plan implementation': 1. Before checking out the `ai/...` branch, initialize a `GitClient`. 2. Implement a loop to find a non-conflicting integration branch name starting with `dev` (e.g., `dev`, `dev_1`, `dev_2`...) by checking existence with `git rev-parse --verify`. 3. Create this `dev_N` branch pointing to the current HEAD using `git branch <name>`. 4. Proceed to create and checkout the `ai/...` branch as before. 5. When calling `GitWorkflowContext.instance.setAllForRoot`, pass the discovered `dev_N` name as the `integrationBranch` argument.
