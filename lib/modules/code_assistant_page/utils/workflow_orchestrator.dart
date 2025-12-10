@@ -36,6 +36,10 @@ class WorkflowOrchestrator {
 
     int iteration = 1;
     int performedIterations = 0; // count completed apply->update->review cycles
+
+    // Track failure to decide on final git merge
+    bool cycleFailed = false;
+
     while (iteration <= maxIterations) {
       if (currentTasks.isEmpty) break; // nothing to do
 
@@ -55,7 +59,10 @@ class WorkflowOrchestrator {
         groupId: groupId,
         iteration: iteration,
       );
-      if (applyJob == null || applyJob.status != JobStatus.success) break;
+      if (applyJob == null || applyJob.status != JobStatus.success) {
+        cycleFailed = true;
+        break;
+      }
 
       // Update
       final snapshot = await ProjectSnapshotBuilder.buildWholeCoreProjectFolderSnapshot(rootPath: root);
@@ -70,7 +77,10 @@ class WorkflowOrchestrator {
         groupId: groupId,
         iteration: iteration,
       );
-      if (updateJob == null || updateJob.status != JobStatus.success) break;
+      if (updateJob == null || updateJob.status != JobStatus.success) {
+        cycleFailed = true;
+        break;
+      }
 
       // Review
       final snapshotAfter = await ProjectSnapshotBuilder.buildWholeCoreProjectFolderSnapshot(rootPath: root);
@@ -86,7 +96,10 @@ class WorkflowOrchestrator {
         groupId: groupId,
         iteration: iteration,
       );
-      if (reviewJob == null || reviewJob.status != JobStatus.success) break;
+      if (reviewJob == null || reviewJob.status != JobStatus.success) {
+        cycleFailed = true;
+        break;
+      }
 
       // One full cycle performed successfully
       performedIterations += 1;
@@ -117,7 +130,9 @@ class WorkflowOrchestrator {
     final integrationBranch = GitWorkflowContext.instance.getIntegrationBranchForRoot(root);
     final workingBranch = GitWorkflowContext.instance.getWorkingBranchForRoot(root);
 
-    if (integrationBranch != null && workingBranch != null) {
+    // Only attempt merge if the cycle did NOT fail.
+    // If it failed, we leave the working branch checked out for manual inspection.
+    if (!cycleFailed && integrationBranch != null && workingBranch != null) {
       final git = const GitClient();
       try {
         final co = await git.run(['checkout', integrationBranch], workingDirectory: root);
@@ -290,4 +305,3 @@ class WorkflowOrchestrator {
     }
   }
 }
-//TODO In `WorkflowOrchestrator.dart`, method `runAutoPlanCycle`: Introduce a boolean flag (e.g., `cycleFailed`) to track if the workflow loop was interrupted due to a job failure or cancellation. Set this flag to true whenever a job (apply, update, or review) fails or returns null. Wrap the final git integration logic (checkout `integrationBranch`, merge, delete `workingBranch`) in a conditional block that only executes if `!cycleFailed`. This ensures that partial or failed runs preserve the `ai/...` branch for manual inspection.
