@@ -242,38 +242,66 @@ class GeminiDataSource extends AiDataSource {
 
   @override
   Future<ImageResult> createImage(String input, {int n = 1, String background = 'auto'}) async {
+    // 1. Handle the 'background' parameter by modifying the prompt,
+    // as the new API strictly uses the prompt for instructions.
+    String finalPrompt = input;
+    if (background != 'auto' && background.trim().isNotEmpty) {
+      finalPrompt = '$input. Background: $background';
+    }
+
+    // 2. Construct the payload for the generateContent endpoint
     final payload = {
-      'instances': [
-        {'prompt': input}
+      'contents': [
+        {
+          'parts': [
+            {'text': finalPrompt}
+          ]
+        }
       ],
-      'parameters': {
-        'sampleCount': n,
+      'generationConfig': {
+        'candidateCount': n,
       }
     };
 
-    // Using the requested model name for image generation
-    final resp = await _client.predict(model: 'gemini-3-pro-image-preview', payload: payload);
+    // 3. Call the API (reusing your existing generateContent helper)
+    // Note: Ensure your helper points to 'gemini-3-pro-image-preview' or 'gemini-2.5-flash-image'
+    final resp = await _client.generateContent(
+      model: 'gemini-3-pro-image-preview',
+      payload: payload,
+    );
 
-    final predictions = resp['predictions'];
-    if (predictions is! List) {
-      throw UnexpectedResponseException(200, 'Image response missing predictions array');
+    // 4. Parse the new response structure
+    // Expected: { "candidates": [ { "content": { "parts": [ { "inlineData": { "data": "..." } } ] } } ] }
+    final candidates = resp['candidates'];
+
+    // Basic error handling if the key is missing (e.g., due to safety blocking)
+    if (candidates is! List) {
+      if (resp['promptFeedback'] != null) {
+        // Often happens if the prompt triggers a safety block immediately
+        throw UnexpectedResponseException(400, 'Image generation blocked: ${resp['promptFeedback']}');
+      }
+      throw UnexpectedResponseException(200, 'Image response missing candidates array');
     }
 
     final List<String> b64s = [];
-    for (final item in predictions) {
-      // Structure might be simple string or object with bytesBase64Encoded
-      if (item is String) {
-        b64s.add(item);
-      } else if (item is Map) {
-        if (item['bytesBase64Encoded'] is String) {
-          b64s.add(item['bytesBase64Encoded']);
-        } else if (item['b64_json'] is String) {
-          b64s.add(item['b64_json']);
+
+    for (final candidate in candidates) {
+      if (candidate is Map<String, dynamic>) {
+        final content = candidate['content'];
+        if (content != null && content['parts'] is List) {
+          for (final part in content['parts']) {
+            // Check for the inlineData wrapper used by Gemini images
+            if (part['inlineData'] != null && part['inlineData']['data'] is String) {
+              b64s.add(part['inlineData']['data']);
+            }
+          }
         }
       }
     }
 
-    if (b64s.isEmpty) throw UnexpectedResponseException(200, 'No images found in response');
+    if (b64s.isEmpty) {
+      throw UnexpectedResponseException(200, 'No images found in response');
+    }
 
     return ImageResult.fromBase64List(b64s);
   }

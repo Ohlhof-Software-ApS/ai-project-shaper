@@ -32,16 +32,6 @@ class GeminiApiClient {
     return _post(uri, payload);
   }
 
-  /// Calls models/{model}:predict with [payload].
-  /// Used for image generation models (e.g., gemini-3-pro-image-preview / imagen-3).
-  Future<Map<String, dynamic>> predict({
-    required String model,
-    required Map<String, dynamic> payload,
-  }) async {
-    final uri = Uri.parse('$baseUrl/models/$model:predict');
-    return _post(uri, payload);
-  }
-
   Future<Map<String, dynamic>> _post(Uri uri, Map<String, dynamic> payload) async {
     http.Response res;
     try {
