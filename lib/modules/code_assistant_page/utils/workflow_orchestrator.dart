@@ -137,7 +137,13 @@ class WorkflowOrchestrator {
       try {
         final co = await git.run(['checkout', integrationBranch], workingDirectory: root);
         if (co.isSuccess) {
-          final merge = await git.run(['merge', workingBranch], workingDirectory: root);
+          final merge = await git.run([
+            'merge',
+            '--no-ff',
+            '-m',
+            'Merge branch \'$workingBranch\' into $integrationBranch',
+            workingBranch
+          ], workingDirectory: root);
           if (merge.isSuccess) {
             await git.run(['branch', '-d', workingBranch], workingDirectory: root);
             GitWorkflowContext.instance.setBranchForRoot(root, integrationBranch);
