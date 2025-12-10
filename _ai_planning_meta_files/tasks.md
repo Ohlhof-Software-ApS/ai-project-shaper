@@ -1,3 +1,14 @@
-In `lib/modules/code_assistant_page/code_assistant_page.dart` inside the 'Plan implementation' button callback, implement logic to find a free `dev` branch name (starting with `dev` then `dev_1`, `dev_2` etc.) by listing existing branches. Before creating the `ai/...` branch, create this `dev_N` branch pointing to the current HEAD. Then create the `ai/...` branch. Pass the `dev_N` name as the `integrationBranch` parameter when calling `GitWorkflowContext.instance.setAllForRoot`.
+In `_AiCodeAssistantPageState` inside the `EditorFilePickerButton.onFilesPicked` callback for 'Plan implementation':
+1. Before checking out the `ai/...` branch, initialize a `GitClient`.
+2. Implement a loop to find a non-conflicting integration branch name starting with `dev` (e.g., `dev`, `dev_1`, `dev_2`...) by checking existence with `git rev-parse --verify`.
+3. Create this `dev_N` branch pointing to the current HEAD using `git branch <name>`.
+4. Proceed to create and checkout the `ai/...` branch as before.
+5. When calling `GitWorkflowContext.instance.setAllForRoot`, pass the discovered `dev_N` name as the `integrationBranch` argument.
 
-In `lib/modules/code_assistant_page/utils/workflow_orchestrator.dart`, update the `runAutoPlanCycle` method. Introduce a flag to track if the cycle failed (e.g. if any job returned error/cancelled). After the loop finishes, check if the cycle was successful (not failed). If successful, retrieve the `integrationBranch` (dev_N) and `workingBranch` (ai/...) from `GitWorkflowContext`. If both are present, execute the following git commands using `GitClient`: checkout `integrationBranch`, merge `workingBranch`, and delete `workingBranch`. Ensure `GitSummaryService.build` is called *after* these operations so the summary reflects the `dev_N` branch state.
+In `WorkflowOrchestrator.runAutoPlanCycle` method:
+1. After the `while` loop (which signifies the completion of the cycle), retrieve `integrationBranch` and `workingBranch` from `GitWorkflowContext`.
+2. If both are present, instantiate `GitClient` and perform the following sequence:
+   a. `git checkout <integrationBranch>`
+   b. `git merge <workingBranch>`
+   c. Check if merge was successful. If yes, `git branch -d <workingBranch>`. If no, `git merge --abort` and switch back to `workingBranch` to allow manual inspection (and skip deletion).
+3. Ensure this merge logic executes *before* the final `manager.startJob` call for `JobType.gitSummary` so the summary reflects the state of `dev_N`.
