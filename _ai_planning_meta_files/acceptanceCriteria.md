@@ -1,3 +1,1 @@
--The `git merge` command executed by the `WorkflowOrchestrator` must include the `--no-ff` flag to force a merge commit even if a fast-forward is possible.
--The `git merge` command must include a `-m` message parameter (e.g., "Merge branch '...' into ...") to prevent the process from hanging on an interactive editor prompt.
--The `//PLAN` comment regarding git merge flow in `code_assistant_page.dart` is removed.
+-
