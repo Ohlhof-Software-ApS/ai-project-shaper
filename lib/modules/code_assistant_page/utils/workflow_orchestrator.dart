@@ -137,7 +137,13 @@ class WorkflowOrchestrator {
       try {
         final co = await git.run(['checkout', integrationBranch], workingDirectory: root);
         if (co.isSuccess) {
-          final merge = await git.run(['merge', workingBranch], workingDirectory: root);
+          final merge = await git.run([
+            'merge',
+            '--no-ff',
+            '-m',
+            'Merge branch \'$workingBranch\' into $integrationBranch',
+            workingBranch
+          ], workingDirectory: root);
           if (merge.isSuccess) {
             await git.run(['branch', '-d', workingBranch], workingDirectory: root);
             GitWorkflowContext.instance.setBranchForRoot(root, integrationBranch);
@@ -305,4 +311,3 @@ class WorkflowOrchestrator {
     }
   }
 }
-//TODO In `WorkflowOrchestrator.runAutoPlanCycle`, update the `git merge` command inside the successful checkout block. Change it from `['merge', workingBranch]` to `['merge', '--no-ff', '-m', 'Merge branch \'workingBranch\' into integrationBranch', workingBranch]` to ensure a merge commit is always created and no interactive editor is triggered.

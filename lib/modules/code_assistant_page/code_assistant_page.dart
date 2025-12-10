@@ -41,7 +41,6 @@ import 'widgets/assets_image_viewer_page.dart';
 import 'utils/project_config.dart';
 import 'ai_assistant/ai_source_factory.dart';
 
-//PLAN update git flow to always create a full merge commit including all files when merging from the named branch into dev
 
 /// Page: prompt input + multiple generation buttons; supports parallel jobs with a job list.
 class AiCodeAssistantPage extends StatefulWidget {
@@ -1187,4 +1186,3 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
     );
   }
 }
-//TODO In `AiCodeAssistantPage`, remove the comment `//PLAN update git flow to always create a full merge commit including all files when merging from the named branch into dev` located near the top of the file imports.
