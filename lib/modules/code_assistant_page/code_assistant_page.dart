@@ -41,6 +41,7 @@ import 'widgets/assets_image_viewer_page.dart';
 import 'utils/project_config.dart';
 import 'ai_assistant/ai_source_factory.dart';
 
+//PLAN instead of adding new numbers to the dev branch name if already present, delete the current one and always start with fresh dev
 
 /// Page: prompt input + multiple generation buttons; supports parallel jobs with a job list.
 class AiCodeAssistantPage extends StatefulWidget {
@@ -693,25 +694,20 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                             String? integrationBranch;
                                             if ((baseBranch ?? '').isNotEmpty) {
                                               try {
-                                                int i = 0;
-                                                String candidate = 'dev';
-                                                while (true) {
-                                                  candidate = i == 0 ? 'dev' : 'dev_$i';
-                                                  final exists = await git.run(
-                                                      ['rev-parse', '--verify', candidate],
+                                                if (baseBranch == 'dev') {
+                                                  integrationBranch = 'dev';
+                                                } else {
+                                                  // Force delete 'dev' if it exists (ignore failure if it doesn't)
+                                                  await git.run(['branch', '-D', 'dev'],
                                                       workingDirectory: currentGlobalEditorRootPath);
-                                                  if (!exists.isSuccess) {
-                                                    // branch does not exist, safe to create
-                                                    break;
-                                                  }
-                                                  i++;
-                                                  if (i > 100) break;
-                                                }
 
-                                                final createDev = await git.run(['branch', candidate],
-                                                    workingDirectory: currentGlobalEditorRootPath);
-                                                if (createDev.isSuccess) {
-                                                  integrationBranch = candidate;
+                                                  // Create fresh 'dev' from current state
+                                                  final createDev = await git.run(['branch', 'dev'],
+                                                      workingDirectory: currentGlobalEditorRootPath);
+
+                                                  if (createDev.isSuccess) {
+                                                    integrationBranch = 'dev';
+                                                  }
                                                 }
                                               } catch (_) {}
                                             }
