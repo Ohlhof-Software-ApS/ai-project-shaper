@@ -26,3 +26,4 @@ class MyApp extends StatelessWidget {
     );
   }
 }
+//TODO In `lib/modules/code_assistant_page/code_assistant_page.dart`, inside the `onFilesPicked` callback for the 'Plan implementation' button, replace the existing loop that creates `dev_i` branches. Implement new logic: if `baseBranch` is not 'dev', attempt to force delete 'dev' and then create it fresh. If `baseBranch` is 'dev', use it as the integration branch directly.
