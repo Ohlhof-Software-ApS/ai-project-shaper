@@ -1,9 +1,1 @@
--The 'Plan implementation' flow MUST check for unmerged changes in 'dev' before proceeding.
--If unmerged changes exist in 'dev', a non-dismissible dialog MUST appear offering 'Merge & Continue', 'Delete & Continue', and 'Cancel'.
--Selecting 'Merge & Continue' MUST successfully merge 'dev' into 'main'/'master' using git commands before creating the new branch.
--A new Git icon MUST appear in the `AiCodeAssistantPage` AppBar.
--Clicking the Git icon MUST open the `GitToolPage`.
--The `GitToolPage` MUST list all local and remote branches.
--The `GitToolPage` MUST display a history of commits with at least hash, author, and message.
--The `GitToolPage` MUST allow selecting a commit to view the list of changed files and their specific diffs.
--The user MUST be able to create a new branch starting from a specific selected commit in the `GitToolPage`.
+-
