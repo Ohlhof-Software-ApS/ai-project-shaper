@@ -1260,3 +1260,4 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
     );
   }
 }
+//TODO In the `_handleDevBranchLogic` method, update the `AlertDialog` action buttons to have the exact text labels 'Delete & Continue' (instead of 'Delete dev anyway') and 'Merge & Continue' (instead of 'Merge dev into...').
