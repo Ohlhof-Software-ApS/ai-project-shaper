@@ -1,2 +1,41 @@
+class GitCommit {
+  final String hash;
+  final String shortHash;
+  final String author;
+  final String date;
+  final String subject;
+  final List<String> parentHashes;
 
-//TODO Modify `lib/modules/code_assistant_page/code_assistant_page.dart`: Add an `IconButton` in the `AppBar` actions list (e.g., `Icons.git_branch` or `Icons.source`) that navigates to `GitToolPage`.
+  const GitCommit({
+    required this.hash,
+    required this.shortHash,
+    required this.author,
+    required this.date,
+    required this.subject,
+    required this.parentHashes,
+  });
+}
+
+class GitBranch {
+  final String name;
+  final bool isCurrent;
+  final bool isRemote;
+
+  const GitBranch({
+    required this.name,
+    required this.isCurrent,
+    required this.isRemote,
+  });
+}
+
+class GitFileDiff {
+  final String filePath;
+  final String status; // 'A', 'M', 'D', etc.
+  final String? diffContent;
+
+  const GitFileDiff({
+    required this.filePath,
+    required this.status,
+    this.diffContent,
+  });
+}
