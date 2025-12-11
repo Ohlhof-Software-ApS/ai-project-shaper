@@ -1,10 +1,12 @@
 # Applied tasks report
 
-- Applied tasks: 2
+- Applied tasks: 3
 - Created files: 0
 
 ## Details by file
-- lib/modules/code_assistant_page/code_assistant_page.dart
-  - In `lib/modules/code_assistant_page/code_assistant_page.dart` inside the 'Plan implementation' button callback, implement logic to find a free `dev` branch name (starting with `dev` then `dev_1`, `dev_2` etc.) by listing existing branches. Before creating the `ai/...` branch, create this `dev_N` branch pointing to the current HEAD. Then create the `ai/...` branch. Pass the `dev_N` name as the `integrationBranch` parameter when calling `GitWorkflowContext.instance.setAllForRoot`.
-- lib/modules/code_assistant_page/utils/workflow_orchestrator.dart
-  - In `lib/modules/code_assistant_page/utils/workflow_orchestrator.dart`, update the `runAutoPlanCycle` method. Introduce a flag to track if the cycle failed (e.g. if any job returned error/cancelled). After the loop finishes, check if the cycle was successful (not failed). If successful, retrieve the `integrationBranch` (dev_N) and `workingBranch` (ai/...) from `GitWorkflowContext`. If both are present, execute the following git commands using `GitClient`: checkout `integrationBranch`, merge `workingBranch`, and delete `workingBranch`. Ensure `GitSummaryService.build` is called *after* these operations so the summary reflects the `dev_N` branch state.
+- lib/modules/git/data/git_service.dart
+  - Add a method `Future<void> createBranchFromCommit(String workingDirectory, String name, String commitHash)` to `GitService`. This method should execute `git checkout -b <name> <commitHash>`.
+- lib/modules/git/ui/widgets/commit_list_view.dart
+  - Update `CommitListView` to include a callback `final Function(GitCommit commit) onCreateBranch;`. In the `itemBuilder`, add a trailing `IconButton` (icon: `Icons.call_split`) or a `PopupMenuButton` to the `ListTile` that triggers this callback for the specific commit.
+- lib/modules/git/ui/git_tool_page.dart
+  - In `GitToolPage`, update the instantiation of `CommitListView` to provide the `onCreateBranch` callback. Implement the callback to: 1. Show a dialog asking the user for a new branch name. 2. If confirmed, call `_service.createBranchFromCommit` with the selected commit's hash. 3. Handle errors and refresh the view upon success.

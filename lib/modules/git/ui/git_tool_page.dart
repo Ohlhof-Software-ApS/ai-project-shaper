@@ -139,3 +139,4 @@ class _GitToolPageState extends State<GitToolPage> {
     );
   }
 }
+//TODO In `GitToolPage`, update the instantiation of `CommitListView` to provide the `onCreateBranch` callback. Implement the callback to: 1. Show a dialog asking the user for a new branch name. 2. If confirmed, call `_service.createBranchFromCommit` with the selected commit's hash. 3. Handle errors and refresh the view upon success.

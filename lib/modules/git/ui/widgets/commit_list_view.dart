@@ -39,3 +39,4 @@ class CommitListView extends StatelessWidget {
     );
   }
 }
+//TODO Update `CommitListView` to include a callback `final Function(GitCommit commit) onCreateBranch;`. In the `itemBuilder`, add a trailing `IconButton` (icon: `Icons.call_split`) or a `PopupMenuButton` to the `ListTile` that triggers this callback for the specific commit.
