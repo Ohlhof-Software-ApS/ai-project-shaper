@@ -2,6 +2,9 @@ import 'package:ai_project_shaper/constants.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/code_assistant_page.dart';
 import 'package:flutter/material.dart';
 
+//PLAN update the git based flow by showing a non dismissable dialog in case the dev branch already exists and is ahead of the main/master (depending on project) saying 'warning dev is about to be deleted...' and offering to merge dev into main/master. This should make sure no progress is accidentally lost and the actual up to date state is taken before starting to code.
+//PLAN 2 create a feature rich git tool, inspired by existing tools like 'Fork', which basically shows all branches (local + corresponding remotes), commit history, visualizes merges, shows changes/diffs for commits allows to create branches of another branch, allows to select individual commits/heads. The git page should be available as a fullscreen page via a button in the actions button list in the app bar of the AiCodeAssistantPage.
+
 void main() {
   final keyIsUnknown = kOpenAiApiKey.contains(kUnknown);
   print('open ai key is know: ${!keyIsUnknown}');
@@ -26,4 +29,3 @@ class MyApp extends StatelessWidget {
     );
   }
 }
-//TODO In `lib/modules/code_assistant_page/code_assistant_page.dart`, inside the `onFilesPicked` callback for the 'Plan implementation' button, replace the existing loop that creates `dev_i` branches. Implement new logic: if `baseBranch` is not 'dev', attempt to force delete 'dev' and then create it fresh. If `baseBranch` is 'dev', use it as the integration branch directly.

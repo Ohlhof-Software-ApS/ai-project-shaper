@@ -1,23 +1,22 @@
-# Code Review Report
+### Git Workflow Improvements
 
-I have reviewed the code in `lib/modules/code_assistant_page/code_assistant_page.dart`, specifically the `onFilesPicked` callback for the 'Plan implementation' button.
+I have planned two major enhancements to the git integration:
 
-## Acceptance Criteria Check
+1.  **Git Safety Dialog (Plan 1):**
+    *   Integrated directly into the "Plan implementation" flow in `AiCodeAssistantPage`.
+    *   Before creating the temporary `dev` or feature branch, the system will check if a local `dev` branch already exists and contains commits not present in `main` (or `master`).
+    *   If unmerged changes are detected, a non-dismissible Alert Dialog appears warning of potential data loss.
+    *   **Options:** Merge `dev` into `main` (performs checkout main -> merge dev -> optional push attempt), Delete `dev` (proceeds with overwrite), or Cancel.
 
-1. **When starting a plan from a branch other than 'dev', if a 'dev' branch already exists, it must be deleted and recreated pointing to the current HEAD.**
-   - **Met:** The code checks `if (baseBranch == 'dev')`. If false, it executes `await git.run(['branch', '-D', 'dev'], ...)` to force delete, followed by `git.run(['branch', 'dev'], ...)` to create it fresh at HEAD.
+2.  **Feature-Rich Git Tool (Plan 2):**
+    *   **New Page:** `GitToolPage` accessible via a new action button in the `AiCodeAssistantPage` AppBar.
+    *   **Architecture:** Separation of concerns using `GitService` for parsing command outputs and `GitToolController` for state management.
+    *   **Features:**
+        *   **Sidebar:** Displays Local and Remote branches. Allows checking out branches via double-tap or context menu.
+        *   **History View:** Parsed commit list showing hash, author, date, and message. Includes a "Graph" mode utilizing `git log --graph` for visualization.
+        *   **Diff/Details View:** Selecting a commit shows the list of changed files. Selecting a file displays the diff.
+        *   **Actions:** Create a new branch from a selected commit.
 
-2. **When starting a plan from a branch other than 'dev', if 'dev' does not exist, it must be created pointing to the current HEAD.**
-   - **Met:** The `branch -D` command is wrapped in a try-catch block (or its result ignored if it fails due to non-existence), ensuring the subsequent creation command runs regardless. This effectively creates `dev` fresh if it didn't exist.
+### Implementation Details
 
-3. **When starting a plan while already on the 'dev' branch, the existing 'dev' branch must be preserved and used as the integration branch.**
-   - **Met:** The logic explicitly checks `if (baseBranch == 'dev')` and sets `integrationBranch = 'dev'` without performing any delete/create operations.
-
-4. **No numbered branches like 'dev_1', 'dev_2' shall be created.**
-   - **Met:** There is no loop attempting to find free branch names (like `dev_i`). The logic strictly targets 'dev'.
-
-5. **The GitWorkflowContext integration branch must be set to 'dev' in all successful cases.**
-   - **Met:** The variable `integrationBranch` is set to 'dev' in both paths (preserved or recreated) and passed to `GitWorkflowContext.instance.setAllForRoot(...)`.
-
-## Conclusion
-The implemented logic in `AiCodeAssistantPage` fully satisfies all acceptance criteria.
+I will create a dedicated `git` module structure under `lib/modules/git/` separating data (parsing), domain (models), and presentation (UI). The `GitClient` will be enhanced to support the necessary query commands.

@@ -41,7 +41,6 @@ import 'widgets/assets_image_viewer_page.dart';
 import 'utils/project_config.dart';
 import 'ai_assistant/ai_source_factory.dart';
 
-//PLAN instead of adding new numbers to the dev branch name if already present, delete the current one and always start with fresh dev
 
 /// Page: prompt input + multiple generation buttons; supports parallel jobs with a job list.
 class AiCodeAssistantPage extends StatefulWidget {

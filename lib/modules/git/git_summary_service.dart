@@ -1,3 +1,4 @@
+import 'package:ai_project_shaper/constants.dart';
 import 'package:ai_project_shaper/modules/git/git_client.dart';
 import 'package:ai_project_shaper/modules/git/git_summary_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistant_file_helper.dart';
@@ -24,11 +25,13 @@ class GitSummaryService {
         );
       }
 
-      final currentBranchRes = await git.run(['rev-parse', '--abbrev-ref', 'HEAD'], workingDirectory: projectRoot);
+      final currentBranchRes =
+          await git.run(['rev-parse', '--abbrev-ref', 'HEAD'], workingDirectory: projectRoot);
       final currentBranch = currentBranchRes.isSuccess ? currentBranchRes.stdout.trim() : '(unknown)';
 
       if ((baseCommit ?? '').trim().isEmpty) {
-        final advice = 'No recorded base commit. Create an ai/ branch from the Plan button to record the base and run changes; then re-run the summary.';
+        final advice =
+            'No recorded base commit. Create an ai/ branch from the Plan button to record the base and run changes; then re-run the summary.';
         return GitSummaryResult(
           markdown: _mdHeader('Missing base commit information') +
               '\n\n$advice\n\n' +
@@ -63,7 +66,10 @@ class GitSummaryService {
         }
       }
 
+      files.removeWhere((item) => item.contains(kPlanningMetaDir));
+
       final diffs = <String>[];
+
       for (final f in files) {
         final dRes = await git.run(['diff', '$base..HEAD', '--', f], workingDirectory: projectRoot);
         final d = dRes.isSuccess ? dRes.stdout : '';

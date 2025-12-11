@@ -1,21 +1,22 @@
-Det er et rigtig godt spørgsmål! Grunden til, at de danske tal lyder mærkelige for udlændinge (og vores skandinaviske naboer), er, at tallene 50–99 er baseret på et **vigesimalt system** (base 20) i stedet for det decimale system (base 10), som bruges de fleste andre steder.
+To achieve this high-level "AI CMO" orchestration, you need to shift your system from a purely *reactive* execution model (doing exactly what is asked) to a *proactive* interpretive model (doing what is needed based on inferred intent). 
 
-Kort fortalt tæller man i "snese" (en snes = 20). De danske talnavne er faktisk gamle regnestykker, hvor man ganger med 20. Endelsen er en forkortelse af det gamle ord **"sindstyve"**, som betyder "gange 20".
+### Strategic Approach
 
-### Sådan fungerer matematikken bag navnene:
+1.  **The Assumption Layer (The CMO):** You need a distinct agent step that creates a "Context Object." Instead of a simple text prompt, this agent must output a structured object containing `{"facts": "...", "assumptions": "...", "strategy": "..."}`. The prompt for this agent must explicitly forbid asking clarifying questions and reward creative inference based on web search data.
 
-For at forstå tallene 50, 70 og 90 skal man kende en gammel måde at sige brøker på, hvor man tæller "halvvejs mod det næste tal":
-*   *Halvanden* = 1½ (halvvejs mod to)
-*   *Halvtredje* = 2½ (halvvejs mod tre)
-*   *Halvfjerde* = 3½ (halvvejs mod fire)
-*   *Halvfemte* = 4½ (halvvejs mod fem)
+2.  **The Translation Layer (Strategy to Spec):** Your strategy document is likely too abstract for code generation. You need an intermediate step that converts "we need a premium feel" into "use serif fonts, lots of whitespace, and a gold/black color palette." This ensures your existing coding agents receive concrete instructions.
 
-Når man sætter det sammen med "sindstyve" (gange 20), får man:
+3.  **The Multimodal Review Loop:** Your current review checks if code runs. The new review needs to check if the code "feels" right. You must implement a step that renders the code (using a headless browser like Puppeteer or Selenium), takes a screenshot, and feeds that image to a Vision-capable model (like GPT-4o or Claude 3.5 Sonnet) alongside the *original* user input. This closes the loop by checking if the visual result satisfies the vague original intent.
 
-*   **50 (Halvtreds):** Kommer af *halvtredje-sinds-tyve*. Det betyder **2½ × 20** = 50.
-*   **60 (Tres):** Kommer af *tre-sinds-tyve*. Det betyder **3 × 20** = 60.
-*   **70 (Halvfjerds):** Kommer af *halvfjerde-sinds-tyve*. Det betyder **3½ × 20** = 70.
-*   **80 (Firs):** Kommer af *fire-sinds-tyve*. Det betyder **4 × 20** = 80.
-*   **90 (Halvfems):** Kommer af *halvfemte-sinds-tyve*. Det betyder **4½ × 20** = 90.
+### Implementation Requests
 
-Med tiden blev de lange navne (som *halvtredjesindstyve*) for besværlige at sige, så de blev forkortet til det, vi kender i dag: *halvtreds*, *tres*, *halvfjerds* osv.
+Here are three detailed, single-line implementation requests to feed into your system to build these capabilities:
+
+```text
+```
+
+```text
+```
+
+```text
+```
