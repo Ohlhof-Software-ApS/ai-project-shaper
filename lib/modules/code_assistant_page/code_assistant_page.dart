@@ -10,6 +10,7 @@ import 'package:ai_project_shaper/modules/editor_browser/data/utils/marker_comme
 import 'package:ai_project_shaper/modules/editor_browser/presentation/widgets/editor_file_picker_button.dart';
 import 'package:ai_project_shaper/modules/git/git_client.dart';
 import 'package:ai_project_shaper/modules/git/git_workflow_context.dart';
+import 'package:ai_project_shaper/modules/git/ui/git_tool_page.dart';
 import 'package:ai_project_shaper/random_widgets/module_modal_button/modal_presentation.dart';
 import 'package:flutter/material.dart';
 
@@ -41,7 +42,6 @@ import 'widgets/assets_image_viewer_page.dart';
 import 'utils/project_config.dart';
 import 'ai_assistant/ai_source_factory.dart';
 
-//PLAN instead of adding new numbers to the dev branch name if already present, delete the current one and always start with fresh dev
 
 /// Page: prompt input + multiple generation buttons; supports parallel jobs with a job list.
 class AiCodeAssistantPage extends StatefulWidget {
@@ -585,6 +585,18 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
               PopupMenuItem(value: _CleanChoice.all, child: Text('Remove all (TODO, QUESTION, PLAN)')),
             ],
           ),
+          // Git Tool action
+          IconButton(
+            tooltip: 'Git Tool',
+            icon: const Icon(Icons.source),
+            onPressed: () {
+              Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => GitToolPage(rootPath: currentGlobalEditorRootPath),
+                ),
+              );
+            },
+          ),
           // Assets Viewer action
           IconButton(
             tooltip: 'Assets Viewer',
@@ -697,17 +709,9 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                                 if (baseBranch == 'dev') {
                                                   integrationBranch = 'dev';
                                                 } else {
-                                                  // Force delete 'dev' if it exists (ignore failure if it doesn't)
-                                                  await git.run(['branch', '-D', 'dev'],
-                                                      workingDirectory: currentGlobalEditorRootPath);
-
-                                                  // Create fresh 'dev' from current state
-                                                  final createDev = await git.run(['branch', 'dev'],
-                                                      workingDirectory: currentGlobalEditorRootPath);
-
-                                                  if (createDev.isSuccess) {
-                                                    integrationBranch = 'dev';
-                                                  }
+                                                  // New safe reset logic for dev branch
+                                                  await _handleDevBranchLogic(git, baseBranch!);
+                                                  integrationBranch = 'dev';
                                                 }
                                               } catch (_) {}
                                             }
@@ -1115,6 +1119,80 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
     );
   }
 
+  Future<void> _handleDevBranchLogic(GitClient git, String baseBranch) async {
+    // Check if 'dev' exists
+    final branchesRes =
+        await git.run(['branch', '--list', 'dev'], workingDirectory: currentGlobalEditorRootPath);
+    final devExists = branchesRes.isSuccess && branchesRes.stdout.trim().isNotEmpty;
+
+    bool shouldDelete = true;
+
+    if (devExists) {
+      // Check if dev is ahead of baseBranch
+      final logRes = await git.run(
+        ['log', '$baseBranch..dev', '--oneline'],
+        workingDirectory: currentGlobalEditorRootPath,
+      );
+      final isAhead = logRes.isSuccess && logRes.stdout.trim().isNotEmpty;
+
+      if (isAhead) {
+        // Prompt user
+        final choice = await showDialog<String>(
+          context: context,
+          barrierDismissible: false,
+          builder: (ctx) => AlertDialog(
+            title: const Text('Warning: dev branch is ahead'),
+            content: Text(
+                'The "dev" branch exists and contains commits not in "$baseBranch".\nIt is about to be deleted and recreated from "$baseBranch".\n\nHow do you want to proceed?'),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop('cancel'),
+                child: const Text('Cancel'),
+              ),
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop('delete'),
+                child: const Text('Delete & Continue'),
+              ),
+              ElevatedButton(
+                onPressed: () => Navigator.of(ctx).pop('merge'),
+                child: const Text('Merge & Continue'),
+              ),
+            ],
+          ),
+        );
+
+        if (choice == 'merge') {
+          // Attempt merge
+          await git.run(['checkout', baseBranch], workingDirectory: currentGlobalEditorRootPath);
+          final mergeRes = await git.run(['merge', 'dev'], workingDirectory: currentGlobalEditorRootPath);
+          if (!mergeRes.isSuccess) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text('Merge failed: ${mergeRes.stderr}')),
+            );
+            throw Exception('Merge failed');
+          }
+          shouldDelete = true;
+        } else if (choice == 'delete') {
+          shouldDelete = true;
+        } else {
+          // Cancel
+          throw Exception('User cancelled dev branch reset');
+        }
+      }
+    }
+
+    if (shouldDelete) {
+      // Force delete 'dev' if it exists (ignore failure if it doesn't)
+      await git.run(['branch', '-D', 'dev'], workingDirectory: currentGlobalEditorRootPath);
+      // Create fresh 'dev' from current state
+      final createDev =
+          await git.run(['branch', 'dev'], workingDirectory: currentGlobalEditorRootPath);
+      if (!createDev.isSuccess) {
+        throw Exception('Failed to create dev branch: ${createDev.stderr}');
+      }
+    }
+  }
+
   Future<String?> _promptBranchName() async {
     final ctrl = TextEditingController();
     return showDialog<String>(
@@ -1152,7 +1230,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
     String suffix = suffixRaw.replaceAll(RegExp(r'[^a-z0-9-]+'), '-');
     suffix = suffix.replaceAll(RegExp(r'-+'), '-');
     // Fix trailing hyphen trimming regex (no newline in pattern)
-    suffix = suffix.replaceAll(RegExp(r'^-+'), '').replaceAll(RegExp(r'-+$'), '');
+    suffix = suffix.replaceAll(RegExp(r'^-+'), '').replaceAll(RegExp(r'-+\$'), '');
     if (suffix.isEmpty) {
       final ts = _timestampYmdHms(DateTime.now());
       return 'ai/$ts';

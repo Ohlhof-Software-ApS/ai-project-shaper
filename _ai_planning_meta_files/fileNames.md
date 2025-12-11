@@ -1,1 +1,1 @@
--
+-/Users/frankohlhof/Development/internal/ai_project_shaper/lib/modules/code_assistant_page/code_assistant_page.dart
