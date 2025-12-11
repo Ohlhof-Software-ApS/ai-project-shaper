@@ -1181,3 +1181,4 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
     );
   }
 }
+//TODO Modify `lib/modules/code_assistant_page/code_assistant_page.dart`: In the `_AiCodeAssistantPageState` class, update the `EditorFilePickerButton`'s `onFilesPicked` callback for the 'Plan implementation' section. Insert logic to detect the primary branch (main/master). Run `git rev-list --count main..dev`. If count > 0, show a `showDialog` (barrierDismissible: false) with options to Merge, Delete, or Cancel. Implement the merge logic (checkout main, merge dev) inside the dialog callback.

@@ -1,0 +1,2 @@
+
+//TODO Create `lib/modules/git/data/git_service.dart`: Implement `GitService` class using `GitClient`. Add methods: `getBranches()` (parses `git branch -a`), `getCommitHistory()` (parses `git log` with custom format), `getGraphRaw()` (returns `git log --graph` string), `getDiff(String commitHash)` (returns `git show` output parsed into files), `createBranch(String name, String startPoint)`, `checkout(String branch)`.

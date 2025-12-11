@@ -29,3 +29,4 @@ class MyApp extends StatelessWidget {
     );
   }
 }
+//TODO Create `lib/modules/git/ui/widgets/diff_view.dart`: A widget that takes a `GitCommit` (or diff data). Displays a list of changed files. Clicking a file shows the text diff in a scrollable area.
