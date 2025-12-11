@@ -99,5 +99,9 @@ class GitService {
     final res = await _client.run(['checkout', '-b', name], workingDirectory: workingDirectory);
     if (!res.isSuccess) throw Exception(res.stderr);
   }
+
+  Future<void> createBranchFromCommit(String workingDirectory, String name, String commitHash) async {
+    final res = await _client.run(['checkout', '-b', name, commitHash], workingDirectory: workingDirectory);
+    if (!res.isSuccess) throw Exception(res.stderr);
+  }
 }
-//TODO Add a method `Future<void> createBranchFromCommit(String workingDirectory, String name, String commitHash)` to `GitService`. This method should execute `git checkout -b <name> <commitHash>`.

@@ -71,6 +71,55 @@ class _GitToolPageState extends State<GitToolPage> {
     }
   }
 
+  Future<void> _onCreateBranch(GitCommit commit) async {
+    final controller = TextEditingController();
+    final name = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Create Branch'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text('Create a new branch from commit ${commit.shortHash}'),
+            const SizedBox(height: 16),
+            TextField(
+              controller: controller,
+              decoration: const InputDecoration(
+                labelText: 'Branch Name',
+                border: OutlineInputBorder(),
+              ),
+              autofocus: true,
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.of(ctx).pop(controller.text.trim()),
+            child: const Text('Create'),
+          ),
+        ],
+      ),
+    );
+
+    if (name != null && name.isNotEmpty) {
+      try {
+        await _service.createBranchFromCommit(widget.rootPath, name, commit.hash);
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Branch "$name" created')));
+        }
+        _refresh();
+      } catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: $e')));
+        }
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -122,6 +171,7 @@ class _GitToolPageState extends State<GitToolPage> {
                           commits: _commits,
                           selectedCommit: _selectedCommit,
                           onCommitSelected: _onCommitSelected,
+                          onCreateBranch: _onCreateBranch,
                         ),
                 ),
                 const VerticalDivider(width: 1),
@@ -139,4 +189,3 @@ class _GitToolPageState extends State<GitToolPage> {
     );
   }
 }
-//TODO In `GitToolPage`, update the instantiation of `CommitListView` to provide the `onCreateBranch` callback. Implement the callback to: 1. Show a dialog asking the user for a new branch name. 2. If confirmed, call `_service.createBranchFromCommit` with the selected commit's hash. 3. Handle errors and refresh the view upon success.

@@ -5,12 +5,14 @@ class CommitListView extends StatelessWidget {
   final List<GitCommit> commits;
   final GitCommit? selectedCommit;
   final ValueChanged<GitCommit> onCommitSelected;
+  final ValueChanged<GitCommit> onCreateBranch;
 
   const CommitListView({
     super.key,
     required this.commits,
     required this.selectedCommit,
     required this.onCommitSelected,
+    required this.onCreateBranch,
   });
 
   @override
@@ -34,9 +36,13 @@ class CommitListView extends StatelessWidget {
               Text(commit.date, style: Theme.of(context).textTheme.bodySmall),
             ],
           ),
+          trailing: IconButton(
+            icon: const Icon(Icons.call_split),
+            tooltip: 'Create branch from this commit',
+            onPressed: () => onCreateBranch(commit),
+          ),
         );
       },
     );
   }
 }
-//TODO Update `CommitListView` to include a callback `final Function(GitCommit commit) onCreateBranch;`. In the `itemBuilder`, add a trailing `IconButton` (icon: `Icons.call_split`) or a `PopupMenuButton` to the `ListTile` that triggers this callback for the specific commit.
