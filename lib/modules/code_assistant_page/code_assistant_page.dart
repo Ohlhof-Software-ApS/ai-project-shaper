@@ -1151,11 +1151,11 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
               ),
               TextButton(
                 onPressed: () => Navigator.of(ctx).pop('delete'),
-                child: const Text('Delete dev anyway'),
+                child: const Text('Delete & Continue'),
               ),
               ElevatedButton(
                 onPressed: () => Navigator.of(ctx).pop('merge'),
-                child: Text('Merge dev into $baseBranch'),
+                child: const Text('Merge & Continue'),
               ),
             ],
           ),
@@ -1260,4 +1260,3 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
     );
   }
 }
-//TODO In the `_handleDevBranchLogic` method, update the `AlertDialog` action buttons to have the exact text labels 'Delete & Continue' (instead of 'Delete dev anyway') and 'Merge & Continue' (instead of 'Merge dev into...').
