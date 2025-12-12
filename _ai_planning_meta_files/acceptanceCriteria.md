@@ -1,5 +1,1 @@
--Clicking 'Plan implementation' immediately creates a new branch named `ai/<timestamp>` without showing a dialog asking for a name.
--The Git Tool page layout shows the branch list in a narrow fixed-width column on the left, leaving the majority of the screen width for the commit log and diff viewer.
--In the Git Tool commit list, merge commits are visually distinguishable from normal commits (e.g., via background color or icon).
--Selecting a merge commit in the Git Tool displays a list of files that were changed in that merge relative to the branch it was merged into (the first parent).
--The file diff viewer in the Git Tool uses the app's current theme colors (light background in light mode) instead of a hardcoded dark terminal style.
+-
