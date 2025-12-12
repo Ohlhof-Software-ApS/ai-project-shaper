@@ -47,3 +47,4 @@ class CommitListView extends StatelessWidget {
   }
 }
 //TODO In `lib/modules/git/data/git_service.dart`, update the `getDiffSummary` method signature to accept an optional named parameter `{bool isMerge = false}`. Inside the method, if `isMerge` is true, execute `git diff --name-status <commitHash>^1 <commitHash>` to get the delta against the first parent. If false, retain the existing `git show` logic.
+//TODO In `lib/modules/git/data/git_service.dart`, update the `getDiffSummary` method signature to accept an optional named parameter `{bool isMerge = false}`. Inside the method, if `isMerge` is true, execute `git diff --name-status <commitHash>^1 <commitHash>` to get the delta against the first parent. If false, retain the existing `git show` logic.

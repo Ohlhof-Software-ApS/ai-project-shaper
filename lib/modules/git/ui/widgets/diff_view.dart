@@ -65,3 +65,4 @@ class DiffView extends StatelessWidget {
   }
 }
 //TODO In `lib/modules/git/ui/widgets/commit_list_view.dart`, update the `_buildCommitItem` (or `itemBuilder`) logic. Identify merge commits by checking `commit.parentHashes.length > 1`. For merge commits, use `Icons.call_merge` as the leading icon (or secondary indication) and apply a subtle background color (e.g., `Theme.of(context).colorScheme.surfaceContainerHigh`) to the `ListTile` to highlight them.
+//TODO In `lib/modules/git/ui/widgets/commit_list_view.dart`, update the `_buildCommitItem` (or `itemBuilder`) logic. Identify merge commits by checking `commit.parentHashes.length > 1`. For merge commits, use `Icons.call_merge` as the leading icon (or secondary indication) and apply a subtle background color (e.g., `Theme.of(context).colorScheme.surfaceContainerHigh`) to the `ListTile` to highlight them.

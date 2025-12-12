@@ -29,3 +29,4 @@ class MyApp extends StatelessWidget {
   }
 }
 //TODO In `lib/modules/git/ui/widgets/diff_view.dart`, remove the hardcoded `Colors.black87` background and `Colors.white` text color. Instead, use `Theme.of(context).colorScheme.surfaceContainerLow` (or similar) for the container background and `Theme.of(context).textTheme.bodyMedium` (monospace) for the text to match the app's light/thematic style.
+//TODO In `lib/modules/git/ui/widgets/diff_view.dart`, remove the hardcoded `Colors.black87` background and `Colors.white` text color. Instead, use `Theme.of(context).colorScheme.surfaceContainerLow` (or similar) for the container background and `Theme.of(context).textTheme.bodyMedium` (monospace) for the text to match the app's light/thematic style.
