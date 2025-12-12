@@ -39,7 +39,6 @@ import 'widgets/assets_image_viewer_page.dart';
 import 'utils/project_config.dart';
 import 'ai_assistant/ai_source_factory.dart';
 
-
 /// Page: prompt input + multiple generation buttons; supports parallel jobs with a job list.
 class AiCodeAssistantPage extends StatefulWidget {
   /// Provide your async code generator. It receives the prompt and returns a CodeResult or CodeUpdateResult.
@@ -1234,4 +1233,3 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
     );
   }
 }
-//TODO In `lib/modules/code_assistant_page/code_assistant_page.dart`, remove the `_promptBranchName` method. In the `onFilesPicked` callback for the 'Plan implementation' button, remove the call to `_promptBranchName` and instead pass `null` to `_sanitizeAiBranchName` to generate a timestamp-based branch name automatically.
