@@ -17,10 +17,11 @@ class ProjectConfig {
   factory ProjectConfig.fromJson(Map<String, dynamic> json) {
     final add = (json['additionalAiInstructions'] ?? json['additional_instructions'] ?? '').toString().trim();
     final String coreFolderName = json['coreProjectFolderName'];
-    final exts = json['allowedFileExtensions'];
+    final exts = json['allowedFileExtensions'] as List;
+
     return ProjectConfig(
       additionalAiInstructions: add.isEmpty ? null : add,
-      allowedFileExtensions: exts,
+      allowedFileExtensions: exts.map((e) => e.toString()).toList(),
       coreProjectFolderName: coreFolderName,
     );
   }
