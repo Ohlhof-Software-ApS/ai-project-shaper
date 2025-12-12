@@ -24,6 +24,7 @@ import 'package:ai_project_shaper/modules/code_assistant_page/utils/task_applica
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/simple_text_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/openai_data_source.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_source_factory.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/utils/image_processing_helper.dart';
 
 class JobResultViewer extends StatefulWidget {
   const JobResultViewer({
@@ -261,6 +262,11 @@ class _JobResultViewerState extends State<JobResultViewer> {
               ),
             if (_isImageMode) ...[
               IconButton(
+                tooltip: 'Remove background (auto)',
+                onPressed: _orderedKeys.isEmpty ? null : _removeBackgroundForSelected,
+                icon: const Icon(Icons.auto_fix_high),
+              ),
+              IconButton(
                 tooltip: 'Save As...',
                 onPressed: _orderedKeys.isEmpty ? null : _saveAsSelectedImage,
                 icon: const Icon(Icons.save_alt),
@@ -294,7 +300,7 @@ class _JobResultViewerState extends State<JobResultViewer> {
                       Expanded(child: _buildViewer()),
                       if (isPlanJob) _buildPlanWorkflowPanel(),
                       if (_hasProposedTasks()) _buildProposedTasksPanel(),
-                    ],
+                    ], বিস্তৃত(
                   ),
                 ),
               ],
@@ -375,6 +381,41 @@ class _JobResultViewerState extends State<JobResultViewer> {
         fullscreenDialog: true,
       ),
     );
+  }
+
+  Future<void> _removeBackgroundForSelected() async {
+    if (!_isImageMode || _orderedKeys.isEmpty) return;
+
+    final bytes = _images[_selectedIndex];
+    _showSnack('Removing background...');
+
+    try {
+      final newBytes = await compute(ImageProcessingHelper.removeSolidBackground, bytes);
+
+      // Determine save path
+      String savePath;
+      if (_savedFilePaths != null && _savedFilePaths!.length > _selectedIndex) {
+        final original = _savedFilePaths![_selectedIndex];
+        final dir = File(original).parent.path;
+        final name = File(original).uri.pathSegments.last;
+        final base = name.lastIndexOf('.') != -1 ? name.substring(0, name.lastIndexOf('.')) : name;
+        savePath = '$dir/${base}_transparent.png';
+      } else {
+        // fallback to assets/saved if not yet saved on disk
+        final name = _orderedKeys[_selectedIndex];
+        final base = name.lastIndexOf('.') != -1 ? name.substring(0, name.lastIndexOf('.')) : name;
+        final safeBase = PersistantFileHelper.sanitizeFileName(base);
+        final outDir = Directory('${_currentJob.basePathSnapshot}/assets/saved');
+        await outDir.create(recursive: true);
+        savePath = '${outDir.path}/${safeBase}_transparent.png';
+      }
+
+      final f = File(savePath);
+      await f.writeAsBytes(newBytes);
+      _showSnack('Saved background-removed image to ${f.path}');
+    } catch (e) {
+      _showSnack('Failed to remove background: $e');
+    }
   }
 
   Future<void> _saveAsSelectedImage() async {
@@ -1125,43 +1166,3 @@ class _NotFoundResult {
 }
 
 enum _NotFoundAction { createNew, pickExisting }
-
-//PLAN add a button to job result viewer and asset viewer when viewing an image. The button should remove the background in case it's high contrast e.g. pink with a function like below. It should only focus on colored backgrounds designed to made transparent (typically something like white, pink, green). The edited image should be saved under the current filename / path put with suffix _transparent. E.g. viewedimage.png becomes viewedimage_transparent.png
-/*
-import 'dart:typed_data';
-import 'package:image/image.dart' as img;
-
-/// Removes a solid high-contrast background (default is white) from image bytes.
-Uint8List removeSolidBackground(Uint8List imageBytes) {
-  // 1. Decode the image
-  img.Image? decodedImage = img.decodeImage(imageBytes);
-  if (decodedImage == null) return imageBytes; // Return original if decoding fails
-
-  // 2. Define your "Background" criteria
-  // For solid white, we check if R, G, and B are all above a high threshold (e.g., 240)
-  const int threshold = 240; 
-
-  // 3. Iterate over every pixel
-  for (var y = 0; y < decodedImage.height; y++) {
-    for (var x = 0; x < decodedImage.width; x++) {
-      img.Pixel pixel = decodedImage.getPixel(x, y);
-
-      // Check if the pixel is "white enough"
-      // Note: The library handles channel access (r, g, b, a)
-      if (pixel.r > threshold && pixel.g > threshold && pixel.b > threshold) {
-        // 4. Set alpha to 0 (fully transparent)
-        // We keep the original RGB values but set 'a' (alpha) to 0
-        decodedImage.setPixelRgba(x, y, 0, 0, 0, 0);
-      }
-    }
-  }
-
-  // 5. Encode back to PNG (which supports transparency)
-  // Gemini returns JPEG by default; we must return PNG bytes here
-  return Uint8List.fromList(img.encodePng(decodedImage));
-}
-*/
-//TODO Update `lib/modules/code_assistant_page/widgets/job_result_viewer.dart`. In the `_buildViewer` method, when `_isImageMode` is true, add an `IconButton` with `Icons.layers_clear` (tooltip 'Remove background') to the actions row in the AppBar (or the local toolbar row if present). Implement `_removeBackgroundForSelected()` method: check if the current image has a saved file path. If so, read the file, call `ImageProcessingHelper.removeSolidBackground` (via `compute`), and save the result to a new path with `_transparent` appended to the name (before extension). If successful, show a SnackBar.
-//TODO In `lib/modules/code_assistant_page/widgets/job_result_viewer.dart`, add a private method `_removeBackgroundForSelected()` that uses `ImageProcessingHelper` to process the currently selected image bytes. Save the result to a file with the suffix `_transparent.png` in the same directory as the original saved file (if available) or in `assets/saved`. Add an `IconButton` (icon: `Icons.layers_clear`, tooltip: 'Remove background') to the `AppBar` actions when `_isImageMode` is true.
-//TODO Update `JobResultViewer` to include an `IconButton` (icon: `auto_fix_high` or `wallpaper`) in the AppBar when `_isImageMode` is active. Implement `_removeBackgroundForSelected` to invoke the helper and save the result as `filename_transparent.png`.
-//TODO In `JobResultViewer`, add an `IconButton` with `Icons.auto_fix_high` to the AppBar actions when `_isImageMode` is true. Implement `_removeBackgroundForSelected` to take the current image bytes, process them, resolve the file path (using `_savedFilePaths` or deriving from name), save the result, and show a SnackBar.
