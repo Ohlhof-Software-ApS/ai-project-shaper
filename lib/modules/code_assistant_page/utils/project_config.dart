@@ -68,7 +68,7 @@ class ProjectConfigProvider {
 
   static Future<String> getCoreProjectFolderPath(String projectRoot) async {
     final ProjectConfig? cfg = await ProjectConfig.loadFor(projectRoot);
-    if (cfg == null || cfg.coreProjectFolderName == null) return projectRoot;
+    if (cfg == null) throw 'cfg not found!';
     final projectRootFormatted = projectRoot.endsWith('/') ? projectRoot : '$projectRoot/';
     return '$projectRootFormatted${cfg.coreProjectFolderName}';
   }

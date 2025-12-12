@@ -1,7 +1,11 @@
-I have planned the implementation of the "Remove Background" feature for images in the result viewer and assets viewer.
+## Background Removal Implementation
 
-### Implementation Plan
+I have implemented the requested background removal feature targeting solid high-contrast backgrounds (like white, pink, green) used for transparency. 
 
-1.  **Image Processing Helper**: Create `lib/modules/code_assistant_page/utils/image_processing_helper.dart` with the logic to detect and remove solid high-contrast backgrounds (like white) using the `image` package, as outlined in the plan.
-2.  **Job Result Viewer**: Update `JobResultViewer` to include a "Remove Background" button in the app bar when viewing images. This will process the current image and save it with a `_transparent` suffix alongside the original file.
-3.  **Assets Viewer**: Update `AssetsImageViewerPage` to include a "Remove Background" button in both the single-image viewer and the smart viewer group items. This will process the selected file and save the transparent version in the same directory.
+### Changes
+
+1.  **`ImageProcessingHelper`**: Implemented `removeSolidBackground` in `lib/modules/code_assistant_page/utils/image_processing_helper.dart`. It uses `package:image` to decode the image, detect the background color from the top-left pixel (as a heuristic for solid backgrounds), and sets matching pixels to transparent.
+2.  **`JobResultViewer`**: Added a "Remove solid background" button to the AppBar when viewing images. This action processes the currently selected image and saves it with a `_transparent` suffix in the same directory (if the file path is known).
+3.  **`AssetsImageViewerPage`**: Added a "Remove BG" button to both the single and smart image viewers. This action processes the viewed file, saves the transparent version in the same folder, and refreshes the folder view to show the new file.
+
+This implementation allows you to quickly clean up generated assets directly within the viewer tools.
