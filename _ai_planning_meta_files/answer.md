@@ -1,22 +1,61 @@
-To achieve this high-level "AI CMO" orchestration, you need to shift your system from a purely *reactive* execution model (doing exactly what is asked) to a *proactive* interpretive model (doing what is needed based on inferred intent). 
+# Marketing & Sales Strategy: Ohlhof-Software
 
-### Strategic Approach
+## 1. Executive Summary & Brand Positioning
+**Mission:** To democratize high-end custom software for SMEs in Germany and Denmark by removing the financial risk of entry.
+**Core Value Proposition:** 
+> "Secure. Fast. Risk-Free. Your custom app prototype, guaranteed or your money back."
+**Brand Identity:** Reliable (German engineering standards) meets Modern (Scandinavian usability). 
 
-1.  **The Assumption Layer (The CMO):** You need a distinct agent step that creates a "Context Object." Instead of a simple text prompt, this agent must output a structured object containing `{"facts": "...", "assumptions": "...", "strategy": "..."}`. The prompt for this agent must explicitly forbid asking clarifying questions and reward creative inference based on web search data.
+## 2. Target Audience (ICP - Ideal Customer Profile)
+*   **Region:** Germany (DACH) & Denmark.
+*   **Company Size:** Small to Medium Enterprises (10–250 employees).
+*   **Sectors:** Logistics, Retail, FinTech, Healthcare (sectors needing high security and database integration).
+*   **Decision Makers:** CEOs, Operations Managers, or CTOs who are frustrated by slow, overpriced agencies or unreliable freelancers.
 
-2.  **The Translation Layer (Strategy to Spec):** Your strategy document is likely too abstract for code generation. You need an intermediate step that converts "we need a premium feel" into "use serif fonts, lots of whitespace, and a gold/black color palette." This ensures your existing coding agents receive concrete instructions.
+## 3. The Product Strategy: "The Visual First Approach"
+Your USP is the **Risk-Free Prototype**. This changes the sales cycle from selling a "big expensive project" to selling a "low-risk proof of concept."
 
-3.  **The Multimodal Review Loop:** Your current review checks if code runs. The new review needs to check if the code "feels" right. You must implement a step that renders the code (using a headless browser like Puppeteer or Selenium), takes a screenshot, and feeds that image to a Vision-capable model (like GPT-4o or Claude 3.5 Sonnet) alongside the *original* user input. This closes the loop by checking if the visual result satisfies the vague original intent.
+1.  **Phase 1: The Trust Builder.** A standalone contract for the Visual & Usable Prototype. 
+2.  **Phase 2: The Execution.** Full development (App + Server/API) based on the approved prototype.
 
-### Implementation Requests
+## 4. Website Concept (New Site)
+**Name:** Ohlhof-Software
+**Design Language:** 
+*   **Primary Color:** Teal (#008080 or similar). Represents sophistication, calm, and digital renewal.
+*   **Secondary:** Deep Navy (for text/contrast) and White (cleanliness).
+*   **Accents:** Subtle Teal-to-Cyan gradients for buttons and hero backgrounds.
 
-Here are three detailed, single-line implementation requests to feed into your system to build these capabilities:
+**Sitemap & Key Sections:**
+*   **Hero Section:** 
+    *   *Headline:* "Custom Apps & Server Solutions without the Risk."
+    *   *Sub-headline:* "We build high-performance mobile software for SMEs. If you don't love the first prototype, you don't pay."
+    *   *CTA:* "Start Your Risk-Free Prototype."
+*   **The "No-Risk" Promise:** A dedicated section explaining the money-back guarantee. This builds massive trust immediately.
+*   **Tech Stack:** Icons for Swift, Kotlin, Node.js, Python, AWS/Azure (shows technical competence).
+*   **The Process:** A visual timeline: Discovery → **Prototype (Checkpoint)** → Development → Launch.
+*   **Reference Projects:** Screenshots of mobile UIs (emphasizing the visual quality).
 
-```text
-```
+## 5. Sales Strategy (Outbound)
+Since you target SMEs, a direct sales approach is most effective.
 
-```text
-```
+### The Pitch Script Hook
+*"Hi [Name], most agencies ask for 50% upfront before you see a single pixel. At Ohlhof-Software, we build the functional prototype first. If it’s not the fastest, highest-quality start you've ever seen, we refund 100% of the cost immediately. Can I show you a 2-minute demo of our recent work?"*
 
-```text
-```
+### Channels
+1.  **LinkedIn Direct Outreach:** Target owners of SMEs in Hamburg, Berlin, Copenhagen, and Aarhus. Filter by "Digitalisation" or "Operations."
+2.  **Local Partnerships:** Partner with Marketing Agencies in DE/DK who do *not* do app development. They can refer clients to you for the tech side.
+
+## 6. Marketing Strategy (Inbound)
+### Content Marketing
+*   **Focus:** "GDPR & Security." Since you handle databases/APIs in DE/DK, write articles on *"How to build secure mobile apps compliant with EU Data Laws."* This establishes authority.
+*   **Visual Case Studies:** Before/After visuals of client workflows. "How we saved Company X 20 hours a week with a custom app."
+
+### Pricing Perception
+*   **Don't say "Cheap":** Use words like "Lean," "Efficient," and "Agile."
+*   **Don't say "Fast":** Use "Rapid Deployment" and "Accelerated Time-to-Market."
+
+## 7. Action Plan (Next 4 Weeks)
+1.  **Week 1:** Finalize Brand Assets (Teal gradient vectors, Logo) and buy domain.
+2.  **Week 2:** Build the One-Pager Website. Focus entirely on the "Money-Back Guarantee" copy.
+3.  **Week 3:** Create a PDF "Capability Deck" showing 3 mockups of potential apps (even if fictional) to demonstrate design quality.
+4.  **Week 4:** Launch LinkedIn outreach campaign targeting 50 local SME owners per day.
