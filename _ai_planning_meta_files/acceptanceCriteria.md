@@ -1,5 +1,1 @@
--The `ImageProcessingHelper.removeSolidBackground` method correctly removes white/light backgrounds from an image byte array and returns PNG bytes.
--In `AssetsImageViewerPage`, a "Remove BG" button is visible for images.
--Clicking "Remove BG" in `AssetsImageViewerPage` creates a new file ending in `_transparent.png` in the same folder and refreshes the list to show it.
--In `JobResultViewer`, when viewing an image, a "Remove BG" button is visible in the AppBar.
--Clicking "Remove BG" in `JobResultViewer` processes the image and saves a `_transparent.png` version to disk (verifiable via file system or subsequent browsing), showing a success message.
+-
