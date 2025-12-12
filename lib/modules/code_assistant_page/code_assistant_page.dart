@@ -4,7 +4,6 @@ import 'dart:io';
 import 'package:ai_project_shaper/constants.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_plan_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistable_result.dart';
-import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/gemini_data_source_impl/gemini_data_source.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/services/code_file_import_service.dart';
 import 'package:ai_project_shaper/modules/editor_browser/data/utils/marker_comment_cleaner.dart';
 import 'package:ai_project_shaper/modules/editor_browser/presentation/widgets/editor_file_picker_button.dart';
@@ -18,7 +17,6 @@ import 'widgets/growing_multiline_field.dart';
 import 'widgets/job_list.dart';
 import 'utils/job_manager.dart';
 import 'utils/job_models.dart';
-import 'utils/file_path_comment_line_cleaner.dart';
 import 'widgets/artwork_context_button.dart';
 import 'data/artwork_presets.dart';
 import 'models/image_context_settings.dart';
@@ -31,7 +29,6 @@ import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_da
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/image_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/image_rating_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_data_source.dart';
-import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/openai_data_source.dart';
 import 'package:ai_project_shaper/random_widgets/project_modal_button/project_picker_model_button.dart';
 import 'widgets/job_result_viewer.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/black_forest_impl/black_forest_ds_impl.dart';
@@ -41,7 +38,6 @@ import 'ai_assistant/ai_data_source/ai_output_results/persistant_file_helper.dar
 import 'widgets/assets_image_viewer_page.dart';
 import 'utils/project_config.dart';
 import 'ai_assistant/ai_source_factory.dart';
-
 
 /// Page: prompt input + multiple generation buttons; supports parallel jobs with a job list.
 class AiCodeAssistantPage extends StatefulWidget {
@@ -687,9 +683,8 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                               initialFilePaths: filePaths,
                                             );
 
-                                            // Prompt for branch name (always create ai/ branch)
-                                            final requested = await _promptBranchName();
-                                            final branch = _sanitizeAiBranchName(requested);
+                                            // No dialog prompts anymore; generate branch name automatically
+                                            final branch = _sanitizeAiBranchName(null);
 
                                             final git = const GitClient();
                                             String? baseBranch;
@@ -1191,28 +1186,6 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
         throw Exception('Failed to create dev branch: ${createDev.stderr}');
       }
     }
-  }
-
-  Future<String?> _promptBranchName() async {
-    final ctrl = TextEditingController();
-    return showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Create and switch to ai/ branch'),
-        content: TextField(
-          controller: ctrl,
-          decoration: const InputDecoration(
-            labelText: 'Branch name (suffix after ai/',
-            hintText: 'e.g. feature-x',
-            border: OutlineInputBorder(),
-          ),
-          autofocus: true,
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.of(ctx).pop(ctrl.text.trim()), child: const Text('Create')),
-        ],
-      ),
-    );
   }
 
   String _timestampYmdHms(DateTime dt) {

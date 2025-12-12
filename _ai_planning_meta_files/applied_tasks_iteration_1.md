@@ -1,28 +1,18 @@
 # Applied tasks report
 
-- Applied tasks: 8
-- Created files: 6
-  - lib/modules/git/domain/git_models.dart
-  - lib/modules/git/data/git_service.dart
-  - lib/modules/git/ui/git_tool_page.dart
-  - lib/modules/git/ui/widgets/commit_list_view.dart
-  - lib/modules/git/ui/widgets/branch_list_view.dart
-  - lib/modules/git/ui/widgets/diff_view.dart
+- Applied tasks: 6
+- Created files: 0
 
 ## Details by file
 - lib/modules/code_assistant_page/code_assistant_page.dart
-  - Modify `lib/modules/code_assistant_page/code_assistant_page.dart`: In the `_AiCodeAssistantPageState` class, update the `EditorFilePickerButton`'s `onFilesPicked` callback for the 'Plan implementation' section. Insert logic to detect the primary branch (main/master). Run `git rev-list --count main..dev`. If count > 0, show a `showDialog` (barrierDismissible: false) with options to Merge, Delete, or Cancel. Implement the merge logic (checkout main, merge dev) inside the dialog callback.
-- lib/modules/git/domain/git_models.dart
-  - Modify `lib/modules/code_assistant_page/code_assistant_page.dart`: Add an `IconButton` in the `AppBar` actions list (e.g., `Icons.git_branch` or `Icons.source`) that navigates to `GitToolPage`.
-- lib/modules/git/data/git_service.dart
-  - Create `lib/modules/git/domain/git_models.dart`: Define data classes `GitCommit` (hash, author, date, message, parents), `GitBranch` (name, isCurrent, isRemote), and `GitFileDiff` (filePath, diffContent).
+  - In `lib/modules/code_assistant_page/code_assistant_page.dart`, remove the `_promptBranchName` method. In the `onFilesPicked` callback for the 'Plan implementation' button, remove the call to `_promptBranchName` and instead pass `null` to `_sanitizeAiBranchName` to generate a timestamp-based branch name automatically.
 - lib/modules/git/ui/git_tool_page.dart
-  - Create `lib/modules/git/data/git_service.dart`: Implement `GitService` class using `GitClient`. Add methods: `getBranches()` (parses `git branch -a`), `getCommitHistory()` (parses `git log` with custom format), `getGraphRaw()` (returns `git log --graph` string), `getDiff(String commitHash)` (returns `git show` output parsed into files), `createBranch(String name, String startPoint)`, `checkout(String branch)`.
+  - In `lib/modules/git/ui/git_tool_page.dart`, modify the main `Row` layout. Change the first child (Branch list) from `Expanded(flex: 1)` to a `SizedBox` with a fixed width of 240 pixels. Increase the flex values of the Commit list and Diff view to utilize the remaining space effectively.
+- lib/modules/git/data/git_service.dart
+  - In `lib/modules/git/ui/git_tool_page.dart`, update the `_onCommitSelected` method to check if the selected commit is a merge (has more than 1 parent). Pass this boolean as a named argument `isMerge` to the `_service.getDiffSummary` call.
 - lib/modules/git/ui/widgets/commit_list_view.dart
-  - Create `lib/modules/git/ui/git_tool_page.dart`: Implement a `StatefulWidget` scaffold. Use a split-view layout (or tabs on smaller screens). Left: Branch List. Center: Commit History. Right: Diff View. Initialize `GitService` and load data on `initState`.
-- lib/modules/git/ui/widgets/branch_list_view.dart
-  - Create `lib/modules/git/ui/widgets/branch_list_view.dart`: A widget displaying a list of branches. Highlight the current branch. Add tap handlers to checkout branches.
+  - In `lib/modules/git/data/git_service.dart`, update the `getDiffSummary` method signature to accept an optional named parameter `{bool isMerge = false}`. Inside the method, if `isMerge` is true, execute `git diff --name-status <commitHash>^1 <commitHash>` to get the delta against the first parent. If false, retain the existing `git show` logic.
 - lib/modules/git/ui/widgets/diff_view.dart
-  - Create `lib/modules/git/ui/widgets/commit_list_view.dart`: A widget displaying the list of `GitCommit` objects. Highlight the selected commit. Include a toggle or view to show the raw ASCII graph from `git log --graph`.
+  - In `lib/modules/git/ui/widgets/commit_list_view.dart`, update the `_buildCommitItem` (or `itemBuilder`) logic. Identify merge commits by checking `commit.parentHashes.length > 1`. For merge commits, use `Icons.call_merge` as the leading icon (or secondary indication) and apply a subtle background color (e.g., `Theme.of(context).colorScheme.surfaceContainerHigh`) to the `ListTile` to highlight them.
 - lib/main.dart
-  - Create `lib/modules/git/ui/widgets/diff_view.dart`: A widget that takes a `GitCommit` (or diff data). Displays a list of changed files. Clicking a file shows the text diff in a scrollable area.
+  - In `lib/modules/git/ui/widgets/diff_view.dart`, remove the hardcoded `Colors.black87` background and `Colors.white` text color. Instead, use `Theme.of(context).colorScheme.surfaceContainerLow` (or similar) for the container background and `Theme.of(context).textTheme.bodyMedium` (monospace) for the text to match the app's light/thematic style.
