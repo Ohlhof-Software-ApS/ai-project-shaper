@@ -300,7 +300,7 @@ class _JobResultViewerState extends State<JobResultViewer> {
                       Expanded(child: _buildViewer()),
                       if (isPlanJob) _buildPlanWorkflowPanel(),
                       if (_hasProposedTasks()) _buildProposedTasksPanel(),
-                    ], বিস্তৃত(
+                    ],
                   ),
                 ),
               ],
