@@ -238,26 +238,19 @@ class GeminiDataSource extends AiDataSource {
   }
 
   @override
-  Future<ImageResult> createImage(String input, {int n = 1, String background = 'auto'}) async {
-    // 1. Handle the 'background' parameter by modifying the prompt,
-    // as the new API strictly uses the prompt for instructions.
-    String finalPrompt = input;
-    if (background != 'auto' && background.trim().isNotEmpty) {
-      finalPrompt = '$input. Background: $background';
-    }
-
+  Future<ImageResult> createImage(String input, {int n = 3, String background = 'auto'}) async {
     // 2. Construct the payload for the generateContent endpoint
     final payload = {
       'contents': [
         {
           'parts': [
-            {'text': finalPrompt}
+            {'text': input}
           ]
         }
       ],
       'generationConfig': {
-        'candidateCount': n,
-        'imageConfig': {'aspectRatio': '16:9', 'imageSize': '2K'}
+        'candidateCount': 1,
+        'imageConfig': {'aspectRatio': '1:1', 'imageSize': '1K'}
       }
     };
 
@@ -398,7 +391,8 @@ class GeminiDataSource extends AiDataSource {
     final payload = GeminiRequestPayload(instructions: instr, inputText: prompt, properties: props);
     final resp = await _client.generateContent(model: _model, payload: payload.toJson());
     final jsonOut = GeminiApiClient.extractFirstJson(resp);
-    if (jsonOut == null) throw UnexpectedResponseException(200, 'Structured JSON not found in Gemini response.');
+    if (jsonOut == null)
+      throw UnexpectedResponseException(200, 'Structured JSON not found in Gemini response.');
     return SimpleTextResult.fromJson(jsonOut);
   }
 }

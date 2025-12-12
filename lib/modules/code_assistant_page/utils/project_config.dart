@@ -2,23 +2,26 @@ import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:ai_project_shaper/constants.dart';
+
 class ProjectConfig {
   final String? additionalAiInstructions;
-  final List<String>? allowedFileExtensions;
-  final String? coreProjectFolderName;
+  final List<String> allowedFileExtensions;
+  final String coreProjectFolderName;
 
   const ProjectConfig(
-      {this.additionalAiInstructions, this.allowedFileExtensions, this.coreProjectFolderName});
+      {this.additionalAiInstructions,
+      required this.allowedFileExtensions,
+      required this.coreProjectFolderName});
 
   factory ProjectConfig.fromJson(Map<String, dynamic> json) {
     final add = (json['additionalAiInstructions'] ?? json['additional_instructions'] ?? '').toString().trim();
-    final coreFolderName =
-        (json['coreProjectFolderName'] ?? json['core_project_folder_name'] ?? '').toString().trim();
-    final exts = (json['allowedFileExtensions'] as List?)?.map((e) => e.toString().trim()).toList();
+    final String coreFolderName = json['coreProjectFolderName'];
+    final exts = json['allowedFileExtensions'];
     return ProjectConfig(
       additionalAiInstructions: add.isEmpty ? null : add,
-      allowedFileExtensions: exts == null || exts.isEmpty ? null : exts,
-      coreProjectFolderName: coreFolderName.isEmpty ? null : coreFolderName,
+      allowedFileExtensions: exts,
+      coreProjectFolderName: coreFolderName,
     );
   }
 
@@ -83,6 +86,16 @@ class ProjectConfigProvider {
     final allowed = cfg?.allowedFileExtensions;
     if (allowed == null || allowed.isEmpty) return true;
     return allowed.map((e) => e.toLowerCase().trim()).contains(ext);
+  }
+
+  static Future<String> fallbackNewFilePath() async {
+    final projectRoot = currentGlobalEditorRootPath;
+    ProjectConfig? cfg;
+    cfg = await ProjectConfig.loadFor(projectRoot);
+    if (cfg == null) throw 'cannot find config';
+    final fileCoreFolder = cfg.coreProjectFolderName;
+    final firstExtension = cfg.allowedFileExtensions.first;
+    return '$fileCoreFolder/new_file$firstExtension';
   }
 
   static String _extensionOf(String path) {

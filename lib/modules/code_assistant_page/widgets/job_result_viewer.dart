@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'dart:ui';
 
 import 'package:ai_project_shaper/constants.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/utils/project_config.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/widgets/code_text_view.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/job_path_resolver.dart';
 import 'package:ai_project_shaper/modules/new_project_modal/ui/widgets/markdown_utils.dart';
@@ -895,7 +896,8 @@ class _JobResultViewerState extends State<JobResultViewer> {
     String? resolvedPath = await _pathResolver.locateFilePathSmart(item.fileLabel);
 
     if (resolvedPath == null) {
-      final logicalDefault = item.fileLabel.isEmpty ? 'lib/new_file.dart' : item.fileLabel;
+      final String fallbackFilePath = await ProjectConfigProvider.fallbackNewFilePath();
+      final logicalDefault = item.fileLabel.isEmpty ? fallbackFilePath : item.fileLabel;
       final suggestedRel = PersistantFileHelper.resolveProjectPath(
         logicalDefault,
         projectRoot: _currentJob.basePathSnapshot,
@@ -1123,3 +1125,39 @@ class _NotFoundResult {
 }
 
 enum _NotFoundAction { createNew, pickExisting }
+
+//PLAN add a button to job result viewer and asset viewer when viewing an image. The button should remove the background in case it's high contrast e.g. pink with a function like below. It should only focus on colored backgrounds designed to made transparent (typically something like white, pink, green). The edited image should be saved under the current filename / path put with suffix _transparent. E.g. viewedimage.png becomes viewedimage_transparent.png
+/*
+import 'dart:typed_data';
+import 'package:image/image.dart' as img;
+
+/// Removes a solid high-contrast background (default is white) from image bytes.
+Uint8List removeSolidBackground(Uint8List imageBytes) {
+  // 1. Decode the image
+  img.Image? decodedImage = img.decodeImage(imageBytes);
+  if (decodedImage == null) return imageBytes; // Return original if decoding fails
+
+  // 2. Define your "Background" criteria
+  // For solid white, we check if R, G, and B are all above a high threshold (e.g., 240)
+  const int threshold = 240; 
+
+  // 3. Iterate over every pixel
+  for (var y = 0; y < decodedImage.height; y++) {
+    for (var x = 0; x < decodedImage.width; x++) {
+      img.Pixel pixel = decodedImage.getPixel(x, y);
+
+      // Check if the pixel is "white enough"
+      // Note: The library handles channel access (r, g, b, a)
+      if (pixel.r > threshold && pixel.g > threshold && pixel.b > threshold) {
+        // 4. Set alpha to 0 (fully transparent)
+        // We keep the original RGB values but set 'a' (alpha) to 0
+        decodedImage.setPixelRgba(x, y, 0, 0, 0, 0);
+      }
+    }
+  }
+
+  // 5. Encode back to PNG (which supports transparency)
+  // Gemini returns JPEG by default; we must return PNG bytes here
+  return Uint8List.fromList(img.encodePng(decodedImage));
+}
+*/
