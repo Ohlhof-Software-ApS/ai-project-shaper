@@ -7,10 +7,15 @@ class ImageProcessingHelper {
   /// Removes the solid background color detected at (0,0) from the image bytes.
   /// Returns a PNG with transparency.
   static Uint8List removeSolidBackground(Uint8List imageBytes) {
-    final decodedImage = img.decodeImage(imageBytes);
+    var decodedImage = img.decodeImage(imageBytes);
     if (decodedImage == null) return imageBytes;
 
     if (decodedImage.width == 0 || decodedImage.height == 0) return imageBytes;
+
+    // Ensure the image has an alpha channel (4 channels) so we can create transparency.
+    if (decodedImage.numChannels < 4) {
+      decodedImage = decodedImage.convert(numChannels: 4);
+    }
 
     // 1. Sample background color at (0,0)
     final bgPixel = decodedImage.getPixel(0, 0);
@@ -42,4 +47,3 @@ class ImageProcessingHelper {
     return Uint8List.fromList(img.encodePng(decodedImage));
   }
 }
-//TODO In `ImageProcessingHelper.removeSolidBackground`, before processing pixels, check `decodedImage.numChannels`. If the image has fewer than 4 channels (e.g. RGB), convert it to a 4-channel (RGBA) image (e.g. using `decodedImage.convert(numChannels: 4)` or equivalent `package:image` functionality). This ensures that setting `pixel.a = 0` effectively creates transparency in the output PNG.
