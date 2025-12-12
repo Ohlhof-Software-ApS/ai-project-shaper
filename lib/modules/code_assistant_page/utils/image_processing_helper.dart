@@ -42,3 +42,4 @@ class ImageProcessingHelper {
     return Uint8List.fromList(img.encodePng(decodedImage));
   }
 }
+//TODO In `ImageProcessingHelper.removeSolidBackground`, before processing pixels, check `decodedImage.numChannels`. If the image has fewer than 4 channels (e.g. RGB), convert it to a 4-channel (RGBA) image (e.g. using `decodedImage.convert(numChannels: 4)` or equivalent `package:image` functionality). This ensures that setting `pixel.a = 0` effectively creates transparency in the output PNG.
