@@ -642,3 +642,4 @@ class _AssetsImageViewerPageState extends State<AssetsImageViewerPage> {
     );
   }
 }
+//TODO Update `lib/modules/code_assistant_page/widgets/assets_image_viewer_page.dart`. In `_singleViewer` (stack overlay) and `_smartViewerItem`, add a 'Remove Background' button (e.g. `FilledButton.tonalIcon` or `IconButton` depending on space) next to the 'Save As' button. Implement `_removeBackground(File src)`: read bytes, process via helper, save to `{basename}_transparent.png`, and show a SnackBar.

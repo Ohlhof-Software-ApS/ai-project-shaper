@@ -1161,3 +1161,4 @@ Uint8List removeSolidBackground(Uint8List imageBytes) {
   return Uint8List.fromList(img.encodePng(decodedImage));
 }
 */
+//TODO Update `lib/modules/code_assistant_page/widgets/job_result_viewer.dart`. In the `_buildViewer` method, when `_isImageMode` is true, add an `IconButton` with `Icons.layers_clear` (tooltip 'Remove background') to the actions row in the AppBar (or the local toolbar row if present). Implement `_removeBackgroundForSelected()` method: check if the current image has a saved file path. If so, read the file, call `ImageProcessingHelper.removeSolidBackground` (via `compute`), and save the result to a new path with `_transparent` appended to the name (before extension). If successful, show a SnackBar.
