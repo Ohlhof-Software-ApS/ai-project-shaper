@@ -1,5 +1,1 @@
--The `ImageProcessingHelper` correctly identifies solid backgrounds (white, magenta, green) from the top-left pixel and removes them (sets alpha to 0).
--In `JobResultViewer`, when viewing an image, the "Remove solid background" button is visible.
--Clicking the button in `JobResultViewer` saves a new file next to the original (if path is known) with `_transparent.png` suffix and shows a success Snackbar.
--In `AssetsImageViewerPage`, viewing an image shows a "Remove BG" button.
--Clicking "Remove BG" in `AssetsImageViewerPage` creates a `_transparent.png` version in the same directory and refreshes the list to include the new file.
+-

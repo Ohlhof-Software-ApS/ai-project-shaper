@@ -5,8 +5,8 @@
 
 ## Details by file
 - lib/modules/code_assistant_page/utils/image_processing_helper.dart
-  - Implement `ImageProcessingHelper.removeSolidBackground` using `package:image` to scan pixel data and remove the background color detected at (0,0) with a tolerance.
-- lib/modules/code_assistant_page/widgets/job_result_viewer.dart
-  - Update `JobResultViewer` to include an `IconButton` (icon: `auto_fix_high` or `wallpaper`) in the AppBar when `_isImageMode` is active. Implement `_removeBackgroundForSelected` to invoke the helper and save the result as `filename_transparent.png`.
+  - Implement `removeSolidBackground` in `ImageProcessingHelper` using `package:image` to decode, process pixels (set alpha to 0 for bright backgrounds), and encode back to PNG.
 - lib/modules/code_assistant_page/widgets/assets_image_viewer_page.dart
-  - Update `AssetsImageViewerPage` to add a "Remove BG" button (icon: `auto_fix_high`) in `_smartViewerItem` and `_singleViewer`. Implement `_removeBackground` to process the file and refresh the folder list.
+  - In `AssetsImageViewerPage`, add an `IconButton` with `Icons.auto_fix_high` to both `_smartViewerItem` and `_singleViewer` methods. Implement `_removeBackground(File src)` to process the image using `ImageProcessingHelper`, save it as `_transparent.png`, and call `_loadImagesFor` to refresh.
+- lib/modules/code_assistant_page/widgets/job_result_viewer.dart
+  - In `JobResultViewer`, add an `IconButton` with `Icons.auto_fix_high` to the AppBar actions when `_isImageMode` is true. Implement `_removeBackgroundForSelected` to take the current image bytes, process them, resolve the file path (using `_savedFilePaths` or deriving from name), save the result, and show a SnackBar.

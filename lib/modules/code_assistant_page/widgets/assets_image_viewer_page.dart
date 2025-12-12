@@ -3,8 +3,10 @@ import 'dart:io';
 import 'package:ai_project_shaper/constants.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistant_file_helper.dart';
 import 'package:ai_project_shaper/modules/editor_browser/data/utils/path_filters.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/utils/image_processing_helper.dart';
 
 class AssetsImageViewerPage extends StatefulWidget {
   const AssetsImageViewerPage({super.key, required this.rootAssetsPath});
@@ -269,6 +271,30 @@ class _AssetsImageViewerPageState extends State<AssetsImageViewerPage> {
       _snack('Saved as $outPath');
     } catch (e) {
       _snack('Failed to save: $e');
+    }
+  }
+
+  Future<void> _removeBackground(File src) async {
+    _snack('Removing background...');
+    try {
+      final bytes = await src.readAsBytes();
+      final newBytes = await compute(ImageProcessingHelper.removeSolidBackground, bytes);
+
+      final dir = src.parent.path;
+      final name = src.uri.pathSegments.last;
+      final base = name.lastIndexOf('.') != -1 ? name.substring(0, name.lastIndexOf('.')) : name;
+      final newPath = '$dir/${base}_transparent.png';
+
+      final f = File(newPath);
+      await f.writeAsBytes(newBytes);
+      _snack('Saved to $newPath');
+
+      // Refresh list to show new image
+      if (_selectedFolderRel != null) {
+        _loadImagesFor(_selectedFolderRel!);
+      }
+    } catch (e) {
+      _snack('Error: $e');
     }
   }
 
@@ -584,10 +610,21 @@ class _AssetsImageViewerPageState extends State<AssetsImageViewerPage> {
                     Positioned(
                       top: 8,
                       right: 8,
-                      child: FilledButton.tonalIcon(
-                        onPressed: () => _saveAs(f),
-                        icon: const Icon(Icons.save_alt),
-                        label: const Text('Save As'),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          IconButton.filledTonal(
+                            onPressed: () => _removeBackground(f),
+                            icon: const Icon(Icons.auto_fix_high),
+                            tooltip: 'Remove background (auto)',
+                          ),
+                          const SizedBox(width: 8),
+                          FilledButton.tonalIcon(
+                            onPressed: () => _saveAs(f),
+                            icon: const Icon(Icons.save_alt),
+                            label: const Text('Save As'),
+                          ),
+                        ],
                       ),
                     ),
                   ],
@@ -631,10 +668,21 @@ class _AssetsImageViewerPageState extends State<AssetsImageViewerPage> {
           Positioned(
             top: 8,
             right: 8,
-            child: FilledButton.tonalIcon(
-              onPressed: () => _saveAs(f),
-              icon: const Icon(Icons.save_alt),
-              label: const Text('Save As'),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                IconButton.filledTonal(
+                  onPressed: () => _removeBackground(f),
+                  icon: const Icon(Icons.auto_fix_high),
+                  tooltip: 'Remove background (auto)',
+                ),
+                const SizedBox(width: 8),
+                FilledButton.tonalIcon(
+                  onPressed: () => _saveAs(f),
+                  icon: const Icon(Icons.save_alt),
+                  label: const Text('Save As'),
+                ),
+              ],
             ),
           ),
         ],
@@ -642,6 +690,3 @@ class _AssetsImageViewerPageState extends State<AssetsImageViewerPage> {
     );
   }
 }
-//TODO Update `lib/modules/code_assistant_page/widgets/assets_image_viewer_page.dart`. In `_singleViewer` (stack overlay) and `_smartViewerItem`, add a 'Remove Background' button (e.g. `FilledButton.tonalIcon` or `IconButton` depending on space) next to the 'Save As' button. Implement `_removeBackground(File src)`: read bytes, process via helper, save to `{basename}_transparent.png`, and show a SnackBar.
-//TODO In `lib/modules/code_assistant_page/widgets/assets_image_viewer_page.dart`, implement `_removeBackground(File src)` which reads the file, processes it via `ImageProcessingHelper`, and saves it as `[filename]_transparent.png` in the same folder. Add a `FilledButton.tonalIcon` (icon: `Icons.layers_clear`, label: 'Remove BG') to the overlay stack in both `_smartViewerItem` and `_singleViewer`.
-//TODO Update `AssetsImageViewerPage` to add a "Remove BG" button (icon: `auto_fix_high`) in `_smartViewerItem` and `_singleViewer`. Implement `_removeBackground` to process the file and refresh the folder list.
