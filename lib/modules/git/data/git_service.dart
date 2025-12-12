@@ -105,5 +105,3 @@ class GitService {
     if (!res.isSuccess) throw Exception(res.stderr);
   }
 }
-//TODO In `lib/modules/git/ui/git_tool_page.dart`, update the `_onCommitSelected` method to check if the selected commit is a merge (has more than 1 parent). Pass this boolean as a named argument `isMerge` to the `_service.getDiffSummary` call.
-//TODO In `lib/modules/git/ui/git_tool_page.dart`, update the `_onCommitSelected` method to check if the selected commit is a merge (has more than 1 parent). Pass this boolean as a named argument `isMerge` to the `_service.getDiffSummary` call.

@@ -1,1 +1,7 @@
--
+-A utility class `ImageProcessingHelper` exists and correctly implements background removal logic using `package:image`.
+-The background removal logic uses the top-left pixel (0,0) as the reference color for removal.
+-In `JobResultViewer`, when viewing an image, a 'Remove background' button is visible.
+-Clicking the button in `JobResultViewer` creates a new file next to the original with the suffix `_transparent.png` and notifies the user.
+-In `AssetsImageViewerPage`, when viewing an image (single or smart view), a 'Remove background' button is visible.
+-Clicking the button in `AssetsImageViewerPage` creates a new file next to the original with the suffix `_transparent.png` and notifies the user.
+-The UI does not freeze during image processing (use of `compute` or async).

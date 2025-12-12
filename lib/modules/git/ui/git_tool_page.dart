@@ -189,5 +189,3 @@ class _GitToolPageState extends State<GitToolPage> {
     );
   }
 }
-//TODO In `lib/modules/git/ui/git_tool_page.dart`, modify the main `Row` layout. Change the first child (Branch list) from `Expanded(flex: 1)` to a `SizedBox` with a fixed width of 240 pixels. Increase the flex values of the Commit list and Diff view to utilize the remaining space effectively.
-//TODO In `lib/modules/git/ui/git_tool_page.dart`, modify the main `Row` layout. Change the first child (Branch list) from `Expanded(flex: 1)` to a `SizedBox` with a fixed width of 240 pixels. Increase the flex values of the Commit list and Diff view to utilize the remaining space effectively.

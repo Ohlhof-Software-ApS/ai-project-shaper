@@ -1,5 +1,3 @@
--lib/modules/code_assistant_page/code_assistant_page.dart
-lib/modules/git/ui/git_tool_page.dart
-lib/modules/git/data/git_service.dart
-lib/modules/git/ui/widgets/commit_list_view.dart
-lib/modules/git/ui/widgets/diff_view.dart
+-lib/modules/code_assistant_page/utils/image_processing_helper.dart
+lib/modules/code_assistant_page/widgets/job_result_viewer.dart
+lib/modules/code_assistant_page/widgets/assets_image_viewer_page.dart
