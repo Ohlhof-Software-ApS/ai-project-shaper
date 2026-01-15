@@ -1,0 +1,2 @@
+
+//TODO Create `lib/modules/code_assistant_page/widgets/context_images_selector.dart`. This widget should: 1. Accept the current list of `ContextImage`s. 2. Allow adding images via `EditorFilePickerButton` (filtering for images). 3. Display selected images in a list or grid with a thumbnail (using `File`), a text field for the description, and a remove button. 4. Provide a 'Clear All' button. 5. Use callbacks to notify the parent of changes (add, remove, update description).

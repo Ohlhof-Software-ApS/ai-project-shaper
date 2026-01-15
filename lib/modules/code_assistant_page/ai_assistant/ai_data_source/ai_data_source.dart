@@ -48,3 +48,4 @@ abstract class AiDataSource {
   /// Generic prompt response.
   Future<SimpleTextResult> genericPrompt(String prompt);
 }
+//TODO Update `AiDataSource` in `lib/modules/code_assistant_page/ai_assistant/ai_data_source/ai_data_source.dart`. Add named parameter `{List<ContextImage>? contextImages}` to all methods that involve text generation or planning (e.g., `codeUi`, `codeFunctionality`, `planImplementation`, `genericPrompt`, etc.).

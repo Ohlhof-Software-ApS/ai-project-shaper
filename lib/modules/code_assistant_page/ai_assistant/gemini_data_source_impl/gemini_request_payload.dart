@@ -88,3 +88,4 @@ class GeminiRequestPayload implements BaseRequestPayload {
     };
   }
 }
+//TODO Modify `GeminiRequestPayload` in `lib/modules/code_assistant_page/ai_assistant/gemini_data_source_impl/gemini_request_payload.dart`. Update `toJson` to actually use `extraParts`. The `parts` array in `contents` should be constructed by spreading `extraParts` before the input text part: `[...extraParts, {'text': inputText}]`.

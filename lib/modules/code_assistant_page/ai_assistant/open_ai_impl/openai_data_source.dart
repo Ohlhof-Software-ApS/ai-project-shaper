@@ -288,3 +288,4 @@ class OpenAiDataSource implements AiDataSource {
     return body;
   }
 }
+//TODO Update `OpenAiDataSource` in `lib/modules/code_assistant_page/ai_assistant/open_ai_impl/openai_data_source.dart` to match the new `AiDataSource` signatures (accept `contextImages` but ignore them).

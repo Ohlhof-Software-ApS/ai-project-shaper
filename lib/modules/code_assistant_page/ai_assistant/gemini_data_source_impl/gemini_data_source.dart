@@ -396,3 +396,4 @@ class GeminiDataSource extends AiDataSource {
     return SimpleTextResult.fromJson(jsonOut);
   }
 }
+//TODO Update `GeminiDataSource` in `lib/modules/code_assistant_page/ai_assistant/gemini_data_source_impl/gemini_data_source.dart`. 1. Update all method signatures to accept `contextImages`. 2. Create a private helper method `Future<List<Map<String, dynamic>>> _processContextImages(List<ContextImage>? images)` that: - Takes the first 5 images. - Reads each file as bytes and converts to base64. - Constructs the parts: one `{text: ...}` part for the description (if present) and one `{inlineData: ...}` part for the image. - Returns the list of parts. 3. Call this helper in every method and pass the result as `extraParts` to `GeminiRequestPayload`.

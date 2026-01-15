@@ -1232,3 +1232,4 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
     );
   }
 }
+//TODO Update `AiCodeAssistantPage` in `lib/modules/code_assistant_page/code_assistant_page.dart`. 1. Add a state variable `List<ContextImage> _contextImages`. 2. Update all `onGenerate...` callback typedefs and default static methods to accept `{List<ContextImage>? contextImages}`. 3. Update `_startJob` to pass `_contextImages` to the generator. 4. Add the `ContextImagesSelector` widget (task below) into the UI, likely above the `GrowingMultilineField` or in the side panel/action area.

@@ -117,3 +117,4 @@ class BlackForestDatasourceImpl extends AiDataSource {
   @override
   Future<SimpleTextResult> genericPrompt(String prompt) => throw UnimplementedError();
 }
+//TODO Update `BlackForestDatasourceImpl` in `lib/modules/code_assistant_page/ai_assistant/black_forest_impl/black_forest_ds_impl.dart` to match the new `AiDataSource` signatures (accept `contextImages` but ignore them).
