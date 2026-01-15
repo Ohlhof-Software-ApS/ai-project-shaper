@@ -195,8 +195,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
       try {
         final file = File(p);
         if (await file.exists()) {
-          final bytes = await file.readAsBytes();
-          final b64 = base64Encode(bytes);
+          // Only derive mime type and create object; loading base64 is deferred to usage.
           final id = DateTime.now().microsecondsSinceEpoch.toString();
           String mime = 'image/png';
           final lower = p.toLowerCase();
@@ -207,13 +206,15 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
             _contextImages.add(ContextImage(
               id: id,
               path: p,
-              base64: b64,
+              base64: null,
               mimeType: mime,
             ));
           });
         }
       } catch (e) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Failed to load image $p: $e')));
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Failed to check image $p: $e')));
+        }
       }
     }
   }
@@ -1312,4 +1313,3 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
     );
   }
 }
-//TODO Refactor `_addContextImages`: Remove the logic that reads the file bytes and performs `base64Encode`. The `ContextImage` objects should be initialized with `base64: null`. Keep the logic that derives `mimeType` from the file extension and the check for file existence to filter invalid selections early.
