@@ -22,6 +22,7 @@ import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/proje
 import 'package:http/http.dart' as http;
 
 import '../../utils/project_config.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/models/context_image.dart';
 
 class OpenAiDataSource implements AiDataSource {
   final String apiKey;
@@ -36,7 +37,7 @@ class OpenAiDataSource implements AiDataSource {
   String get _addIns => ProjectConfigProvider.currentAdditional;
 
   @override
-  Future<Rating> rateInput(String input) async {
+  Future<Rating> rateInput(String input, {List<ContextImage>? contextImages}) async {
     final resp = await _post(RateInputRequestPayload(input: input));
     final jsonOut = _extractFirstJson(resp);
     if (jsonOut == null) throw UnexpectedResponseException(200, 'Structured JSON not found in response.');
@@ -44,7 +45,7 @@ class OpenAiDataSource implements AiDataSource {
   }
 
   @override
-  Future<Summary> createSummary({required String newPrompt, String? existingSummary}) async {
+  Future<Summary> createSummary({required String newPrompt, String? existingSummary, List<ContextImage>? contextImages}) async {
     final payload = CreateSummaryRequestPayload(
         input: _mergeSummaryInput(newPrompt: newPrompt, existingSummary: existingSummary));
     final resp = await _post(payload);
@@ -54,7 +55,7 @@ class OpenAiDataSource implements AiDataSource {
   }
 
   @override
-  Future<List<String>> searchForInspiration(String description) async {
+  Future<List<String>> searchForInspiration(String description, {List<ContextImage>? contextImages}) async {
     final resp = await _post(SearchInspirationRequestPayload(input: description));
     final jsonOut = _extractFirstJson(resp);
     if (jsonOut == null) throw UnexpectedResponseException(200, 'Structured JSON not found in response.');
@@ -62,12 +63,12 @@ class OpenAiDataSource implements AiDataSource {
   }
 
   @override
-  Future<CodeResult> codeUi(String input) => _codeRequest(CodeUiInOneFileRequestPayload(
+  Future<CodeResult> codeUi(String input, {List<ContextImage>? contextImages}) => _codeRequest(CodeUiInOneFileRequestPayload(
         input: input,
       ));
 
   @override
-  Future<CodeResult> codeFunctionality(String input) => _codeRequest(CodeFunctionalityInOneFileRequestPayload(
+  Future<CodeResult> codeFunctionality(String input, {List<ContextImage>? contextImages}) => _codeRequest(CodeFunctionalityInOneFileRequestPayload(
         input: input,
       ));
 
@@ -79,7 +80,7 @@ class OpenAiDataSource implements AiDataSource {
   }
 
   @override
-  Future<CodeUpdateResult> askForRefactoring(String prompt) async {
+  Future<CodeUpdateResult> askForRefactoring(String prompt, {List<ContextImage>? contextImages}) async {
     final resp = await _post(RefactorCodeRequestPayload(
       input: prompt,
     ));
@@ -89,7 +90,7 @@ class OpenAiDataSource implements AiDataSource {
   }
 
   @override
-  Future<CodeUpdateResult> continueCode(String input) async {
+  Future<CodeUpdateResult> continueCode(String input, {List<ContextImage>? contextImages}) async {
     final resp = await _post(ContinueCodingRequestPayload(input: input, additionalInstructions: _addIns));
     final jsonOut = _extractFirstJson(resp);
     if (jsonOut == null) throw UnexpectedResponseException(200, 'Structured JSON not found in response.');
@@ -97,7 +98,7 @@ class OpenAiDataSource implements AiDataSource {
   }
 
   @override
-  Future<CodeUpdateResult> codeAllInOne(String input) async {
+  Future<CodeUpdateResult> codeAllInOne(String input, {List<ContextImage>? contextImages}) async {
     final resp = await _post(CodeAllInOneRequestPayload(
       input: input,
     ));
@@ -107,7 +108,7 @@ class OpenAiDataSource implements AiDataSource {
   }
 
   @override
-  Future<CodeUpdateResult> codeAllInOneGame(String input) async {
+  Future<CodeUpdateResult> codeAllInOneGame(String input, {List<ContextImage>? contextImages}) async {
     final resp = await _post(CodeAllInOneGameRequestPayload(input: input, additionalInstructions: _addIns));
     final jsonOut = _extractFirstJson(resp);
     if (jsonOut == null) throw UnexpectedResponseException(200, 'Structured JSON not found in response.');
@@ -115,7 +116,7 @@ class OpenAiDataSource implements AiDataSource {
   }
 
   @override
-  Future<CodeUpdateResult> codeAllInOneWeb(String input) async {
+  Future<CodeUpdateResult> codeAllInOneWeb(String input, {List<ContextImage>? contextImages}) async {
     final resp = await _post(CodeAllInOneWebRequestPayload(input: input, additionalInstructions: _addIns));
     final jsonOut = _extractFirstJson(resp);
     if (jsonOut == null) throw UnexpectedResponseException(200, 'Structured JSON not found in response.');
@@ -128,7 +129,7 @@ class OpenAiDataSource implements AiDataSource {
   }
 
   @override
-  Future<CodeEvaluationResult> evaluateCode(String input) async {
+  Future<CodeEvaluationResult> evaluateCode(String input, {List<ContextImage>? contextImages}) async {
     final resp =
         await _post(EvaluateCurrentStateRequestPayload(input: input, additionalInstructions: _addIns));
     final jsonOut = _extractFirstJson(resp);
@@ -137,7 +138,7 @@ class OpenAiDataSource implements AiDataSource {
   }
 
   @override
-  Future<CodePlanResult> planImplementation(String input) async {
+  Future<CodePlanResult> planImplementation(String input, {List<ContextImage>? contextImages}) async {
     final resp =
         await _post(CreateImplementationPlanRequestPayload(input: input, additionalInstructions: _addIns));
     final jsonOut = _extractFirstJson(resp);
@@ -147,7 +148,7 @@ class OpenAiDataSource implements AiDataSource {
 
   @override
   Future<CodePlanResult> reviewImplementation(
-      {required String input, required String acceptanceCriteria}) async {
+      {required String input, required String acceptanceCriteria, List<ContextImage>? contextImages}) async {
     final resp = await _post(ReviewImplementationRequestPayload(
         input: input, additionalInstructions: _addIns, acceptanceCriteria: acceptanceCriteria));
     final jsonOut = _extractFirstJson(resp);
@@ -156,7 +157,7 @@ class OpenAiDataSource implements AiDataSource {
   }
 
   @override
-  Future<ImageResult> createImage(String input, {int n = 1, String background = 'auto'}) async {
+  Future<ImageResult> createImage(String input, {int n = 1, String background = 'auto', List<ContextImage>? contextImages}) async {
     final payload = ImageRequestPayload(prompt: input, background: background, n: n);
     final resp = await _post(payload);
     final data = resp['data'];
@@ -172,7 +173,7 @@ class OpenAiDataSource implements AiDataSource {
   }
 
   @override
-  Future<ImageRatingResult> rateImage({required String imageBase64, required String requirements}) async {
+  Future<ImageRatingResult> rateImage({required String imageBase64, required String requirements, List<ContextImage>? contextImages}) async {
     final payload = RateImageRequestPayload(imageBase64: imageBase64, requirements: requirements);
     final resp = await _post(payload);
     final jsonOut = _extractFirstJson(resp);
@@ -182,18 +183,18 @@ class OpenAiDataSource implements AiDataSource {
 
   @override
   Future<ImageResult> createImageFromImage(String prompt, String imagePromptBase64,
-      {double imagePromptStrength = 0.1}) {
+      {double imagePromptStrength = 0.1, List<ContextImage>? contextImages}) {
     throw UnimplementedError();
   }
 
   @override
-  Future<ImageResult> updateImage({required String prompt, required String imagePromptBase64}) {
+  Future<ImageResult> updateImage({required String prompt, required String imagePromptBase64, List<ContextImage>? contextImages}) {
     throw UnimplementedError();
   }
 
   @override
   Future<ArtworkPromptResult> createArtworkPrompt(
-      {required String input, required String artworkPresetInstructions}) async {
+      {required String input, required String artworkPresetInstructions, List<ContextImage>? contextImages}) async {
     final payload = CreateBfArtworkPromptRequestPayload(
         input: input, artworkPresetInstructions: artworkPresetInstructions);
     final resp = await _post(payload);
@@ -203,7 +204,7 @@ class OpenAiDataSource implements AiDataSource {
   }
 
   @override
-  Future<ArtworkDescriptionResult> imagineArtwork({required String input, String? context}) async {
+  Future<ArtworkDescriptionResult> imagineArtwork({required String input, String? context, List<ContextImage>? contextImages}) async {
     final merged = _mergeImagineInput(input: input, context: context);
     final payload = ImagineArtworkRequestPayload(input: merged);
     final resp = await _post(payload);
@@ -214,7 +215,7 @@ class OpenAiDataSource implements AiDataSource {
   }
 
   @override
-  Future<SimpleTextResult> genericPrompt(String prompt) async {
+  Future<SimpleTextResult> genericPrompt(String prompt, {List<ContextImage>? contextImages}) async {
     final resp = await _post(GenericPromptRequestPayload(input: prompt, additionalInstructions: _addIns));
     final jsonOut = _extractFirstJson(resp);
     if (jsonOut == null) throw UnexpectedResponseException(200, 'Structured JSON not found in response.');

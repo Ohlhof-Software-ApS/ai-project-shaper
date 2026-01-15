@@ -9,42 +9,44 @@ import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_da
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/project_brainstorming/rating.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/project_brainstorming/summary.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/simple_text_result.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/models/context_image.dart';
 
 /// Abstract AI data source interface used across the app.
+/// Methods now accept an optional list of [ContextImage]s for general context.
 abstract class AiDataSource {
-  Future<Rating> rateInput(String prompt);
+  Future<Rating> rateInput(String prompt, {List<ContextImage>? contextImages});
 
-  Future<Summary> createSummary({required String newPrompt, String? existingSummary});
+  Future<Summary> createSummary({required String newPrompt, String? existingSummary, List<ContextImage>? contextImages});
 
-  Future<List<String>> searchForInspiration(String description);
+  Future<List<String>> searchForInspiration(String description, {List<ContextImage>? contextImages});
 
-  Future<CodeResult> codeUi(String prompt);
-  Future<CodeResult> codeFunctionality(String prompt);
-  Future<CodeUpdateResult> askForRefactoring(String prompt);
-  Future<CodeUpdateResult> codeAllInOne(String input);
+  Future<CodeResult> codeUi(String prompt, {List<ContextImage>? contextImages});
+  Future<CodeResult> codeFunctionality(String prompt, {List<ContextImage>? contextImages});
+  Future<CodeUpdateResult> askForRefactoring(String prompt, {List<ContextImage>? contextImages});
+  Future<CodeUpdateResult> codeAllInOne(String input, {List<ContextImage>? contextImages});
 
-  Future<CodeUpdateResult> codeAllInOneGame(String input);
-  Future<CodeUpdateResult> codeAllInOneWeb(String input);
-  Future<CodeUpdateResult> continueCode(String input);
-  Future<CodeEvaluationResult> evaluateCode(String input);
-  Future<CodePlanResult> planImplementation(String input);
-  Future<CodePlanResult> reviewImplementation({required String input, required String acceptanceCriteria});
+  Future<CodeUpdateResult> codeAllInOneGame(String input, {List<ContextImage>? contextImages});
+  Future<CodeUpdateResult> codeAllInOneWeb(String input, {List<ContextImage>? contextImages});
+  Future<CodeUpdateResult> continueCode(String input, {List<ContextImage>? contextImages});
+  Future<CodeEvaluationResult> evaluateCode(String input, {List<ContextImage>? contextImages});
+  Future<CodePlanResult> planImplementation(String input, {List<ContextImage>? contextImages});
+  Future<CodePlanResult> reviewImplementation({required String input, required String acceptanceCriteria, List<ContextImage>? contextImages});
 
-  Future<ImageResult> createImage(String input, {int n = 1, String background});
+  Future<ImageResult> createImage(String input, {int n = 1, String background, List<ContextImage>? contextImages});
 
   Future<ImageResult> createImageFromImage(String prompt, String imagePromptBase64,
-      {double imagePromptStrength = 0.1});
+      {double imagePromptStrength = 0.1, List<ContextImage>? contextImages});
 
-  Future<ImageResult> updateImage({required String prompt, required String imagePromptBase64});
+  Future<ImageResult> updateImage({required String prompt, required String imagePromptBase64, List<ContextImage>? contextImages});
 
-  Future<ImageRatingResult> rateImage({required String imageBase64, required String requirements});
+  Future<ImageRatingResult> rateImage({required String imageBase64, required String requirements, List<ContextImage>? contextImages});
 
   Future<ArtworkPromptResult> createArtworkPrompt(
-      {required String input, required String artworkPresetInstructions});
+      {required String input, required String artworkPresetInstructions, List<ContextImage>? contextImages});
 
   /// New: imagine a rich character/scene description to seed the artwork pipeline.
-  Future<ArtworkDescriptionResult> imagineArtwork({required String input, String? context});
+  Future<ArtworkDescriptionResult> imagineArtwork({required String input, String? context, List<ContextImage>? contextImages});
 
   /// Generic prompt response.
-  Future<SimpleTextResult> genericPrompt(String prompt);
+  Future<SimpleTextResult> genericPrompt(String prompt, {List<ContextImage>? contextImages});
 }

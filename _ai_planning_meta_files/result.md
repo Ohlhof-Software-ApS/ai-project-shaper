@@ -1,17 +1,40 @@
-# Code Review Report
+# Acceptance Criteria Review
 
-I have thoroughly reviewed the provided code files against the acceptance criteria.
+I have thoroughly reviewed the provided code against the acceptance criteria. The implementation appears to be complete and correct.
 
-### 1. `ImageProcessingHelper.removeSolidBackground`
-- **Status**: **Fully Met**
-- **Details**: The method is implemented in `lib/modules/code_assistant_page/utils/image_processing_helper.dart`. It correctly decodes the image, samples the background color from pixel (0,0), and iterates through the image to set matching pixels to transparent (alpha 0) based on a tolerance threshold. This satisfies the requirement to remove solid backgrounds (including white/light ones) and return PNG bytes.
+## 1. `AiDataSource` Interface Updates
+- **Criteria Met:** The `AiDataSource` abstract class (`ai_data_source.dart`) now includes the optional `List<ContextImage>? contextImages` parameter in all relevant text generation methods (e.g., `codeUi`, `planImplementation`, `rateInput`, etc.) as well as image generation methods.
 
-### 2. `AssetsImageViewerPage` Background Removal
-- **Status**: **Fully Met**
-- **Details**: In `lib/modules/code_assistant_page/widgets/assets_image_viewer_page.dart`, inside the `_buildRightPane` methods (`_singleViewer` and `_smartViewerItem`), there is an `IconButton` with `Icons.auto_fix_high` labeled "Remove background (auto)". The `_removeBackground` method handles the logic: it processes the image using `ImageProcessingHelper` in a background isolate (`compute`), saves the result as `_transparent.png` in the same directory, and triggers a reload (`_loadImagesFor`) to refresh the list.
+## 2. Image Selection in `AiCodeAssistantPage`
+- **Criteria Met:** The `AiCodeAssistantPage` includes a `ContextImagesSelector` widget. This widget uses `EditorFilePickerButton` to allow users to select files (filtered for image extensions) from the project. 
+- **File:** `code_assistant_page.dart`, `context_images_selector.dart`
 
-### 3. `JobResultViewer` Background Removal
-- **Status**: **Fully Met**
-- **Details**: In `lib/modules/code_assistant_page/widgets/job_result_viewer.dart`, the `AppBar` actions include an `IconButton` for background removal when in image mode. The `_removeBackgroundForSelected` method performs the processing, determines the correct save path (either next to the original file if saved, or in a default `assets/saved` folder if ephemeral), writes the file, and displays a success `SnackBar`. This functionality is verifiable via the file system as requested.
+## 3. UI Display (Thumbnails & Descriptions)
+- **Criteria Met:** Selected images are displayed in a list with a thumbnail (using `Image.file`) and an editable text field for the description. 
+- **File:** `context_images_selector.dart`
 
-**Conclusion**: The codebase already contains all the requested features implemented correctly.
+## 4. Remove/Clear Images
+- **Criteria Met:** Users can remove individual images via a close button on each item, and a "Clear all" button is available when the list is not empty.
+- **File:** `context_images_selector.dart`, `code_assistant_page.dart`
+
+## 5. Passing Data to `GeminiDataSource`
+- **Criteria Met:** When a job is started (e.g., in `_startJob`), the current state of `_contextImages` is captured and passed to the specific generator functions, which forward them to the data source methods.
+- **File:** `code_assistant_page.dart`
+
+## 6. `GeminiDataSource` Payload Construction
+- **Criteria Met:** The `GeminiDataSource` implements `_buildContextParts`, which iterates through the provided `contextImages`. It handles reading the file from disk (if base64 is not cached), converting to base64, and creating the payload parts (`text` for description + `inline_data` for the image). These parts are prepended to the main prompt in `GeminiRequestPayload`.
+- **File:** `gemini_data_source.dart`, `gemini_request_payload.dart`
+
+## 7. Capping at 5 Images
+- **Criteria Met:** The `GeminiDataSource` explicitly caps the number of processed context images at 5 (`limit = contextImages.length > 5 ? 5 : contextImages.length`). The UI also prevents adding more than 5 images to the list.
+- **File:** `gemini_data_source.dart`, `code_assistant_page.dart`
+
+## 8. Other Data Sources Compatibility
+- **Criteria Met:** `OpenAiDataSource` and `BlackForestDatasourceImpl` accept the `contextImages` parameter in their method signatures but ignore it (or throw unimplemented for unsupported methods), ensuring no compilation errors.
+- **File:** `openai_data_source.dart`, `black_forest_ds_impl.dart`
+
+## 9. Graceful Handling of Deleted Files
+- **Criteria Met:** `GeminiDataSource` wraps the file reading logic in a try-catch block and checks for file existence. If a file is missing or unreadable, it logs the error and skips that image part without crashing the entire request.
+- **File:** `gemini_data_source.dart`
+
+All acceptance criteria have been fully met by the provided code.

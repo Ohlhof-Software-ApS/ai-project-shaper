@@ -13,28 +13,29 @@ import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/proje
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/project_brainstorming/summary.dart';
 import 'package:ai_project_shaper/constants.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/simple_text_result.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/models/context_image.dart';
 
 class BlackForestDatasourceImpl extends AiDataSource {
   @override
-  Future<CodeUpdateResult> askForRefactoring(String prompt) => throw UnimplementedError();
+  Future<CodeUpdateResult> askForRefactoring(String prompt, {List<ContextImage>? contextImages}) => throw UnimplementedError();
 
   @override
-  Future<CodeUpdateResult> codeAllInOne(String input) => throw UnimplementedError();
+  Future<CodeUpdateResult> codeAllInOne(String input, {List<ContextImage>? contextImages}) => throw UnimplementedError();
 
   @override
-  Future<CodeUpdateResult> codeAllInOneGame(String input) => throw UnimplementedError();
+  Future<CodeUpdateResult> codeAllInOneGame(String input, {List<ContextImage>? contextImages}) => throw UnimplementedError();
 
   @override
-  Future<CodeResult> codeFunctionality(String prompt) => throw UnimplementedError();
+  Future<CodeResult> codeFunctionality(String prompt, {List<ContextImage>? contextImages}) => throw UnimplementedError();
 
   @override
-  Future<CodeResult> codeUi(String prompt) => throw UnimplementedError();
+  Future<CodeResult> codeUi(String prompt, {List<ContextImage>? contextImages}) => throw UnimplementedError();
 
   @override
-  Future<CodeUpdateResult> continueCode(String input) => throw UnimplementedError();
+  Future<CodeUpdateResult> continueCode(String input, {List<ContextImage>? contextImages}) => throw UnimplementedError();
 
   @override
-  Future<ImageResult> createImage(String input, {int n = 1, String background = ''}) async {
+  Future<ImageResult> createImage(String input, {int n = 1, String background = '', List<ContextImage>? contextImages}) async {
     final usedApiKey = kBlackForestAiApiKey;
     if (usedApiKey.isEmpty) {
       throw UnauthorizedException('Black Forest AI API key is missing. Please provide kBlackForestAiApiKey.');
@@ -46,25 +47,25 @@ class BlackForestDatasourceImpl extends AiDataSource {
   }
 
   @override
-  Future<Summary> createSummary({required String newPrompt, String? existingSummary}) =>
+  Future<Summary> createSummary({required String newPrompt, String? existingSummary, List<ContextImage>? contextImages}) =>
       throw UnimplementedError();
 
   @override
-  Future<CodeEvaluationResult> evaluateCode(String input) => throw UnimplementedError();
+  Future<CodeEvaluationResult> evaluateCode(String input, {List<ContextImage>? contextImages}) => throw UnimplementedError();
 
   @override
-  Future<ImageRatingResult> rateImage({required String imageBase64, required String requirements}) =>
+  Future<ImageRatingResult> rateImage({required String imageBase64, required String requirements, List<ContextImage>? contextImages}) =>
       throw UnimplementedError();
 
   @override
-  Future<Rating> rateInput(String prompt) => throw UnimplementedError();
+  Future<Rating> rateInput(String prompt, {List<ContextImage>? contextImages}) => throw UnimplementedError();
 
   @override
-  Future<List<String>> searchForInspiration(String description) => throw UnimplementedError();
+  Future<List<String>> searchForInspiration(String description, {List<ContextImage>? contextImages}) => throw UnimplementedError();
 
   @override
   Future<ImageResult> createImageFromImage(String prompt, String imagePromptBase64,
-      {double imagePromptStrength = 0.1}) async {
+      {double imagePromptStrength = 0.1, List<ContextImage>? contextImages}) async {
     final usedApiKey = kBlackForestAiApiKey;
     if (usedApiKey.isEmpty) {
       throw UnauthorizedException('Black Forest AI API key is missing. Please provide kBlackForestAiApiKey.');
@@ -80,7 +81,7 @@ class BlackForestDatasourceImpl extends AiDataSource {
   }
 
   @override
-  Future<ImageResult> updateImage({required String prompt, required String imagePromptBase64}) async {
+  Future<ImageResult> updateImage({required String prompt, required String imagePromptBase64, List<ContextImage>? contextImages}) async {
     final usedApiKey = kBlackForestAiApiKey;
     if (usedApiKey.isEmpty) {
       throw UnauthorizedException('Black Forest AI API key is missing. Please provide kBlackForestAiApiKey.');
@@ -96,24 +97,24 @@ class BlackForestDatasourceImpl extends AiDataSource {
   }
 
   @override
-  Future<CodeUpdateResult> codeAllInOneWeb(String input) => throw UnimplementedError();
+  Future<CodeUpdateResult> codeAllInOneWeb(String input, {List<ContextImage>? contextImages}) => throw UnimplementedError();
 
   @override
-  Future<CodePlanResult> planImplementation(String input) => throw UnimplementedError();
+  Future<CodePlanResult> planImplementation(String input, {List<ContextImage>? contextImages}) => throw UnimplementedError();
 
   @override
-  Future<CodePlanResult> reviewImplementation({required String input, required String acceptanceCriteria}) =>
+  Future<CodePlanResult> reviewImplementation({required String input, required String acceptanceCriteria, List<ContextImage>? contextImages}) =>
       throw UnimplementedError();
 
   @override
   Future<ArtworkPromptResult> createArtworkPrompt(
-          {required String input, required String artworkPresetInstructions}) =>
+          {required String input, required String artworkPresetInstructions, List<ContextImage>? contextImages}) =>
       throw UnimplementedError();
 
   @override
-  Future<ArtworkDescriptionResult> imagineArtwork({required String input, String? context}) =>
+  Future<ArtworkDescriptionResult> imagineArtwork({required String input, String? context, List<ContextImage>? contextImages}) =>
       throw UnimplementedError();
 
   @override
-  Future<SimpleTextResult> genericPrompt(String prompt) => throw UnimplementedError();
+  Future<SimpleTextResult> genericPrompt(String prompt, {List<ContextImage>? contextImages}) => throw UnimplementedError();
 }
