@@ -61,17 +61,24 @@ class AiCodeAssistantPage extends StatefulWidget {
 
   final Future<CodeResult> Function(String prompt, List<ContextImage>? contextImages) onGenerateUi;
   final Future<CodeResult> Function(String prompt, List<ContextImage>? contextImages) onGenerateFunctionality;
-  final Future<CodeUpdateResult> Function(String prompt, List<ContextImage>? contextImages) onGenerateRefactoring;
-  final Future<CodeUpdateResult> Function(String prompt, List<ContextImage>? contextImages) onGenerateUpdatedCode;
-  final Future<CodeUpdateResult> Function(String prompt, List<ContextImage>? contextImages) onGenerateAllInOne;
-  final Future<CodeUpdateResult> Function(String prompt, List<ContextImage>? contextImages) onGenerateAllInOneGame;
-  final Future<CodeUpdateResult> Function(String prompt, List<ContextImage>? contextImages) onGenerateAllInOneWeb;
-  final Future<CodeEvaluationResult> Function(String prompt, List<ContextImage>? contextImages) onGenerateCodeEvaluation;
+  final Future<CodeUpdateResult> Function(String prompt, List<ContextImage>? contextImages)
+      onGenerateRefactoring;
+  final Future<CodeUpdateResult> Function(String prompt, List<ContextImage>? contextImages)
+      onGenerateUpdatedCode;
+  final Future<CodeUpdateResult> Function(String prompt, List<ContextImage>? contextImages)
+      onGenerateAllInOne;
+  final Future<CodeUpdateResult> Function(String prompt, List<ContextImage>? contextImages)
+      onGenerateAllInOneGame;
+  final Future<CodeUpdateResult> Function(String prompt, List<ContextImage>? contextImages)
+      onGenerateAllInOneWeb;
+  final Future<CodeEvaluationResult> Function(String prompt, List<ContextImage>? contextImages)
+      onGenerateCodeEvaluation;
 
   // New: image generation
   final Future<ImageResult> Function(String prompt, List<ContextImage>? contextImages) onCreateImage;
   // New: image rating
-  final Future<ImageRatingResult> Function(String imageBase64, String requirements, List<ContextImage>? contextImages) onRateImage;
+  final Future<ImageRatingResult> Function(
+      String imageBase64, String requirements, List<ContextImage>? contextImages) onRateImage;
   // New: generic prompt
   final Future<SimpleTextResult> Function(String prompt, List<ContextImage>? contextImages) onGenerateGeneric;
 
@@ -87,38 +94,44 @@ class AiCodeAssistantPage extends StatefulWidget {
     return result;
   }
 
-  static Future<CodeUpdateResult> _refactoringGenerator(String prompt, List<ContextImage>? contextImages) async {
+  static Future<CodeUpdateResult> _refactoringGenerator(
+      String prompt, List<ContextImage>? contextImages) async {
     final AiDataSource ds = AiSourceFactory.preferred();
     final result = await ds.askForRefactoring(prompt, contextImages: contextImages);
     return result;
   }
 
-  static Future<CodeUpdateResult> _updateCodeGenerator(String prompt, List<ContextImage>? contextImages) async {
+  static Future<CodeUpdateResult> _updateCodeGenerator(
+      String prompt, List<ContextImage>? contextImages) async {
     // Honor the global provider selection
     final AiDataSource ds = AiSourceFactory.preferred();
     final result = await ds.continueCode(prompt, contextImages: contextImages);
     return result;
   }
 
-  static Future<CodeUpdateResult> _allInOneCodeGenerator(String prompt, List<ContextImage>? contextImages) async {
+  static Future<CodeUpdateResult> _allInOneCodeGenerator(
+      String prompt, List<ContextImage>? contextImages) async {
     final AiDataSource ds = AiSourceFactory.preferred();
     final result = await ds.codeAllInOne(prompt, contextImages: contextImages);
     return result;
   }
 
-  static Future<CodeUpdateResult> _allInOneGameCodeGenerator(String prompt, List<ContextImage>? contextImages) async {
+  static Future<CodeUpdateResult> _allInOneGameCodeGenerator(
+      String prompt, List<ContextImage>? contextImages) async {
     final AiDataSource ds = AiSourceFactory.preferred();
     final result = await ds.codeAllInOneGame(prompt, contextImages: contextImages);
     return result;
   }
 
-  static Future<CodeUpdateResult> _allInOneWebCodeGenerator(String prompt, List<ContextImage>? contextImages) async {
+  static Future<CodeUpdateResult> _allInOneWebCodeGenerator(
+      String prompt, List<ContextImage>? contextImages) async {
     final AiDataSource ds = AiSourceFactory.preferred();
     final result = await ds.codeAllInOneWeb(prompt, contextImages: contextImages);
     return result;
   }
 
-  static Future<CodeEvaluationResult> _codeEvaluationGenerator(String prompt, List<ContextImage>? contextImages) async {
+  static Future<CodeEvaluationResult> _codeEvaluationGenerator(
+      String prompt, List<ContextImage>? contextImages) async {
     final AiDataSource ds = AiSourceFactory.preferred();
     final result = await ds.evaluateCode(prompt, contextImages: contextImages);
     return result;
@@ -136,9 +149,11 @@ class AiCodeAssistantPage extends StatefulWidget {
     }
   }
 
-  static Future<ImageRatingResult> _rateImageGenerator(String imageBase64, String requirements, List<ContextImage>? contextImages) async {
+  static Future<ImageRatingResult> _rateImageGenerator(
+      String imageBase64, String requirements, List<ContextImage>? contextImages) async {
     final AiDataSource ds = AiSourceFactory.preferred();
-    final result = await ds.rateImage(imageBase64: imageBase64, requirements: requirements, contextImages: contextImages);
+    final result = await ds.rateImage(
+        imageBase64: imageBase64, requirements: requirements, contextImages: contextImages);
     return result;
   }
 
@@ -167,7 +182,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
   // Artwork pipeline controls
   int _imagesPerScene = 3;
   int _numberOfScenes = 20;
-  
+
   // Global context images
   List<ContextImage> _contextImages = [];
 
@@ -187,11 +202,11 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
     GlobalJobStarter.instance.detach(_jobManager);
     super.dispose();
   }
-  
+
   void _addContextImages(List<String> paths) async {
     for (var p in paths) {
       if (_contextImages.length >= 5) break;
-      
+
       try {
         final file = File(p);
         if (await file.exists()) {
@@ -201,7 +216,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
           final lower = p.toLowerCase();
           if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) mime = 'image/jpeg';
           if (lower.endsWith('.webp')) mime = 'image/webp';
-          
+
           setState(() {
             _contextImages.add(ContextImage(
               id: id,
@@ -218,13 +233,13 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
       }
     }
   }
-  
+
   void _removeContextImage(int index) {
     setState(() {
       _contextImages.removeAt(index);
     });
   }
-  
+
   void _clearContextImages() {
     setState(() {
       _contextImages.clear();
@@ -239,7 +254,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
   }) {
     // Capture context images state at job start time
     final currentContext = List<ContextImage>.from(_contextImages);
-    
+
     if (prompt.trim().isEmpty && type != JobType.update && type != JobType.evaluate && type != JobType.plan) {
       return _jobManager.startJob(
         type: type,
@@ -374,7 +389,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
 
     final styleFolderName = _selectedArtworkContext.isNeutral ? 'generic' : _selectedArtworkContext.name;
     final titleSuffix = _selectedArtworkContext.isNeutral ? null : _selectedArtworkContext.name;
-    
+
     // Capture context images for the pipeline run
     final currentContext = List<ContextImage>.from(_contextImages);
 
@@ -823,7 +838,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                             // Ensure additional instructions provider is set
                                             await ProjectConfigProvider.setCurrentForRoot(
                                                 currentGlobalEditorRootPath);
-                                                
+
                                             final currentContext = List<ContextImage>.from(_contextImages);
 
                                             final job = _startJob(
@@ -831,7 +846,8 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                               result.prompt,
                                               overrideGenerator: (p) async {
                                                 final AiDataSource ds = AiSourceFactory.preferred();
-                                                return ds.planImplementation(p, contextImages: currentContext);
+                                                return ds.planImplementation(p,
+                                                    contextImages: currentContext);
                                               },
                                             );
 
@@ -888,8 +904,11 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                   Row(
                                     children: [
                                       Expanded(
-                                          child(
-                                              Text('Scenes', style: Theme.of(context).textTheme.bodySmall))),
+                                        child: Text(
+                                          'Scenes',
+                                          style: Theme.of(context).textTheme.bodySmall,
+                                        ),
+                                      ),
                                       DropdownButton<int>(
                                         value: _numberOfScenes,
                                         items: List.generate(100, (i) => i + 1)
@@ -947,7 +966,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                       final styleTitleSuffix = _selectedArtworkContext.isNeutral
                                           ? null
                                           : _selectedArtworkContext.name;
-                                          
+
                                       final currentContext = List<ContextImage>.from(_contextImages);
 
                                       if (items.length <= 1) {
@@ -1124,14 +1143,15 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                         final titleSuffix = _selectedArtworkContext.isNeutral
                                             ? null
                                             : _selectedArtworkContext.name;
-                                            
+
                                         final currentContext = List<ContextImage>.from(_contextImages);
 
                                         _startJob(
                                           JobType.imageRate,
                                           requirements,
                                           titleSuffix: titleSuffix,
-                                          overrideGenerator: (p) => widget.onRateImage(b64, p, currentContext),
+                                          overrideGenerator: (p) =>
+                                              widget.onRateImage(b64, p, currentContext),
                                         );
                                       } catch (e) {
                                         ScaffoldMessenger.of(context).showSnackBar(

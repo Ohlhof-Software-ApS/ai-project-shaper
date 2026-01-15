@@ -1,6 +1,7 @@
 import 'package:ai_project_shaper/modules/code_assistant_page/models/context_image.dart';
 import 'package:ai_project_shaper/modules/editor_browser/presentation/widgets/editor_file_picker_button.dart';
 import 'package:flutter/material.dart';
+import 'dart:io' as io;
 
 class ContextImagesSelector extends StatefulWidget {
   final List<ContextImage> images;
@@ -94,7 +95,7 @@ class _ContextImagesSelectorState extends State<ContextImagesSelector> {
                         height: 60,
                         color: Colors.black12,
                         child: Image.file(
-                          java.io.File(img.path),
+                          io.File(img.path),
                           fit: BoxFit.cover,
                           errorBuilder: (_, __, ___) => const Icon(Icons.broken_image, size: 20),
                         ),
@@ -118,8 +119,8 @@ class _ContextImagesSelectorState extends State<ContextImagesSelector> {
                           const SizedBox(height: 4),
                           TextField(
                             controller: TextEditingController(text: img.description)
-                              ..selection = TextSelection.fromPosition(
-                                  TextPosition(offset: img.description.length)),
+                              ..selection =
+                                  TextSelection.fromPosition(TextPosition(offset: img.description.length)),
                             onChanged: (val) => widget.onDescriptionChanged(index, val),
                             decoration: const InputDecoration(
                               labelText: 'Description (context info)',
@@ -152,7 +153,3 @@ class _ContextImagesSelectorState extends State<ContextImagesSelector> {
     );
   }
 }
-
-// Placeholder import for dart:io to make Image.file work
-// ignore: library_prefixes
-import 'dart:io' as java;
