@@ -1,2 +1,15 @@
+class ContextImage {
+  final String id;
+  final String path;
+  String description;
+  String? base64;
+  String mimeType;
 
-//TODO Create `lib/modules/code_assistant_page/models/context_image.dart`. It should be a simple class with `String path` and `String description`.
+  ContextImage({
+    required this.id,
+    required this.path,
+    this.description = '',
+    this.base64,
+    this.mimeType = 'image/png',
+  });
+}

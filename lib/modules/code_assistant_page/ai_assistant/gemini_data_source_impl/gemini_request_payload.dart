@@ -9,8 +9,8 @@ import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_
 /// - contents: [{role:"user", parts:[...] }]
 /// - generation_config: { response_mime_type: "application/json", response_schema: <JSON Schema> }
 ///
-/// You pass plain text [inputText] plus [instructions]. Optional [extraParts]
-/// can carry multimodal parts like inline images.
+/// You pass plain text [inputText] plus [instructions].
+/// [extraParts] can carry multimodal parts like inline images. These will be PREPENDED to the input text.
 class GeminiRequestPayload implements BaseRequestPayload {
   final String instructions;
   final String inputText;
@@ -39,6 +39,12 @@ class GeminiRequestPayload implements BaseRequestPayload {
             '${additionalInstructions.trim().isEmpty ? '' : '\n\n' + additionalInstructions.trim()}')
         .trim();
 
+    // Combine extra parts (e.g. images) and the main text input
+    final List<Map<String, dynamic>> contentParts = [
+      ...extraParts,
+      {'text': inputText}
+    ];
+
     return {
       'system_instruction': {
         'parts': [
@@ -47,9 +53,7 @@ class GeminiRequestPayload implements BaseRequestPayload {
       },
       'contents': [
         {
-          'parts': [
-            {'text': inputText}
-          ],
+          'parts': contentParts,
         }
       ],
       'generationConfig': {
@@ -87,5 +91,9 @@ class GeminiRequestPayload implements BaseRequestPayload {
       },
     };
   }
+  
+  /// Helper to create a text part.
+  static Map<String, dynamic> textPart(String text) {
+    return {'text': text};
+  }
 }
-//TODO Modify `GeminiRequestPayload` in `lib/modules/code_assistant_page/ai_assistant/gemini_data_source_impl/gemini_request_payload.dart`. Update `toJson` to actually use `extraParts`. The `parts` array in `contents` should be constructed by spreading `extraParts` before the input text part: `[...extraParts, {'text': inputText}]`.
