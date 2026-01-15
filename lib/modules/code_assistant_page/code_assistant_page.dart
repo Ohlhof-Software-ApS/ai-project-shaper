@@ -1312,3 +1312,4 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
     );
   }
 }
+//TODO Refactor `_addContextImages`: Remove the logic that reads the file bytes and performs `base64Encode`. The `ContextImage` objects should be initialized with `base64: null`. Keep the logic that derives `mimeType` from the file extension and the check for file existence to filter invalid selections early.

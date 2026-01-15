@@ -450,3 +450,4 @@ class GeminiDataSource extends AiDataSource {
     return SimpleTextResult.fromJson(jsonOut);
   }
 }
+//TODO Refactor `_buildContextParts` to be an `async` method returning `Future<List<Map<String, dynamic>>>`. Inside the loop, check if `img.base64` is null. If it is, attempt to read the file from `img.path` using `File(img.path).readAsBytes()`, convert it to base64, and use it. Wrap the file reading in a `try-catch` block to handle `FileSystemException` gracefully (e.g., if the file was deleted); if an error occurs, skip that image or log it, but do not throw. Update all methods in `GeminiDataSource` (e.g., `continueCode`, `codeFunctionality`, `rateInput`, etc.) to `await _buildContextParts(...)` before constructing the payload. Add necessary imports (`dart:io`, `dart:convert`).
