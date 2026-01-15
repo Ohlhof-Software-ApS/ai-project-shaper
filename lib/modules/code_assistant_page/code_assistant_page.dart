@@ -1180,8 +1180,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
       // Force delete 'dev' if it exists (ignore failure if it doesn't)
       await git.run(['branch', '-D', 'dev'], workingDirectory: currentGlobalEditorRootPath);
       // Create fresh 'dev' from current state
-      final createDev =
-          await git.run(['branch', 'dev'], workingDirectory: currentGlobalEditorRootPath);
+      final createDev = await git.run(['branch', 'dev'], workingDirectory: currentGlobalEditorRootPath);
       if (!createDev.isSuccess) {
         throw Exception('Failed to create dev branch: ${createDev.stderr}');
       }
