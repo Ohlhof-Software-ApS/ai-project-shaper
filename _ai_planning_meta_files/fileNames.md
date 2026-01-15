@@ -1,1 +1,8 @@
--
+-lib/modules/code_assistant_page/models/context_image.dart
+lib/modules/code_assistant_page/ai_assistant/ai_data_source/ai_data_source.dart
+lib/modules/code_assistant_page/code_assistant_page.dart
+lib/modules/code_assistant_page/widgets/context_images_selector.dart
+lib/modules/code_assistant_page/ai_assistant/gemini_data_source_impl/gemini_request_payload.dart
+lib/modules/code_assistant_page/ai_assistant/gemini_data_source_impl/gemini_data_source.dart
+lib/modules/code_assistant_page/ai_assistant/open_ai_impl/openai_data_source.dart
+lib/modules/code_assistant_page/ai_assistant/black_forest_impl/black_forest_ds_impl.dart

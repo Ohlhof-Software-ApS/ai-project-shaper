@@ -1,17 +1,16 @@
-# Code Review Report
+I have planned the implementation of the "Context Images" feature for AI data source calls, specifically targeting Gemini's multimodal capabilities while keeping the architecture extensible.
 
-I have thoroughly reviewed the provided code files against the acceptance criteria.
+### Plan Overview
+1.  **Data Model**: Create `ContextImage` to hold the file path and user-provided description.
+2.  **Abstract Interface**: Update `AiDataSource` methods to accept an optional `List<ContextImage>`. This ensures the context is available to all providers, even if ignored by some.
+3.  **UI Updates**: 
+    *   Modify `AiCodeAssistantPage` to manage the state of selected context images.
+    *   Add a UI section (using `EditorFilePickerButton`) to select images, display thumbnails, edit descriptions, and remove items.
+    *   Update the job starter logic to pass these images to the generators.
+4.  **Gemini Implementation**:
+    *   Update `GeminiRequestPayload` to correctly include `extraParts` in the JSON output, prepending them to the user prompt.
+    *   In `GeminiDataSource`, implement a helper to read the image files, convert them to base64, and construct the specific JSON structure (`{text: ...}, {inlineData: ...}`) required by the API.
+    *   Apply logic to limit to 5 images per call.
+5.  **Other Providers**: Update `OpenAiDataSource` and `BlackForestDatasourceImpl` to match the new interface signatures, simply ignoring the extra parameter for now.
 
-### 1. `ImageProcessingHelper.removeSolidBackground`
-- **Status**: **Fully Met**
-- **Details**: The method is implemented in `lib/modules/code_assistant_page/utils/image_processing_helper.dart`. It correctly decodes the image, samples the background color from pixel (0,0), and iterates through the image to set matching pixels to transparent (alpha 0) based on a tolerance threshold. This satisfies the requirement to remove solid backgrounds (including white/light ones) and return PNG bytes.
-
-### 2. `AssetsImageViewerPage` Background Removal
-- **Status**: **Fully Met**
-- **Details**: In `lib/modules/code_assistant_page/widgets/assets_image_viewer_page.dart`, inside the `_buildRightPane` methods (`_singleViewer` and `_smartViewerItem`), there is an `IconButton` with `Icons.auto_fix_high` labeled "Remove background (auto)". The `_removeBackground` method handles the logic: it processes the image using `ImageProcessingHelper` in a background isolate (`compute`), saves the result as `_transparent.png` in the same directory, and triggers a reload (`_loadImagesFor`) to refresh the list.
-
-### 3. `JobResultViewer` Background Removal
-- **Status**: **Fully Met**
-- **Details**: In `lib/modules/code_assistant_page/widgets/job_result_viewer.dart`, the `AppBar` actions include an `IconButton` for background removal when in image mode. The `_removeBackgroundForSelected` method performs the processing, determines the correct save path (either next to the original file if saved, or in a default `assets/saved` folder if ephemeral), writes the file, and displays a success `SnackBar`. This functionality is verifiable via the file system as requested.
-
-**Conclusion**: The codebase already contains all the requested features implemented correctly.
+This approach ensures a clean integration into the existing job workflow.

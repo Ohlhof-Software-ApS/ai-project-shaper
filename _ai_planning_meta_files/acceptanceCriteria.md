@@ -1,1 +1,9 @@
--
+-The `AiDataSource` interface includes `contextImages` parameter in all relevant text generation methods.
+-In `AiCodeAssistantPage`, users can select multiple image files from the project using a file picker.
+-Selected images are displayed with a thumbnail and an editable description text field.
+-Users can remove individual images or clear all selected images.
+-When a job is started (e.g., 'Plan implementation'), the selected images and their descriptions are passed to the `GeminiDataSource`.
+-The `GeminiDataSource` reads the image files, converts them to base64, and constructs a payload where context image parts (text + inlineData) appear *before* the main prompt text.
+-The number of context images sent to the API is capped at 5; any additional selected images are ignored for the API call.
+-Other data sources (OpenAI, BlackForest) accept the new parameter without compilation errors, ignoring the images as intended.
+-The system handles cases where selected image files might have been deleted from disk gracefully (e.g., skips them or shows error).
