@@ -1,9 +1,1 @@
--The 'Visual review' checkbox appears in the UI and defaults to checked.
--When 'Visual review' is enabled, the auto-run cycle pauses before the Review step and shows a mandatory dialog.
--The Visual Review dialog allows picking multiple images and adding descriptions to them.
--Clicking 'Skip' in the dialog proceeds to the Review job without adding extra images.
--Clicking 'Continue' in the dialog proceeds to the Review job including the newly added images.
--The `update` (coding) job in the auto-run cycle correctly receives and uses the base context images defined in the main UI.
--The `review` job correctly receives both the base context images AND the extra visual review images combined.
--The AI request payload for the review job contains all context images (base + extra) even if the total exceeds 5.
--The extra visual review images are NOT persisted to the main `_contextImages` list in the `AiCodeAssistantPage` state (they are one-off for that review).
+-

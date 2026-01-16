@@ -1,5 +1,1 @@
--/Users/frankohlhof/Development/internal/ai_project_shaper/lib/modules/code_assistant_page/widgets/visual_review_dialog.dart
-/Users/frankohlhof/Development/internal/ai_project_shaper/lib/modules/code_assistant_page/code_assistant_page.dart
-/Users/frankohlhof/Development/internal/ai_project_shaper/lib/modules/code_assistant_page/utils/global_job_starter.dart
-/Users/frankohlhof/Development/internal/ai_project_shaper/lib/modules/code_assistant_page/utils/workflow_orchestrator.dart
-/Users/frankohlhof/Development/internal/ai_project_shaper/lib/modules/code_assistant_page/ai_assistant/gemini_data_source_impl/gemini_data_source.dart
+-
