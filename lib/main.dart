@@ -26,3 +26,6 @@ class MyApp extends StatelessWidget {
     );
   }
 }
+//TODO Update `WorkflowOrchestrator.runAutoPlanCycle` to invoke `onVisualReview` with `reviewContext` and use the returned list if not null.
+//TODO Update `GlobalJobStarter.runPlanWorkflowAuto` `onVisualReview` callback signature to `Future<List<ContextImage>?> Function(List<ContextImage>)?`.
+//TODO Update `AiCodeAssistantPage` `_onVisualReviewRequest` to match the new signature and call `VisualReviewDialog.show` with arguments.

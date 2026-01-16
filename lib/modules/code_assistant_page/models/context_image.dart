@@ -13,3 +13,4 @@ class ContextImage {
     this.mimeType = 'image/png',
   });
 }
+//TODO Add `copyWith` method to `ContextImage` class.
