@@ -44,9 +44,9 @@ class GeminiDataSource extends AiDataSource {
     final limit = contextImages.length > 5 ? 5 : contextImages.length;
     for (var i = 0; i < limit; i++) {
       final img = contextImages[i];
-      
+
       String? b64 = img.base64;
-      
+
       if (b64 == null) {
         try {
           final file = File(img.path);
@@ -65,7 +65,8 @@ class GeminiDataSource extends AiDataSource {
 
       if (b64 != null) {
         // Text description
-        parts.add(GeminiRequestPayload.textPart('Context information about the next image: ${img.description}'));
+        parts.add(
+            GeminiRequestPayload.textPart('Context information about the next image: ${img.description}'));
         // Inline image
         parts.add(GeminiRequestPayload.inlineImagePart(base64: b64, mimeType: img.mimeType));
       }
@@ -78,7 +79,8 @@ class GeminiDataSource extends AiDataSource {
   Future<CodeUpdateResult> continueCode(String input, {List<ContextImage>? contextImages}) async {
     final (instr, props) = GeminiPayloads.continueCoding(_addIns);
     final extraParts = await _buildContextParts(contextImages);
-    final payload = GeminiRequestPayload(instructions: instr, inputText: input, properties: props, extraParts: extraParts);
+    final payload = GeminiRequestPayload(
+        instructions: instr, inputText: input, properties: props, extraParts: extraParts);
     final resp = await _client.generateContent(model: _model, payload: payload.toJson());
     final jsonOut = GeminiApiClient.extractFirstJson(resp);
     if (jsonOut == null) {
@@ -88,16 +90,19 @@ class GeminiDataSource extends AiDataSource {
   }
 
   @override
-  Future<CodeUpdateResult> askForRefactoring(String prompt, {List<ContextImage>? contextImages}) => continueCode(prompt, contextImages: contextImages);
+  Future<CodeUpdateResult> askForRefactoring(String prompt, {List<ContextImage>? contextImages}) =>
+      continueCode(prompt, contextImages: contextImages);
 
   @override
-  Future<CodeUpdateResult> codeAllInOne(String input, {List<ContextImage>? contextImages}) => continueCode(input, contextImages: contextImages);
+  Future<CodeUpdateResult> codeAllInOne(String input, {List<ContextImage>? contextImages}) =>
+      continueCode(input, contextImages: contextImages);
 
   @override
   Future<CodeUpdateResult> codeAllInOneGame(String input, {List<ContextImage>? contextImages}) async {
     final (instr, props) = GeminiPayloads.codeAllInOneGame(_addIns);
     final extraParts = await _buildContextParts(contextImages);
-    final payload = GeminiRequestPayload(instructions: instr, inputText: input, properties: props, extraParts: extraParts);
+    final payload = GeminiRequestPayload(
+        instructions: instr, inputText: input, properties: props, extraParts: extraParts);
     final resp = await _client.generateContent(model: _model, payload: payload.toJson());
     final jsonOut = GeminiApiClient.extractFirstJson(resp);
     if (jsonOut == null)
@@ -109,7 +114,8 @@ class GeminiDataSource extends AiDataSource {
   Future<CodeUpdateResult> codeAllInOneWeb(String input, {List<ContextImage>? contextImages}) async {
     final (instr, props) = GeminiPayloads.codeAllInOneWeb(_addIns);
     final extraParts = await _buildContextParts(contextImages);
-    final payload = GeminiRequestPayload(instructions: instr, inputText: input, properties: props, extraParts: extraParts);
+    final payload = GeminiRequestPayload(
+        instructions: instr, inputText: input, properties: props, extraParts: extraParts);
     final resp = await _client.generateContent(model: _model, payload: payload.toJson());
     final jsonOut = GeminiApiClient.extractFirstJson(resp);
     if (jsonOut == null)
@@ -121,7 +127,8 @@ class GeminiDataSource extends AiDataSource {
   Future<CodeResult> codeFunctionality(String prompt, {List<ContextImage>? contextImages}) async {
     final (instr, props) = GeminiPayloads.codeFunctionalityInOneFile(_addIns);
     final extraParts = await _buildContextParts(contextImages);
-    final payload = GeminiRequestPayload(instructions: instr, inputText: prompt, properties: props, extraParts: extraParts);
+    final payload = GeminiRequestPayload(
+        instructions: instr, inputText: prompt, properties: props, extraParts: extraParts);
     final resp = await _client.generateContent(model: _model, payload: payload.toJson());
     final jsonOut = GeminiApiClient.extractFirstJson(resp);
     if (jsonOut == null)
@@ -133,7 +140,8 @@ class GeminiDataSource extends AiDataSource {
   Future<CodeResult> codeUi(String prompt, {List<ContextImage>? contextImages}) async {
     final (instr, props) = GeminiPayloads.codeUiInOneFile(_addIns);
     final extraParts = await _buildContextParts(contextImages);
-    final payload = GeminiRequestPayload(instructions: instr, inputText: prompt, properties: props, extraParts: extraParts);
+    final payload = GeminiRequestPayload(
+        instructions: instr, inputText: prompt, properties: props, extraParts: extraParts);
     final resp = await _client.generateContent(model: _model, payload: payload.toJson());
     final jsonOut = GeminiApiClient.extractFirstJson(resp);
     if (jsonOut == null)
@@ -145,7 +153,8 @@ class GeminiDataSource extends AiDataSource {
   Future<CodeEvaluationResult> evaluateCode(String input, {List<ContextImage>? contextImages}) async {
     final (instr, props) = GeminiPayloads.evaluateCurrentState(_addIns);
     final extraParts = await _buildContextParts(contextImages);
-    final payload = GeminiRequestPayload(instructions: instr, inputText: input, properties: props, extraParts: extraParts);
+    final payload = GeminiRequestPayload(
+        instructions: instr, inputText: input, properties: props, extraParts: extraParts);
     final resp = await _client.generateContent(model: _model, payload: payload.toJson());
     final jsonOut = GeminiApiClient.extractFirstJson(resp);
     if (jsonOut == null)
@@ -157,7 +166,8 @@ class GeminiDataSource extends AiDataSource {
   Future<CodePlanResult> planImplementation(String input, {List<ContextImage>? contextImages}) async {
     final (instr, props) = GeminiPayloads.createImplementationPlan(_addIns);
     final extraParts = await _buildContextParts(contextImages);
-    final payload = GeminiRequestPayload(instructions: instr, inputText: input, properties: props, extraParts: extraParts);
+    final payload = GeminiRequestPayload(
+        instructions: instr, inputText: input, properties: props, extraParts: extraParts);
     final resp = await _client.generateContent(model: _model, payload: payload.toJson());
     final jsonOut = GeminiApiClient.extractFirstJson(resp);
     if (jsonOut == null)
@@ -170,7 +180,8 @@ class GeminiDataSource extends AiDataSource {
       {required String input, required String acceptanceCriteria, List<ContextImage>? contextImages}) async {
     final (instr, props) = GeminiPayloads.reviewImplementation(_addIns, acceptanceCriteria);
     final extraParts = await _buildContextParts(contextImages);
-    final payload = GeminiRequestPayload(instructions: instr, inputText: input, properties: props, extraParts: extraParts);
+    final payload = GeminiRequestPayload(
+        instructions: instr, inputText: input, properties: props, extraParts: extraParts);
     final resp = await _client.generateContent(model: _model, payload: payload.toJson());
     final jsonOut = GeminiApiClient.extractFirstJson(resp);
     if (jsonOut == null)
@@ -191,7 +202,8 @@ class GeminiDataSource extends AiDataSource {
       ArrayPropery('questions', itemsType: JsonPropertyType.string, maxItems: 3),
     ];
     final extraParts = await _buildContextParts(contextImages);
-    final payload = GeminiRequestPayload(instructions: instr, inputText: prompt, properties: props, extraParts: extraParts);
+    final payload = GeminiRequestPayload(
+        instructions: instr, inputText: prompt, properties: props, extraParts: extraParts);
     final resp = await _client.generateContent(model: _model, payload: payload.toJson());
     final jsonOut = GeminiApiClient.extractFirstJson(resp);
     if (jsonOut == null)
@@ -200,14 +212,15 @@ class GeminiDataSource extends AiDataSource {
   }
 
   @override
-  Future<Summary> createSummary({required String newPrompt, String? existingSummary, List<ContextImage>? contextImages}) async {
+  Future<Summary> createSummary(
+      {required String newPrompt, String? existingSummary, List<ContextImage>? contextImages}) async {
     final openAiCompat = CreateSummaryRequestPayload(
         input: _mergeSummaryInput(newPrompt: newPrompt, existingSummary: existingSummary));
     final props = openAiCompat.properties; // array/object schema already prepared
     final instr = openAiCompat.instructions;
     final extraParts = await _buildContextParts(contextImages);
-    final payload =
-        GeminiRequestPayload(instructions: instr, inputText: openAiCompat.input, properties: props, extraParts: extraParts);
+    final payload = GeminiRequestPayload(
+        instructions: instr, inputText: openAiCompat.input, properties: props, extraParts: extraParts);
     final resp = await _client.generateContent(model: _model, payload: payload.toJson());
     final jsonOut = GeminiApiClient.extractFirstJson(resp);
     if (jsonOut == null)
@@ -229,7 +242,8 @@ class GeminiDataSource extends AiDataSource {
       ArrayPropery('ideas', itemsType: JsonPropertyType.string, maxItems: 10, itemsMaxLength: 300),
     ];
     final extraParts = await _buildContextParts(contextImages);
-    final payload = GeminiRequestPayload(instructions: instr, inputText: description, properties: props, extraParts: extraParts);
+    final payload = GeminiRequestPayload(
+        instructions: instr, inputText: description, properties: props, extraParts: extraParts);
     final resp = await _client.generateContent(model: _model, payload: payload.toJson());
     final jsonOut = GeminiApiClient.extractFirstJson(resp);
     if (jsonOut == null)
@@ -241,11 +255,13 @@ class GeminiDataSource extends AiDataSource {
 
   // ---------- Artwork pipeline helpers ----------
   @override
-  Future<ArtworkDescriptionResult> imagineArtwork({required String input, String? context, List<ContextImage>? contextImages}) async {
+  Future<ArtworkDescriptionResult> imagineArtwork(
+      {required String input, String? context, List<ContextImage>? contextImages}) async {
     final (instr, props) = GeminiPayloads.imagineArtwork();
     final merged = _mergeImagineInput(input: input, context: context);
     final extraParts = await _buildContextParts(contextImages);
-    final payload = GeminiRequestPayload(instructions: instr, inputText: merged, properties: props, extraParts: extraParts);
+    final payload = GeminiRequestPayload(
+        instructions: instr, inputText: merged, properties: props, extraParts: extraParts);
     final resp = await _client.generateContent(model: _model, payload: payload.toJson());
     final jsonOut = GeminiApiClient.extractFirstJson(resp);
     if (jsonOut == null)
@@ -255,7 +271,9 @@ class GeminiDataSource extends AiDataSource {
 
   @override
   Future<ArtworkPromptResult> createArtworkPrompt(
-      {required String input, required String artworkPresetInstructions, List<ContextImage>? contextImages}) async {
+      {required String input,
+      required String artworkPresetInstructions,
+      List<ContextImage>? contextImages}) async {
     // Reuse OpenAI wording for high-quality prompt structure
     final openAiCompat = CreateBfArtworkPromptRequestPayload(
         input: input, artworkPresetInstructions: artworkPresetInstructions);
@@ -283,7 +301,8 @@ class GeminiDataSource extends AiDataSource {
 
   // ---------- Images ----------
   @override
-  Future<ImageRatingResult> rateImage({required String imageBase64, required String requirements, List<ContextImage>? contextImages}) async {
+  Future<ImageRatingResult> rateImage(
+      {required String imageBase64, required String requirements, List<ContextImage>? contextImages}) async {
     // rateImage is specific, context images might conflict or be useful. Adding them if provided.
     final payload = GeminiImagePayloads.rateImage(base64: imageBase64, requirements: requirements);
     final contextParts = await _buildContextParts(contextImages);
@@ -299,29 +318,19 @@ class GeminiDataSource extends AiDataSource {
   }
 
   @override
-  Future<ImageResult> createImage(String input, {int n = 3, String background = 'auto', List<ContextImage>? contextImages}) async {
-    // Image generation model likely doesn't support arbitrary context parts in the same way,
-    // or at least standard image gen doesn't. We will append context descriptions to prompt for now,
-    // as sending images as context to an image generator usually implies image-to-image or controlnet which requires specific payload structure.
-    // Here we just append text descriptions.
-    String enhancedInput = input;
-    if (contextImages != null && contextImages.isNotEmpty) {
-      enhancedInput += '\n\nAdditional Context from images provided by user:\n';
-      for (var img in contextImages) {
-        if (img.description.isNotEmpty) {
-          enhancedInput += '- ${img.description}\n';
-        }
-      }
-    }
+  Future<ImageResult> createImage(String input,
+      {int n = 3, String background = 'auto', List<ContextImage>? contextImages}) async {
+    final extraParts = await _buildContextParts(contextImages);
+
+    final List<Map<String, dynamic>> contentParts = [
+      ...extraParts,
+      {'text': input}
+    ];
 
     // 2. Construct the payload for the generateContent endpoint
     final payload = {
       'contents': [
-        {
-          'parts': [
-            {'text': enhancedInput}
-          ]
-        }
+        {'parts': contentParts}
       ],
       'generationConfig': {
         'candidateCount': 1,
@@ -380,7 +389,8 @@ class GeminiDataSource extends AiDataSource {
   }
 
   @override
-  Future<ImageResult> updateImage({required String prompt, required String imagePromptBase64, List<ContextImage>? contextImages}) async {
+  Future<ImageResult> updateImage(
+      {required String prompt, required String imagePromptBase64, List<ContextImage>? contextImages}) async {
     // Ignoring contextImages for now
     return _generateMultimodal(prompt, imagePromptBase64);
   }
@@ -464,7 +474,8 @@ class GeminiDataSource extends AiDataSource {
   Future<SimpleTextResult> genericPrompt(String prompt, {List<ContextImage>? contextImages}) async {
     final (instr, props) = GeminiPayloads.genericPrompt(_addIns);
     final extraParts = await _buildContextParts(contextImages);
-    final payload = GeminiRequestPayload(instructions: instr, inputText: prompt, properties: props, extraParts: extraParts);
+    final payload = GeminiRequestPayload(
+        instructions: instr, inputText: prompt, properties: props, extraParts: extraParts);
     final resp = await _client.generateContent(model: _model, payload: payload.toJson());
     final jsonOut = GeminiApiClient.extractFirstJson(resp);
     if (jsonOut == null)
