@@ -153,3 +153,4 @@ class _ContextImagesSelectorState extends State<ContextImagesSelector> {
     );
   }
 }
+//TODO Refactor `ContextImagesSelector` to use a dedicated `_ContextImageTile` StatefulWidget for list items. This tile must hold its own `TextEditingController` to prevent cursor jumping issues during updates. Use `ValueKey(image.id)` for the tiles in the `ListView` to ensure correct state retention.

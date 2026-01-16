@@ -131,3 +131,4 @@ class _VisualReviewDialogState extends State<VisualReviewDialog> {
     );
   }
 }
+//TODO Update `VisualReviewDialog` button labels: Change 'Continue (No changes)' to 'Cancel' and 'Confirm Review Context' to 'Continue' to align with standard dialog patterns and acceptance criteria language.
