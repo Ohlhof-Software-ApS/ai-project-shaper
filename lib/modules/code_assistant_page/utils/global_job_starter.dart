@@ -117,7 +117,7 @@ class GlobalJobStarter {
     GenerationJob planJob, {
     int maxIterations = 3,
     List<ContextImage>? globalContextImages,
-    Future<List<ContextImage>> Function()? onVisualReview,
+    Future<List<ContextImage>?> Function(List<ContextImage>)? onVisualReview,
   }) async {
     final m = _manager;
     if (m == null) return;
@@ -168,4 +168,3 @@ class GlobalJobStarter {
     await orchestrator.resumeFromJob(job);
   }
 }
-//TODO Implement `_addImages` in `VisualReviewDialog` to enforce max 5 images limit.

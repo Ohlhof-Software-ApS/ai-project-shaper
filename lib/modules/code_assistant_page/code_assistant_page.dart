@@ -1237,9 +1237,9 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
     );
   }
 
-  Future<List<ContextImage>> _onVisualReviewRequest() async {
-    if (!mounted) return [];
-    return VisualReviewDialog.show(context);
+  Future<List<ContextImage>?> _onVisualReviewRequest(List<ContextImage> currentImages) async {
+    if (!mounted) return null;
+    return VisualReviewDialog.show(context, initialImages: currentImages);
   }
 
   Future<void> _handleDevBranchLogic(GitClient git, String baseBranch) async {
@@ -1360,4 +1360,3 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
     );
   }
 }
-//TODO Modify `VisualReviewDialog.show` to accept `List<ContextImage> initialImages` and return `Future<List<ContextImage>?>`.

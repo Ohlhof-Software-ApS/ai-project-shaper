@@ -26,7 +26,7 @@ class WorkflowOrchestrator {
     required GenerationJob planJob,
     int maxIterations = 3,
     List<ContextImage>? globalContextImages,
-    Future<List<ContextImage>> Function()? onVisualReview,
+    Future<List<ContextImage>?> Function(List<ContextImage>)? onVisualReview,
   }) async {
     // Validate plan result
     if (planJob.result is! CodePlanResult) return;
@@ -91,10 +91,9 @@ class WorkflowOrchestrator {
       List<ContextImage> reviewContext = List.from(globalContextImages ?? []);
       if (onVisualReview != null) {
         try {
-          final extraImages = await onVisualReview.call();
-          if (extraImages.isNotEmpty) {
-            // Add extra images after original ones
-            reviewContext.addAll(extraImages);
+          final modifiedImages = await onVisualReview.call(reviewContext);
+          if (modifiedImages != null) {
+            reviewContext = modifiedImages;
           }
         } catch (e) {
           print('Visual review failed: $e');
@@ -333,4 +332,3 @@ class WorkflowOrchestrator {
     }
   }
 }
-//TODO Initialize `VisualReviewDialog` state with copies of `initialImages`.
