@@ -1,4 +1,4 @@
-//PLAN utilize _contextImages for the auto run loop job chain coming after Plan Implementation (continueCode and review calls) like done with other AI data source calls. ALso add a checkbox below 'always auto-run' saying 'visual review', default value is true and when toggled the runAutoPlanCycle awaits a dialog covering 80% of the screen before creating the reviewJob. The dialog is mandatory (cannot be dismissed, but has a 'skip' button) the dialog asks for more context images (these extra contet images are just used for the very next review job) in form of screenshots of the current state. Theses extra context images should not interfere with the original context image list and also do not count towards the maximum number of 5 context images. The extra screenshots also get a small text field and are added to the ai requests the same way as the regular context images, but after the original ones and before the text prompt part. If skipped no extra images are added. If images are added this way the _contextImages are still added (see first part of the PLAN).
+//PLAN change the visual review dialog to instead of asking for extra images and adding extra context like images, it should present the current selected context images + descriptions in the same scrollable list like on this page and allow for modification of both the used images and changing the description, as well as adding more images (5 max rules is intact for this one). Ideally it's the same widget with the same data source used on this one and on the dialog.
 import 'dart:convert';
 import 'dart:io';
 
@@ -688,7 +688,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
           children: [
             // Top card with a minimum height, remains usable even when job list grows.
             Expanded(
-              flex: 2,
+              flex: 4,
               child: Card(
                 elevation: 2,
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
@@ -751,7 +751,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                 ],
                               ),
                             ),
-                          ],ूबर
+                          ],
                         ),
                       ),
                       const SizedBox(width: 12),
@@ -1230,7 +1230,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
               ),
             ),
             const SizedBox(height: 16),
-            Expanded(flex: 3, child: JobList(manager: _jobManager)),
+            Expanded(flex: 4, child: JobList(manager: _jobManager)),
           ],
         ),
       ),
