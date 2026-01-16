@@ -1,13 +1,12 @@
 import 'dart:async';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/image_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistable_result.dart';
-import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/black_forest_impl/black_forest_ds_impl.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/models/context_image.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/job_manager.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/job_models.dart';
 import 'package:ai_project_shaper/constants.dart';
 import 'image_finetune_mode.dart';
 import 'workflow_orchestrator.dart';
-import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/openai_data_source.dart';
 import 'project_config.dart';
 import '../ai_assistant/ai_source_factory.dart';
 
@@ -114,7 +113,12 @@ class GlobalJobStarter {
 
   /// Runs an automated plan workflow cycle for a given plan job.
   /// Delegates to WorkflowOrchestrator to manage apply -> update -> review loops.
-  Future<void> runPlanWorkflowAuto(GenerationJob planJob, {int maxIterations = 3}) async {
+  Future<void> runPlanWorkflowAuto(
+    GenerationJob planJob, {
+    int maxIterations = 3,
+    List<ContextImage>? globalContextImages,
+    Future<List<ContextImage>> Function()? onVisualReview,
+  }) async {
     final m = _manager;
     if (m == null) return;
 
@@ -126,7 +130,12 @@ class GlobalJobStarter {
 
     final ds = AiSourceFactory.preferred();
     final orchestrator = WorkflowOrchestrator(manager: m, aiDataSource: ds);
-    await orchestrator.runAutoPlanCycle(planJob: planJob, maxIterations: maxIterations);
+    await orchestrator.runAutoPlanCycle(
+      planJob: planJob,
+      maxIterations: maxIterations,
+      globalContextImages: globalContextImages,
+      onVisualReview: onVisualReview,
+    );
   }
 
   /// Watches [job] until it completes. If it succeeds and looks like part of a plan group,
@@ -159,4 +168,3 @@ class GlobalJobStarter {
     await orchestrator.resumeFromJob(job);
   }
 }
-//TODO Update `GlobalJobStarter` in `lib/modules/code_assistant_page/utils/global_job_starter.dart`: 1. Define `typedef VisualReviewCallback = Future<List<ContextImage>> Function();`. 2. Update `runPlanWorkflowAuto` to accept `List<ContextImage>? contextImages` and `VisualReviewCallback? onVisualReview`. 3. Pass these parameters to the `WorkflowOrchestrator` constructor or the `runAutoPlanCycle` method.
