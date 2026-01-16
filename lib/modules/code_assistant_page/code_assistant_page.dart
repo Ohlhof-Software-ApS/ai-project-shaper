@@ -6,6 +6,7 @@ import 'package:ai_project_shaper/constants.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_plan_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistable_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/services/code_file_import_service.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/widgets/visual_review_dialog.dart';
 import 'package:ai_project_shaper/modules/editor_browser/data/utils/marker_comment_cleaner.dart';
 import 'package:ai_project_shaper/modules/editor_browser/presentation/widgets/editor_file_picker_button.dart';
 import 'package:ai_project_shaper/modules/git/git_client.dart';
@@ -179,6 +180,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
 
   bool _cleanupBusy = false;
   bool _alwaysAutoRun = true;
+  bool _visualReviewEnabled = true;
 
   // Artwork pipeline controls
   int _imagesPerScene = 3;
@@ -749,7 +751,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                 ],
                               ),
                             ),
-                          ],
+                          ],ूबर
                         ),
                       ),
                       const SizedBox(width: 12),
@@ -859,8 +861,14 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                                 job.result is CodePlanResult &&
                                                 _alwaysAutoRun) {
                                               // Register auto-resume for this plan group implicitly via runPlanWorkflowAuto
-                                              await GlobalJobStarter.instance
-                                                  .runPlanWorkflowAuto(job, maxIterations: 10);
+                                              // Pass callback for visual review if enabled
+                                              await GlobalJobStarter.instance.runPlanWorkflowAuto(
+                                                job,
+                                                maxIterations: 10,
+                                                globalContextImages: _contextImages,
+                                                onVisualReview:
+                                                    _visualReviewEnabled ? _onVisualReviewRequest : null,
+                                              );
                                             }
                                           },
                                         ),
@@ -877,6 +885,19 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                               setState(() => _alwaysAutoRun = v ?? _alwaysAutoRun),
                                         ),
                                         const Text('always auto-run'),
+                                      ],
+                                    ),
+                                  ),
+                                  Align(
+                                    alignment: Alignment.centerLeft,
+                                    child: Row(
+                                      children: [
+                                        Checkbox(
+                                          value: _visualReviewEnabled,
+                                          onChanged: (v) => setState(
+                                              () => _visualReviewEnabled = v ?? _visualReviewEnabled),
+                                        ),
+                                        const Text('visual review'),
                                       ],
                                     ),
                                   ),
@@ -1214,6 +1235,11 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
         ),
       ),
     );
+  }
+
+  Future<List<ContextImage>> _onVisualReviewRequest() async {
+    if (!mounted) return [];
+    return VisualReviewDialog.show(context);
   }
 
   Future<void> _handleDevBranchLogic(GitClient git, String baseBranch) async {

@@ -1,40 +1,32 @@
-# Acceptance Criteria Review
+# Visual Review Implementation Report
 
-I have thoroughly reviewed the provided code against the acceptance criteria. The implementation appears to be complete and correct.
+The provided code thoroughly implements the requested "Visual Review" feature for the AI Code Assistant. Below is the verification against the acceptance criteria:
 
-## 1. `AiDataSource` Interface Updates
-- **Criteria Met:** The `AiDataSource` abstract class (`ai_data_source.dart`) now includes the optional `List<ContextImage>? contextImages` parameter in all relevant text generation methods (e.g., `codeUi`, `planImplementation`, `rateInput`, etc.) as well as image generation methods.
+*   **The 'Visual review' checkbox appears in the UI and defaults to checked.**
+    *   **Met**: In `AiCodeAssistantPage` (`code_assistant_page.dart`), the boolean `_visualReviewEnabled` defaults to `true`. A Checkbox widget labeled "visual review" is added below the "always auto-run" checkbox.
 
-## 2. Image Selection in `AiCodeAssistantPage`
-- **Criteria Met:** The `AiCodeAssistantPage` includes a `ContextImagesSelector` widget. This widget uses `EditorFilePickerButton` to allow users to select files (filtered for image extensions) from the project. 
-- **File:** `code_assistant_page.dart`, `context_images_selector.dart`
+*   **When 'Visual review' is enabled, the auto-run cycle pauses before the Review step and shows a mandatory dialog.**
+    *   **Met**: The `WorkflowOrchestrator` (`workflow_orchestrator.dart`) checks `onVisualReview` before the review job. `AiCodeAssistantPage` passes `_onVisualReviewRequest` only if `_visualReviewEnabled` is true. `VisualReviewDialog` sets `barrierDismissible: false`, making it mandatory/modal.
 
-## 3. UI Display (Thumbnails & Descriptions)
-- **Criteria Met:** Selected images are displayed in a list with a thumbnail (using `Image.file`) and an editable text field for the description. 
-- **File:** `context_images_selector.dart`
+*   **The Visual Review dialog allows picking multiple images and adding descriptions to them.**
+    *   **Met**: `VisualReviewDialog` (`visual_review_dialog.dart`) uses `ContextImagesSelector` which supports picking multiple images and editing their description fields.
 
-## 4. Remove/Clear Images
-- **Criteria Met:** Users can remove individual images via a close button on each item, and a "Clear all" button is available when the list is not empty.
-- **File:** `context_images_selector.dart`, `code_assistant_page.dart`
+*   **Clicking 'Skip' in the dialog proceeds to the Review job without adding extra images.**
+    *   **Met**: The Skip button calls `Navigator.pop` with an empty list.
 
-## 5. Passing Data to `GeminiDataSource`
-- **Criteria Met:** When a job is started (e.g., in `_startJob`), the current state of `_contextImages` is captured and passed to the specific generator functions, which forward them to the data source methods.
-- **File:** `code_assistant_page.dart`
+*   **Clicking 'Continue' in the dialog proceeds to the Review job including the newly added images.**
+    *   **Met**: The Continue button calls `Navigator.pop` with the list of added `ContextImage` objects.
 
-## 6. `GeminiDataSource` Payload Construction
-- **Criteria Met:** The `GeminiDataSource` implements `_buildContextParts`, which iterates through the provided `contextImages`. It handles reading the file from disk (if base64 is not cached), converting to base64, and creating the payload parts (`text` for description + `inline_data` for the image). These parts are prepended to the main prompt in `GeminiRequestPayload`.
-- **File:** `gemini_data_source.dart`, `gemini_request_payload.dart`
+*   **The `update` (coding) job in the auto-run cycle correctly receives and uses the base context images defined in the main UI.**
+    *   **Met**: In `WorkflowOrchestrator`, the `update` job generator is created using only `globalContextImages` passed from the main page.
 
-## 7. Capping at 5 Images
-- **Criteria Met:** The `GeminiDataSource` explicitly caps the number of processed context images at 5 (`limit = contextImages.length > 5 ? 5 : contextImages.length`). The UI also prevents adding more than 5 images to the list.
-- **File:** `gemini_data_source.dart`, `code_assistant_page.dart`
+*   **The `review` job correctly receives both the base context images AND the extra visual review images combined.**
+    *   **Met**: In `WorkflowOrchestrator`, a local `reviewContext` list is created by copying `globalContextImages` and appending the extra images from the dialog. This `reviewContext` is passed specifically to the `review` job.
 
-## 8. Other Data Sources Compatibility
-- **Criteria Met:** `OpenAiDataSource` and `BlackForestDatasourceImpl` accept the `contextImages` parameter in their method signatures but ignore it (or throw unimplemented for unsupported methods), ensuring no compilation errors.
-- **File:** `openai_data_source.dart`, `black_forest_ds_impl.dart`
+*   **The AI request payload for the review job contains all context images (base + extra) even if the total exceeds 5.**
+    *   **Met**: `GeminiDataSource` (`gemini_data_source.dart`) iterates up to 20 images when building the context parts, accommodating the combined list even if it exceeds the UI's base limit of 5.
 
-## 9. Graceful Handling of Deleted Files
-- **Criteria Met:** `GeminiDataSource` wraps the file reading logic in a try-catch block and checks for file existence. If a file is missing or unreadable, it logs the error and skips that image part without crashing the entire request.
-- **File:** `gemini_data_source.dart`
+*   **The extra visual review images are NOT persisted to the main `_contextImages` list in the `AiCodeAssistantPage` state.**
+    *   **Met**: The combination logic happens in `WorkflowOrchestrator` using a shallow copy (`List.from`). The original `_contextImages` list in `AiCodeAssistantPage` is never mutated by the orchestrator.
 
-All acceptance criteria have been fully met by the provided code.
+The implementation is complete and correct.

@@ -3,9 +3,9 @@ import 'dart:async';
 import 'package:ai_project_shaper/constants.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_data_source.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_plan_result.dart';
-import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_update_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistable_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/simple_text_result.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/models/context_image.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/job_manager.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/job_models.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/project_snapshot_builder.dart';
@@ -22,7 +22,12 @@ class WorkflowOrchestrator {
 
   WorkflowOrchestrator({required this.manager, required this.aiDataSource});
 
-  Future<void> runAutoPlanCycle({required GenerationJob planJob, int maxIterations = 3}) async {
+  Future<void> runAutoPlanCycle({
+    required GenerationJob planJob,
+    int maxIterations = 3,
+    List<ContextImage>? globalContextImages,
+    Future<List<ContextImage>> Function()? onVisualReview,
+  }) async {
     // Validate plan result
     if (planJob.result is! CodePlanResult) return;
     final root = planJob.basePathSnapshot;
@@ -70,7 +75,7 @@ class WorkflowOrchestrator {
       final updateJob = await _startWithRetries(
         type: JobType.update,
         prompt: snapshot,
-        generator: (p) => aiDataSource.continueCode(p),
+        generator: (p) => aiDataSource.continueCode(p, contextImages: globalContextImages),
         root: root,
         titleSuffix: 'update • iter $iteration',
         parentId: planJob.id,
@@ -82,14 +87,31 @@ class WorkflowOrchestrator {
         break;
       }
 
+      // Check for visual review requirement
+      List<ContextImage> reviewContext = List.from(globalContextImages ?? []);
+      if (onVisualReview != null) {
+        try {
+          final extraImages = await onVisualReview.call();
+          if (extraImages.isNotEmpty) {
+            // Add extra images after original ones
+            reviewContext.addAll(extraImages);
+          }
+        } catch (e) {
+          print('Visual review failed: $e');
+        }
+      }
+
       // Review
       final snapshotAfter = await ProjectSnapshotBuilder.buildWholeCoreProjectFolderSnapshot(rootPath: root);
 
       final reviewJob = await _startWithRetries(
         type: JobType.review,
         prompt: 'Review project vs acceptance criteria',
-        generator: (_) =>
-            aiDataSource.reviewImplementation(input: snapshotAfter, acceptanceCriteria: acceptanceCriteria),
+        generator: (_) => aiDataSource.reviewImplementation(
+          input: snapshotAfter,
+          acceptanceCriteria: acceptanceCriteria,
+          contextImages: reviewContext,
+        ),
         root: root,
         titleSuffix: 'review • iter $iteration',
         parentId: planJob.id,
