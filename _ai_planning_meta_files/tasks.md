@@ -1,3 +1,0 @@
-Refactor `ContextImagesSelector` to use a dedicated `_ContextImageTile` StatefulWidget for list items. This tile must hold its own `TextEditingController` to prevent cursor jumping issues during updates. Use `ValueKey(image.id)` for the tiles in the `ListView` to ensure correct state retention.
-
-Update `VisualReviewDialog` button labels: Change 'Continue (No changes)' to 'Cancel' and 'Confirm Review Context' to 'Continue' to align with standard dialog patterns and acceptance criteria language.
