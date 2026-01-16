@@ -1,7 +1,1 @@
--The Visual Review dialog opens displaying the images currently selected in the main page context.
--The user can add new images in the dialog up to a maximum of 5 images total.
--The user can remove images in the dialog.
--The user can edit the description of images in the dialog.
--Modifications in the dialog (add/remove/edit) do not affect the main page's context images immediately (only used for the current review step).
--Clicking 'Continue' in the dialog proceeds with the review job using the modified list of images.
--Clicking 'Cancel' or dismissing the dialog proceeds (or aborts? based on flow, but usually keeps original) with the original context images intact.
+-
