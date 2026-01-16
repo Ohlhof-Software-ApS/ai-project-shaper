@@ -311,3 +311,4 @@ class WorkflowOrchestrator {
     }
   }
 }
+//TODO Update `WorkflowOrchestrator` in `lib/modules/code_assistant_page/utils/workflow_orchestrator.dart`: 1. Update `runAutoPlanCycle` signature to accept `List<ContextImage>? contextImages` and `VisualReviewCallback? onVisualReview`. 2. Pass `contextImages` to the generator for the `JobType.update` job. 3. Before creating the `JobType.review` job: - Initialize a list `reviewImages` with `contextImages`. - If `onVisualReview` is not null, await it. Add the returned images to `reviewImages`. - Pass `reviewImages` to the `reviewImplementation` generator call.

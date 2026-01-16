@@ -483,3 +483,4 @@ class GeminiDataSource extends AiDataSource {
     return SimpleTextResult.fromJson(jsonOut);
   }
 }
+//TODO Update `GeminiDataSource` in `lib/modules/code_assistant_page/ai_assistant/gemini_data_source_impl/gemini_data_source.dart`: 1. Modify `_buildContextParts`. Remove the logic that caps the list at 5 images (`final limit = contextImages.length > 5 ? 5 : contextImages.length;`). Allow iterating over all provided `contextImages`. This fulfills the requirement that extra visual review images do not count towards the original limit (effectively allowing >5 images if strictly following the 'add after' logic).

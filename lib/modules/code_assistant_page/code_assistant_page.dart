@@ -1334,3 +1334,4 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
     );
   }
 }
+//TODO Update `AiCodeAssistantPage` in `lib/modules/code_assistant_page/code_assistant_page.dart`: 1. Add `bool _visualReview = true;` state variable. 2. Add a CheckboxListTile or Row with Checkbox for 'Visual review' below the 'always auto-run' checkbox. 3. Implement `Future<List<ContextImage>> _showVisualReviewDialog()` which calls `showDialog` with `VisualReviewDialog`. 4. In the `Plan implementation` section (EditorFilePickerButton onFilesPicked callback), update the call to `GlobalJobStarter.instance.runPlanWorkflowAuto`. Pass `_contextImages` (as a new list copy) and `onVisualReview: _visualReview ? _showVisualReviewDialog : null`.

@@ -159,3 +159,4 @@ class GlobalJobStarter {
     await orchestrator.resumeFromJob(job);
   }
 }
+//TODO Update `GlobalJobStarter` in `lib/modules/code_assistant_page/utils/global_job_starter.dart`: 1. Define `typedef VisualReviewCallback = Future<List<ContextImage>> Function();`. 2. Update `runPlanWorkflowAuto` to accept `List<ContextImage>? contextImages` and `VisualReviewCallback? onVisualReview`. 3. Pass these parameters to the `WorkflowOrchestrator` constructor or the `runAutoPlanCycle` method.

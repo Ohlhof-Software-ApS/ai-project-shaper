@@ -1,0 +1,2 @@
+
+//TODO Create `VisualReviewDialog` widget in `lib/modules/code_assistant_page/widgets/visual_review_dialog.dart`. It should be a Dialog that is not dismissible (PopScope/barrierDismissible=false). It should display a title, a list of added screenshots with description fields, an 'Add Screenshot' button (using `EditorFilePickerButton` logic or similar), a 'Skip' button (returns empty list), and a 'Continue' button (returns list of `ContextImage`). The dialog should occupy roughly 80% of the screen width/height.
