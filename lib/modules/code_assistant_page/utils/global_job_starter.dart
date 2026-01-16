@@ -117,7 +117,7 @@ class GlobalJobStarter {
     GenerationJob planJob, {
     int maxIterations = 3,
     List<ContextImage>? globalContextImages,
-    Future<List<ContextImage>> Function()? onVisualReview,
+    Future<List<ContextImage>?> Function(List<ContextImage>)? onVisualReview,
   }) async {
     final m = _manager;
     if (m == null) return;

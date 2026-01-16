@@ -6,15 +6,17 @@ import 'package:ai_project_shaper/modules/code_assistant_page/widgets/context_im
 import 'package:flutter/material.dart';
 
 class VisualReviewDialog extends StatefulWidget {
-  const VisualReviewDialog({super.key});
+  final List<ContextImage> initialImages;
 
-  static Future<List<ContextImage>> show(BuildContext context) async {
+  const VisualReviewDialog({super.key, this.initialImages = const []});
+
+  static Future<List<ContextImage>?> show(BuildContext context, {List<ContextImage>? initialImages}) async {
     final result = await showDialog<List<ContextImage>>(
       context: context,
       barrierDismissible: false,
-      builder: (ctx) => const VisualReviewDialog(),
+      builder: (ctx) => VisualReviewDialog(initialImages: initialImages ?? []),
     );
-    return result ?? [];
+    return result;
   }
 
   @override
@@ -22,10 +24,25 @@ class VisualReviewDialog extends StatefulWidget {
 }
 
 class _VisualReviewDialogState extends State<VisualReviewDialog> {
-  final List<ContextImage> _images = [];
+  late List<ContextImage> _images;
+
+  @override
+  void initState() {
+    super.initState();
+    _images = widget.initialImages.map((e) => e.copyWith()).toList();
+  }
 
   void _addImages(List<String> paths) async {
     for (var p in paths) {
+      if (_images.length >= 5) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Maximum 5 images allowed.')),
+          );
+        }
+        break;
+      }
+
       try {
         final file = File(p);
         if (await file.exists()) {
@@ -73,7 +90,7 @@ class _VisualReviewDialogState extends State<VisualReviewDialog> {
               ),
               const SizedBox(height: 8),
               const Text(
-                'The implementation loop is paused for a visual check. You can add screenshots of the current state to help the AI review the changes against acceptance criteria. These images are used only for this review step.',
+                'The implementation loop is paused for a visual check. Review the current context images and add screenshots of the current state to help the AI review the changes against acceptance criteria. Changes made here apply only to this review step.',
               ),
               const SizedBox(height: 16),
               Expanded(
@@ -96,14 +113,14 @@ class _VisualReviewDialogState extends State<VisualReviewDialog> {
                 mainAxisAlignment: MainAxisAlignment.end,
                 children: [
                   TextButton(
-                    onPressed: () => Navigator.of(context).pop(<ContextImage>[]),
-                    child: const Text('Skip (No extra images)'),
+                    onPressed: () => Navigator.of(context).pop(null),
+                    child: const Text('Cancel'),
                   ),
                   const SizedBox(width: 12),
                   ElevatedButton.icon(
                     onPressed: () => Navigator.of(context).pop(_images),
                     icon: const Icon(Icons.check),
-                    label: const Text('Continue to Review'),
+                    label: const Text('Continue'),
                   ),
                 ],
               ),
