@@ -1,1 +1,5 @@
--
+-lib/modules/code_assistant_page/models/context_image.dart
+lib/modules/code_assistant_page/widgets/visual_review_dialog.dart
+lib/modules/code_assistant_page/utils/workflow_orchestrator.dart
+lib/modules/code_assistant_page/utils/global_job_starter.dart
+lib/modules/code_assistant_page/code_assistant_page.dart
