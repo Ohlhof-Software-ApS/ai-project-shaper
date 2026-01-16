@@ -39,6 +39,9 @@ class WorkflowOrchestrator {
 
     Set<String> lastTaskSet = <String>{};
 
+    // Review context accumulates changes across iterations if the user modifies it during visual review.
+    List<ContextImage> reviewContext = List.from(globalContextImages ?? []);
+
     int iteration = 1;
     int performedIterations = 0; // count completed apply->update->review cycles
 
@@ -88,7 +91,6 @@ class WorkflowOrchestrator {
       }
 
       // Check for visual review requirement
-      List<ContextImage> reviewContext = List.from(globalContextImages ?? []);
       if (onVisualReview != null) {
         try {
           final modifiedImages = await onVisualReview.call(reviewContext);

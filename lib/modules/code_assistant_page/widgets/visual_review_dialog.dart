@@ -114,13 +114,13 @@ class _VisualReviewDialogState extends State<VisualReviewDialog> {
                 children: [
                   TextButton(
                     onPressed: () => Navigator.of(context).pop(null),
-                    child: const Text('Continue (No changes)'),
+                    child: const Text('Cancel'),
                   ),
                   const SizedBox(width: 12),
                   ElevatedButton.icon(
                     onPressed: () => Navigator.of(context).pop(_images),
                     icon: const Icon(Icons.check),
-                    label: const Text('Confirm Review Context'),
+                    label: const Text('Continue'),
                   ),
                 ],
               ),
@@ -131,4 +131,3 @@ class _VisualReviewDialogState extends State<VisualReviewDialog> {
     );
   }
 }
-//TODO Update `VisualReviewDialog` button labels: Change 'Continue (No changes)' to 'Cancel' and 'Confirm Review Context' to 'Continue' to align with standard dialog patterns and acceptance criteria language.
