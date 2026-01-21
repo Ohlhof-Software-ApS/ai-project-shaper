@@ -1,1 +1,8 @@
--
+-lib/modules/code_assistant_page/ai_assistant/open_ai_impl/edit_image_request_payload.dart
+lib/modules/code_assistant_page/ai_assistant/open_ai_impl/open_ai_request_payload.dart
+lib/modules/code_assistant_page/ai_assistant/open_ai_impl/coding_ai_requests_payloads.dart
+lib/modules/code_assistant_page/ai_assistant/open_ai_impl/legacy_ai_requests_payloads.dart
+lib/modules/code_assistant_page/ai_assistant/open_ai_impl/bf_artwork_prompt_request_payload.dart
+lib/modules/code_assistant_page/ai_assistant/open_ai_impl/imagine_artwork_request_payload.dart
+lib/modules/code_assistant_page/ai_assistant/open_ai_impl/rate_image_request_payload.dart
+lib/modules/code_assistant_page/ai_assistant/open_ai_impl/openai_data_source.dart
