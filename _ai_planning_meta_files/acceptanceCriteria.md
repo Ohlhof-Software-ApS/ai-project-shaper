@@ -1,6 +1,1 @@
--When `createImage` is called with a non-empty `contextImages` list, `OpenAiDataSource` must send a POST request to `https://api.openai.com/v1/images/edits`.
--The payload for `images/edits` must contain an `image` property which is a JSON array of objects with `type: 'input_image'` and `image_url` containing the base64 data.
--When `createImage` is called without context images, it must default to the existing `ImageRequestPayload` targeting `images/generations`.
--All text generation methods (e.g. `codeUi`, `planImplementation`) must include any provided `contextImages` in the JSON payload under `input[0].content` as `input_image` objects.
--The system must automatically read file bytes from disk and convert to base64 for any `ContextImage` that doesn't already have base64 data before sending the request.
--`RateImageRequestPayload` must support adding additional context images alongside the main image being rated.
+-
