@@ -618,8 +618,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                       Icon(provider == AiProvider.gemini ? Icons.auto_awesome : Icons.psychology),
                       const SizedBox(width: 6),
                       Text(label),
-                    ],
-                  ),
+                    ],ड्डा),
                 ),
               );
             },
@@ -713,11 +712,11 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                 maxHeight: 380,
                               ),
                             ),
-                            // Context Images Selector (only if Gemini is active)
+                            // Context Images Selector (for all supported providers)
                             ValueListenableBuilder<AiProvider>(
                               valueListenable: AiSourceFactory.providerNotifier,
                               builder: (context, provider, _) {
-                                if (provider != AiProvider.gemini) return const SizedBox.shrink();
+                                // Condition removed to allow for all providers (e.g. OpenAI)
                                 return Padding(
                                   padding: const EdgeInsets.symmetric(vertical: 8.0),
                                   child: ContextImagesSelector(

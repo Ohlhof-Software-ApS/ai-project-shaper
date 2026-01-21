@@ -5,4 +5,4 @@
 
 ## Details by file
 - lib/modules/code_assistant_page/code_assistant_page.dart
-  - In the `_handleDevBranchLogic` method, update the `AlertDialog` action buttons to have the exact text labels 'Delete & Continue' (instead of 'Delete dev anyway') and 'Merge & Continue' (instead of 'Merge dev into...').
+  - Remove the condition `if (provider != AiProvider.gemini) return const SizedBox.shrink();` inside the `ValueListenableBuilder` for `AiSourceFactory.providerNotifier` (around line 528) to allow `ContextImagesSelector` to be displayed for all providers, or specifically allow `AiProvider.openai`.
