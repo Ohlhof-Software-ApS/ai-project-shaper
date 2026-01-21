@@ -8,6 +8,7 @@ class CreateBfArtworkPromptRequestPayload extends OpenAiRequestPayload {
   CreateBfArtworkPromptRequestPayload({
     required super.input,
     required String artworkPresetInstructions,
+    super.images,
   }) : super(
           instructions: _buildInstructions(artworkPresetInstructions),
           outputName: 'bf_artwork_prompt',

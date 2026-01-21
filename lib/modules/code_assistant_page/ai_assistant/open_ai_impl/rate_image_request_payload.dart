@@ -92,3 +92,4 @@ class RateImageRequestPayload implements BaseRequestPayload {
       '- Provide actionable, prioritized improvement tips in plain text.\n'
       'Return only the structured JSON fields requested.';
 }
+//TODO Update `lib/modules/code_assistant_page/ai_assistant/open_ai_impl/rate_image_request_payload.dart`. Update `RateImageRequestPayload` to accept `List<ContextImage>? contextImages`. Update `toJson` to include these context images in the content array alongside the main image to be rated.

@@ -8,7 +8,7 @@ import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_
 /// abilities/weapons, pose, mood. For scenes include: place, atmosphere, time, events
 /// in progress, composition hints. Keep it coherent and specific.
 class ImagineArtworkRequestPayload extends OpenAiRequestPayload {
-  ImagineArtworkRequestPayload({required super.input})
+  ImagineArtworkRequestPayload({required super.input, super.images})
       : super(
           instructions: _instructions,
           outputName: 'artwork_imagination',
