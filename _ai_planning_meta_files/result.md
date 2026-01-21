@@ -1,24 +1,15 @@
 # Review Report
 
-I have thoroughly reviewed the provided code against the acceptance criteria. Here are the findings:
+The input code has been thoroughly reviewed against the acceptance criteria.
 
-1.  **`createImage` with `contextImages` sending POST to `images/edits`**: 
-    *   **Met**. In `lib/modules/code_assistant_page/ai_assistant/open_ai_impl/openai_data_source.dart`, the `createImage` method checks if `contextImages` (converted to parts) is not empty. If so, it instantiates `EditImageRequestPayload` and sends it. `EditImageRequestPayload` (in `lib/modules/code_assistant_page/ai_assistant/open_ai_impl/edit_image_request_payload.dart`) targets `https://api.openai.com/v1/images/edits`.
+### Fully Met Criteria
+- **`createImage` in `OpenAiDataSource`**: Correctly switches between `EditImageRequestPayload` (for non-empty `contextImages`) and `ImageRequestPayload` (default). The payload structure for `images/edits` correctly includes an `image` array of `input_image` objects.
+- **Text Generation Methods**: All text generation methods in `OpenAiDataSource` (e.g., `codeUi`, `planImplementation`) correctly include `contextImages` in the payload `content`.
+- **Automatic Base64 Conversion**: `OpenAiDataSource._loadContextImagesAsOpenAiParts` includes logic to read file bytes and convert to base64 if needed.
+- **`RateImageRequestPayload`**: Supports `additionalContextImages` and appends them to the content array.
 
-2.  **`images/edits` payload structure**: 
-    *   **Met**. `EditImageRequestPayload.toJson` maps the passed `images` list to the property `image`. The `createImage` method uses `_loadContextImagesAsOpenAiParts` which constructs maps with `type: 'input_image'` and `image_url`. This results in `image: [{ type: 'input_image', image_url: ... }]`, matching the criteria.
+### Partially Met / Issues Identified
+- **UI Capability**: The acceptance criteria state that the add image capability should no longer be limited to Gemini. However, in `AiCodeAssistantPage` (`lib/modules/code_assistant_page/code_assistant_page.dart`), the `ContextImagesSelector` is wrapped in a `ValueListenableBuilder` that explicitly hides the widget if the provider is not `AiProvider.gemini`. This restriction prevents users from adding context images when OpenAI is selected, rendering the backend implementation inaccessible from the UI.
 
-3.  **`createImage` without context images defaults to `images/generations`**: 
-    *   **Met**. The `else` block in `OpenAiDataSource.createImage` uses `ImageRequestPayload`, which targets `https://api.openai.com/v1/images/generations`.
-
-4.  **Text generation methods include `contextImages`**: 
-    *   **Met**. Methods like `codeUi`, `planImplementation`, `evaluateCode`, etc., in `OpenAiDataSource` call `_loadContextImagesAsOpenAiParts` and pass the result to their respective payload classes (which extend `OpenAiRequestPayload`). `OpenAiRequestPayload.toJson` adds these images to the `content` list.
-
-5.  **Automatic file reading and base64 conversion**: 
-    *   **Met**. The helper method `_loadContextImagesAsOpenAiParts` in `OpenAiDataSource` iterates context images, reads file bytes if `base64` is null, converts to base64, and constructs the data URL.
-
-6.  **`RateImageRequestPayload` supporting context images**: 
-    *   **Not Met**. In `lib/modules/code_assistant_page/ai_assistant/open_ai_impl/rate_image_request_payload.dart`, the class only accepts a single `imageBase64`. It does not accept a list of additional images. Consequently, `OpenAiDataSource.rateImage` (in `lib/modules/code_assistant_page/ai_assistant/open_ai_impl/openai_data_source.dart`) ignores the `contextImages` parameter passed to it.
-
-## Conclusion
-The implementation is largely complete, with the specific exception of `RateImageRequestPayload` and its usage in `OpenAiDataSource` to support additional context images.
+### Conclusion
+The backend implementation is complete and correct. The frontend UI requires a minor adjustment to expose the context image selector when OpenAI is the selected provider.

@@ -1,3 +1,1 @@
-Update `RateImageRequestPayload` to accept an optional `List<Map<String, dynamic>>? additionalContextImages` in its constructor. In `toJson()`, construct the `content` array by adding the main image (as existing), the prompt text, and then appending any provided `additionalContextImages` as additional `input_image` objects.
-
-Update `OpenAiDataSource.rateImage` method to first process the `contextImages` parameter using `_loadContextImagesAsOpenAiParts` (similar to other methods). Pass the resulting list of parts to the updated `RateImageRequestPayload` constructor as `additionalContextImages`.
+Remove the condition `if (provider != AiProvider.gemini) return const SizedBox.shrink();` inside the `ValueListenableBuilder` for `AiSourceFactory.providerNotifier` (around line 528) to allow `ContextImagesSelector` to be displayed for all providers, or specifically allow `AiProvider.openai`.

@@ -1,2 +1,1 @@
--lib/modules/code_assistant_page/ai_assistant/open_ai_impl/rate_image_request_payload.dart
-lib/modules/code_assistant_page/ai_assistant/open_ai_impl/openai_data_source.dart
+-lib/modules/code_assistant_page/code_assistant_page.dart
