@@ -13,10 +13,14 @@ class RateImageRequestPayload implements BaseRequestPayload {
   /// Defaults to image/png.
   final String mimeType;
 
+  /// Optional context images to provide additional reference (e.g. style guides).
+  final List<Map<String, dynamic>>? additionalContextImages;
+
   RateImageRequestPayload({
     required this.imageBase64,
     required this.requirements,
     this.mimeType = 'image/png',
+    this.additionalContextImages,
   });
 
   @override
@@ -28,22 +32,29 @@ class RateImageRequestPayload implements BaseRequestPayload {
 
     final String imageUrl = _asDataUrl(imageBase64, mimeType);
 
+    final List<Map<String, dynamic>> content = [
+      {
+        'type': 'input_image',
+        'image_url': imageUrl,
+      },
+      {
+        'type': 'input_text',
+        'text':
+            'Rate the provided image against these requirements (0.0=poor, 10.0=perfect, 7.0=decent).\n\nRequirements to check against:\n$requirements',
+      },
+    ];
+
+    if (additionalContextImages != null) {
+      content.addAll(additionalContextImages!);
+    }
+
     return {
       'model': 'gpt-5',
       'instructions': _instructions,
       'input': [
         {
           'role': 'user',
-          'content': [
-            {
-              'type': 'input_image',
-              'image_url': imageUrl,
-            },
-            {
-              'type': 'input_text',
-              'text': 'Rate the provided image against these requirements (0.0=poor, 10.0=perfect, 7.0=decent).\n\nRequirements to check against:\n$requirements',
-            },
-          ],
+          'content': content,
         },
       ],
       'text': {
@@ -92,4 +103,3 @@ class RateImageRequestPayload implements BaseRequestPayload {
       '- Provide actionable, prioritized improvement tips in plain text.\n'
       'Return only the structured JSON fields requested.';
 }
-//TODO Update `lib/modules/code_assistant_page/ai_assistant/open_ai_impl/rate_image_request_payload.dart`. Update `RateImageRequestPayload` to accept `List<ContextImage>? contextImages`. Update `toJson` to include these context images in the content array alongside the main image to be rated.

@@ -141,34 +141,6 @@ class OpenAiDataSource implements AiDataSource {
 
   @override
   Future<CodeResult> codeUi(String input,
-          {List<ContextImage>? contextImages}) =>
-      _codeRequest(CodeUiInOneFileRequestPayload(input: input), contextImages);
-
-  @override
-  Future<CodeResult> codeFunctionality(String input,
-          {List<ContextImage>? contextImages}) =>
-      _codeRequest(
-          CodeFunctionalityInOneFileRequestPayload(input: input),
-          contextImages);
-
-  Future<CodeResult> _codeRequest(OpenAiRequestPayload payload,
-      List<ContextImage>? contextImages) async {
-    // Inject images manually if not done by constructor - but constructors are updated.
-    // Since I updated Payloads to accept images in constructor, I should instantiate them with images.
-    // Re-instantiating inside _codeRequest is tricky because payload is passed in.
-    // Better: _codeRequest takes builder or I update codeUi/codeFunctionality to build payload with images.
-    // Let's refactor codeUi/codeFunctionality above to create payload with images.
-
-    // Actually, I can't modify the passed payload easily.
-    // I will refactor the callers to do the image loading.
-    // For this specific method structure, let's change codeUi/codeFunctionality implementations directly.
-    return CodeResult.fromJson({}); // Placeholder - see corrected implementations below
-  }
-
-  // Refactored implementations to handle image loading correctly:
-
-  @override
-  Future<CodeResult> codeUi(String input,
       {List<ContextImage>? contextImages}) async {
     final parts = await _loadContextImagesAsOpenAiParts(contextImages);
     final payload = CodeUiInOneFileRequestPayload(input: input, images: parts);
@@ -287,7 +259,6 @@ class OpenAiDataSource implements AiDataSource {
         background: background,
       );
       final resp = await _post(payload);
-      // Edit response structure is typically similar to generation
       return _parseImageResponse(resp);
     } else {
       final payload =
@@ -318,14 +289,12 @@ class OpenAiDataSource implements AiDataSource {
       {required String imageBase64,
       required String requirements,
       List<ContextImage>? contextImages}) async {
-    // RateImageRequestPayload handles specific image. We probably should merge contextImages if needed,
-    // but RateImageRequestPayload is currently designed for one image.
-    // To match the behavior of other methods, if context images are supplied, they could be added.
-    // However, the instructions for RateImage are specific. Let's assume RateImage uses the specific image primarily.
-    // If we want to support context, we'd need to update RateImageRequestPayload to accept list of images.
-    // For now, I'll stick to the existing payload for the main image, but maybe we can improve it later.
+    final parts = await _loadContextImagesAsOpenAiParts(contextImages);
+
     final payload = RateImageRequestPayload(
-        imageBase64: imageBase64, requirements: requirements);
+        imageBase64: imageBase64,
+        requirements: requirements,
+        additionalContextImages: parts);
     final resp = await _post(payload);
     final jsonOut = _extractFirstJson(resp);
     if (jsonOut == null)
