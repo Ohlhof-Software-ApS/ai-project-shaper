@@ -10,6 +10,7 @@ abstract class OpenAiRequestPayload implements BaseRequestPayload {
   final String outputName;
   final String outputObjectDescription;
   final List<JsonPropery> properties;
+  final List<Map<String, dynamic>>? images;
 
   /// Optional endpoint override. If empty, caller may use default responses endpoint.
   @override
@@ -26,10 +27,24 @@ abstract class OpenAiRequestPayload implements BaseRequestPayload {
       required this.outputObjectDescription,
       required this.properties,
       this.endpointUrl = '',
-      this.additionalInstructions = ''});
+      this.additionalInstructions = '',
+      this.images});
 
   @override
   Map<String, dynamic> toJson() {
+    final List<Map<String, dynamic>> content = [];
+
+    // Append text input
+    content.add({
+      'type': 'input_text',
+      'text': input,
+    });
+
+    // Append images if present
+    if (images != null && images!.isNotEmpty) {
+      content.addAll(images!);
+    }
+
     Map<String, dynamic> output = {
       'model': 'gpt-5-2025-08-07',
       'instructions':
@@ -38,12 +53,7 @@ abstract class OpenAiRequestPayload implements BaseRequestPayload {
       'input': [
         {
           'role': 'user',
-          'content': [
-            {
-              'type': 'input_text',
-              'text': input,
-            },
-          ],
+          'content': content,
         },
       ],
       'text': {

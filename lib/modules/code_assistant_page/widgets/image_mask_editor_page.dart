@@ -217,9 +217,9 @@ class _ImageMaskEditorPageState extends State<ImageMaskEditorPage> {
               Expanded(
                 child: TextField(
                   controller: _promptController,
-                  maxLength: 500,
+                  maxLength: 5000,
                   decoration: const InputDecoration(
-                    labelText: 'Short finetune prompt (max 500 chars)',
+                    labelText: 'Short finetune prompt',
                     border: OutlineInputBorder(),
                     counterText: '',
                   ),

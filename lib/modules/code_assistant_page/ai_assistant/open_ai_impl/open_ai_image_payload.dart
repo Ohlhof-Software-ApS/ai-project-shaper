@@ -22,11 +22,11 @@ class ImageRequestPayload implements BaseRequestPayload {
   @override
   Map<String, dynamic> toJson() {
     return {
-      'model': 'gpt-image-1',
+      'model': 'gpt-image-1.5',
       'prompt': prompt,
       'n': n,
-      'size': '1024x1024',
-      'background': background,
+      'size': '1536x1024',
+      'background': 'transparent',
     };
   }
 }

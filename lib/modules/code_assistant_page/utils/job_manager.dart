@@ -122,8 +122,8 @@ class AiCodeJobManager extends ChangeNotifier {
       try {
         if (desiredBranch != null && desiredBranch.trim().isNotEmpty) {
           git = const GitClient();
-          onBranchBefore = await GitWorkflowContext.instance
-              .ensureOnBranch(client: git, root: job.basePathSnapshot);
+          onBranchBefore =
+              await GitWorkflowContext.instance.ensureOnBranch(client: git, root: job.basePathSnapshot);
           // If ensure fails, we continue and still save files, but might skip commit later.
         }
       } catch (_) {
@@ -136,14 +136,14 @@ class AiCodeJobManager extends ChangeNotifier {
       // If no branch was chosen, skip committing entirely as per spec.
       if (desiredBranch != null && desiredBranch.trim().isNotEmpty && git != null) {
         try {
-          final onBranchNow = await GitWorkflowContext.instance
-              .ensureOnBranch(client: git, root: job.basePathSnapshot);
+          final onBranchNow =
+              await GitWorkflowContext.instance.ensureOnBranch(client: git, root: job.basePathSnapshot);
           if (onBranchBefore && onBranchNow) {
             await git.run(['add', '-A'], workingDirectory: job.basePathSnapshot);
-            final msg = ((res.commitMessage ?? '').trim().isNotEmpty)
-                ? res.commitMessage!.trim()
-                : 'AI update';
-            await git.run(['commit', '-m', msg], workingDirectory: job.basePathSnapshot);
+            final msg = ((res.commitMessage ?? '').trim().isNotEmpty) ? res.commitMessage!.trim() : null;
+            if (msg != null) {
+              await git.run(['commit', '-m', msg], workingDirectory: job.basePathSnapshot);
+            }
           }
         } catch (_) {
           // Swallow git errors; do not fail the job because of git issues.

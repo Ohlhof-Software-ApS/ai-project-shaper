@@ -78,7 +78,7 @@ class WorkflowOrchestrator {
       final updateJob = await _startWithRetries(
         type: JobType.update,
         prompt: snapshot,
-        generator: (p) => aiDataSource.continueCode(p, contextImages: globalContextImages),
+        generator: (p) => aiDataSource.continueCode(p, contextImages: reviewContext),
         root: root,
         titleSuffix: 'update • iter $iteration',
         parentId: planJob.id,

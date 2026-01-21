@@ -4,7 +4,7 @@
 - Created files: 0
 
 ## Details by file
-- lib/modules/code_assistant_page/widgets/context_images_selector.dart
-  - Refactor `ContextImagesSelector` to use a dedicated `_ContextImageTile` StatefulWidget for list items. This tile must hold its own `TextEditingController` to prevent cursor jumping issues during updates. Use `ValueKey(image.id)` for the tiles in the `ListView` to ensure correct state retention.
-- lib/modules/code_assistant_page/widgets/visual_review_dialog.dart
-  - Update `VisualReviewDialog` button labels: Change 'Continue (No changes)' to 'Cancel' and 'Confirm Review Context' to 'Continue' to align with standard dialog patterns and acceptance criteria language.
+- lib/modules/code_assistant_page/ai_assistant/open_ai_impl/rate_image_request_payload.dart
+  - Update `RateImageRequestPayload` to accept an optional `List<Map<String, dynamic>>? additionalContextImages` in its constructor. In `toJson()`, construct the `content` array by adding the main image (as existing), the prompt text, and then appending any provided `additionalContextImages` as additional `input_image` objects.
+- lib/modules/code_assistant_page/ai_assistant/open_ai_impl/openai_data_source.dart
+  - Update `OpenAiDataSource.rateImage` method to first process the `contextImages` parameter using `_loadContextImagesAsOpenAiParts` (similar to other methods). Pass the resulting list of parts to the updated `RateImageRequestPayload` constructor as `additionalContextImages`.

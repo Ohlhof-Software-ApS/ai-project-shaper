@@ -1,4 +1,4 @@
-//PLAN change the visual review dialog to instead of asking for extra images and adding extra context like images, it should present the current selected context images + descriptions in the same scrollable list like on this page and allow for modification of both the used images and changing the description, as well as adding more images (5 max rules is intact for this one). Ideally it's the same widget with the same data source used on this one and on the dialog.
+//PLAN update the capability of adding referencial images to ai calls by no longer limiting the add image capability to Gemini Data Source being selected, but also for the Open Ai Datasource. Update the whole flow end to end. When adding the image capabilities to the Open AI payload classes follow the already implemented structure of RateImageRequestPayload which successfully combines prompts and image input. Like for the Gemini Data source implementation of this feature, we simply add more objects to the content array of the json for all payloads using the /respones default endpoint. The generate image flow with input images works different for the OpenAi Data source. When one or more images are added the create image flow must utilize a new kind of OpenAIRequestPayload object called EditImageRequestPayload (to be implemented in this plan). The url for this payload is https://api.openai.com/v1/images/edits. The new edit payload looks almost like ImageRequestPayload but has an additional property called image which is an array of input_image types in the same structure as for attaching images to the content array.
 import 'dart:convert';
 import 'dart:io';
 
@@ -618,8 +618,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                       Icon(provider == AiProvider.gemini ? Icons.auto_awesome : Icons.psychology),
                       const SizedBox(width: 6),
                       Text(label),
-                    ],
-                  ),
+                    ],ड्डा),
                 ),
               );
             },
@@ -713,11 +712,11 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                 maxHeight: 380,
                               ),
                             ),
-                            // Context Images Selector (only if Gemini is active)
+                            // Context Images Selector (for all supported providers)
                             ValueListenableBuilder<AiProvider>(
                               valueListenable: AiSourceFactory.providerNotifier,
                               builder: (context, provider, _) {
-                                if (provider != AiProvider.gemini) return const SizedBox.shrink();
+                                // Condition removed to allow for all providers (e.g. OpenAI)
                                 return Padding(
                                   padding: const EdgeInsets.symmetric(vertical: 8.0),
                                   child: ContextImagesSelector(
