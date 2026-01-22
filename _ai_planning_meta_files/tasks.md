@@ -1,1 +1,0 @@
-Update `loadChildren` in `EditorBrowserBloc` to prevent injecting the `_screenshot` folder if `_state.rootPath` is equivalent to `kScreenshotFolderPath`. Normalize both paths (trim, uniform separators) before comparison to ensure robust recursion prevention.
