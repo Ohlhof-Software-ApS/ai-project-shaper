@@ -1,1 +1,1 @@
--/Users/frankohlhof/Development/internal/ai_project_shaper/lib/modules/editor_browser/presentation/bloc/editor_browser_bloc.dart
+-lib/modules/editor_browser/presentation/bloc/editor_browser_bloc.dart

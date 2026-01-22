@@ -1,6 +1,1 @@
--When opening the file picker (e.g., via 'Pick image to rate'), the list of files and folders at the project root must include a folder named `_screenshot`.
--The `_screenshot` folder must appear sorted among other folders (e.g., at the top with other directories, respecting alphabetical order starting with `_`).
--Clicking on the `_screenshot` folder must expand it and list the contents of the directory defined by `kScreenshotFolderPath` (e.g., `/Users/frankohlhof/Development/screenshots`).
--Selecting a file from the `_screenshot` folder must work correctly, returning its absolute path.
--The injection of the `_screenshot` folder must only occur at the project root level, not inside subdirectories.
--If the project root happens to be the same as `kScreenshotFolderPath`, the folder should not be injected recursively.
+-
