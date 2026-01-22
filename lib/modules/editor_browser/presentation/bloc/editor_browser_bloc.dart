@@ -108,29 +108,35 @@ class EditorBrowserBloc {
 
       // Inject special _screenshot folder if at root
       if (directoryPath == _state.rootPath) {
-        try {
-          final screenNode = await _getNode(kScreenshotFolderPath);
-          if (screenNode != null) {
-            final specialNode = FsNode(
-              path: screenNode.path,
-              name: '_screenshot',
-              isDirectory: screenNode.isDirectory,
-              todoCount: screenNode.todoCount,
-              questionCount: screenNode.questionCount,
-              planCount: screenNode.planCount,
-            );
+        // Normalize both paths to prevent recursion if we are already viewing the screenshot folder
+        final rootNorm = _state.rootPath.trim().replaceAll('\\', '/');
+        final screenNorm = kScreenshotFolderPath.trim().replaceAll('\\', '/');
 
-            nodes = List.of(nodes);
-            nodes.add(specialNode);
+        if (rootNorm != screenNorm) {
+          try {
+            final screenNode = await _getNode(kScreenshotFolderPath);
+            if (screenNode != null) {
+              final specialNode = FsNode(
+                path: screenNode.path,
+                name: '_screenshot',
+                isDirectory: screenNode.isDirectory,
+                todoCount: screenNode.todoCount,
+                questionCount: screenNode.questionCount,
+                planCount: screenNode.planCount,
+              );
 
-            nodes.sort((a, b) {
-              if (a.isDirectory && !b.isDirectory) return -1;
-              if (!a.isDirectory && b.isDirectory) return 1;
-              return a.name.toLowerCase().compareTo(b.name.toLowerCase());
-            });
+              nodes = List.of(nodes);
+              nodes.add(specialNode);
+
+              nodes.sort((a, b) {
+                if (a.isDirectory && !b.isDirectory) return -1;
+                if (!a.isDirectory && b.isDirectory) return 1;
+                return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+              });
+            }
+          } catch (_) {
+            // Ignore failure to inject screenshot folder
           }
-        } catch (_) {
-          // Ignore failure to inject screenshot folder
         }
       }
 
