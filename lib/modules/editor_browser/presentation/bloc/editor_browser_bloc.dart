@@ -1,6 +1,8 @@
 import 'dart:async';
 
+import 'package:ai_project_shaper/constants.dart';
 import '../../domain/entities/fs_node.dart';
+import '../../domain/usecases/get_fs_node_usecase.dart';
 import '../../domain/usecases/list_directory_children_usecase.dart';
 
 class EditorBrowserState {
@@ -64,6 +66,7 @@ class DirectorySelectionInfo {
 
 class EditorBrowserBloc {
   final ListDirectoryChildrenUseCase _listChildren;
+  final GetFsNodeUseCase _getNode;
 
   EditorBrowserState _state;
   final _controller = StreamController<EditorBrowserState>.broadcast();
@@ -71,7 +74,9 @@ class EditorBrowserBloc {
   EditorBrowserBloc({
     required String rootPath,
     required ListDirectoryChildrenUseCase listChildren,
+    required GetFsNodeUseCase getNode,
   })  : _listChildren = listChildren,
+        _getNode = getNode,
         _state = EditorBrowserState.initial(rootPath);
 
   EditorBrowserState get state => _state;
@@ -99,7 +104,36 @@ class EditorBrowserBloc {
     final newLoading = Set<String>.from(_state.loadingDirPaths)..add(directoryPath);
     _emit(_state.copyWith(loadingDirPaths: newLoading, errorMessage: null));
     try {
-      final nodes = await _listChildren(directoryPath);
+      List<FsNode> nodes = await _listChildren(directoryPath);
+
+      // Inject special _screenshot folder if at root
+      if (directoryPath == _state.rootPath) {
+        try {
+          final screenNode = await _getNode(kScreenshotFolderPath);
+          if (screenNode != null) {
+            final specialNode = FsNode(
+              path: screenNode.path,
+              name: '_screenshot',
+              isDirectory: screenNode.isDirectory,
+              todoCount: screenNode.todoCount,
+              questionCount: screenNode.questionCount,
+              planCount: screenNode.planCount,
+            );
+
+            nodes = List.of(nodes);
+            nodes.add(specialNode);
+
+            nodes.sort((a, b) {
+              if (a.isDirectory && !b.isDirectory) return -1;
+              if (!a.isDirectory && b.isDirectory) return 1;
+              return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+            });
+          }
+        } catch (_) {
+          // Ignore failure to inject screenshot folder
+        }
+      }
+
       final newChildren = Map<String, List<FsNode>>.from(_state.childrenByPath);
       newChildren[directoryPath] = nodes;
       final newLoaded = Set<String>.from(_state.loadedDirPaths)..add(directoryPath);

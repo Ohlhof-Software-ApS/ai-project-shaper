@@ -10,10 +10,16 @@ import '../utils/plan_detector.dart';
 
 abstract class FileSystemDataSource {
   Future<List<FsNode>> listDirectory(String path);
+  Future<FsNode?> getNode(String path);
 }
 
 class FileSystemDataSourceIo implements FileSystemDataSource {
   const FileSystemDataSourceIo();
+
+  @override
+  Future<FsNode?> getNode(String path) async {
+    return _createNode(path);
+  }
 
   @override
   Future<List<FsNode>> listDirectory(String path) async {
@@ -27,50 +33,10 @@ class FileSystemDataSourceIo implements FileSystemDataSource {
     final List<FsNode> nodes = [];
 
     for (final entity in rawEntities) {
-      final entityPath = entity.path;
-
-      // Determine type first, then apply exclusion rules with knowledge of file/dir.
-      final type = await FileSystemEntity.type(entityPath, followLinks: false);
-      final isDir = type == FileSystemEntityType.directory;
-
-      if (DevPathFilter.shouldExcludePath(entityPath, isDirectory: isDir)) {
-        continue;
+      final node = await _createNode(entity.path);
+      if (node != null) {
+        nodes.add(node);
       }
-
-      final name = _basename(entityPath);
-
-      int todoCount = 0;
-      int questionCount = 0;
-      int planCount = 0;
-      try {
-        if (isDir) {
-          final c = await _countMarkersInDir(entityPath);
-          todoCount = c.todoCount;
-          questionCount = c.questionCount;
-          planCount = c.planCount;
-        } else {
-          final c = await _countMarkersInFile(entityPath);
-          todoCount = c.todoCount;
-          questionCount = c.questionCount;
-          planCount = c.planCount;
-        }
-      } catch (_) {
-        // Ignore counting errors per file/dir
-        todoCount = 0;
-        questionCount = 0;
-        planCount = 0;
-      }
-
-      nodes.add(
-        FsNode(
-          path: entityPath,
-          name: name,
-          isDirectory: isDir,
-          todoCount: todoCount,
-          questionCount: questionCount,
-          planCount: planCount,
-        ),
-      );
     }
 
     // Sort: directories first, then files; alphabetical within groups
@@ -81,6 +47,56 @@ class FileSystemDataSourceIo implements FileSystemDataSource {
     });
 
     return nodes;
+  }
+
+  Future<FsNode?> _createNode(String entityPath) async {
+    FileSystemEntityType type;
+    try {
+      type = await FileSystemEntity.type(entityPath, followLinks: false);
+    } catch (_) {
+      return null;
+    }
+
+    if (type == FileSystemEntityType.notFound) return null;
+
+    final isDir = type == FileSystemEntityType.directory;
+
+    if (DevPathFilter.shouldExcludePath(entityPath, isDirectory: isDir)) {
+      return null;
+    }
+
+    final name = _basename(entityPath);
+
+    int todoCount = 0;
+    int questionCount = 0;
+    int planCount = 0;
+    try {
+      if (isDir) {
+        final c = await _countMarkersInDir(entityPath);
+        todoCount = c.todoCount;
+        questionCount = c.questionCount;
+        planCount = c.planCount;
+      } else {
+        final c = await _countMarkersInFile(entityPath);
+        todoCount = c.todoCount;
+        questionCount = c.questionCount;
+        planCount = c.planCount;
+      }
+    } catch (_) {
+      // Ignore counting errors per file/dir
+      todoCount = 0;
+      questionCount = 0;
+      planCount = 0;
+    }
+
+    return FsNode(
+      path: entityPath,
+      name: name,
+      isDirectory: isDir,
+      todoCount: todoCount,
+      questionCount: questionCount,
+      planCount: planCount,
+    );
   }
 
   // Updated to exclude common development/metadata files and folders.
