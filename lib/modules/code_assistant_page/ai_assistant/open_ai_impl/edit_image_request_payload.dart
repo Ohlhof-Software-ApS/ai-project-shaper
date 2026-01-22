@@ -2,7 +2,7 @@ import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_
 
 class EditImageRequestPayload implements BaseRequestPayload {
   final String prompt;
-  final List<Map<String, dynamic>> images;
+  final List<String> images;
   final String background;
   final int n;
 
