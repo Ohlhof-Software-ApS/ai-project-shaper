@@ -61,9 +61,8 @@ class ImageBatchInputParser {
           final map = Map<String, dynamic>.from(e);
           final prompt = (map['prompt'] ?? map['text'] ?? '').toString().trim();
           if (prompt.isEmpty) continue;
-          final String? name = (map['name']?.toString().trim().isEmpty ?? true)
-              ? null
-              : map['name'].toString().trim();
+          final String? name =
+              (map['name']?.toString().trim().isEmpty ?? true) ? null : map['name'].toString().trim();
           int n = 1;
           if (map.containsKey('n')) {
             final v = map['n'];
@@ -79,15 +78,11 @@ class ImageBatchInputParser {
     return const <PromptBatchItem>[];
   }
 
-  /// Split by semicolons and/or newlines.
+  /// Split by semicolons.
   static List<PromptBatchItem> _parseDelimited(String input) {
     // Replace semicolons with newlines so both act as separators
-    final normalized = input.replaceAll(';', '\n');
-    final parts = normalized
-        .split('\n')
-        .map((e) => e.trim())
-        .where((e) => e.isNotEmpty)
-        .toList(growable: false);
+
+    final parts = input.split(';').map((e) => e.trim()).where((e) => e.isNotEmpty).toList(growable: false);
     return parts.map((p) => PromptBatchItem(prompt: p)).toList(growable: false);
   }
 

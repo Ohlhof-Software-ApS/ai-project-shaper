@@ -2,6 +2,8 @@ String currentGlobalEditorRootPath = '/Users/frankohlhof/Development/internal/ai
 
 const String kAiProjectsFolderPath = '/Users/frankohlhof/Development/ai_projects';
 
+const String kScreenshotFolderPath = '/Users/frankohlhof/Development/screenshots';
+
 const kUnknown = 'unknown';
 
 const kOpenAiApiKey = String.fromEnvironment('OPEN_AI_KEY', defaultValue: kUnknown);

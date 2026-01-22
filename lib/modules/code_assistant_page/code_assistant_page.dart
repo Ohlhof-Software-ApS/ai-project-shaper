@@ -1,4 +1,4 @@
-//PLAN update the capability of adding referencial images to ai calls by no longer limiting the add image capability to Gemini Data Source being selected, but also for the Open Ai Datasource. Update the whole flow end to end. When adding the image capabilities to the Open AI payload classes follow the already implemented structure of RateImageRequestPayload which successfully combines prompts and image input. Like for the Gemini Data source implementation of this feature, we simply add more objects to the content array of the json for all payloads using the /respones default endpoint. The generate image flow with input images works different for the OpenAi Data source. When one or more images are added the create image flow must utilize a new kind of OpenAIRequestPayload object called EditImageRequestPayload (to be implemented in this plan). The url for this payload is https://api.openai.com/v1/images/edits. The new edit payload looks almost like ImageRequestPayload but has an additional property called image which is an array of input_image types in the same structure as for attaching images to the content array.
+//PLAN add a special project independent folder to the list of folders and files to select via the file picker feature (meaning all kinds of file picker where we pick e.g. code files or images) called '_screenshot' and treat it as a normal folder inside the list of folders like the regular folders appearing inside project, expect it has a different path. Path variable is already added to constants.dart and called kScreenshotFolderPath.
 import 'dart:convert';
 import 'dart:io';
 
@@ -208,7 +208,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
 
   void _addContextImages(List<String> paths) async {
     for (var p in paths) {
-      if (_contextImages.length >= 5) break;
+      if (_contextImages.length >= 10) break;
 
       try {
         final file = File(p);
@@ -618,7 +618,8 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                       Icon(provider == AiProvider.gemini ? Icons.auto_awesome : Icons.psychology),
                       const SizedBox(width: 6),
                       Text(label),
-                    ],ड्डा),
+                    ],
+                  ),
                 ),
               );
             },
