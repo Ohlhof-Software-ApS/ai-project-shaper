@@ -1,1 +1,9 @@
--
+-The `CodeUpdateResult` object must correctly parse `imageAssetNames` and `imagePrompts` from JSON and include them when converting to JSON.
+-When persisting `CodeUpdateResult` to disk, if image requests are present, an `image_requests.json` file should be created containing these details.
+-The Gemini coding payloads must include the `imageAssetNames` and `imagePrompts` arrays in their response schema definition.
+-The `WorkflowOrchestrator` must automatically detect when an AI update response requests images.
+-Image generation jobs must be started in parallel for all requested images, specifically using the `OpenAiDataSource` regardless of the preferred provider.
+-Generated images must be copied to `assets/generated_in_flow/{imageAssetName}.png` upon successful generation.
+-If the project root contains a `pubspec.yaml` file, `flutter pub get` must be executed automatically after image generation (or if no images were requested but code was updated).
+-The orchestration flow must wait for all image generation jobs to complete before proceeding to the visual review step.
+-The visual review dialog must show the newly generated images if they were added to the context (or at least they exist in the project for the user to pick).
