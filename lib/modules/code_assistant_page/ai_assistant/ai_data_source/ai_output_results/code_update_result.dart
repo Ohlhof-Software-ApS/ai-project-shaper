@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/open_ai_json_property.dart';
 
 import 'persistable_result.dart';
@@ -9,8 +11,15 @@ import 'persistant_file_helper.dart';
 class CodeUpdateResult extends PersistableResult {
   final List<String> code; // each entry = file contents
   final List<String> fileNames; // each entry = corresponding relative file name/path
+  final List<String> imageAssetNames;
+  final List<String> imagePrompts;
 
-  CodeUpdateResult({required this.code, required this.fileNames, String? commitMessage})
+  CodeUpdateResult(
+      {required this.code,
+      required this.fileNames,
+      String? commitMessage,
+      this.imageAssetNames = const [],
+      this.imagePrompts = const []})
       : super(commitMessage: commitMessage);
 
   static List<JsonPropery> payloadProperties() => [
@@ -27,6 +36,8 @@ class CodeUpdateResult extends PersistableResult {
     return CodeUpdateResult(
       code: (json['code'] as List?)?.map((e) => e.toString()).toList() ?? const [],
       fileNames: (json['fileNames'] as List?)?.map((e) => e.toString()).toList() ?? const [],
+      imageAssetNames: (json['imageAssetNames'] as List?)?.map((e) => e.toString()).toList() ?? const [],
+      imagePrompts: (json['imagePrompts'] as List?)?.map((e) => e.toString()).toList() ?? const [],
       commitMessage: cm.isEmpty ? null : cm,
     );
   }
@@ -34,6 +45,8 @@ class CodeUpdateResult extends PersistableResult {
   Map<String, dynamic> toJson() => {
         'code': code,
         'fileNames': fileNames,
+        'imageAssetNames': imageAssetNames,
+        'imagePrompts': imagePrompts,
       };
 
   @override
@@ -52,6 +65,17 @@ class CodeUpdateResult extends PersistableResult {
       final rawPath = fileNames[i].trim();
       final sanitizedPath = PersistantFileHelper.sanitizeRelativePath(rawPath);
       files[sanitizedPath] = code[i];
+    }
+
+    if (imageAssetNames.isNotEmpty) {
+      final requests = <Map<String, String>>[];
+      for (int i = 0; i < imageAssetNames.length; i++) {
+        requests.add({
+          'asset': imageAssetNames[i],
+          'prompt': (i < imagePrompts.length) ? imagePrompts[i] : '',
+        });
+      }
+      files['image_requests.json'] = jsonEncode(requests);
     }
 
     return files;
