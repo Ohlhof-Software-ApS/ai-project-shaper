@@ -25,6 +25,7 @@ import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_da
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/openai_data_source.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_source_factory.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/image_processing_helper.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_update_result.dart';
 
 class JobResultViewer extends StatefulWidget {
   const JobResultViewer({
@@ -90,12 +91,16 @@ class _JobResultViewerState extends State<JobResultViewer> {
   ScrollController? _leftListController;
   bool _disposeLeftCtrl = false;
 
+  // NEW: Assets list controller (left pane, Assets section)
+  late final ScrollController _assetsListController;
+
   final Map<String, double> _scrollOffsets = <String, double>{};
 
   bool _isImageMode = false;
   List<Uint8List> _images = const [];
   List<String>? _savedFilePaths;
 
+  // Plan/Eval metadata
   List<String> _planTasks = const [];
   List<String> _planFileNames = const [];
   List<String> _planAcceptanceCriteria = const [];
@@ -107,6 +112,12 @@ class _JobResultViewerState extends State<JobResultViewer> {
   bool _autoLoopRunning = false;
   String? _autoLoopStatus;
 
+  // NEW: Asset prompts state
+  List<String> _assetNames = const [];
+  List<String> _assetPrompts = const [];
+  int _selectedAssetIndex = 0;
+  bool _isAssetPromptMode = false;
+
   @override
   void initState() {
     super.initState();
@@ -117,6 +128,8 @@ class _JobResultViewerState extends State<JobResultViewer> {
 
     _leftListController = widget.leftListScrollController ?? ScrollController();
     _disposeLeftCtrl = widget.leftListScrollController == null;
+
+    _assetsListController = ScrollController();
 
     final provided = widget.allJobs;
     if (provided != null && provided.isNotEmpty) {
@@ -142,6 +155,7 @@ class _JobResultViewerState extends State<JobResultViewer> {
     if (_disposeLeftCtrl) {
       _leftListController?.dispose();
     }
+    _assetsListController.dispose();
     super.dispose();
   }
 
@@ -162,6 +176,12 @@ class _JobResultViewerState extends State<JobResultViewer> {
     _evaluationTasks = const [];
 
     _scrollOffsets.clear();
+
+    // Reset asset state for any new job
+    _assetNames = const [];
+    _assetPrompts = const [];
+    _selectedAssetIndex = 0;
+    _isAssetPromptMode = false;
 
     if (res is ImageResult) {
       _isImageMode = true;
@@ -185,6 +205,15 @@ class _JobResultViewerState extends State<JobResultViewer> {
         _planAcceptanceCriteria = List<String>.from(res.acceptanceCriteria);
       } else if (res is CodeEvaluationResult) {
         _evaluationTasks = List<String>.from(res.tasks);
+      }
+
+      // If result is CodeUpdateResult, capture assets arrays
+      if (res is CodeUpdateResult) {
+        _assetNames = List<String>.from(res.imageAssetNames);
+        _assetPrompts = List<String>.from(res.imagePrompts);
+        if (_assetNames.isNotEmpty) {
+          _selectedAssetIndex = 0;
+        }
       }
     } else {
       _isImageMode = false;
@@ -254,7 +283,7 @@ class _JobResultViewerState extends State<JobResultViewer> {
                 icon: const Icon(Icons.chevron_right),
               ),
             const SizedBox(width: 8),
-            if (!_isImageMode)
+            if (!_isImageMode && !_isAssetPromptMode)
               IconButton(
                 tooltip: 'Copy current to clipboard',
                 onPressed: _orderedKeys.isEmpty ? null : _copyCurrent,
@@ -281,30 +310,33 @@ class _JobResultViewerState extends State<JobResultViewer> {
           ],
         ],
       ),
-      body: _orderedKeys.isEmpty && !_hasProposedTasks() && !isPlanJob
-          ? const Center(child: Text('No result files to display'))
-          : Row(
-              children: [
-                _SideFileList(
-                  title: _isImageMode ? 'Images' : 'Files',
-                  fileNames: _orderedKeys,
-                  selectedIndex: _selectedIndex,
-                  onSelected: _setIndex,
-                  controller: _leftListController!,
-                ),
-                const VerticalDivider(width: 1),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Expanded(child: _buildViewer()),
-                      if (isPlanJob) _buildPlanWorkflowPanel(),
-                      if (_hasProposedTasks()) _buildProposedTasksPanel(),
-                    ],
-                  ),
-                ),
-              ],
-            ),
+      body: _buildBody(isPlanJob),
+    );
+  }
+
+  Widget _buildBody(bool isPlanJob) {
+    final hasFilesOrImages = _orderedKeys.isNotEmpty || _isImageMode;
+    final hasAssets = _assetNames.isNotEmpty;
+
+    if (!hasFilesOrImages && !hasAssets && !_hasProposedTasks() && !isPlanJob) {
+      return const Center(child: Text('No result files to display'));
+    }
+
+    return Row(
+      children: [
+        _buildLeftPane(context),
+        const VerticalDivider(width: 1),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(child: _buildViewer()),
+              if (isPlanJob) _buildPlanWorkflowPanel(),
+              if (_hasProposedTasks()) _buildProposedTasksPanel(),
+            ],
+          ),
+        ),
+      ],
     );
   }
 
@@ -346,10 +378,34 @@ class _JobResultViewerState extends State<JobResultViewer> {
 
   void _setIndex(int idx) {
     _saveCurrentScrollOffset();
-    setState(() => _selectedIndex = idx.clamp(0, _orderedKeys.length - 1));
+    setState(() {
+      _selectedIndex = idx.clamp(0, _orderedKeys.length - 1);
+      _isAssetPromptMode = false; // Switch back to file content mode
+    });
     if (_orderedKeys.isNotEmpty) {
       _restoreScrollOffsetFor(_orderedKeys[_selectedIndex]);
     }
+  }
+
+  // NEW: Select asset prompt
+  void _setAssetIndex(int idx) {
+    setState(() {
+      if (_assetNames.isEmpty) {
+        _selectedAssetIndex = 0;
+      } else {
+        _selectedAssetIndex = idx.clamp(0, _assetNames.length - 1);
+      }
+      _isAssetPromptMode = true;
+    });
+    // Reset viewer scroll to top for prompt view
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final ctrl = _viewerScrollController;
+      if (ctrl != null && ctrl.hasClients) {
+        try {
+          ctrl.jumpTo(0);
+        } catch (_) {}
+      }
+    });
   }
 
   Future<void> _copyCurrent() async {
@@ -552,6 +608,67 @@ class _JobResultViewerState extends State<JobResultViewer> {
                       fit: BoxFit.contain,
                     ),
                   ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+
+    // NEW: Asset prompt viewer mode
+    if (_isAssetPromptMode) {
+      final hasAssets = _assetNames.isNotEmpty;
+      final safeIndex = hasAssets ? _selectedAssetIndex.clamp(0, _assetNames.length - 1) as int : 0;
+      final name = hasAssets ? _assetNames[safeIndex] : '';
+      String prompt = '';
+      if (hasAssets) {
+        if (safeIndex < _assetPrompts.length) {
+          prompt = _assetPrompts[safeIndex];
+        } else {
+          prompt = '';
+        }
+      }
+
+      final thumbVisibility = _thumbVisibleForPlatform(context);
+      final viewCtrl = _viewerScrollController!;
+
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            color: Theme.of(context).colorScheme.surfaceVariant.withOpacity(0.6),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+            child: Row(
+              children: [
+                const Icon(Icons.insert_photo_outlined, size: 18),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    name,
+                    style: Theme.of(context).textTheme.titleSmall,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: Scrollbar(
+              controller: viewCtrl,
+              thumbVisibility: thumbVisibility,
+              child: SingleChildScrollView(
+                controller: viewCtrl,
+                primary: false,
+                padding: const EdgeInsets.all(16),
+                child: SelectableText(
+                  (prompt.trim().isEmpty)
+                      ? 'No prompt provided for this asset.'
+                      : prompt,
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                        fontFamily: 'monospace',
+                        height: 1.35,
+                      ),
                 ),
               ),
             ),
@@ -1064,6 +1181,110 @@ class _JobResultViewerState extends State<JobResultViewer> {
     if (idx == -1) return '';
     return name.substring(idx).toLowerCase();
   }
+
+  // LEFT PANE
+  Widget _buildLeftPane(BuildContext context) {
+    final color = Theme.of(context).colorScheme.surfaceVariant;
+
+    if (_assetNames.isEmpty) {
+      // Only files list + small Assets(0) footer
+      return Container(
+        width: 260,
+        color: color.withOpacity(0.35),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _SideFileList(
+              title: _isImageMode ? 'Images' : 'Files',
+              fileNames: _orderedKeys,
+              selectedIndex: _selectedIndex,
+              onSelected: _setIndex,
+              controller: _leftListController!,
+            ),
+            const Divider(height: 1),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              child: Row(
+                children: [
+                  Text('Assets (0)', style: Theme.of(context).textTheme.titleSmall),
+                  const SizedBox(width: 8),
+                  const Expanded(child: Text('no images required', overflow: TextOverflow.ellipsis)),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    // Files + Assets as 50/50
+    return Container(
+      width: 260,
+      color: color.withOpacity(0.35),
+      child: Column(
+        children: [
+          // Files section
+          Expanded(
+            child: _SideFileList(
+              title: _isImageMode ? 'Images' : 'Files',
+              fileNames: _orderedKeys,
+              selectedIndex: _selectedIndex,
+              onSelected: _setIndex,
+              controller: _leftListController!,
+            ),
+          ),
+          const Divider(height: 1),
+          // Assets section
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                  alignment: Alignment.centerLeft,
+                  child: Text('Assets (${_assetNames.length})',
+                      style: Theme.of(context).textTheme.titleSmall),
+                ),
+                const Divider(height: 1),
+                Expanded(
+                  child: Scrollbar(
+                    controller: _assetsListController,
+                    thumbVisibility: _thumbVisibleForPlatform(context),
+                    child: ListView.builder(
+                      controller: _assetsListController,
+                      itemCount: _assetNames.length,
+                      itemBuilder: (context, i) {
+                        final name = _assetNames[i];
+                        final selected = i == _selectedAssetIndex && _isAssetPromptMode;
+                        return Material(
+                          color: selected
+                              ? Theme.of(context).colorScheme.primary.withOpacity(0.12)
+                              : Colors.transparent,
+                          child: ListTile(
+                            dense: true,
+                            contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                            title: Text(
+                              name,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                              ),
+                            ),
+                            onTap: () => _setAssetIndex(i),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _SideFileList extends StatelessWidget {
@@ -1166,3 +1387,4 @@ class _NotFoundResult {
 }
 
 enum _NotFoundAction { createNew, pickExisting }
+//TODO In JobResultViewerState, add state to hold assets: List<String> _assetNames = [], _assetPrompts = []; int _selectedAssetIndex = 0; bool _isAssetPromptMode = false; and a ScrollController _assetsListController. Initialize in initState and dispose in dispose.
