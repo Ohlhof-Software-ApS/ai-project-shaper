@@ -1,12 +1,8 @@
 # Applied tasks report
 
-- Applied tasks: 3
+- Applied tasks: 1
 - Created files: 0
 
 ## Details by file
-- lib/modules/code_assistant_page/utils/workflow_orchestrator.dart
-  - Modify `_handleImageGenerations` in `WorkflowOrchestrator` to: 1. Return `Future<List<String>>` containing the absolute paths of successfully generated and copied images in `assets/generated_in_flow`. 2. Fix the indexing bug by associating each `GenerationJob` with its specific target `assetName` (e.g. using a Map or local struct) instead of relying on loop indices that might desynchronize if empty names are skipped. 3. Update `runAutoPlanCycle` to await this list, convert the paths to `ContextImage` objects, and append them to the `reviewContext` list *before* calling `onVisualReview` or `reviewImplementation`.
-- lib/modules/code_assistant_page/ai_assistant/gemini_data_source_impl/gemini_payloads.dart
-  - Update `GeminiPayloads` in `gemini_payloads.dart`: 1. Extract the image generation instruction text (currently in `continueCoding`) into a reusable constant or helper method. 2. Append this instruction text to the prompt instructions for `codeAllInOneGame` and `codeAllInOneWeb` to ensure the AI is aware of the image generation capability.
-- lib/modules/code_assistant_page/ai_assistant/open_ai_impl/coding_ai_requests_payloads.dart
-  - Update `CodingAiRequestsPayloads` in `coding_ai_requests_payloads.dart`: 1. Add the same image generation instruction text to the `instructions` of `CodeAllInOneGameRequestPayload`, `CodeAllInOneWebRequestPayload`, and `CodeAllInOneRequestPayload`.
+- lib/modules/code_assistant_page/widgets/job_result_viewer.dart
+  - Gate the Assets UI to CodeUpdateResult only: 1) Introduce a private bool field _isCodeUpdateResult = false in _JobResultViewerState. 2) In _refreshFromJob(GenerationJob job), set _isCodeUpdateResult = res is CodeUpdateResult; reset it to false for any other result types. 3) In _buildLeftPane(BuildContext), change the logic so that any Assets-related UI (both the 50/50 files/assets layout and the small “Assets (0) • no images required” footer) is rendered only when _isCodeUpdateResult is true. Concretely: - If !_isCodeUpdateResult: return the Files-only container (current _SideFileList block) and do not render any Assets footer/section. - Else if _isCodeUpdateResult && _assetNames.isEmpty: render Files list + the small Assets (0) footer as currently implemented. - Else if _isCodeUpdateResult && _assetNames.isNotEmpty: render the two Expanded sections (Files and Assets) as currently implemented. 4) Ensure _isAssetPromptMode is false by default on refresh (already done) and remains unreachable when _isCodeUpdateResult is false because the assets list won’t be built/tappable. 5) Build and verify that ImageResult-only jobs show no Assets UI at all, and CodePlanResult/CodeEvaluationResult jobs maintain their panels without any Assets UI showing.
