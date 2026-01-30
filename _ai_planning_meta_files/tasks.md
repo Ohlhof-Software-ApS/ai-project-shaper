@@ -1,5 +1,11 @@
-Update `CodeUpdateResult` to include `imageAssetNames` and `imagePrompts` fields, update `fromJson`, `toJson` and `filesToPersist` to include these fields (persisting them as `image_requests.json`).
+Modify `_handleImageGenerations` in `WorkflowOrchestrator` to: 
+1. Return `Future<List<String>>` containing the absolute paths of successfully generated and copied images in `assets/generated_in_flow`.
+2. Fix the indexing bug by associating each `GenerationJob` with its specific target `assetName` (e.g. using a Map or local struct) instead of relying on loop indices that might desynchronize if empty names are skipped.
+3. Update `runAutoPlanCycle` to await this list, convert the paths to `ContextImage` objects, and append them to the `reviewContext` list *before* calling `onVisualReview` or `reviewImplementation`.
 
-Update `GeminiPayloads._codeUpdateProperties` to include `imageAssetNames` and `imagePrompts` in the JSON schema sent to Gemini.
+Update `GeminiPayloads` in `gemini_payloads.dart`:
+1. Extract the image generation instruction text (currently in `continueCoding`) into a reusable constant or helper method.
+2. Append this instruction text to the prompt instructions for `codeAllInOneGame` and `codeAllInOneWeb` to ensure the AI is aware of the image generation capability.
 
-Update `WorkflowOrchestrator.runAutoPlanCycle` to inspect `CodeUpdateResult` for image requests. If found, start parallel image generation jobs using `OpenAiDataSource`, wait for completion, and copy generated images to `assets/generated_in_flow/`. Also check for `pubspec.yaml` and run `flutter pub get` if present.
+Update `CodingAiRequestsPayloads` in `coding_ai_requests_payloads.dart`:
+1. Add the same image generation instruction text to the `instructions` of `CodeAllInOneGameRequestPayload`, `CodeAllInOneWebRequestPayload`, and `CodeAllInOneRequestPayload`.
