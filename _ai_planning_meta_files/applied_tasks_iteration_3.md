@@ -4,5 +4,5 @@
 - Created files: 0
 
 ## Details by file
-- lib/modules/code_assistant_page/utils/workflow_orchestrator.dart
-  - Refactor `WorkflowOrchestrator` to ensure `flutter pub get` runs after code updates even if no images are requested. 1. Extract the `flutter pub get` logic from `_handleImageGenerations` into a separate helper method `_runFlutterPubGet(String root)`. 2. In `_handleImageGenerations`, remove the logic that runs `flutter pub get`. 3. In `runAutoPlanCycle`, immediately after the block that handles image generation (the `if (res.imageAssetNames.isNotEmpty)` block), call `_runFlutterPubGet(root)`. This ensures it runs after image generation if images were requested, or immediately after the code update if no images were requested, satisfying the requirement to run whenever code is updated.
+- lib/modules/code_assistant_page/widgets/job_result_viewer.dart
+  - In JobResultViewer, ensure the viewer scroll resets to the top when a file is selected, not only when switching to asset prompt mode. Modify _setIndex(int idx) to remove the call to _restoreScrollOffsetFor and instead schedule a post-frame jumpTo(0) on the active viewer ScrollController. Concretely: after setting _selectedIndex and _isAssetPromptMode = false, add a WidgetsBinding.instance.addPostFrameCallback that calls _activeViewerControllerForCurrent().jumpTo(0) inside a try/catch if hasClients. This aligns behavior with the acceptance criteria that the viewer resets to top for a newly selected target (file or asset).

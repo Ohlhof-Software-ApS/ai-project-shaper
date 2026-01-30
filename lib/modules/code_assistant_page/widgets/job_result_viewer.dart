@@ -382,14 +382,19 @@ class _JobResultViewerState extends State<JobResultViewer> {
   }
 
   void _setIndex(int idx) {
-    _saveCurrentScrollOffset();
     setState(() {
       _selectedIndex = idx.clamp(0, _orderedKeys.length - 1);
       _isAssetPromptMode = false; // Switch back to file content mode
     });
-    if (_orderedKeys.isNotEmpty) {
-      _restoreScrollOffsetFor(_orderedKeys[_selectedIndex]);
-    }
+    // Reset viewer scroll to top for newly selected file
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final ctrl = _activeViewerControllerForCurrent();
+      if (ctrl.hasClients) {
+        try {
+          ctrl.jumpTo(0);
+        } catch (_) {}
+      }
+    });
   }
 
   // NEW: Select asset prompt
