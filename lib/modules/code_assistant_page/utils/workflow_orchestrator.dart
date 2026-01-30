@@ -98,13 +98,26 @@ class WorkflowOrchestrator {
       if (updateJob.result is CodeUpdateResult) {
         final res = updateJob.result as CodeUpdateResult;
         if (res.imageAssetNames.isNotEmpty) {
-          await _handleImageGenerations(
+          final generatedImagePaths = await _handleImageGenerations(
             result: res,
             root: root,
             iteration: iteration,
             planJobId: planJob.id,
             groupId: groupId,
           );
+
+          // Convert successful paths to context images and add to review context
+          for (final path in generatedImagePaths) {
+            final fileName = path.split('/').last;
+            // Avoid duplicates based on path
+            if (!reviewContext.any((img) => img.path == path)) {
+              reviewContext.add(ContextImage(
+                id: DateTime.now().microsecondsSinceEpoch.toString(),
+                path: path,
+                description: 'Generated asset: $fileName',
+              ));
+            }
+          }
         }
       }
       // -----------------------------------------------------------------
@@ -223,14 +236,17 @@ class WorkflowOrchestrator {
   }
 
   /// Parallel image generation handler
-  Future<void> _handleImageGenerations({
+  Future<List<String>> _handleImageGenerations({
     required CodeUpdateResult result,
     required String root,
     required int iteration,
     required String planJobId,
     required String groupId,
   }) async {
+    // Map: Job ID -> Target Asset Name
+    final Map<String, String> jobToAssetName = {};
     final jobs = <GenerationJob>[];
+
     // 1. Start all image jobs in parallel
     for (int i = 0; i < result.imageAssetNames.length; i++) {
       final assetName = result.imageAssetNames[i];
@@ -253,32 +269,31 @@ class WorkflowOrchestrator {
         groupId: groupId,
         iteration: iteration,
       );
+      
       jobs.add(job);
+      jobToAssetName[job.id] = assetName;
     }
 
-    if (jobs.isEmpty) return;
+    if (jobs.isEmpty) return [];
 
     // 2. Wait for all to complete
     await Future.wait(jobs.map((j) => _waitForCompletion(j)));
 
     // 3. Process results: copy generated files to assets/generated_in_flow/
+    final successfulPaths = <String>[];
     bool anySuccess = false;
-    for (int i = 0; i < jobs.length; i++) {
-      final job = jobs[i];
-      // Safety check index against request list
-      if (i >= result.imageAssetNames.length) break;
 
+    for (final job in jobs) {
       if (job.status == JobStatus.success && job.result is ImageResult) {
         final imgRes = job.result as ImageResult;
-        // ImageResult saves to timestamped folder. We copy the first image to target location.
-        if (imgRes.savedFilePaths != null && imgRes.savedFilePaths!.isNotEmpty) {
+        final targetNameRaw = jobToAssetName[job.id];
+        
+        if (targetNameRaw != null && imgRes.savedFilePaths != null && imgRes.savedFilePaths!.isNotEmpty) {
           final srcPath = imgRes.savedFilePaths!.first;
-          var targetName = result.imageAssetNames[i].trim();
+          var targetName = targetNameRaw.trim();
           if (!targetName.toLowerCase().endsWith('.png')) {
             targetName += '.png';
           }
-          // Normalize name to avoid double extension if AI added it
-          // (handled by endsWith check above, but ensure it's clean)
 
           final targetDir = Directory('$root/assets/generated_in_flow');
           if (!await targetDir.exists()) {
@@ -289,6 +304,7 @@ class WorkflowOrchestrator {
           try {
             await File(srcPath).copy(targetFile.path);
             anySuccess = true;
+            successfulPaths.add(targetFile.path);
             print('Copied generated asset to ${targetFile.path}');
           } catch (e) {
             print('Failed to copy asset $targetName: $e');
@@ -303,8 +319,6 @@ class WorkflowOrchestrator {
       if (await pubspec.exists()) {
         try {
           print('Running flutter pub get...');
-          // Use git client wrapper? No, it's specific to git. Use Process directly.
-          // Assuming 'flutter' is in path.
           await Process.run(
             'flutter',
             ['pub', 'get'],
@@ -316,6 +330,8 @@ class WorkflowOrchestrator {
         }
       }
     }
+
+    return successfulPaths;
   }
 
   Future<void> resumeFromJob(GenerationJob lastJob) async {
