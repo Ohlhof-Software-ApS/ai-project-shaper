@@ -247,7 +247,7 @@ class OpenAiDataSource implements AiDataSource {
 
     // 3. Add Fields (Text data)
     request.fields['prompt'] = prompt;
-    request.fields['n'] = '5';
+    request.fields['n'] = '1';
     request.fields['size'] = '1536x1024';
     request.fields['model'] = 'gpt-image-1.5'; // edits currently defaults to DALL-E 2
 
