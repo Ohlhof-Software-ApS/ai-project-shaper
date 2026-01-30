@@ -1,16 +1,24 @@
-## Overall Result Report
+## Plan: Add Assets (image prompts) to Job Result Viewer
 
-I have thoroughly reviewed the provided project code against the specified acceptance criteria. The implementation appears to be complete and robust, fully meeting all requirements for the automated AI image generation workflow within the code update cycle.
+Original //PLAN comment:
+“Update the job detail viewer modal to also display entries in the imageAssetNames and imagePrompts for a CodeUpdateResult object being viewed. As both lists correspond, add small section in a separate scrollable list below Files (n) called Assets (m) (so both the scrollable Files and scrollable Assets take 50% of the side bar in space with both being an Expanded in a Column if the Assets lists in the CodeUpdateResult each contain at least one item). Like for Files display the Image name in the List View and when selected show the corresponding imagePrompt (same index) in the result viewer detail selection. When the two image lists are empty show a small indication 'no images required'.”
 
-### Acceptance Criteria Review
+I split this into actionable parts:
+1) Detect and extract assets in JobResultViewer from CodeUpdateResult
+2) Left pane changes: add an Assets (m) list below Files (n)
+3) Selection behavior: selecting an asset shows its image prompt in the right viewer
+4) Empty state: show “no images required” when both image lists are empty
 
-*   **`CodeUpdateResult` parsing/serialization**: **Fully Met**. The `CodeUpdateResult` class in `code_update_result.dart` correctly defines `imageAssetNames` and `imagePrompts` properties, parses them in `fromJson`, includes them in `toJson`, and persists them to `image_requests.json` in `filesToPersist`.
-*   **Gemini Payload Schema**: **Fully Met**. `GeminiPayloads` in `gemini_payloads.dart` includes the image arrays in the `_codeUpdateProperties` schema definition used for coding tasks, ensuring the AI knows how to structure image requests.
-*   **Automatic Detection**: **Fully Met**. `WorkflowOrchestrator` (in `workflow_orchestrator.dart`) inspects the `CodeUpdateResult` for non-empty `imageAssetNames` immediately after the update job completes.
-*   **Parallel Image Generation via OpenAI**: **Fully Met**. The orchestrator iterates through requested images, starting `JobType.imageCreate` jobs for each. These jobs are started asynchronously (effectively parallel) and awaited via `Future.wait`. The generator explicitly instantiates `OpenAiDataSource` with the `kOpenAiApiKey`, bypassing the user's preferred provider setting for this specific task.
-*   **File Copying**: **Fully Met**. Successful image jobs trigger logic in the orchestrator to copy the resulting file from the timestamped output directory to `assets/generated_in_flow/{imageAssetName}.png`, ensuring the extension is correct.
-*   **`flutter pub get` execution**: **Fully Met**. The `_runFlutterPubGet` method is called in the orchestrator flow after the image handling block (and implicitly if no images were requested but code was updated), conditioned on the existence of `pubspec.yaml`.
-*   **Wait for Completion**: **Fully Met**. The flow uses `await Future.wait(...)` on the list of image jobs before proceeding to the visual review step.
-*   **Visual Review Integration**: **Fully Met**. Successfully generated image paths are added to the `reviewContext` as `ContextImage` objects. This list is passed to the `onVisualReview` callback (triggering `VisualReviewDialog`), ensuring the user sees the new assets immediately.
+How they map to the original plan:
+- “display entries in the imageAssetNames and imagePrompts” → Parts 1, 3
+- “separate scrollable list below Files (n) called Assets (m) … take 50% each” → Part 2
+- “when selected show the corresponding imagePrompt in the result viewer detail selection” → Part 3
+- “when the two image lists are empty show … ‘no images required’” → Part 4
 
-No code changes are required.
+### Key Decisions and Implementation Notes
+- Keep current Files list unchanged; add a dedicated Assets list when CodeUpdateResult has assets.
+- When assets are present, the left pane becomes a Column with two Expanded sections: Files and Assets, each scrollable (50/50 height). If no assets, Files shows as before and a small note appears under a titled Assets (0) header: “no images required”.
+- Selecting an asset switches the right viewer into an "asset prompt mode": header shows the asset file name and the body renders the corresponding imagePrompt (monospace, scrollable, selectable). Selecting a file switches back to the normal viewer mode.
+- If lengths of imageAssetNames vs imagePrompts mismatch, render prompt as empty text with a short placeholder message in the viewer.
+- No changes to ImageResult flow or CodePlan/Review flows.
+
