@@ -25,7 +25,7 @@ class ImageRequestPayload implements BaseRequestPayload {
       'model': 'gpt-image-1.5',
       'prompt': prompt,
       'n': n,
-      'size': '1536x1024',
+      'size': '1024x1536',
       'background': 'transparent',
     };
   }
