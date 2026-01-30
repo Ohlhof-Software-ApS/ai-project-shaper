@@ -1,6 +1,9 @@
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/simple_text_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/open_ai_json_property.dart';
 
+const String kGeminiImageGenerationInstructions = 
+    '''The TODO task comments might require the usage of new image assets to be created or could benefit from images being used. You have the option to have any number of images generated for your purpose. When you want to use an image, name the image file to generated and output the filename (including the file extension .png) in the imageAssetNames output property along side a detailed, precise image generation prompt in the imagePrompts output propery. The indicies of both arrays MUST match. The images generated this way will be put into {projectRoot}/assets/generated_in_flow/. For the Code output you write assume the image already exists as it will be automatically generated once you are done with this task. If you do not need any images to fulfill your task. Return both arrays empty.''';
+
 /// Concrete Gemini payload builders (text-only) per feature, reusing the same
 /// instruction semantics as our OpenAI payloads. Each builder returns
 /// a tuple of (instructions, properties).
@@ -10,7 +13,9 @@ class GeminiPayloads {
   static (String, List<JsonPropery>) continueCoding(String additionalIns) {
     final instr =
         '''You are an expert Flutter, Web and game developer. You are given existing input with one or more TODO comments. The input usually comes from multiple files put into a single input string, the beginning and end of each file is marked for easier understanding. Your job is to implement the tasks described in the TODO comments, focusing on implementing or changing functionality, while refactoring and restructuring where appropriate. Before making any structural changes, carefully analyze the project structure from the given input files. Follow clean code principles by creating separate files for each class, keeping the code modular and maintaining single responsibility. Ensure the code is readable and maintainable for both humans and AI.
-              Outout the code of each class into the 'code' output propery and the corresponding file name goes into the fileNames array property, values of the same index must match. A slash in the file name results in an extra sub folder. Your output 1:1 overrides existing files of the same name, so always output the entire code for each file, do not leave out existig code from the input you want to keep on using.''';
+              Outout the code of each class into the 'code' output propery and the corresponding file name goes into the fileNames array property, values of the same index must match. A slash in the file name results in an extra sub folder. Your output 1:1 overrides existing files of the same name, so always output the entire code for each file, do not leave out existig code from the input you want to keep on using.
+              $kGeminiImageGenerationInstructions
+              ''';
     return (
       _addAdditional(instr, additionalIns),
       _codeUpdateProperties(),
@@ -22,16 +27,18 @@ class GeminiPayloads {
         '''You are an expert Flutter and game developer/designer. You are given a coding task to create code for a game in Flutter. The project you are working on has its own pragmatic adaption of clean code principles. The most important requirement is strict logical modularization. A module is defined as being logical independent from other modules. Meaning a module can be implemented entirely without any other modules existing. The next important rule is separations of concerns and single responsibility principle for functions and classes to remain small and readable. The last rule is strict separation from user interface (the Flutter level) and game logic and functionality implementation like in classic clean code. Naming conventions follow the domain language if possible. This is just the general context. Leave out anything that is not relevant for your given input.
               Write and craft the code by separating it by the individual classes. Output the whole code created not just the class names!
               Outout the code of each class into the 'classes' output propery and the corresponding file name goes into the fileNames array property, values of the same intext must match. A slash in the file name results in an extra sub folder. The company system automatically puts all output files in a separate folder so just use the relativ path afterwards when structuring file names output.
-          The given input is assumed to be small enough to create in one go, if for some reason it does not fit or quality would be compromised doing it n one go, instead leave a comment starting with //TODO and describe a task for either humans or ai to finish.''';
+          The given input is assumed to be small enough to create in one go, if for some reason it does not fit or quality would be compromised doing it n one go, instead leave a comment starting with //TODO and describe a task for either humans or ai to finish.
+          $kGeminiImageGenerationInstructions''';
     return (_addAdditional(instr, additionalIns), _codeUpdateProperties());
   }
 
   static (String, List<JsonPropery>) codeAllInOneWeb(String additionalIns) {
     final instr =
-        '''You are an expert React and Tailwind CSS web developer/designer. You are given a coding task to create code for a web application using React and Tailwind. The project you are working on has its own pragmatic adaptation of clean code principles. The most important requirement is strict logical modularization. A module is defined as being logically independent from other modules, meaning a module can be implemented entirely without any other modules existing. The next important rule is separation of concerns and the single responsibility principle for functions, components, hooks, and modules — keep things small and readable. The last rule is strict separation between the user interface (React + Tailwind level) and application/business logic, utilities, and state management. Naming conventions should follow the domain language where possible. This is just the general context; leave out anything that is not relevant for your given input.
+        '''You are an expert React and Tailwind CSS web developer/designer. You are given a coding task to create code for a web application using React and Tailwind. The project you are working on has its own pragmatic adaption of clean code principles. The most important requirement is strict logical modularization. A module is defined as being logically independent from other modules, meaning a module can be implemented entirely without any other modules existing. The next important rule is separation of concerns and the single responsibility principle for functions, components, hooks, and modules — keep things small and readable. The last rule is strict separation between the user interface (React + Tailwind level) and application/business logic, utilities, and state management. Naming conventions should follow the domain language where possible. This is just the general context; leave out anything that is not relevant for your given input.
               Write and craft the code by separating it into individual components, hooks, utilities, and modules. Output the whole code created, not just the component names!
               Output the code of each component or module into the 'components' output property and put the corresponding file name into the fileNames array property; values must match exactly. A slash in the file name results in an extra subfolder. The company system automatically puts all output files in a separate folder so just use the relative path afterwards when structuring file names output.
-            The given input is assumed to be small enough to create in one go. If for some reason it does not fit or quality would be compromised doing it in one go, instead leave a comment starting with //TODO and describe a task for either humans or AI to finish.''';
+            The given input is assumed to be small enough to create in one go. If for some reason it does not fit or quality would be compromised doing it in one go, instead leave a comment starting with //TODO and describe a task for either humans or AI to finish.
+            $kGeminiImageGenerationInstructions''';
     return (_addAdditional(instr, additionalIns), _codeUpdateProperties());
   }
 
@@ -143,6 +150,10 @@ class GeminiPayloads {
   static List<JsonPropery> _codeUpdateProperties() => [
         ArrayPropery('code', itemsType: JsonPropertyType.string, maxItems: 999, itemsMaxLength: 9999999),
         ArrayPropery('fileNames', itemsType: JsonPropertyType.string, maxItems: 999, itemsMaxLength: 3000),
+        ArrayPropery('imageAssetNames',
+            itemsType: JsonPropertyType.string, maxItems: 999, itemsMaxLength: 3000),
+        ArrayPropery('imagePrompts',
+            itemsType: JsonPropertyType.string, maxItems: 999, itemsMaxLength: 9999999),
       ];
 
   static String _addAdditional(String base, String add) {

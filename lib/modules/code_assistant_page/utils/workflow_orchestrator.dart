@@ -1,10 +1,14 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:ai_project_shaper/constants.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_data_source.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_plan_result.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_update_result.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/image_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistable_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/simple_text_result.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/openai_data_source.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/models/context_image.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/job_manager.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/job_models.dart';
@@ -89,6 +93,38 @@ class WorkflowOrchestrator {
         cycleFailed = true;
         break;
       }
+
+      // --- NEW: Inspect for requested images and handle them parallel ---
+      if (updateJob.result is CodeUpdateResult) {
+        final res = updateJob.result as CodeUpdateResult;
+        if (res.imageAssetNames.isNotEmpty) {
+          final generatedImagePaths = await _handleImageGenerations(
+            result: res,
+            root: root,
+            iteration: iteration,
+            planJobId: planJob.id,
+            groupId: groupId,
+          );
+
+          // Convert successful paths to context images and add to review context
+          for (final path in generatedImagePaths) {
+            final fileName = path.split('/').last;
+            // Avoid duplicates based on path
+            if (!reviewContext.any((img) => img.path == path)) {
+              reviewContext.add(ContextImage(
+                id: DateTime.now().microsecondsSinceEpoch.toString(),
+                path: path,
+                description: 'Generated asset: $fileName',
+              ));
+            }
+          }
+        }
+
+        // Always run pub get after a successful code update, regardless of image generation.
+        // The AI might have added dependencies or we just want to ensure everything is consistent.
+        await _runFlutterPubGet(root);
+      }
+      // -----------------------------------------------------------------
 
       // Check for visual review requirement
       if (onVisualReview != null) {
@@ -201,6 +237,102 @@ class WorkflowOrchestrator {
       groupId: planJob.id,
       iteration: performedIterations == 0 ? null : performedIterations,
     );
+  }
+
+  /// Parallel image generation handler
+  Future<List<String>> _handleImageGenerations({
+    required CodeUpdateResult result,
+    required String root,
+    required int iteration,
+    required String planJobId,
+    required String groupId,
+  }) async {
+    // Map: Job ID -> Target Asset Name
+    final Map<String, String> jobToAssetName = {};
+    final jobs = <GenerationJob>[];
+
+    // 1. Start all image jobs in parallel
+    for (int i = 0; i < result.imageAssetNames.length; i++) {
+      final assetName = result.imageAssetNames[i];
+      if (assetName.trim().isEmpty) continue;
+
+      // Use corresponding prompt or fallback to filename if missing
+      final prompt = (i < result.imagePrompts.length) ? result.imagePrompts[i] : assetName;
+
+      final job = manager.startJob(
+        type: JobType.imageCreate,
+        prompt: prompt,
+        generator: (p) async {
+          // Force OpenAI data source for image assets as per requirement
+          // Ignoring context images to focus on specific asset generation
+          return OpenAiDataSource(apiKey: kOpenAiApiKey).createImage(p, n: 1, background: 'transparent');
+        },
+        basePathSnapshot: root,
+        titleSuffix: 'asset: $assetName',
+        parentId: planJobId,
+        groupId: groupId,
+        iteration: iteration,
+      );
+      
+      jobs.add(job);
+      jobToAssetName[job.id] = assetName;
+    }
+
+    if (jobs.isEmpty) return [];
+
+    // 2. Wait for all to complete
+    await Future.wait(jobs.map((j) => _waitForCompletion(j)));
+
+    // 3. Process results: copy generated files to assets/generated_in_flow/
+    final successfulPaths = <String>[];
+
+    for (final job in jobs) {
+      if (job.status == JobStatus.success && job.result is ImageResult) {
+        final imgRes = job.result as ImageResult;
+        final targetNameRaw = jobToAssetName[job.id];
+        
+        if (targetNameRaw != null && imgRes.savedFilePaths != null && imgRes.savedFilePaths!.isNotEmpty) {
+          final srcPath = imgRes.savedFilePaths!.first;
+          var targetName = targetNameRaw.trim();
+          if (!targetName.toLowerCase().endsWith('.png')) {
+            targetName += '.png';
+          }
+
+          final targetDir = Directory('$root/assets/generated_in_flow');
+          if (!await targetDir.exists()) {
+            await targetDir.create(recursive: true);
+          }
+
+          final targetFile = File('${targetDir.path}/$targetName');
+          try {
+            await File(srcPath).copy(targetFile.path);
+            successfulPaths.add(targetFile.path);
+            print('Copied generated asset to ${targetFile.path}');
+          } catch (e) {
+            print('Failed to copy asset $targetName: $e');
+          }
+        }
+      }
+    }
+
+    return successfulPaths;
+  }
+
+  Future<void> _runFlutterPubGet(String root) async {
+    final pubspec = File('$root/pubspec.yaml');
+    if (await pubspec.exists()) {
+      try {
+        print('Running flutter pub get...');
+        await Process.run(
+          'flutter',
+          ['pub', 'get'],
+          workingDirectory: root,
+          runInShell: true,
+        );
+      } catch (e) {
+        print('Failed to run flutter pub get: $e');
+      }
+    }
   }
 
   Future<void> resumeFromJob(GenerationJob lastJob) async {
