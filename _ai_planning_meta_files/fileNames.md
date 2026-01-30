@@ -1,3 +1,1 @@
 -lib/modules/code_assistant_page/utils/workflow_orchestrator.dart
-lib/modules/code_assistant_page/ai_assistant/gemini_data_source_impl/gemini_payloads.dart
-lib/modules/code_assistant_page/ai_assistant/open_ai_impl/coding_ai_requests_payloads.dart

@@ -1,11 +1,4 @@
-Modify `_handleImageGenerations` in `WorkflowOrchestrator` to: 
-1. Return `Future<List<String>>` containing the absolute paths of successfully generated and copied images in `assets/generated_in_flow`.
-2. Fix the indexing bug by associating each `GenerationJob` with its specific target `assetName` (e.g. using a Map or local struct) instead of relying on loop indices that might desynchronize if empty names are skipped.
-3. Update `runAutoPlanCycle` to await this list, convert the paths to `ContextImage` objects, and append them to the `reviewContext` list *before* calling `onVisualReview` or `reviewImplementation`.
-
-Update `GeminiPayloads` in `gemini_payloads.dart`:
-1. Extract the image generation instruction text (currently in `continueCoding`) into a reusable constant or helper method.
-2. Append this instruction text to the prompt instructions for `codeAllInOneGame` and `codeAllInOneWeb` to ensure the AI is aware of the image generation capability.
-
-Update `CodingAiRequestsPayloads` in `coding_ai_requests_payloads.dart`:
-1. Add the same image generation instruction text to the `instructions` of `CodeAllInOneGameRequestPayload`, `CodeAllInOneWebRequestPayload`, and `CodeAllInOneRequestPayload`.
+Refactor `WorkflowOrchestrator` to ensure `flutter pub get` runs after code updates even if no images are requested. 
+1. Extract the `flutter pub get` logic from `_handleImageGenerations` into a separate helper method `_runFlutterPubGet(String root)`.
+2. In `_handleImageGenerations`, remove the logic that runs `flutter pub get`.
+3. In `runAutoPlanCycle`, immediately after the block that handles image generation (the `if (res.imageAssetNames.isNotEmpty)` block), call `_runFlutterPubGet(root)`. This ensures it runs after image generation if images were requested, or immediately after the code update if no images were requested, satisfying the requirement to run whenever code is updated.
