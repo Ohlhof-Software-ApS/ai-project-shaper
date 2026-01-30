@@ -119,6 +119,10 @@ class WorkflowOrchestrator {
             }
           }
         }
+
+        // Always run pub get after a successful code update, regardless of image generation.
+        // The AI might have added dependencies or we just want to ensure everything is consistent.
+        await _runFlutterPubGet(root);
       }
       // -----------------------------------------------------------------
 
@@ -281,7 +285,6 @@ class WorkflowOrchestrator {
 
     // 3. Process results: copy generated files to assets/generated_in_flow/
     final successfulPaths = <String>[];
-    bool anySuccess = false;
 
     for (final job in jobs) {
       if (job.status == JobStatus.success && job.result is ImageResult) {
@@ -303,7 +306,6 @@ class WorkflowOrchestrator {
           final targetFile = File('${targetDir.path}/$targetName');
           try {
             await File(srcPath).copy(targetFile.path);
-            anySuccess = true;
             successfulPaths.add(targetFile.path);
             print('Copied generated asset to ${targetFile.path}');
           } catch (e) {
@@ -313,25 +315,24 @@ class WorkflowOrchestrator {
       }
     }
 
-    // 4. Run flutter pub get if any image was successfully generated and project is Flutter
-    if (anySuccess) {
-      final pubspec = File('$root/pubspec.yaml');
-      if (await pubspec.exists()) {
-        try {
-          print('Running flutter pub get...');
-          await Process.run(
-            'flutter',
-            ['pub', 'get'],
-            workingDirectory: root,
-            runInShell: true,
-          );
-        } catch (e) {
-          print('Failed to run flutter pub get: $e');
-        }
+    return successfulPaths;
+  }
+
+  Future<void> _runFlutterPubGet(String root) async {
+    final pubspec = File('$root/pubspec.yaml');
+    if (await pubspec.exists()) {
+      try {
+        print('Running flutter pub get...');
+        await Process.run(
+          'flutter',
+          ['pub', 'get'],
+          workingDirectory: root,
+          runInShell: true,
+        );
+      } catch (e) {
+        print('Failed to run flutter pub get: $e');
       }
     }
-
-    return successfulPaths;
   }
 
   Future<void> resumeFromJob(GenerationJob lastJob) async {
