@@ -118,6 +118,9 @@ class _JobResultViewerState extends State<JobResultViewer> {
   int _selectedAssetIndex = 0;
   bool _isAssetPromptMode = false;
 
+  // Gate: only show assets UI for CodeUpdateResult
+  bool _isCodeUpdateResult = false;
+
   @override
   void initState() {
     super.initState();
@@ -182,6 +185,7 @@ class _JobResultViewerState extends State<JobResultViewer> {
     _assetPrompts = const [];
     _selectedAssetIndex = 0;
     _isAssetPromptMode = false;
+    _isCodeUpdateResult = false;
 
     if (res is ImageResult) {
       _isImageMode = true;
@@ -207,8 +211,9 @@ class _JobResultViewerState extends State<JobResultViewer> {
         _evaluationTasks = List<String>.from(res.tasks);
       }
 
-      // If result is CodeUpdateResult, capture assets arrays
+      // If result is CodeUpdateResult, capture assets arrays and set gate flag
       if (res is CodeUpdateResult) {
+        _isCodeUpdateResult = true;
         _assetNames = List<String>.from(res.imageAssetNames);
         _assetPrompts = List<String>.from(res.imagePrompts);
         if (_assetNames.isNotEmpty) {
@@ -619,7 +624,7 @@ class _JobResultViewerState extends State<JobResultViewer> {
     // NEW: Asset prompt viewer mode
     if (_isAssetPromptMode) {
       final hasAssets = _assetNames.isNotEmpty;
-      final safeIndex = hasAssets ? _selectedAssetIndex.clamp(0, _assetNames.length - 1) as int : 0;
+      final int safeIndex = hasAssets ? (_selectedAssetIndex.clamp(0, _assetNames.length - 1) as int) : 0;
       final name = hasAssets ? _assetNames[safeIndex] : '';
       String prompt = '';
       if (hasAssets) {
@@ -662,9 +667,7 @@ class _JobResultViewerState extends State<JobResultViewer> {
                 primary: false,
                 padding: const EdgeInsets.all(16),
                 child: SelectableText(
-                  (prompt.trim().isEmpty)
-                      ? 'No prompt provided for this asset.'
-                      : prompt,
+                  (prompt.trim().isEmpty) ? 'No prompt provided for this asset.' : prompt,
                   style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                         fontFamily: 'monospace',
                         height: 1.35,
@@ -1186,8 +1189,23 @@ class _JobResultViewerState extends State<JobResultViewer> {
   Widget _buildLeftPane(BuildContext context) {
     final color = Theme.of(context).colorScheme.surfaceVariant;
 
+    // Gate: For non-CodeUpdateResult jobs, render files list only.
+    if (!_isCodeUpdateResult) {
+      return Container(
+        width: 260,
+        color: color.withOpacity(0.35),
+        child: _SideFileList(
+          title: _isImageMode ? 'Images' : 'Files',
+          fileNames: _orderedKeys,
+          selectedIndex: _selectedIndex,
+          onSelected: _setIndex,
+          controller: _leftListController!,
+        ),
+      );
+    }
+
     if (_assetNames.isEmpty) {
-      // Only files list + small Assets(0) footer
+      // Files list + small Assets(0) footer
       return Container(
         width: 260,
         color: color.withOpacity(0.35),
@@ -1387,4 +1405,3 @@ class _NotFoundResult {
 }
 
 enum _NotFoundAction { createNew, pickExisting }
-//TODO In JobResultViewerState, add state to hold assets: List<String> _assetNames = [], _assetPrompts = []; int _selectedAssetIndex = 0; bool _isAssetPromptMode = false; and a ScrollController _assetsListController. Initialize in initState and dispose in dispose.
