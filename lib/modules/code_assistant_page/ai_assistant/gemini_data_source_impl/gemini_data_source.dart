@@ -322,8 +322,13 @@ class GeminiDataSource extends AiDataSource {
   }
 
   @override
-  Future<ImageResult> createImage(String input,
-      {int n = 3, String background = 'auto', List<ContextImage>? contextImages}) async {
+  Future<ImageResult> createImage(
+    String input, {
+    int n = 3,
+    String background = 'auto',
+    List<ContextImage>? contextImages,
+    ImageGenerationAspectRatio aspectRatio = ImageGenerationAspectRatio.square,
+  }) async {
     final extraParts = await _buildContextParts(contextImages);
 
     final List<Map<String, dynamic>> contentParts = [
@@ -338,7 +343,7 @@ class GeminiDataSource extends AiDataSource {
       ],
       'generationConfig': {
         'candidateCount': 1,
-        'imageConfig': {'aspectRatio': '16:9', 'imageSize': '2K'}
+        'imageConfig': {'aspectRatio': aspectRatioToString(aspectRatio), 'imageSize': '2K'}
       }
     };
 
@@ -383,6 +388,17 @@ class GeminiDataSource extends AiDataSource {
     }
 
     return ImageResult.fromBase64List(b64s);
+  }
+
+  String aspectRatioToString(ImageGenerationAspectRatio aspectRatio) {
+    switch (aspectRatio) {
+      case ImageGenerationAspectRatio.square:
+        return '1:1';
+      case ImageGenerationAspectRatio.landscape:
+        return '16:9';
+      case ImageGenerationAspectRatio.portrait:
+        return '9:16';
+    }
   }
 
   @override

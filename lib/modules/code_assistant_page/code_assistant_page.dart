@@ -1,4 +1,3 @@
-//PLAN Update the job detail viewer modal to also display entries in the imageAssetNames and imagePrompts for a CodeUpdateResult object being viewed. As both lists correspond, add small section in a separate scrollable list below Files (n) called Assets (m) (so both the scrollable Files and scrollable Assets take 50% of the side bar in space with both being an Expanded in a Column if the Assets lists in the CodeUpdateResult each contain at least one item). Like for Files display the Image name in the List View and when selected show the corresponding imagePrompt (same index) in the result viewer detail selection. When the two image lists are empty show a small indication 'no images required'.
 import 'dart:convert';
 import 'dart:io';
 

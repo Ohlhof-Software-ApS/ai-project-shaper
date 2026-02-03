@@ -17,10 +17,9 @@ class CodeUpdateResult extends PersistableResult {
   CodeUpdateResult(
       {required this.code,
       required this.fileNames,
-      String? commitMessage,
+      super.commitMessage,
       this.imageAssetNames = const [],
-      this.imagePrompts = const []})
-      : super(commitMessage: commitMessage);
+      this.imagePrompts = const []});
 
   static List<JsonPropery> payloadProperties() => [
         ArrayPropery('code', itemsType: JsonPropertyType.string, maxItems: 999, itemsMaxLength: 9999999),
