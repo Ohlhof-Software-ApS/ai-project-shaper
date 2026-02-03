@@ -160,6 +160,8 @@ class GeminiPayloads {
             itemsType: JsonPropertyType.string, maxItems: 999, itemsMaxLength: 3000),
         ArrayPropery('imagePrompts',
             itemsType: JsonPropertyType.string, maxItems: 999, itemsMaxLength: 9999999),
+        ArrayPropery('imageAssetAspectRatios',
+            itemsType: JsonPropertyType.string, maxItems: 999, itemsMaxLength: 20),
       ];
 
   static String _addAdditional(String base, String add) {

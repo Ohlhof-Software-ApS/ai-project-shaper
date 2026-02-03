@@ -1,5 +1,3 @@
-//PLAN CodeUpdateResult needs to recieve another List<String> to hold information about aspectRatios in String format. The new list needs to be added to all convenience methods and function along the whole flow like the other corresponding lists imageAssetNames and imagePrompts. Especially payloadProperties need to contain the new list to give the AI API the required properties for the answer. The string content of the aspect ratio must be mapped to the ImageGenerationAspectRatio enum and be passed to the _handleImageGenerations function and used in the createImage calls during the flow. The AI is told to limit the string values in it's response array, to square, portrait or landscape.
-
 import 'dart:async';
 import 'dart:io';
 
@@ -262,6 +260,11 @@ class WorkflowOrchestrator {
       // Use corresponding prompt or fallback to filename if missing
       final prompt = (i < result.imagePrompts.length) ? result.imagePrompts[i] : assetName;
 
+      // Parse aspect ratio if available
+      final ratioStr =
+          (i < result.imageAssetAspectRatios.length) ? result.imageAssetAspectRatios[i] : 'square';
+      final ratio = _parseAspectRatio(ratioStr);
+
       final job = manager.startJob(
         type: JobType.imageCreate,
         prompt: prompt,
@@ -271,6 +274,7 @@ class WorkflowOrchestrator {
           final ds = AiSourceFactory.preferred();
           return ds.createImage(
             p,
+            aspectRatio: ratio,
           );
         },
         basePathSnapshot: root,
@@ -322,6 +326,13 @@ class WorkflowOrchestrator {
     }
 
     return successfulPaths;
+  }
+
+  ImageGenerationAspectRatio _parseAspectRatio(String input) {
+    final lower = input.trim().toLowerCase();
+    if (lower.contains('portrait')) return ImageGenerationAspectRatio.portrait;
+    if (lower.contains('landscape')) return ImageGenerationAspectRatio.landscape;
+    return ImageGenerationAspectRatio.square;
   }
 
   Future<void> _runFlutterPubGet(String root) async {
