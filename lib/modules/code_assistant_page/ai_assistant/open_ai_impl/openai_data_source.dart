@@ -216,15 +216,24 @@ class OpenAiDataSource implements AiDataSource {
 
   @override
   Future<ImageResult> createImage(String input,
-      {int n = 1, String background = 'auto', List<ContextImage>? contextImages}) async {
+      {int n = 1,
+      String background = 'auto',
+      List<ContextImage>? contextImages,
+      ImageGenerationAspectRatio aspectRatio = ImageGenerationAspectRatio.square}) async {
     final parts = await contextImagesToPathList(contextImages);
 
     // If context images are present, use the EditImageRequestPayload flow.
     if (parts.isNotEmpty) {
-      final resp = await _generateEditedImage(apiKey: apiKey, imagePaths: parts, prompt: input);
+      final resp = await _generateEditedImage(
+        apiKey: apiKey,
+        imagePaths: parts,
+        prompt: input,
+        aspectRatio: aspectRatio,
+      );
       return _parseImageResponse(resp);
     } else {
-      final payload = ImageRequestPayload(prompt: input, background: background, n: n);
+      final payload =
+          ImageRequestPayload(prompt: input, background: background, n: n, aspectRatio: aspectRatio);
       final resp = await _post(payload);
       return _parseImageResponse(resp);
     }
@@ -234,6 +243,7 @@ class OpenAiDataSource implements AiDataSource {
     required String apiKey,
     required List<String> imagePaths,
     required String prompt,
+    required ImageGenerationAspectRatio aspectRatio,
   }) async {
     final uri = Uri.parse('https://api.openai.com/v1/images/edits');
 
@@ -245,10 +255,12 @@ class OpenAiDataSource implements AiDataSource {
     // The request object handles the boundary automatically.
     request.headers['Authorization'] = 'Bearer $apiKey';
 
+    final aspectRatioString = aspectRatioToString(aspectRatio);
+
     // 3. Add Fields (Text data)
     request.fields['prompt'] = prompt;
     request.fields['n'] = '1';
-    request.fields['size'] = '1536x1024';
+    request.fields['size'] = aspectRatioString;
     request.fields['model'] = 'gpt-image-1.5'; // edits currently defaults to DALL-E 2
 
     // 4. Add Files
@@ -437,5 +449,16 @@ class OpenAiDataSource implements AiDataSource {
       }
     } catch (_) {}
     return body;
+  }
+
+  String aspectRatioToString(ImageGenerationAspectRatio aspectRatio) {
+    switch (aspectRatio) {
+      case ImageGenerationAspectRatio.square:
+        return '1024x1024';
+      case ImageGenerationAspectRatio.landscape:
+        return '1536x1024';
+      case ImageGenerationAspectRatio.portrait:
+        return '1024x1536';
+    }
   }
 }

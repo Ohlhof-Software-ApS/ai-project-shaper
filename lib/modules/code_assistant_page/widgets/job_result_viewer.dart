@@ -205,7 +205,7 @@ class _JobResultViewerState extends State<JobResultViewer> {
 
       if (res is CodePlanResult) {
         _planTasks = List<String>.from(res.tasks);
-        _planFileNames = List<String>.from(res.fileNames);
+        _planFileNames = List<String>.from(res.fileNameToAddTheTaskTo);
         _planAcceptanceCriteria = List<String>.from(res.acceptanceCriteria);
       } else if (res is CodeEvaluationResult) {
         _evaluationTasks = List<String>.from(res.tasks);
@@ -1215,14 +1215,16 @@ class _JobResultViewerState extends State<JobResultViewer> {
         width: 260,
         color: color.withOpacity(0.35),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+          // crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _SideFileList(
-              title: _isImageMode ? 'Images' : 'Files',
-              fileNames: _orderedKeys,
-              selectedIndex: _selectedIndex,
-              onSelected: _setIndex,
-              controller: _leftListController!,
+            Expanded(
+              child: _SideFileList(
+                title: _isImageMode ? 'Images' : 'Files',
+                fileNames: _orderedKeys,
+                selectedIndex: _selectedIndex,
+                onSelected: _setIndex,
+                controller: _leftListController!,
+              ),
             ),
             const Divider(height: 1),
             Padding(
@@ -1231,7 +1233,7 @@ class _JobResultViewerState extends State<JobResultViewer> {
                 children: [
                   Text('Assets (0)', style: Theme.of(context).textTheme.titleSmall),
                   const SizedBox(width: 8),
-                  const Expanded(child: Text('no images required', overflow: TextOverflow.ellipsis)),
+                  // const Expanded(child: Text('no images required', overflow: TextOverflow.ellipsis)),
                 ],
               ),
             ),
@@ -1265,8 +1267,8 @@ class _JobResultViewerState extends State<JobResultViewer> {
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                   alignment: Alignment.centerLeft,
-                  child: Text('Assets (${_assetNames.length})',
-                      style: Theme.of(context).textTheme.titleSmall),
+                  child:
+                      Text('Assets (${_assetNames.length})', style: Theme.of(context).textTheme.titleSmall),
                 ),
                 const Divider(height: 1),
                 Expanded(
@@ -1325,12 +1327,6 @@ class _SideFileList extends StatelessWidget {
   final ValueChanged<int> onSelected;
   final ScrollController controller;
 
-  bool _thumbVisibleForPlatform(BuildContext context) {
-    if (kIsWeb) return true;
-    final p = Theme.of(context).platform;
-    return p == TargetPlatform.macOS || p == TargetPlatform.windows || p == TargetPlatform.linux;
-  }
-
   @override
   Widget build(BuildContext context) {
     final color = Theme.of(context).colorScheme.surfaceVariant;
@@ -1347,38 +1343,33 @@ class _SideFileList extends StatelessWidget {
           ),
           const Divider(height: 1),
           Expanded(
-            child: Scrollbar(
+            child: ListView.builder(
               controller: controller,
-              thumbVisibility: _thumbVisibleForPlatform(context),
-              child: ListView.builder(
-                controller: controller,
-                itemCount: fileNames.length,
-                itemBuilder: (context, i) {
-                  final name = fileNames[i];
-                  final selected = i == selectedIndex;
-                  return Material(
-                    color: selected
-                        ? Theme.of(context).colorScheme.primary.withOpacity(0.12)
-                        : Colors.transparent,
-                    child: ListTile(
-                      dense: true,
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 6,
-                      ),
-                      title: Text(
-                        name,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-                        ),
-                      ),
-                      onTap: () => onSelected(i),
+              itemCount: fileNames.length,
+              itemBuilder: (context, i) {
+                final name = fileNames[i];
+                final selected = i == selectedIndex;
+                return Material(
+                  color:
+                      selected ? Theme.of(context).colorScheme.primary.withOpacity(0.12) : Colors.transparent,
+                  child: ListTile(
+                    dense: true,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 6,
                     ),
-                  );
-                },
-              ),
+                    title: Text(
+                      name,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                      ),
+                    ),
+                    onTap: () => onSelected(i),
+                  ),
+                );
+              },
             ),
           ),
         ],

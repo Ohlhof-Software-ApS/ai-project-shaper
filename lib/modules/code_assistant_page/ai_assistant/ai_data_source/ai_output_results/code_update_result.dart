@@ -13,14 +13,16 @@ class CodeUpdateResult extends PersistableResult {
   final List<String> fileNames; // each entry = corresponding relative file name/path
   final List<String> imageAssetNames;
   final List<String> imagePrompts;
+  final List<String> imageAssetAspectRatios;
 
-  CodeUpdateResult(
-      {required this.code,
-      required this.fileNames,
-      String? commitMessage,
-      this.imageAssetNames = const [],
-      this.imagePrompts = const []})
-      : super(commitMessage: commitMessage);
+  CodeUpdateResult({
+    required this.code,
+    required this.fileNames,
+    super.commitMessage,
+    this.imageAssetNames = const [],
+    this.imagePrompts = const [],
+    this.imageAssetAspectRatios = const [],
+  });
 
   static List<JsonPropery> payloadProperties() => [
         ArrayPropery('code', itemsType: JsonPropertyType.string, maxItems: 999, itemsMaxLength: 9999999),
@@ -29,6 +31,8 @@ class CodeUpdateResult extends PersistableResult {
             itemsType: JsonPropertyType.string, maxItems: 999, itemsMaxLength: 3000),
         ArrayPropery('imagePrompts',
             itemsType: JsonPropertyType.string, maxItems: 999, itemsMaxLength: 9999999),
+        ArrayPropery('imageAssetAspectRatios',
+            itemsType: JsonPropertyType.string, maxItems: 999, itemsMaxLength: 20),
       ];
 
   factory CodeUpdateResult.fromJson(Map<String, dynamic> json) {
@@ -38,6 +42,8 @@ class CodeUpdateResult extends PersistableResult {
       fileNames: (json['fileNames'] as List?)?.map((e) => e.toString()).toList() ?? const [],
       imageAssetNames: (json['imageAssetNames'] as List?)?.map((e) => e.toString()).toList() ?? const [],
       imagePrompts: (json['imagePrompts'] as List?)?.map((e) => e.toString()).toList() ?? const [],
+      imageAssetAspectRatios:
+          (json['imageAssetAspectRatios'] as List?)?.map((e) => e.toString()).toList() ?? const [],
       commitMessage: cm.isEmpty ? null : cm,
     );
   }
@@ -47,6 +53,7 @@ class CodeUpdateResult extends PersistableResult {
         'fileNames': fileNames,
         'imageAssetNames': imageAssetNames,
         'imagePrompts': imagePrompts,
+        'imageAssetAspectRatios': imageAssetAspectRatios,
       };
 
   @override
@@ -73,6 +80,7 @@ class CodeUpdateResult extends PersistableResult {
         requests.add({
           'asset': imageAssetNames[i],
           'prompt': (i < imagePrompts.length) ? imagePrompts[i] : '',
+          'aspect_ratio': (i < imageAssetAspectRatios.length) ? imageAssetAspectRatios[i] : 'square',
         });
       }
       files['image_requests.json'] = jsonEncode(requests);

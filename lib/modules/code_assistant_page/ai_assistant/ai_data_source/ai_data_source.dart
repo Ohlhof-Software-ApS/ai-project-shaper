@@ -13,10 +13,18 @@ import 'package:ai_project_shaper/modules/code_assistant_page/models/context_ima
 
 /// Abstract AI data source interface used across the app.
 /// Methods now accept an optional list of [ContextImage]s for general context.
+
+enum ImageGenerationAspectRatio {
+  square,
+  landscape,
+  portrait,
+}
+
 abstract class AiDataSource {
   Future<Rating> rateInput(String prompt, {List<ContextImage>? contextImages});
 
-  Future<Summary> createSummary({required String newPrompt, String? existingSummary, List<ContextImage>? contextImages});
+  Future<Summary> createSummary(
+      {required String newPrompt, String? existingSummary, List<ContextImage>? contextImages});
 
   Future<List<String>> searchForInspiration(String description, {List<ContextImage>? contextImages});
 
@@ -30,22 +38,32 @@ abstract class AiDataSource {
   Future<CodeUpdateResult> continueCode(String input, {List<ContextImage>? contextImages});
   Future<CodeEvaluationResult> evaluateCode(String input, {List<ContextImage>? contextImages});
   Future<CodePlanResult> planImplementation(String input, {List<ContextImage>? contextImages});
-  Future<CodePlanResult> reviewImplementation({required String input, required String acceptanceCriteria, List<ContextImage>? contextImages});
+  Future<CodePlanResult> reviewImplementation(
+      {required String input, required String acceptanceCriteria, List<ContextImage>? contextImages});
 
-  Future<ImageResult> createImage(String input, {int n = 1, String background, List<ContextImage>? contextImages});
+  Future<ImageResult> createImage(
+    String input, {
+    int n = 1,
+    String background,
+    ImageGenerationAspectRatio aspectRatio,
+    List<ContextImage>? contextImages,
+  });
 
   Future<ImageResult> createImageFromImage(String prompt, String imagePromptBase64,
       {double imagePromptStrength = 0.1, List<ContextImage>? contextImages});
 
-  Future<ImageResult> updateImage({required String prompt, required String imagePromptBase64, List<ContextImage>? contextImages});
+  Future<ImageResult> updateImage(
+      {required String prompt, required String imagePromptBase64, List<ContextImage>? contextImages});
 
-  Future<ImageRatingResult> rateImage({required String imageBase64, required String requirements, List<ContextImage>? contextImages});
+  Future<ImageRatingResult> rateImage(
+      {required String imageBase64, required String requirements, List<ContextImage>? contextImages});
 
   Future<ArtworkPromptResult> createArtworkPrompt(
       {required String input, required String artworkPresetInstructions, List<ContextImage>? contextImages});
 
   /// New: imagine a rich character/scene description to seed the artwork pipeline.
-  Future<ArtworkDescriptionResult> imagineArtwork({required String input, String? context, List<ContextImage>? contextImages});
+  Future<ArtworkDescriptionResult> imagineArtwork(
+      {required String input, String? context, List<ContextImage>? contextImages});
 
   /// Generic prompt response.
   Future<SimpleTextResult> genericPrompt(String prompt, {List<ContextImage>? contextImages});

@@ -8,6 +8,7 @@ import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_da
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/image_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistable_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/simple_text_result.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_source_factory.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/openai_data_source.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/models/context_image.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/job_manager.dart';
@@ -38,7 +39,7 @@ class WorkflowOrchestrator {
     final groupId = planJob.id;
 
     List<String> currentTasks = List<String>.from((planJob.result as CodePlanResult).tasks);
-    List<String> currentFiles = List<String>.from((planJob.result as CodePlanResult).fileNames);
+    List<String> currentFiles = List<String>.from((planJob.result as CodePlanResult).fileNameToAddTheTaskTo);
     final String acceptanceCriteria = (planJob.result as CodePlanResult).acceptanceCriteria.join('\n');
 
     Set<String> lastTaskSet = <String>{};
@@ -167,7 +168,7 @@ class WorkflowOrchestrator {
       if (reviewJob.result is CodePlanResult) {
         final r = reviewJob.result as CodePlanResult;
         final nextTasks = List<String>.from(r.tasks);
-        final nextFiles = List<String>.from(r.fileNames);
+        final nextFiles = List<String>.from(r.fileNameToAddTheTaskTo);
 
         final nextSet = nextTasks.toSet();
         if (nextSet.isEmpty) break; // done
@@ -259,13 +260,22 @@ class WorkflowOrchestrator {
       // Use corresponding prompt or fallback to filename if missing
       final prompt = (i < result.imagePrompts.length) ? result.imagePrompts[i] : assetName;
 
+      // Parse aspect ratio if available
+      final ratioStr =
+          (i < result.imageAssetAspectRatios.length) ? result.imageAssetAspectRatios[i] : 'square';
+      final ratio = _parseAspectRatio(ratioStr);
+
       final job = manager.startJob(
         type: JobType.imageCreate,
         prompt: prompt,
         generator: (p) async {
           // Force OpenAI data source for image assets as per requirement
           // Ignoring context images to focus on specific asset generation
-          return OpenAiDataSource(apiKey: kOpenAiApiKey).createImage(p, n: 1, background: 'transparent');
+          final ds = AiSourceFactory.preferred();
+          return ds.createImage(
+            p,
+            aspectRatio: ratio,
+          );
         },
         basePathSnapshot: root,
         titleSuffix: 'asset: $assetName',
@@ -273,7 +283,7 @@ class WorkflowOrchestrator {
         groupId: groupId,
         iteration: iteration,
       );
-      
+
       jobs.add(job);
       jobToAssetName[job.id] = assetName;
     }
@@ -290,7 +300,7 @@ class WorkflowOrchestrator {
       if (job.status == JobStatus.success && job.result is ImageResult) {
         final imgRes = job.result as ImageResult;
         final targetNameRaw = jobToAssetName[job.id];
-        
+
         if (targetNameRaw != null && imgRes.savedFilePaths != null && imgRes.savedFilePaths!.isNotEmpty) {
           final srcPath = imgRes.savedFilePaths!.first;
           var targetName = targetNameRaw.trim();
@@ -316,6 +326,13 @@ class WorkflowOrchestrator {
     }
 
     return successfulPaths;
+  }
+
+  ImageGenerationAspectRatio _parseAspectRatio(String input) {
+    final lower = input.trim().toLowerCase();
+    if (lower.contains('portrait')) return ImageGenerationAspectRatio.portrait;
+    if (lower.contains('landscape')) return ImageGenerationAspectRatio.landscape;
+    return ImageGenerationAspectRatio.square;
   }
 
   Future<void> _runFlutterPubGet(String root) async {
@@ -373,7 +390,7 @@ class WorkflowOrchestrator {
       // If review found tasks, continue apply -> update -> review until done
       final r = lastJob.result as CodePlanResult;
       final tasks = List<String>.from(r.tasks);
-      final files = List<String>.from(r.fileNames);
+      final files = List<String>.from(r.fileNameToAddTheTaskTo);
       if (tasks.isEmpty) return;
 
       // apply
