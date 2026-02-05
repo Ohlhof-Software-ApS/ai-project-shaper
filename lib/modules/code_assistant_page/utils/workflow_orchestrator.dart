@@ -485,3 +485,4 @@ class WorkflowOrchestrator {
     }
   }
 }
+//TODO Refactor `WorkflowOrchestrator` for sequential image handling and FVM support: 1. **Sequential Images:** Rewrite `_handleImageGenerations`. Iterate through `imageAssetNames`. For each asset: - Start the generation job. - Wait for completion. - If status is NOT success, wait 3 seconds and retry (create a new job for the same prompt/asset). Repeat up to 5 attempts total. If it fails 5 times, log/print error and proceed to next asset. - Ensure the generator used in this method calls `AiSourceFactory.preferredImageGenerator().createImage(...)`. 2. **Pub Get:** Move the `_runFlutterPubGet` call out of the `while` loop in `runAutoPlanCycle`. It should execute `finally` or at the very end of the method, ensuring it runs once. 3. **FVM:** Update `_runFlutterPubGet` to check for `Directory('$root/.fvm').exists()`. If true, run `fvm flutter pub get`. Else run `flutter pub get`.

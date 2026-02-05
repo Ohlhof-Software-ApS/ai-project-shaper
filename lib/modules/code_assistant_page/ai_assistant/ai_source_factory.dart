@@ -93,3 +93,4 @@ class AiSourceFactory {
     return AiProvider.gemini;
   }
 }
+//TODO Update `AiSourceFactory` to include a separate preference for image generation. 1. Add a static field `_imagePreferred` and a `ValueNotifier<AiProvider> imageProviderNotifier` initialized with a default. 2. Implement `preferredImageGenerator()` which returns an `AiDataSource` based on `_imagePreferred` (defaulting to the general effective provider logic if not explicitly set). 3. Implement `setImagePreferredProvider(AiProvider provider)` to update the preference.
