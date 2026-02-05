@@ -1,7 +1,0 @@
-lib/modules/code_assistant_page/utils/job_models.dart
-lib/modules/code_assistant_page/utils/job_manager.dart
-lib/modules/code_assistant_page/utils/global_job_starter.dart
-lib/modules/code_assistant_page/utils/project_snapshot_builder.dart
-lib/modules/code_assistant_page/utils/workflow_orchestrator.dart
-lib/modules/code_assistant_page/widgets/job_tile.dart
-lib/modules/code_assistant_page/code_assistant_page.dart
