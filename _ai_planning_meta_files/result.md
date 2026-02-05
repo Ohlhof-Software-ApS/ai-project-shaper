@@ -1,23 +1,52 @@
-### Answer to the plan request
+# Review Report
 
-I have formulated a plan to address the issues with the acceptance criteria editor connectivity, the visual review toggle, and the asset list in the review snapshot.
+The provided code was reviewed against the acceptance criteria. All requirements are fully implemented in the provided files.
 
-### Implementation Plan
+### 1. Acceptance Criteria Synchronization
+- **Requirement:** The automated Review step must use the latest acceptance criteria text, even if edited during the Update step.
+- **Status:** **Fully Met**.
+- **Verification:** In `WorkflowOrchestrator.dart`, inside the `runAutoPlanCycle` loop, specifically before the Review job is started, the code performs an explicit re-fetch of the plan job:
+  ```dart
+  // RE-FETCH AC here to ensure we use the very latest criteria if edited during apply/update
+  final freshPlanJob = manager.jobs.firstWhere((j) => j.id == planJob.id, orElse: () => planJob);
+  final freshResult = freshPlanJob.result as CodePlanResult;
+  final freshCriteria = freshResult.acceptanceCriteria.join('\n');
+  ```
+  This ensures that any updates made to the job result (via `jobManager.updateJobResult`) while the `updateJob` was awaiting completion are correctly captured and passed to `aiDataSource.reviewImplementation`.
 
-1.  **Refine `ProjectSnapshotBuilder`**:
-    *   Modify `buildAssetListSnapshot` to accept an optional custom `header` string. This allows specifying the context-specific message ("list of existing assets, to check if...") for the review phase while keeping the default for other phases.
+### 2. "View/Edit Criteria" Enables Visual Review
+- **Requirement:** Clicking "View/Edit Criteria" must immediately enable the "visual review" checkbox.
+- **Status:** **Fully Met**.
+- **Verification:** In `CodeAssistantPage.dart`, the `_PlanStatusBanner` is instantiated with an `onEditStart` callback:
+  ```dart
+  onEditStart: () {
+    if (!_visualReviewEnabled) {
+      setState(() => _visualReviewEnabled = true);
+    }
+  },
+  ```
+  The `_PlanStatusBanner` widget calls this callback immediately when the button is pressed (`onPressed: () => _showCriteriaEditor(...)` calls `onEditStart?.call()`).
 
-2.  **Update `WorkflowOrchestrator`**:
-    *   Update `runAutoPlanCycle` to accept a `bool Function()? isVisualReviewEnabled` callback. This allows the orchestrator to check the live state of the "visual review" toggle at runtime within the loop.
-    *   Inside the orchestration loop, modify the Visual Review step to check this dynamic condition (`isVisualReviewEnabled?.call()`) in addition to the existence of the handler.
-    *   **Crucial Fix**: Immediately before scheduling the Review job, re-fetch the acceptance criteria from the plan job result. This ensures that any edits made by the user during the earlier steps (Apply/Update) are captured and used for the review.
-    *   Construct the review input by appending the asset list snapshot using the new specific header text.
+### 3. Dynamic Visual Review Trigger
+- **Requirement:** The Visual Review dialog must only appear if the checkbox is checked *at that specific moment*.
+- **Status:** **Fully Met**.
+- **Verification:** The `WorkflowOrchestrator` accepts a function `isVisualReviewEnabled` and calls it dynamically inside the loop:
+  ```dart
+  if (onVisualReview != null && (isVisualReviewEnabled?.call() ?? true)) { ... }
+  ```
+  This ensures the decision relies on the realtime state of the checkbox, not the state at the start of the workflow.
 
-3.  **Update `GlobalJobStarter`**:
-    *   Pass the new `isVisualReviewEnabled` parameter through `runPlanWorkflowAuto` to the orchestrator.
-
-4.  **Update `AiCodeAssistantPage`**:
-    *   Modify `_PlanStatusBanner` to accept an `onEditStart` callback.
-    *   In `_showCriteriaEditor`, invoke `onEditStart` before showing the dialog. This allows the parent to react (e.g., enable visual review).
-    *   In `_AiCodeAssistantPageState`, implement `onEditStart` to set `_visualReviewEnabled = true`.
-    *   Update the `runPlanWorkflowAuto` call to pass `_onVisualReviewRequest` unconditionally as the handler, and provide `() => _visualReviewEnabled` as the live check.
+### 4. Asset List in Review Input
+- **Requirement:** The AI Review step input must include the project snapshot followed by the asset list with a specific header text.
+- **Status:** **Fully Met**.
+- **Verification:** In `WorkflowOrchestrator.dart`, before the Review job:
+  ```dart
+  final assetsSnapshot = await ProjectSnapshotBuilder.buildAssetListSnapshot(
+    rootPath: root, 
+    header: 'List of existing assets, to check if a referenced image from the code is missing:'
+  );
+  final promptReview = assetsSnapshot.isNotEmpty 
+      ? '$snapshotAfter\n\n$assetsSnapshot' 
+      : snapshotAfter;
+  ```
+  The header string matches the requirement exactly, and the result is appended to the snapshot used for the review.
