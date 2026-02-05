@@ -5,6 +5,7 @@ import 'package:ai_project_shaper/modules/code_assistant_page/models/context_ima
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/job_manager.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/job_models.dart';
 import 'package:ai_project_shaper/constants.dart';
+import 'package:flutter/widgets.dart';
 import 'image_finetune_mode.dart';
 import 'workflow_orchestrator.dart';
 import 'project_config.dart';
@@ -22,6 +23,9 @@ class GlobalJobStarter {
 
   // Per-plan-group auto-resume registry. Only groups registered here will auto-resume.
   final Set<String> _autoResumeGroups = <String>{};
+
+  // Registry for pending UI actions that need to be triggered by user interaction (e.g., waiting jobs).
+  final Map<String, Function(BuildContext)> _pendingUiActions = {};
 
   void attach(AiCodeJobManager manager) {
     _manager = manager;
@@ -42,6 +46,19 @@ class GlobalJobStarter {
       _autoResumeGroups.add(groupId);
     } else {
       _autoResumeGroups.remove(groupId);
+    }
+  }
+
+  /// Registers a UI action for a job that is in waiting status.
+  void registerPendingUI(String jobId, Function(BuildContext) action) {
+    _pendingUiActions[jobId] = action;
+  }
+
+  /// Executes and removes a pending UI action if available.
+  void executePendingUI(String jobId, BuildContext context) {
+    final action = _pendingUiActions.remove(jobId);
+    if (action != null) {
+      action(context);
     }
   }
 

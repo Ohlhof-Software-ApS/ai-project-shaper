@@ -192,8 +192,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
   void initState() {
     super.initState();
     _jobManager = AiCodeJobManager();
-    GlobalJobStarter.instance
-        .attach(_jobManager); // allow starting jobs from deeper UI like result viewer/editor
+    GlobalJobStarter.instance.attach(_jobManager); 
   }
 
   @override
@@ -327,6 +326,8 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
           throw StateError('ImageBatch should be started with explicit generator to write a summary.');
         case JobType.gitSummary:
           throw StateError('gitSummary is scheduled by the orchestrator and requires an explicit generator.');
+        case JobType.visualReview:
+          throw StateError('visualReview is scheduled by the orchestrator and requires an explicit generator.');
       }
     }
 
@@ -494,8 +495,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
           ],
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancel')),
-          ElevatedButton(onPressed: () => Navigator.of(ctx).pop(true), child: Text('Clean $kindsText')),
+          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancel')),জনে          ElevatedButton(onPressed: () => Navigator.of(ctx).pop(true), child: Text('Clean $kindsText')),
         ],
       ),
     );
@@ -687,6 +687,8 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
         padding: const EdgeInsets.all(16),
         child: Column(
           children: [
+            _PlanStatusBanner(jobManager: _jobManager),
+            const SizedBox(height: 12),
             // Top card with a minimum height, remains usable even when job list grows.
             Expanded(
               flex: 4,
@@ -862,7 +864,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                                 job.result is CodePlanResult &&
                                                 _alwaysAutoRun) {
                                               // Register auto-resume for this plan group implicitly via runPlanWorkflowAuto
-                                              // Pass callback for visual review if enabled
+                                              // Pass callback for visual review if enabled (this handles the job/ui registration internally)
                                               await GlobalJobStarter.instance.runPlanWorkflowAuto(
                                                 job,
                                                 maxIterations: 10,
@@ -1268,6 +1270,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
     );
   }
 
+  // This callback is used by WorkflowOrchestrator internally now, but kept for type signature compatibility
   Future<List<ContextImage>?> _onVisualReviewRequest(List<ContextImage> currentImages) async {
     if (!mounted) return null;
     return VisualReviewDialog.show(context, initialImages: currentImages);
@@ -1389,5 +1392,144 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
         ),
       ),
     );
+  }
+}
+
+/// Banner widget to show current plan status and allow editing Acceptance Criteria.
+class _PlanStatusBanner extends StatelessWidget {
+  final AiCodeJobManager jobManager;
+
+  const _PlanStatusBanner({required this.jobManager});
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: jobManager,
+      builder: (context, _) {
+        // Find the most recent successful plan job
+        // We look for a Plan job that is either running or successful, but preferably successful to show criteria.
+        // Actually, if an orchestration is running, we want the plan job that started it.
+        GenerationJob? planJob;
+        try {
+          planJob = jobManager.jobs.firstWhere(
+            (j) => j.type == JobType.plan && j.status == JobStatus.success && j.result is CodePlanResult,
+          );
+        } catch (_) {}
+
+        if (planJob == null) return const SizedBox.shrink();
+        
+        final planResult = planJob.result as CodePlanResult;
+        final promptPreview = planJob.prompt.length > 50 
+            ? '${planJob.prompt.substring(0, 50)}...' 
+            : planJob.prompt;
+
+        return Container(
+          margin: const EdgeInsets.only(bottom: 12),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          decoration: BoxDecoration(
+            color: Theme.of(context).colorScheme.primaryContainer.withOpacity(0.4),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: Theme.of(context).colorScheme.primary.withOpacity(0.3)),
+          ),
+          child: Row(
+            children: [
+              const Icon(Icons.rule_folder_outlined, size: 24),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Current Plan: $promptPreview',
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      '${planResult.tasks.length} tasks defined • ${planResult.acceptanceCriteria.length} acceptance criteria',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ],
+                ),
+              ),
+              TextButton.icon(
+                onPressed: () => _showCriteriaEditor(context, planJob!),
+                icon: const Icon(Icons.edit_note),
+                label: const Text('View/Edit Criteria'),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Future<void> _showCriteriaEditor(BuildContext context, GenerationJob planJob) async {
+    final planResult = planJob.result as CodePlanResult;
+    final initialText = planResult.acceptanceCriteria.join('\n');
+    final controller = TextEditingController(text: initialText);
+
+    final newCriteriaText = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Edit Acceptance Criteria'),
+        content: SizedBox(
+          width: 600,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text('Update the criteria used for review in the automated loop.'),
+              const SizedBox(height: 12),
+              TextField(
+                controller: controller,
+                maxLines: 15,
+                decoration: const InputDecoration(
+                  border: OutlineInputBorder(),
+                  hintText: 'Enter one criterion per line...',
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.of(ctx).pop(controller.text),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+
+    if (newCriteriaText != null && newCriteriaText != initialText) {
+      final newCriteria = newCriteriaText
+          .split('\n')
+          .map((e) => e.trim())
+          .where((e) => e.isNotEmpty)
+          .toList();
+
+      final newResult = CodePlanResult(
+        result: planResult.result,
+        fileNameToAddTheTaskTo: planResult.fileNameToAddTheTaskTo,
+        tasks: planResult.tasks,
+        acceptanceCriteria: newCriteria,
+        commitMessage: planResult.commitMessage,
+      );
+
+      // Update the job in manager
+      // Accessing manager from closure captured in build
+      // We need to find the job again or assume ID is stable
+      // Ideally we'd call a method on the manager passed in.
+      // Since we have `jobManager` as a field in this widget:
+      jobManager.updateJobResult(planJob.id, newResult);
+      
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Acceptance criteria updated.')),
+      );
+    }
   }
 }
