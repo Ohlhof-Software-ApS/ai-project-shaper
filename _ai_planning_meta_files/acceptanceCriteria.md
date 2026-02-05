@@ -1,0 +1,4 @@
+The acceptance criteria used in the automated Review step must reflect the latest text from the Plan job, even if edited by the user while the orchestration loop (Update step) was running.
+-Clicking the 'View/Edit Criteria' button in the status banner must immediately check/enable the 'visual review' checkbox in the UI.
+-The Visual Review dialog must only appear during the orchestration loop if the 'visual review' checkbox is checked at that specific moment (checked dynamically).
+-The input to the AI Review step must include the project snapshot followed by the list of assets, introduced by the specific text: 'List of existing assets, to check if a referenced image from the code is missing:'.

@@ -1,3 +1,4 @@
+//PLAN we recently added a acceptance criteria display and editor. The idea was to allo editing of the planJob's acceptance criteria while an orchestrated flow is running to allow for adjuments for AI instructions during the flow in case a formulated AC is ambigious or flawed on other ways. 1) But it seems the _showCriteriaEditor and the actual acceptance criteria in the orchestrated workflow loop is not connected as review seems to still use the initial created AC instead of the updated String. Fix it and allow for modification during a running flow. 2) Also clicking on edit acceptance criteria must toggle 'visual review' on, to prevent situations where the user is still editing acceptance criteria and while that happens, the continue code is done and the review using the old ac is already started (and potentially closing the whole flow, when it believes it's done). 3) Also add the list of assets to the snapshot used for reviewing (snapshotAfter) but change the text surrounding the appended asset list to read 'list of existing assets, to check if a referenced image from the code is missing' or something similar.
 import 'dart:convert';
 import 'dart:io';
 
@@ -192,7 +193,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
   void initState() {
     super.initState();
     _jobManager = AiCodeJobManager();
-    GlobalJobStarter.instance.attach(_jobManager); 
+    GlobalJobStarter.instance.attach(_jobManager);
   }
 
   @override
@@ -327,7 +328,8 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
         case JobType.gitSummary:
           throw StateError('gitSummary is scheduled by the orchestrator and requires an explicit generator.');
         case JobType.visualReview:
-          throw StateError('visualReview is scheduled by the orchestrator and requires an explicit generator.');
+          throw StateError(
+              'visualReview is scheduled by the orchestrator and requires an explicit generator.');
       }
     }
 
@@ -495,7 +497,8 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
           ],
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancel')),জনে          ElevatedButton(onPressed: () => Navigator.of(ctx).pop(true), child: Text('Clean $kindsText')),
+          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancel')),
+          ElevatedButton(onPressed: () => Navigator.of(ctx).pop(true), child: Text('Clean $kindsText')),
         ],
       ),
     );
@@ -691,7 +694,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
             const SizedBox(height: 12),
             // Top card with a minimum height, remains usable even when job list grows.
             Expanded(
-              flex: 4,
+              flex: 5,
               child: Card(
                 elevation: 2,
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
@@ -1417,11 +1420,10 @@ class _PlanStatusBanner extends StatelessWidget {
         } catch (_) {}
 
         if (planJob == null) return const SizedBox.shrink();
-        
+
         final planResult = planJob.result as CodePlanResult;
-        final promptPreview = planJob.prompt.length > 50 
-            ? '${planJob.prompt.substring(0, 50)}...' 
-            : planJob.prompt;
+        final promptPreview =
+            planJob.prompt.length > 50 ? '${planJob.prompt.substring(0, 50)}...' : planJob.prompt;
 
         return Container(
           margin: const EdgeInsets.only(bottom: 12),
@@ -1475,7 +1477,7 @@ class _PlanStatusBanner extends StatelessWidget {
       builder: (ctx) => AlertDialog(
         title: const Text('Edit Acceptance Criteria'),
         content: SizedBox(
-          width: 600,
+          width: 900,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -1506,11 +1508,8 @@ class _PlanStatusBanner extends StatelessWidget {
     );
 
     if (newCriteriaText != null && newCriteriaText != initialText) {
-      final newCriteria = newCriteriaText
-          .split('\n')
-          .map((e) => e.trim())
-          .where((e) => e.isNotEmpty)
-          .toList();
+      final newCriteria =
+          newCriteriaText.split('\n').map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
 
       final newResult = CodePlanResult(
         result: planResult.result,
@@ -1526,7 +1525,7 @@ class _PlanStatusBanner extends StatelessWidget {
       // Ideally we'd call a method on the manager passed in.
       // Since we have `jobManager` as a field in this widget:
       jobManager.updateJobResult(planJob.id, newResult);
-      
+
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Acceptance criteria updated.')),
       );
