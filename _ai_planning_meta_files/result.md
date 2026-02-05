@@ -1,27 +1,25 @@
-# Plan Implementation
+### Acceptance Criteria Report
 
-I have tackled the requirements by splitting them into three main areas of modification.
+**Image Provider Selection: Fully Met**
+- **Implementation:** `AiCodeAssistantPage` (file `code_assistant_page.dart`) includes a dropdown for "Image Gen AI" (around line 527) that updates `AiSourceFactory.setImagePreferredProvider`.
+- **Verification:** `AiSourceFactory` (file `ai_source_factory.dart`) maintains separate notifiers (`providerNotifier` and `imageProviderNotifier`). The `preferredImageGenerator()` method explicitly uses the image provider selection.
 
-## 1. AI Data Source Factory Update
+**Separate Providers: Fully Met**
+- **Implementation:** Code generation methods (e.g., `_uiGenerator`) use `AiSourceFactory.preferred()` (General AI), while image generation methods (e.g., `_createImageGenerator`) use `AiSourceFactory.preferredImageGenerator()` (Image AI).
+- **Verification:** In `WorkflowOrchestrator._handleImageGenerations`, the data source is obtained via `AiSourceFactory.preferredImageGenerator()`, ensuring image jobs use the specific provider.
 
-I added support for a distinct "Image Generation" provider in `AiSourceFactory`. This allows the user to select one AI for general tasks (coding, planning) and a different one specifically for creating images. This mirrors the `preferred()` logic but introduces `preferredImageGenerator()`.
+**Sequential Generation: Fully Met**
+- **Implementation:** In `WorkflowOrchestrator._handleImageGenerations` (file `workflow_orchestrator.dart`), image generation handles assets in a `for` loop. Inside the loop, it starts a job and explicitly waits for it to complete using `await _waitForCompletion(job)` before proceeding to the next iteration or retry.
+- **Verification:** This ensures strictly sequential execution for the workflow's image generation phase.
 
-## 2. UI Updates in Code Assistant Page
+**Retry Logic: Fully Met**
+- **Implementation:** `WorkflowOrchestrator._handleImageGenerations` wraps the job execution in a `while (attempt < 5 && !success)` loop. On failure, it waits 3 seconds (`await Future.delayed(const Duration(seconds: 3))`) before retrying.
+- **Verification:** The system limits retries to 5 attempts per image as requested.
 
-I updated the `AiCodeAssistantPage` to:
-- Include a new dropdown menu in the Artwork Pipeline section to select the **Image Generation AI**.
-- Update the `_createImageGenerator` method to utilize `AiSourceFactory.preferredImageGenerator()` instead of the general provider.
-- Update the `_runArtworkPipeline` to specifically use the image generator for the creation steps, while keeping the prompt crafting/imagination on the general provider.
+**Pub Get Execution: Fully Met**
+- **Implementation:** `WorkflowOrchestrator.runAutoPlanCycle` uses a `try...finally` block. The `finally` block calls `_runFlutterPubGet(root)`, ensuring it runs exactly once at the end of the orchestration regardless of success or failure.
 
-## 3. Workflow Orchestrator Logic
+**FVM Detection: Fully Met**
+- **Implementation:** `WorkflowOrchestrator._runFlutterPubGet` checks for the existence of a `.fvm` directory. If found, it executes `fvm flutter pub get`; otherwise, it runs `flutter pub get`.
 
-I overhauled the `WorkflowOrchestrator` to:
-- **Sequential Image Generation:** The `_handleImageGenerations` method now processes image requests one by one instead of in parallel.
-- **Retry Logic:** Added a retry mechanism that attempts up to 5 times with a 3-second delay if an image generation job fails.
-- **Image Provider Usage:** Explicitly uses `AiSourceFactory.preferredImageGenerator()` for assets generated during the flow.
-- **Pub Get Optimization:** Moved `_runFlutterPubGet` out of the loop to run only once at the very end of the cycle. 
-- **FVM Support:** Updated `_runFlutterPubGet` to detect an `.fvm` directory and run `fvm flutter pub get` if present.
-
-## 4. Acceptance Criteria
-
-The acceptance criteria have been formulated to verify the sequential execution, the retry behavior upon failure (simulated or real), the separation of AI providers in the UI, and the correct execution of the pub get command at the end of the flow.
+All acceptance criteria are currently met by the provided code.

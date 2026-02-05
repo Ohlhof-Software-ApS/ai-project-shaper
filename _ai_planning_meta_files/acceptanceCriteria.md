@@ -1,6 +1,0 @@
-**Image Provider Selection:** Verify that a new dropdown exists in the UI for "Image Gen AI". Changing this selection must update the provider used for subsequent image generation jobs (e.g., verifying via logs or behavior that the selected API key/client is used).
--**Separate Providers:** Verify that generating code/text uses the "General" AI provider, while generating images uses the "Image Gen" AI provider when they are set to different values (e.g. Gemini for code, OpenAI for images).
--**Sequential Generation:** In a workflow cycle requiring multiple images, verify that the image generation jobs run one after another, not simultaneously. The next job should only start after the previous one finishes (success or failed retries).
--**Retry Logic:** Simulate a failure in image generation (or disconnect). Verify that the system waits approximately 3 seconds and retries the job. It should stop retrying after 5 failed attempts per image.
--**Pub Get Execution:** Verify that `flutter pub get` (or `fvm flutter pub get`) runs exactly once at the end of the entire `runAutoPlanCycle` orchestration, regardless of how many iterations or images were processed.
--**FVM Detection:** In a project with a `.fvm` folder, verify that the command run is `fvm flutter pub get`. In a project without it, it should run `flutter pub get`.
