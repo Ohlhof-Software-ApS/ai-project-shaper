@@ -1,33 +1,27 @@
-# Acceptance Criteria Review Report
+# Plan Implementation
 
-I have thoroughly reviewed the provided codebase against the specified acceptance criteria regarding `imageAssetAspectRatios`.
+I have tackled the requirements by splitting them into three main areas of modification.
 
-## 1. CodeUpdateResult Implementation
-- **Criteria**: The `CodeUpdateResult` class must have a `imageAssetAspectRatios` list property that is correctly serialized and deserialized.
-- **Status**: **Fully Met**.
-- **Evidence**: In `lib/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_update_result.dart`, the class includes `final List<String> imageAssetAspectRatios`. The `fromJson` factory and `toJson` method correctly handle this list. It is also initialized in the constructor.
+## 1. AI Data Source Factory Update
 
-## 2. JSON Schema Generation
-- **Criteria**: The JSON schema generated for AI requests (both OpenAI via `payloadProperties` and Gemini via `GeminiPayloads`) must include `imageAssetAspectRatios`.
-- **Status**: **Fully Met**.
-- **Evidence**: 
-    - In `code_update_result.dart`, the static method `payloadProperties()` includes `ArrayPropery('imageAssetAspectRatios', ...)`.
-    - In `lib/modules/code_assistant_page/ai_assistant/gemini_data_source_impl/gemini_payloads.dart`, the `_codeUpdateProperties()` method explicitly includes the `imageAssetAspectRatios` array property.
+I added support for a distinct "Image Generation" provider in `AiSourceFactory`. This allows the user to select one AI for general tasks (coding, planning) and a different one specifically for creating images. This mirrors the `preferred()` logic but introduces `preferredImageGenerator()`.
 
-## 3. WorkflowOrchestrator Parsing
-- **Criteria**: When the AI returns aspect ratios in `CodeUpdateResult`, `WorkflowOrchestrator` must correctly parse these strings into `ImageGenerationAspectRatio` enums.
-- **Status**: **Fully Met**.
-- **Evidence**: In `lib/modules/code_assistant_page/utils/workflow_orchestrator.dart`, the `_handleImageGenerations` method retrieves the string from the result (handling bounds checks) and calls `_parseAspectRatio`. This helper method correctly maps strings containing "portrait" or "landscape" to their respective enums, defaulting to `square`.
+## 2. UI Updates in Code Assistant Page
 
-## 4. AiDataSource Usage
-- **Criteria**: The `AiDataSource.createImage` method called within `WorkflowOrchestrator` must receive the correct aspect ratio.
-- **Status**: **Fully Met**.
-- **Evidence**: In `WorkflowOrchestrator._handleImageGenerations`, the parsed `ratio` enum is passed directly to `ds.createImage(p, aspectRatio: ratio)`. The `AiDataSource` interface and its implementations (`OpenAiDataSource`, `GeminiDataSource`) define and use this parameter correctly.
+I updated the `AiCodeAssistantPage` to:
+- Include a new dropdown menu in the Artwork Pipeline section to select the **Image Generation AI**.
+- Update the `_createImageGenerator` method to utilize `AiSourceFactory.preferredImageGenerator()` instead of the general provider.
+- Update the `_runArtworkPipeline` to specifically use the image generator for the creation steps, while keeping the prompt crafting/imagination on the general provider.
 
-## 5. Verification in filesToPersist
-- **Criteria**: The `image_requests.json` generated in `filesToPersist` for `CodeUpdateResult` must include the aspect ratio for verification.
-- **Status**: **Fully Met**.
-- **Evidence**: In `code_update_result.dart`, the `filesToPersist` method constructs the `image_requests.json` map and includes an `aspect_ratio` key for each item, derived safely from the `imageAssetAspectRatios` list.
+## 3. Workflow Orchestrator Logic
 
-## Conclusion
-The code fully implements the requested feature and meets all acceptance criteria. No further changes are required.
+I overhauled the `WorkflowOrchestrator` to:
+- **Sequential Image Generation:** The `_handleImageGenerations` method now processes image requests one by one instead of in parallel.
+- **Retry Logic:** Added a retry mechanism that attempts up to 5 times with a 3-second delay if an image generation job fails.
+- **Image Provider Usage:** Explicitly uses `AiSourceFactory.preferredImageGenerator()` for assets generated during the flow.
+- **Pub Get Optimization:** Moved `_runFlutterPubGet` out of the loop to run only once at the very end of the cycle. 
+- **FVM Support:** Updated `_runFlutterPubGet` to detect an `.fvm` directory and run `fvm flutter pub get` if present.
+
+## 4. Acceptance Criteria
+
+The acceptance criteria have been formulated to verify the sequential execution, the retry behavior upon failure (simulated or real), the separation of AI providers in the UI, and the correct execution of the pub get command at the end of the flow.
