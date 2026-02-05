@@ -1,25 +1,14 @@
-### Acceptance Criteria Report
+I have planned the implementation of the enhanced workflow orchestration and UI updates. Here is the breakdown:
 
-**Image Provider Selection: Fully Met**
-- **Implementation:** `AiCodeAssistantPage` (file `code_assistant_page.dart`) includes a dropdown for "Image Gen AI" (around line 527) that updates `AiSourceFactory.setImagePreferredProvider`.
-- **Verification:** `AiSourceFactory` (file `ai_source_factory.dart`) maintains separate notifiers (`providerNotifier` and `imageProviderNotifier`). The `preferredImageGenerator()` method explicitly uses the image provider selection.
+1.  **Asset List in Context**: I will modify `ProjectSnapshotBuilder` to include a function `buildAssetListSnapshot` that scans the `assets/` folder. It will list all files recursively but exclude the `assets/generated` folder (while keeping `assets/generated_in_flow`). This list will be appended to the project snapshot string in `WorkflowOrchestrator` before sending it to the AI for code updates.
 
-**Separate Providers: Fully Met**
-- **Implementation:** Code generation methods (e.g., `_uiGenerator`) use `AiSourceFactory.preferred()` (General AI), while image generation methods (e.g., `_createImageGenerator`) use `AiSourceFactory.preferredImageGenerator()` (Image AI).
-- **Verification:** In `WorkflowOrchestrator._handleImageGenerations`, the data source is obtained via `AiSourceFactory.preferredImageGenerator()`, ensuring image jobs use the specific provider.
+2.  **Manual/Visual Review Job**: Instead of blocking the orchestrator with an immediate dialog, I will introduce a new `JobStatus.waiting` and `JobType.visualReview`. The orchestrator will create such a job and pause execution using a `Completer`. I will update `GlobalJobStarter` to manage a registry of pending UI actions (callbacks) keyed by Job ID. The `JobTile` widget will be updated to display a distinct "Action Required" state for `waiting` jobs and, when tapped, trigger the registered UI action (opening the `VisualReviewDialog`).
 
-**Sequential Generation: Fully Met**
-- **Implementation:** In `WorkflowOrchestrator._handleImageGenerations` (file `workflow_orchestrator.dart`), image generation handles assets in a `for` loop. Inside the loop, it starts a job and explicitly waits for it to complete using `await _waitForCompletion(job)` before proceeding to the next iteration or retry.
-- **Verification:** This ensures strictly sequential execution for the workflow's image generation phase.
+3.  **Acceptance Criteria (AC) Management**: I will add a persistent "View/Edit Acceptance Criteria" button to the `AiCodeAssistantPage` (above the job list). This button will be visible when there is an active Plan job. Tapping it will open a dialog to view and edit the criteria. I will add a method to `AiCodeJobManager` to allow in-place updates of a job's result so that the orchestrator picks up the edited criteria for subsequent iterations.
 
-**Retry Logic: Fully Met**
-- **Implementation:** `WorkflowOrchestrator._handleImageGenerations` wraps the job execution in a `while (attempt < 5 && !success)` loop. On failure, it waits 3 seconds (`await Future.delayed(const Duration(seconds: 3))`) before retrying.
-- **Verification:** The system limits retries to 5 attempts per image as requested.
+4.  **Orchestrator Logic**: The `WorkflowOrchestrator` will be updated to:
+    *   Fetch the *current* acceptance criteria from the plan job at the start of each iteration (supporting live edits).
+    *   Include the asset list in the prompt.
+    *   Create the `visualReview` job and await user interaction via the `GlobalJobStarter` registry instead of calling a callback directly.
 
-**Pub Get Execution: Fully Met**
-- **Implementation:** `WorkflowOrchestrator.runAutoPlanCycle` uses a `try...finally` block. The `finally` block calls `_runFlutterPubGet(root)`, ensuring it runs exactly once at the end of the orchestration regardless of success or failure.
-
-**FVM Detection: Fully Met**
-- **Implementation:** `WorkflowOrchestrator._runFlutterPubGet` checks for the existence of a `.fvm` directory. If found, it executes `fvm flutter pub get`; otherwise, it runs `flutter pub get`.
-
-All acceptance criteria are currently met by the provided code.
+This covers all requested features: AC visibility/editing, non-blocking visual review job flow, and asset awareness.

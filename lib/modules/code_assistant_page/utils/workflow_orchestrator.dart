@@ -1,5 +1,4 @@
-//PLAN update the logic when handling image requests in the flow with _handleImageGenerations to handle all image generations during the flow completely sequential one by one (no more parallel generation jobs) and when an image generation job does not succeed here, wait 3 seconds and retry the job up to 5 times before moving on to either the next image generation job or overall in the flow. Also update the _runFlutterPubGet to run fvm flutter pub get instead, if there's a .fvm folder in the project root. The pub get process must also only be executed once, when the whole orchestration flow is done.
-//PLAN Next part is, updating the ai data source selection dropdown to have one AI selected for all tasks except image generation and one for image generation. Add the image generation choice drop down above the 'run artwork pipeline' button, but make it visually clear it's not just another button, but selection option. To be also clear on acceptance criteria, the imagined artwork prompts come from the general AI data source selection, just the creation of the actual image utilizes the distinct create image data source choice. Both OpenAi and Gemini can be selected in the new image generation data source choice.
+//PLAN Update the whole orchestration flow end to end by: 1) permanently show a button with direct link the currently the used acceptance criteria for the current orchestrated flowat the top of the whole job viewer section on the code assistant page. 2) Give an option, when viewing the current acceptance criertia, to update them while the flow is running 3) When visual review is toggled do no immidiately show the dialog when the implementation just finished, but rather introduce a manual review 'job' that get's added to the job list with some different coloring and a label 'manual action required' to indicate user input is needed and when tapped on it, it shows the manual review dialog. 4) Add a function to gather all file names from the {project_root}/assets/ folder including all subfolders except a subfolder called 'generated' (generated_in_flow is fine, and must be added) and adds it to the appended string of all code files during the orchestrated loop in the format of "LIST OF ALREADY EXISTING ASSETS. These do not need to be re-generated, UNLESS they explicitly are tasked to be re-done: {List_of_asset_files_seperated_by_new_line_separator}". This asset list must be added when the current appended snapshot is created.
 import 'dart:async';
 import 'dart:io';
 
@@ -139,7 +138,8 @@ class WorkflowOrchestrator {
         }
 
         // Review
-        final snapshotAfter = await ProjectSnapshotBuilder.buildWholeCoreProjectFolderSnapshot(rootPath: root);
+        final snapshotAfter =
+            await ProjectSnapshotBuilder.buildWholeCoreProjectFolderSnapshot(rootPath: root);
 
         final reviewJob = await _startWithRetries(
           type: JobType.review,
