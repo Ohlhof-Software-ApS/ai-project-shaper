@@ -17,18 +17,27 @@ enum AiProvider { gemini, openai }
 class AiSourceFactory {
   AiSourceFactory._();
 
-  /// Holds the user-selected provider. When null, default selection applies
-  /// (Gemini preferred when available).
+  /// Holds the user-selected provider for general tasks. When null, default selection applies.
   static AiProvider? _userPreferred;
 
-  /// Notifier exposing the current effective provider for UI widgets.
+  /// Holds the user-selected provider for image generation. When null, defaults to effective general provider or Gemini.
+  static AiProvider? _imagePreferred;
+
+  /// Notifier exposing the current effective provider for UI widgets (Text/Code).
   static final ValueNotifier<AiProvider> providerNotifier =
       ValueNotifier<AiProvider>(_computeEffective());
+
+  /// Notifier exposing the current effective provider for Image Generation.
+  static final ValueNotifier<AiProvider> imageProviderNotifier =
+      ValueNotifier<AiProvider>(_computeEffectiveImage());
 
   /// Returns the current effective provider (taking availability into account).
   static AiProvider effectiveProvider() => providerNotifier.value;
 
-  /// Create a new AiDataSource instance for the current effective provider.
+  /// Returns the current effective image provider.
+  static AiProvider effectiveImageProvider() => imageProviderNotifier.value;
+
+  /// Create a new AiDataSource instance for the current effective provider (Text/Code).
   static AiDataSource preferred() {
     final p = effectiveProvider();
     switch (p) {
@@ -39,13 +48,29 @@ class AiSourceFactory {
     }
   }
 
-  /// Update the user-selected provider. If the chosen provider is not
-  /// available (no API key), the effective provider will fall back to the
-  /// other available one (if any), otherwise remain the chosen one and likely
-  /// fail on first use.
+  /// Create a new AiDataSource instance for the current effective image provider.
+  static AiDataSource preferredImageGenerator() {
+    final p = effectiveImageProvider();
+    switch (p) {
+      case AiProvider.gemini:
+        return GeminiDataSource(apiKey: kGeminiApiKey);
+      case AiProvider.openai:
+        return OpenAiDataSource(apiKey: kOpenAiApiKey);
+    }
+  }
+
+  /// Update the user-selected provider for general tasks.
   static void setPreferredProvider(AiProvider provider) {
     _userPreferred = provider;
     providerNotifier.value = _computeEffective();
+    // Also recompute image provider as it might fallback to general provider
+    imageProviderNotifier.value = _computeEffectiveImage();
+  }
+
+  /// Update the user-selected provider for image generation.
+  static void setImagePreferredProvider(AiProvider provider) {
+    _imagePreferred = provider;
+    imageProviderNotifier.value = _computeEffectiveImage();
   }
 
   /// Returns true if the provider has a configured API key.
@@ -92,5 +117,25 @@ class AiSourceFactory {
     // No keys -> default to Gemini
     return AiProvider.gemini;
   }
+
+  /// Compute current effective image provider.
+  static AiProvider _computeEffectiveImage() {
+    final hasGemini = isAvailable(AiProvider.gemini);
+    final hasOpenAi = isAvailable(AiProvider.openai);
+
+    // If user explicitly chose one for images
+    if (_imagePreferred != null) {
+      final chosen = _imagePreferred!;
+      if (isAvailable(chosen)) return chosen;
+      final other = chosen == AiProvider.gemini ? AiProvider.openai : AiProvider.gemini;
+      if (isAvailable(other)) return other;
+      return chosen;
+    }
+
+    // If not set, usually defaults to Gemini if available (preview models), else OpenAI.
+    if (hasGemini) return AiProvider.gemini;
+    if (hasOpenAi) return AiProvider.openai;
+
+    return AiProvider.gemini;
+  }
 }
-//TODO Update `AiSourceFactory` to include a separate preference for image generation. 1. Add a static field `_imagePreferred` and a `ValueNotifier<AiProvider> imageProviderNotifier` initialized with a default. 2. Implement `preferredImageGenerator()` which returns an `AiDataSource` based on `_imagePreferred` (defaulting to the general effective provider logic if not explicitly set). 3. Implement `setImagePreferredProvider(AiProvider provider)` to update the preference.

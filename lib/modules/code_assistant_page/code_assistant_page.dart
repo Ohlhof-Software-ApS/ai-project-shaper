@@ -139,7 +139,7 @@ class AiCodeAssistantPage extends StatefulWidget {
   }
 
   static Future<ImageResult> _createImageGenerator(String prompt, List<ContextImage>? contextImages) async {
-    final AiDataSource ds = AiSourceFactory.preferred();
+    final AiDataSource ds = AiSourceFactory.preferredImageGenerator();
     try {
       return await ds.createImage(prompt, contextImages: contextImages);
     } catch (e) {
@@ -432,7 +432,9 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
               type: JobType.imageCreate,
               prompt: imagineRes.description,
               generator: (p) async {
-                final res = await ds.createImage(p, contextImages: currentContext);
+                // Use preferred image generator for image creation jobs
+                final dsImage = AiSourceFactory.preferredImageGenerator();
+                final res = await dsImage.createImage(p, contextImages: currentContext);
                 res.styleFolderName = styleFolderName;
                 res.baseFileName = fileName;
                 res.batchIndex = batchIndex;
@@ -906,6 +908,36 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                     child: Text('Artwork Pipeline',
                                         style: Theme.of(context).textTheme.titleSmall),
                                   ),
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                          child: Text('Image Gen AI',
+                                              style: Theme.of(context).textTheme.bodySmall)),
+                                      ValueListenableBuilder<AiProvider>(
+                                        valueListenable: AiSourceFactory.imageProviderNotifier,
+                                        builder: (context, provider, _) {
+                                          return DropdownButton<AiProvider>(
+                                            value: provider,
+                                            isDense: true,
+                                            items: AiProvider.values.map((p) {
+                                              final label = AiSourceFactory.providerLabel(p);
+                                              final avail = AiSourceFactory.isAvailable(p);
+                                              return DropdownMenuItem<AiProvider>(
+                                                value: p,
+                                                enabled: avail,
+                                                child: Text(avail ? label : '$label (N/A)'),
+                                              );
+                                            }).toList(),
+                                            onChanged: (val) {
+                                              if (val != null) {
+                                                AiSourceFactory.setImagePreferredProvider(val);
+                                              }
+                                            },
+                                          );
+                                        },
+                                      ),
+                                    ],
+                                  ),
                                   const SizedBox(height: 8),
                                   Row(
                                     children: [
@@ -1359,4 +1391,3 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
     );
   }
 }
-//TODO Update `AiCodeAssistantPage` UI and Logic: 1. **UI:** Add a `PopupMenuButton` or `DropdownButton` in the Artwork Pipeline section (above the 'Run Artwork Pipeline' button) to select the Image Generation AI Provider. It should listen to `AiSourceFactory.imageProviderNotifier`. Display a label like "Image Gen AI: [Provider]". 2. **Logic:** Update `_createImageGenerator` to call `AiSourceFactory.preferredImageGenerator()` instead of `preferred()`. 3. **Pipeline:** In `_runArtworkPipeline`, ensure the `JobType.imageCreate` sub-jobs use `AiSourceFactory.preferredImageGenerator()`.
