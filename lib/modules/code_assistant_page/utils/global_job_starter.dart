@@ -1,3 +1,5 @@
+//beginning of new file. file name: /Users/frankohlhof/Development/internal/ai_project_shaper/lib/modules/code_assistant_page/utils/global_job_starter.dart
+
 import 'dart:async';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/image_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistable_result.dart';
@@ -135,6 +137,7 @@ class GlobalJobStarter {
     int maxIterations = 3,
     List<ContextImage>? globalContextImages,
     Future<List<ContextImage>?> Function(List<ContextImage>)? onVisualReview,
+    bool Function()? isVisualReviewEnabled,
   }) async {
     final m = _manager;
     if (m == null) return;
@@ -152,6 +155,7 @@ class GlobalJobStarter {
       maxIterations: maxIterations,
       globalContextImages: globalContextImages,
       onVisualReview: onVisualReview,
+      isVisualReviewEnabled: isVisualReviewEnabled,
     );
   }
 
