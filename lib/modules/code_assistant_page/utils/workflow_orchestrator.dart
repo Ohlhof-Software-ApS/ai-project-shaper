@@ -1,3 +1,5 @@
+//PLAN update the logic when handling image requests in the flow with _handleImageGenerations to handle all image generations during the flow completely sequential one by one (no more parallel generation jobs) and when an image generation job does not succeed here, wait 3 seconds and retry the job up to 5 times before moving on to either the next image generation job or overall in the flow. Also update the _runFlutterPubGet to run fvm flutter pub get instead, if there's a .fvm folder in the project root. The pub get process must also only be executed once, when the whole orchestration flow is done.
+//PLAN Next part is, updating the ai data source selection dropdown to have one AI selected for all tasks except image generation and one for image generation. Add the image generation choice drop down above the 'run artwork pipeline' button, but make it visually clear it's not just another button, but selection option. To be also clear on acceptance criteria, the imagined artwork prompts come from the general AI data source selection, just the creation of the actual image utilizes the distinct create image data source choice. Both OpenAi and Gemini can be selected in the new image generation data source choice.
 import 'dart:async';
 import 'dart:io';
 
@@ -53,138 +55,139 @@ class WorkflowOrchestrator {
     // Track failure to decide on final git merge
     bool cycleFailed = false;
 
-    while (iteration <= maxIterations) {
-      if (currentTasks.isEmpty) break; // nothing to do
+    try {
+      while (iteration <= maxIterations) {
+        if (currentTasks.isEmpty) break; // nothing to do
 
-      // Apply tasks
-      final applyJob = await _startWithRetries(
-        type: JobType.taskApply,
-        prompt: 'Apply ${currentTasks.length} tasks as //TODO comments to the project.',
-        generator: (_) async {
-          final report =
-              await TaskApplicator.apply(tasks: currentTasks, fileNames: currentFiles, rootPath: root);
-          return SimpleTextResult(
-              fileName: 'applied_tasks_iteration_$iteration.md', content: report.toMarkdown());
-        },
-        root: root,
-        titleSuffix: 'apply • iter $iteration',
-        parentId: planJob.id,
-        groupId: groupId,
-        iteration: iteration,
-      );
-      if (applyJob == null || applyJob.status != JobStatus.success) {
-        cycleFailed = true;
-        break;
-      }
+        // Apply tasks
+        final applyJob = await _startWithRetries(
+          type: JobType.taskApply,
+          prompt: 'Apply ${currentTasks.length} tasks as //TODO comments to the project.',
+          generator: (_) async {
+            final report =
+                await TaskApplicator.apply(tasks: currentTasks, fileNames: currentFiles, rootPath: root);
+            return SimpleTextResult(
+                fileName: 'applied_tasks_iteration_$iteration.md', content: report.toMarkdown());
+          },
+          root: root,
+          titleSuffix: 'apply • iter $iteration',
+          parentId: planJob.id,
+          groupId: groupId,
+          iteration: iteration,
+        );
+        if (applyJob == null || applyJob.status != JobStatus.success) {
+          cycleFailed = true;
+          break;
+        }
 
-      // Update
-      final snapshot = await ProjectSnapshotBuilder.buildWholeCoreProjectFolderSnapshot(rootPath: root);
+        // Update
+        final snapshot = await ProjectSnapshotBuilder.buildWholeCoreProjectFolderSnapshot(rootPath: root);
 
-      final updateJob = await _startWithRetries(
-        type: JobType.update,
-        prompt: snapshot,
-        generator: (p) => aiDataSource.continueCode(p, contextImages: reviewContext),
-        root: root,
-        titleSuffix: 'update • iter $iteration',
-        parentId: planJob.id,
-        groupId: groupId,
-        iteration: iteration,
-      );
-      if (updateJob == null || updateJob.status != JobStatus.success) {
-        cycleFailed = true;
-        break;
-      }
+        final updateJob = await _startWithRetries(
+          type: JobType.update,
+          prompt: snapshot,
+          generator: (p) => aiDataSource.continueCode(p, contextImages: reviewContext),
+          root: root,
+          titleSuffix: 'update • iter $iteration',
+          parentId: planJob.id,
+          groupId: groupId,
+          iteration: iteration,
+        );
+        if (updateJob == null || updateJob.status != JobStatus.success) {
+          cycleFailed = true;
+          break;
+        }
 
-      // --- NEW: Inspect for requested images and handle them parallel ---
-      if (updateJob.result is CodeUpdateResult) {
-        final res = updateJob.result as CodeUpdateResult;
-        if (res.imageAssetNames.isNotEmpty) {
-          final generatedImagePaths = await _handleImageGenerations(
-            result: res,
-            root: root,
-            iteration: iteration,
-            planJobId: planJob.id,
-            groupId: groupId,
-          );
+        // --- NEW: Inspect for requested images and handle them sequentially ---
+        if (updateJob.result is CodeUpdateResult) {
+          final res = updateJob.result as CodeUpdateResult;
+          if (res.imageAssetNames.isNotEmpty) {
+            final generatedImagePaths = await _handleImageGenerations(
+              result: res,
+              root: root,
+              iteration: iteration,
+              planJobId: planJob.id,
+              groupId: groupId,
+            );
 
-          // Convert successful paths to context images and add to review context
-          for (final path in generatedImagePaths) {
-            final fileName = path.split('/').last;
-            // Avoid duplicates based on path
-            if (!reviewContext.any((img) => img.path == path)) {
-              reviewContext.add(ContextImage(
-                id: DateTime.now().microsecondsSinceEpoch.toString(),
-                path: path,
-                description: 'Generated asset: $fileName',
-              ));
+            // Convert successful paths to context images and add to review context
+            for (final path in generatedImagePaths) {
+              final fileName = path.split('/').last;
+              // Avoid duplicates based on path
+              if (!reviewContext.any((img) => img.path == path)) {
+                reviewContext.add(ContextImage(
+                  id: DateTime.now().microsecondsSinceEpoch.toString(),
+                  path: path,
+                  description: 'Generated asset: $fileName',
+                ));
+              }
             }
           }
         }
+        // -----------------------------------------------------------------
 
-        // Always run pub get after a successful code update, regardless of image generation.
-        // The AI might have added dependencies or we just want to ensure everything is consistent.
-        await _runFlutterPubGet(root);
-      }
-      // -----------------------------------------------------------------
-
-      // Check for visual review requirement
-      if (onVisualReview != null) {
-        try {
-          final modifiedImages = await onVisualReview.call(reviewContext);
-          if (modifiedImages != null) {
-            reviewContext = modifiedImages;
+        // Check for visual review requirement
+        if (onVisualReview != null) {
+          try {
+            final modifiedImages = await onVisualReview.call(reviewContext);
+            if (modifiedImages != null) {
+              reviewContext = modifiedImages;
+            }
+          } catch (e) {
+            print('Visual review failed: $e');
           }
-        } catch (e) {
-          print('Visual review failed: $e');
         }
-      }
 
-      // Review
-      final snapshotAfter = await ProjectSnapshotBuilder.buildWholeCoreProjectFolderSnapshot(rootPath: root);
+        // Review
+        final snapshotAfter = await ProjectSnapshotBuilder.buildWholeCoreProjectFolderSnapshot(rootPath: root);
 
-      final reviewJob = await _startWithRetries(
-        type: JobType.review,
-        prompt: 'Review project vs acceptance criteria',
-        generator: (_) => aiDataSource.reviewImplementation(
-          input: snapshotAfter,
-          acceptanceCriteria: acceptanceCriteria,
-          contextImages: reviewContext,
-        ),
-        root: root,
-        titleSuffix: 'review • iter $iteration',
-        parentId: planJob.id,
-        groupId: groupId,
-        iteration: iteration,
-      );
-      if (reviewJob == null || reviewJob.status != JobStatus.success) {
-        cycleFailed = true;
-        break;
-      }
-
-      // One full cycle performed successfully
-      performedIterations += 1;
-
-      // Extract next tasks
-      if (reviewJob.result is CodePlanResult) {
-        final r = reviewJob.result as CodePlanResult;
-        final nextTasks = List<String>.from(r.tasks);
-        final nextFiles = List<String>.from(r.fileNameToAddTheTaskTo);
-
-        final nextSet = nextTasks.toSet();
-        if (nextSet.isEmpty) break; // done
-        if (nextSet.length == lastTaskSet.length && nextSet.containsAll(lastTaskSet)) {
-          // No changes, stop to avoid infinite loop
+        final reviewJob = await _startWithRetries(
+          type: JobType.review,
+          prompt: 'Review project vs acceptance criteria',
+          generator: (_) => aiDataSource.reviewImplementation(
+            input: snapshotAfter,
+            acceptanceCriteria: acceptanceCriteria,
+            contextImages: reviewContext,
+          ),
+          root: root,
+          titleSuffix: 'review • iter $iteration',
+          parentId: planJob.id,
+          groupId: groupId,
+          iteration: iteration,
+        );
+        if (reviewJob == null || reviewJob.status != JobStatus.success) {
+          cycleFailed = true;
           break;
         }
-        currentTasks = nextTasks;
-        currentFiles = nextFiles;
-        lastTaskSet = nextSet;
-      } else {
-        break;
-      }
 
-      iteration += 1;
-      if (iteration > maxIterations) break;
+        // One full cycle performed successfully
+        performedIterations += 1;
+
+        // Extract next tasks
+        if (reviewJob.result is CodePlanResult) {
+          final r = reviewJob.result as CodePlanResult;
+          final nextTasks = List<String>.from(r.tasks);
+          final nextFiles = List<String>.from(r.fileNameToAddTheTaskTo);
+
+          final nextSet = nextTasks.toSet();
+          if (nextSet.isEmpty) break; // done
+          if (nextSet.length == lastTaskSet.length && nextSet.containsAll(lastTaskSet)) {
+            // No changes, stop to avoid infinite loop
+            break;
+          }
+          currentTasks = nextTasks;
+          currentFiles = nextFiles;
+          lastTaskSet = nextSet;
+        } else {
+          break;
+        }
+
+        iteration += 1;
+        if (iteration > maxIterations) break;
+      }
+    } finally {
+      // Always run pub get at the very end of the orchestration (success or failure)
+      await _runFlutterPubGet(root);
     }
 
     final integrationBranch = GitWorkflowContext.instance.getIntegrationBranchForRoot(root);
@@ -240,7 +243,7 @@ class WorkflowOrchestrator {
     );
   }
 
-  /// Parallel image generation handler
+  /// Sequential image generation handler with retries
   Future<List<String>> _handleImageGenerations({
     required CodeUpdateResult result,
     required String root,
@@ -248,11 +251,8 @@ class WorkflowOrchestrator {
     required String planJobId,
     required String groupId,
   }) async {
-    // Map: Job ID -> Target Asset Name
-    final Map<String, String> jobToAssetName = {};
-    final jobs = <GenerationJob>[];
+    final successfulPaths = <String>[];
 
-    // 1. Start all image jobs in parallel
     for (int i = 0; i < result.imageAssetNames.length; i++) {
       final assetName = result.imageAssetNames[i];
       if (assetName.trim().isEmpty) continue;
@@ -265,63 +265,66 @@ class WorkflowOrchestrator {
           (i < result.imageAssetAspectRatios.length) ? result.imageAssetAspectRatios[i] : 'square';
       final ratio = _parseAspectRatio(ratioStr);
 
-      final job = manager.startJob(
-        type: JobType.imageCreate,
-        prompt: prompt,
-        generator: (p) async {
-          // Force OpenAI data source for image assets as per requirement
-          // Ignoring context images to focus on specific asset generation
-          final ds = AiSourceFactory.preferred();
-          return ds.createImage(
-            p,
-            aspectRatio: ratio,
-          );
-        },
-        basePathSnapshot: root,
-        titleSuffix: 'asset: $assetName',
-        parentId: planJobId,
-        groupId: groupId,
-        iteration: iteration,
-      );
+      int attempt = 0;
+      bool success = false;
 
-      jobs.add(job);
-      jobToAssetName[job.id] = assetName;
-    }
+      while (attempt < 5 && !success) {
+        attempt++;
 
-    if (jobs.isEmpty) return [];
+        final job = manager.startJob(
+          type: JobType.imageCreate,
+          prompt: prompt,
+          generator: (p) async {
+            // Use preferred image generator as per requirement
+            final ds = AiSourceFactory.preferredImageGenerator();
+            return ds.createImage(
+              p,
+              aspectRatio: ratio,
+            );
+          },
+          basePathSnapshot: root,
+          titleSuffix: 'asset: $assetName (attempt $attempt)',
+          parentId: planJobId,
+          groupId: groupId,
+          iteration: iteration,
+        );
 
-    // 2. Wait for all to complete
-    await Future.wait(jobs.map((j) => _waitForCompletion(j)));
+        await _waitForCompletion(job);
 
-    // 3. Process results: copy generated files to assets/generated_in_flow/
-    final successfulPaths = <String>[];
+        if (job.status == JobStatus.success && job.result is ImageResult) {
+          final imgRes = job.result as ImageResult;
+          if (imgRes.savedFilePaths != null && imgRes.savedFilePaths!.isNotEmpty) {
+            final srcPath = imgRes.savedFilePaths!.first;
+            var targetName = assetName.trim();
+            if (!targetName.toLowerCase().endsWith('.png')) {
+              targetName += '.png';
+            }
 
-    for (final job in jobs) {
-      if (job.status == JobStatus.success && job.result is ImageResult) {
-        final imgRes = job.result as ImageResult;
-        final targetNameRaw = jobToAssetName[job.id];
+            final targetDir = Directory('$root/assets/generated_in_flow');
+            if (!await targetDir.exists()) {
+              await targetDir.create(recursive: true);
+            }
 
-        if (targetNameRaw != null && imgRes.savedFilePaths != null && imgRes.savedFilePaths!.isNotEmpty) {
-          final srcPath = imgRes.savedFilePaths!.first;
-          var targetName = targetNameRaw.trim();
-          if (!targetName.toLowerCase().endsWith('.png')) {
-            targetName += '.png';
-          }
-
-          final targetDir = Directory('$root/assets/generated_in_flow');
-          if (!await targetDir.exists()) {
-            await targetDir.create(recursive: true);
-          }
-
-          final targetFile = File('${targetDir.path}/$targetName');
-          try {
-            await File(srcPath).copy(targetFile.path);
-            successfulPaths.add(targetFile.path);
-            print('Copied generated asset to ${targetFile.path}');
-          } catch (e) {
-            print('Failed to copy asset $targetName: $e');
+            final targetFile = File('${targetDir.path}/$targetName');
+            try {
+              await File(srcPath).copy(targetFile.path);
+              successfulPaths.add(targetFile.path);
+              print('Copied generated asset to ${targetFile.path}');
+              success = true;
+            } catch (e) {
+              print('Failed to copy asset $targetName: $e');
+            }
           }
         }
+
+        if (!success && attempt < 5) {
+          // Retry after delay
+          await Future.delayed(const Duration(seconds: 3));
+        }
+      }
+
+      if (!success) {
+        print('Failed to generate asset $assetName after 5 attempts.');
       }
     }
 
@@ -336,13 +339,19 @@ class WorkflowOrchestrator {
   }
 
   Future<void> _runFlutterPubGet(String root) async {
+    final fvmDir = Directory('$root/.fvm');
+    final useFvm = await fvmDir.exists();
+
+    final executable = useFvm ? 'fvm' : 'flutter';
+    final args = useFvm ? ['flutter', 'pub', 'get'] : ['pub', 'get'];
+
     final pubspec = File('$root/pubspec.yaml');
     if (await pubspec.exists()) {
       try {
-        print('Running flutter pub get...');
+        print('Running $executable ${args.join(" ")}...');
         await Process.run(
-          'flutter',
-          ['pub', 'get'],
+          executable,
+          args,
           workingDirectory: root,
           runInShell: true,
         );
