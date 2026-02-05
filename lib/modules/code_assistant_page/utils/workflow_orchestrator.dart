@@ -1,3 +1,5 @@
+//beginning of new file. file name: /Users/frankohlhof/Development/internal/ai_project_shaper/lib/modules/code_assistant_page/utils/workflow_orchestrator.dart
+
 import 'dart:async';
 import 'dart:io';
 
@@ -35,6 +37,7 @@ class WorkflowOrchestrator {
     int maxIterations = 3,
     List<ContextImage>? globalContextImages,
     Future<List<ContextImage>?> Function(List<ContextImage>)? onVisualReview,
+    bool Function()? isVisualReviewEnabled,
   }) async {
     // Validate initial plan result
     if (planJob.result is! CodePlanResult) return;
@@ -143,7 +146,7 @@ class WorkflowOrchestrator {
         // -----------------------------------------------------------------
 
         // Visual Review / Manual Action Step
-        if (onVisualReview != null) {
+        if (onVisualReview != null && (isVisualReviewEnabled?.call() ?? true)) {
           final completer = Completer<List<ContextImage>?>();
 
           final visualReviewJob = manager.startJob(
@@ -189,13 +192,27 @@ class WorkflowOrchestrator {
         // Review
         final snapshotAfter =
             await ProjectSnapshotBuilder.buildWholeCoreProjectFolderSnapshot(rootPath: root);
+        
+        // RE-FETCH AC here to ensure we use the very latest criteria if edited during apply/update
+        final freshPlanJob = manager.jobs.firstWhere((j) => j.id == planJob.id, orElse: () => planJob);
+        final freshResult = freshPlanJob.result as CodePlanResult;
+        final freshCriteria = freshResult.acceptanceCriteria.join('\n');
+
+        // Append asset list for review context
+        final assetsSnapshot = await ProjectSnapshotBuilder.buildAssetListSnapshot(
+          rootPath: root, 
+          header: 'List of existing assets, to check if a referenced image from the code is missing:'
+        );
+        final promptReview = assetsSnapshot.isNotEmpty 
+            ? '$snapshotAfter\n\n$assetsSnapshot' 
+            : snapshotAfter;
 
         final reviewJob = await _startWithRetries(
           type: JobType.review,
           prompt: 'Review project vs acceptance criteria',
           generator: (_) => aiDataSource.reviewImplementation(
-            input: snapshotAfter,
-            acceptanceCriteria: acceptanceCriteria,
+            input: promptReview,
+            acceptanceCriteria: freshCriteria,
             contextImages: reviewContext,
           ),
           root: root,

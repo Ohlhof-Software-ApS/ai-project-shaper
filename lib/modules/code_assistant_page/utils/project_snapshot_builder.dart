@@ -1,3 +1,5 @@
+//beginning of new file. file name: /Users/frankohlhof/Development/internal/ai_project_shaper/lib/modules/code_assistant_page/utils/project_snapshot_builder.dart
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -68,7 +70,7 @@ class ProjectSnapshotBuilder {
   /// Scans the {rootPath}/assets directory recursively.
   /// Excludes any folder named 'generated' but explicitly includes 'generated_in_flow'.
   /// Returns a formatted string listing existing assets.
-  static Future<String> buildAssetListSnapshot({required String rootPath}) async {
+  static Future<String> buildAssetListSnapshot({required String rootPath, String? header}) async {
     final base = rootPath.replaceAll('\\', '/');
     final assetsDir = Directory('$base/assets');
 
@@ -120,7 +122,7 @@ class ProjectSnapshotBuilder {
     // Sort for consistency
     assetFiles.sort();
 
-    buffer.writeln('LIST OF ALREADY EXISTING ASSETS. These do not need to be re-generated, UNLESS they explicitly are tasked to be re-done:');
+    buffer.writeln(header ?? 'LIST OF ALREADY EXISTING ASSETS. These do not need to be re-generated, UNLESS they explicitly are tasked to be re-done:');
     for (final f in assetFiles) {
       buffer.writeln(' - $f');
     }
