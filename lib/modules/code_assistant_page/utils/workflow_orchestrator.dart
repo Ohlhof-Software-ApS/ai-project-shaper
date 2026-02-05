@@ -1,5 +1,3 @@
-//PLAN update the logic when handling image requests in the flow with _handleImageGenerations to handle all image generations during the flow completely sequential one by one (no more parallel generation jobs) and when an image generation job does not succeed here, wait 3 seconds and retry the job up to 5 times before moving on to either the next image generation job or overall in the flow. Also update the _runFlutterPubGet to run fvm flutter pub get instead, if there's a .fvm folder in the project root. The pub get process must also only be executed once, when the whole orchestration flow is done.
-//PLAN Next part is, updating the ai data source selection dropdown to have one AI selected for all tasks except image generation and one for image generation. Add the image generation choice drop down above the 'run artwork pipeline' button, but make it visually clear it's not just another button, but selection option. To be also clear on acceptance criteria, the imagined artwork prompts come from the general AI data source selection, just the creation of the actual image utilizes the distinct create image data source choice. Both OpenAi and Gemini can be selected in the new image generation data source choice.
 import 'dart:async';
 import 'dart:io';
 
@@ -13,10 +11,13 @@ import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_da
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_source_factory.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/openai_data_source.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/models/context_image.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/utils/global_job_starter.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/job_manager.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/job_models.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/project_snapshot_builder.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/task_applicator.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/widgets/visual_review_dialog.dart';
+import 'package:flutter/material.dart';
 import 'project_config.dart';
 import 'package:ai_project_shaper/modules/git/git_client.dart';
 import 'package:ai_project_shaper/modules/git/git_summary_service.dart';
@@ -35,14 +36,10 @@ class WorkflowOrchestrator {
     List<ContextImage>? globalContextImages,
     Future<List<ContextImage>?> Function(List<ContextImage>)? onVisualReview,
   }) async {
-    // Validate plan result
+    // Validate initial plan result
     if (planJob.result is! CodePlanResult) return;
     final root = planJob.basePathSnapshot;
     final groupId = planJob.id;
-
-    List<String> currentTasks = List<String>.from((planJob.result as CodePlanResult).tasks);
-    List<String> currentFiles = List<String>.from((planJob.result as CodePlanResult).fileNameToAddTheTaskTo);
-    final String acceptanceCriteria = (planJob.result as CodePlanResult).acceptanceCriteria.join('\n');
 
     Set<String> lastTaskSet = <String>{};
 
@@ -57,6 +54,21 @@ class WorkflowOrchestrator {
 
     try {
       while (iteration <= maxIterations) {
+        // RE-FETCH plan job to get latest Acceptance Criteria/Tasks if edited by user
+        final currentPlanJob = manager.jobs.firstWhere(
+          (j) => j.id == planJob.id,
+          orElse: () => planJob,
+        );
+        if (currentPlanJob.result is! CodePlanResult) {
+          print('Orchestration aborted: Plan job result is no longer valid.');
+          break;
+        }
+
+        final planResult = currentPlanJob.result as CodePlanResult;
+        List<String> currentTasks = List<String>.from(planResult.tasks);
+        List<String> currentFiles = List<String>.from(planResult.fileNameToAddTheTaskTo);
+        final String acceptanceCriteria = planResult.acceptanceCriteria.join('\n');
+
         if (currentTasks.isEmpty) break; // nothing to do
 
         // Apply tasks
@@ -80,12 +92,16 @@ class WorkflowOrchestrator {
           break;
         }
 
-        // Update
+        // Build project snapshot
         final snapshot = await ProjectSnapshotBuilder.buildWholeCoreProjectFolderSnapshot(rootPath: root);
+        
+        // Append asset list snapshot
+        final assetSnapshot = await ProjectSnapshotBuilder.buildAssetListSnapshot(rootPath: root);
+        final fullPrompt = assetSnapshot.isNotEmpty ? '$snapshot\n\n$assetSnapshot' : snapshot;
 
         final updateJob = await _startWithRetries(
           type: JobType.update,
-          prompt: snapshot,
+          prompt: fullPrompt,
           generator: (p) => aiDataSource.continueCode(p, contextImages: reviewContext),
           root: root,
           titleSuffix: 'update • iter $iteration',
@@ -126,20 +142,53 @@ class WorkflowOrchestrator {
         }
         // -----------------------------------------------------------------
 
-        // Check for visual review requirement
+        // Visual Review / Manual Action Step
         if (onVisualReview != null) {
-          try {
-            final modifiedImages = await onVisualReview.call(reviewContext);
-            if (modifiedImages != null) {
-              reviewContext = modifiedImages;
+          final completer = Completer<List<ContextImage>?>();
+
+          final visualReviewJob = manager.startJob(
+            type: JobType.visualReview,
+            prompt: 'Manual Visual Review required.',
+            // Dummy generator that waits for completer
+            generator: (_) async {
+              final res = await completer.future;
+              if (res != null) {
+                // Update context with result from dialog
+                reviewContext = res;
+              }
+              return SimpleTextResult(fileName: 'visual_review_log.md', content: 'Visual review completed by user.');
+            },
+            basePathSnapshot: root,
+            titleSuffix: 'waiting for user',
+            parentId: planJob.id,
+            groupId: groupId,
+            iteration: iteration,
+          );
+
+          // Set status to waiting manually so UI can pick it up
+          visualReviewJob.status = JobStatus.waiting;
+          // Force notify to update UI
+          manager.notifyListeners();
+
+          GlobalJobStarter.instance.registerPendingUI(visualReviewJob.id, (context) async {
+            try {
+              final modifiedImages = await VisualReviewDialog.show(context, initialImages: reviewContext);
+              completer.complete(modifiedImages);
+            } catch (e) {
+              completer.completeError(e);
             }
-          } catch (e) {
-            print('Visual review failed: $e');
+          });
+
+          await _waitForCompletion(visualReviewJob);
+          if (visualReviewJob.status != JobStatus.success) {
+             cycleFailed = true;
+             break;
           }
         }
 
         // Review
-        final snapshotAfter = await ProjectSnapshotBuilder.buildWholeCoreProjectFolderSnapshot(rootPath: root);
+        final snapshotAfter =
+            await ProjectSnapshotBuilder.buildWholeCoreProjectFolderSnapshot(rootPath: root);
 
         final reviewJob = await _startWithRetries(
           type: JobType.review,
@@ -175,8 +224,24 @@ class WorkflowOrchestrator {
             // No changes, stop to avoid infinite loop
             break;
           }
-          currentTasks = nextTasks;
-          currentFiles = nextFiles;
+          // We do NOT update currentTasks here directly for the next loop iteration,
+          // because the loop re-fetches the plan result at the start.
+          // However, the REVIEW job result is what drives the next iteration.
+          // The original plan job is NOT updated by the review job automatically.
+          // So we should update the Plan Job with the NEW tasks from the Review.
+          
+          // Update the original plan job with the new tasks so the next iteration picks them up
+          // and the user can see/edit them in the UI.
+          final updatedPlanResult = CodePlanResult(
+            result: (currentPlanJob.result as CodePlanResult).result, 
+            fileNameToAddTheTaskTo: nextFiles,
+            tasks: nextTasks,
+            acceptanceCriteria: (currentPlanJob.result as CodePlanResult).acceptanceCriteria,
+            commitMessage: null,
+          );
+          
+          manager.updateJobResult(planJob.id, updatedPlanResult);
+
           lastTaskSet = nextSet;
         } else {
           break;

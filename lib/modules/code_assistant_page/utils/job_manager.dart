@@ -76,6 +76,15 @@ class AiCodeJobManager extends ChangeNotifier {
     return rerunJob(src);
   }
 
+  /// Updates the result of an existing job by ID. Used for manual edits to plans etc.
+  void updateJobResult(String jobId, PersistableResult newResult) {
+    final idx = _jobs.indexWhere((j) => j.id == jobId);
+    if (idx != -1) {
+      _jobs[idx].result = newResult;
+      notifyListeners();
+    }
+  }
+
   Future<void> _run(GenerationJob job) async {
     // If the job was cancelled before it even started, bail early
     if (job.isCancelled) {

@@ -30,6 +30,7 @@ enum JobType {
   // NEW: Git summary job
   gitSummary,
   generic, // NEW: Generic assistant
+  visualReview, // NEW: Manual visual review step
 }
 
 /// Status of a job in the job manager.
@@ -40,6 +41,7 @@ enum JobStatus {
   success,
   error,
   cancelled,
+  waiting, // NEW: Waiting for user action
 }
 
 /// Immutable snapshot for display + mutable fields updated by the manager.
@@ -130,6 +132,8 @@ extension JobTypeX on JobType {
         return 'Git Summary';
       case JobType.generic:
         return 'Generic Assistant';
+      case JobType.visualReview:
+        return 'Visual Review';
     }
   }
 
@@ -175,6 +179,8 @@ extension JobTypeX on JobType {
         return Icons.history;
       case JobType.generic:
         return Icons.assistant;
+      case JobType.visualReview:
+        return Icons.visibility;
     }
   }
 }

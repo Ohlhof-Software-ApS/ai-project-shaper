@@ -64,4 +64,67 @@ class ProjectSnapshotBuilder {
 
     return buffer.toString();
   }
+
+  /// Scans the {rootPath}/assets directory recursively.
+  /// Excludes any folder named 'generated' but explicitly includes 'generated_in_flow'.
+  /// Returns a formatted string listing existing assets.
+  static Future<String> buildAssetListSnapshot({required String rootPath}) async {
+    final base = rootPath.replaceAll('\\', '/');
+    final assetsDir = Directory('$base/assets');
+
+    if (!await assetsDir.exists()) return '';
+
+    final buffer = StringBuffer();
+    final List<String> assetFiles = [];
+    final visited = <String>{};
+    final dirs = <Directory>[assetsDir];
+
+    while (dirs.isNotEmpty) {
+      final dir = dirs.removeLast();
+      final dirPath = dir.path;
+      if (!visited.add(dirPath)) continue;
+
+      final dirName = dir.path.split(Platform.pathSeparator).last;
+      // Exclude 'generated', but allow 'generated_in_flow' or others.
+      // 'generated' usually contains bulk output that we might not want to re-feed as context,
+      // whereas 'generated_in_flow' contains assets specifically made for the current task.
+      if (dirName == 'generated') continue;
+
+      try {
+        await for (final entity in dir.list(recursive: false, followLinks: false)) {
+          final path = entity.path;
+          final type = await FileSystemEntity.type(path, followLinks: false);
+          if (type == FileSystemEntityType.directory) {
+            if (!DevPathFilter.shouldExcludePath(path, isDirectory: true)) {
+              dirs.add(Directory(path));
+            }
+            continue;
+          }
+          if (type != FileSystemEntityType.file) continue;
+          if (DevPathFilter.shouldExcludePath(path, isDirectory: false)) continue;
+          
+          // Calculate relative path for display
+          String relPath = path.replaceAll('\\', '/');
+          if (relPath.startsWith('$base/')) {
+            relPath = relPath.substring(base.length + 1);
+          }
+          assetFiles.add(relPath);
+        }
+      } catch (_) {
+        // ignore
+      }
+    }
+
+    if (assetFiles.isEmpty) return '';
+
+    // Sort for consistency
+    assetFiles.sort();
+
+    buffer.writeln('LIST OF ALREADY EXISTING ASSETS. These do not need to be re-generated, UNLESS they explicitly are tasked to be re-done:');
+    for (final f in assetFiles) {
+      buffer.writeln(' - $f');
+    }
+    
+    return buffer.toString();
+  }
 }
