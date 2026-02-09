@@ -97,7 +97,7 @@ class WorkflowOrchestrator {
 
         // Build project snapshot
         final snapshot = await ProjectSnapshotBuilder.buildWholeCoreProjectFolderSnapshot(rootPath: root);
-        
+
         // Append asset list snapshot
         final assetSnapshot = await ProjectSnapshotBuilder.buildAssetListSnapshot(rootPath: root);
         final fullPrompt = assetSnapshot.isNotEmpty ? '$snapshot\n\n$assetSnapshot' : snapshot;
@@ -159,7 +159,8 @@ class WorkflowOrchestrator {
                 // Update context with result from dialog
                 reviewContext = res;
               }
-              return SimpleTextResult(fileName: 'visual_review_log.md', content: 'Visual review completed by user.');
+              return SimpleTextResult(
+                  fileName: 'visual_review_log.md', content: 'Visual review completed by user.');
             },
             basePathSnapshot: root,
             titleSuffix: 'waiting for user',
@@ -184,15 +185,15 @@ class WorkflowOrchestrator {
 
           await _waitForCompletion(visualReviewJob);
           if (visualReviewJob.status != JobStatus.success) {
-             cycleFailed = true;
-             break;
+            cycleFailed = true;
+            break;
           }
         }
 
         // Review
         final snapshotAfter =
             await ProjectSnapshotBuilder.buildWholeCoreProjectFolderSnapshot(rootPath: root);
-        
+
         // RE-FETCH AC here to ensure we use the very latest criteria if edited during apply/update
         final freshPlanJob = manager.jobs.firstWhere((j) => j.id == planJob.id, orElse: () => planJob);
         final freshResult = freshPlanJob.result as CodePlanResult;
@@ -200,12 +201,9 @@ class WorkflowOrchestrator {
 
         // Append asset list for review context
         final assetsSnapshot = await ProjectSnapshotBuilder.buildAssetListSnapshot(
-          rootPath: root, 
-          header: 'List of existing assets, to check if a referenced image from the code is missing:'
-        );
-        final promptReview = assetsSnapshot.isNotEmpty 
-            ? '$snapshotAfter\n\n$assetsSnapshot' 
-            : snapshotAfter;
+            rootPath: root,
+            header: 'List of existing assets, to check if a referenced image from the code is missing:');
+        final promptReview = assetsSnapshot.isNotEmpty ? '$snapshotAfter\n\n$assetsSnapshot' : snapshotAfter;
 
         final reviewJob = await _startWithRetries(
           type: JobType.review,
@@ -225,6 +223,8 @@ class WorkflowOrchestrator {
           cycleFailed = true;
           break;
         }
+
+        print('ac: $freshCriteria');
 
         // One full cycle performed successfully
         performedIterations += 1;
@@ -246,17 +246,17 @@ class WorkflowOrchestrator {
           // However, the REVIEW job result is what drives the next iteration.
           // The original plan job is NOT updated by the review job automatically.
           // So we should update the Plan Job with the NEW tasks from the Review.
-          
+
           // Update the original plan job with the new tasks so the next iteration picks them up
           // and the user can see/edit them in the UI.
           final updatedPlanResult = CodePlanResult(
-            result: (currentPlanJob.result as CodePlanResult).result, 
+            result: (currentPlanJob.result as CodePlanResult).result,
             fileNameToAddTheTaskTo: nextFiles,
             tasks: nextTasks,
             acceptanceCriteria: (currentPlanJob.result as CodePlanResult).acceptanceCriteria,
             commitMessage: null,
           );
-          
+
           manager.updateJobResult(planJob.id, updatedPlanResult);
 
           lastTaskSet = nextSet;
