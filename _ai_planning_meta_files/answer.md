@@ -1,26 +1,179 @@
-To print the `window.dataLayer` object in the Chrome debug console, follow these steps:
+There are approximately **10,695** lines of code in the provided project context.
 
-1.  **Open Developer Tools**:
-    *   Right-click anywhere on the webpage and select **Inspect**.
-    *   Or use the keyboard shortcut:
-        *   **Windows/Linux**: `Ctrl` + `Shift` + `J`
-        *   **Mac**: `Cmd` + `Option` + `J`
+### Classes (165)
 
-2.  **Navigate to the Console Tab**: If you aren't already there, click the tab labeled **Console** at the top of the Developer Tools panel.
-
-3.  **Enter the Command**: Type the following into the prompt and press **Enter**:
-    ```javascript
-    window.dataLayer
-    ```
-    *Alternatively, because `window` is the global object, you can usually just type:*
-    ```javascript
-    dataLayer
-    ```
-
-4.  **View the Output**: The console will return an array of objects. You can click the small arrow `>` next to the array to expand it and view the specific events and variables currently pushed to the data layer.
-
-### Pro Tip:
-If you want a cleaner view of the array, you can use:
-```javascript
-console.table(dataLayer)
-```
+1.  AiApiException
+2.  AiCodeAssistantPage
+3.  AiCodeJobManager
+4.  AiDataSource
+5.  AiSourceFactory
+6.  ArrayPropery
+7.  ArtworkContextButton
+8.  ArtworkDescriptionResult
+9.  ArtworkPromptResult
+10. AssetsImageViewerPage
+11. BadRequestException
+12. BaseRequestPayload
+13. BlackForestApiClient
+14. BlackForestDatasourceImpl
+15. BranchListView
+16. BuildPromptResult
+17. CodeAllInOneGameRequestPayload
+18. CodeAllInOneRequestPayload
+19. CodeAllInOneWebRequestPayload
+20. CodeEvaluationResult
+21. CodeFileImportService
+22. CodeFrontendMockRequestPayload
+23. CodeFunctionalityInOneFileRequestPayload
+24. CodePlanResult
+25. CodeResult
+26. CodeTextView
+27. CodeUiInOneFileRequestPayload
+28. CodeUpdateResult
+29. CommentMarkersCount
+30. CommitListView
+31. ContextImage
+32. ContextImagesSelector
+33. ContinueCodingRequestPayload
+34. CreateBfArtworkPromptRequestPayload
+35. CreateImplementationPlanRequestPayload
+36. CreateSummaryRequestPayload
+37. DevPathFilter
+38. DiffView
+39. DirectorySelectionInfo
+40. EditImageRequestPayload
+41. EditorBrowserBloc
+42. EditorBrowserState
+43. EditorFileBrowser
+44. EditorFileBrowserImpl
+45. EditorFilePickerButton
+46. EditorFilePickerModalPage
+47. EmptyView
+48. ErrorView
+49. EvaluateCurrentStateRequestPayload
+50. ExpandableProjectTile
+51. FilePathCommentLineCleaner
+52. FileSystemDataSource
+53. FileSystemDataSourceIo
+54. FsNode
+55. GeminiApiClient
+56. GeminiDataSource
+57. GeminiImagePayloads
+58. GeminiPayloads
+59. GeminiRequestPayload
+60. GenerationJob
+61. GenericPromptRequestPayload
+62. GetFsNodeUseCase
+63. GitBranch
+64. GitBranchInfo
+65. GitClient
+66. GitCommit
+67. GitFileDiff
+68. GitResult
+69. GitService
+70. GitSummaryResult
+71. GitSummaryService
+72. GitToolPage
+73. GitWorkflowContext
+74. GlobalJobStarter
+75. GrowingMultilineField
+76. ImageBatchInputParser
+77. ImageContextSettings
+78. ImageMaskEditorPage
+79. ImageProcessingHelper
+80. ImageRatingResult
+81. ImageRequestPayload
+82. ImageResult
+83. ImagineArtworkRequestPayload
+84. ImplementFunctionalityRequestPayload
+85. JobResultViewer
+86. JobTile
+87. JsonPropery
+88. ListDirectoryChildrenUseCase
+89. LocalProjectFileSystem
+90. MarkdownRender
+91. MarkerCleanupReport
+92. MarkerCommentCleaner
+93. MissingImportsDialog
+94. Module
+95. ModuleInfo
+96. ModuleService
+97. ModulesListPage
+98. ModulesListView
+99. MoreThumb
+100. MyApp
+101. NewProjectButton
+102. NumberPropery
+103. ObjectPropery
+104. OpenAiDataSource
+105. OpenAiRequestPayload
+106. OptimizeFileGameOnlyRequestPayload
+107. PersistableResult
+108. PersistantFileHelper
+109. PlanDetector
+110. ProjectConfig
+111. ProjectConfigProvider
+112. ProjectFileSystem
+113. ProjectInfo
+114. ProjectInitiationController
+115. ProjectInitiationPage
+116. ProjectInitiationState
+117. ProjectListPage
+118. ProjectListView
+119. ProjectListViewState
+120. ProjectPickerButton
+121. ProjectService
+122. ProjectSnapshotBuilder
+123. PromptBatchItem
+124. PromptBuilder
+125. QuestionDetector
+126. RateImageRequestPayload
+127. RateInputRequestPayload
+128. RateLimitException
+129. Rating
+130. RefactorCodeRequestPayload
+131. ReviewImplementationRequestPayload
+132. SearchInspirationRequestPayload
+133. ShowModulesButton
+134. SimpleTextResult
+135. StringPropery
+136. Summary
+137. TaskApplicator
+138. TaskApplyReport
+139. Thumb
+140. TodoDetector
+141. UnauthorizedException
+142. UnexpectedResponseException
+143. ValidatedTextField
+144. VisualReviewDialog
+145. WorkflowOrchestrator
+146. WorkingPreview
+147. _AiCodeAssistantPageState
+148. _ArtworkContextSheet
+149. _ArtworkContextSheetState
+150. _AssetsImageViewerPageState
+151. _ContextImageTile
+152. _ContextImageTileState
+153. _ContextPreview
+154. _DrawingLayer
+155. _EditorFilePickerModalPageState
+156. _EmptyView
+157. _ErrorView
+158. _ExpandableProjectTileState
+159. _GitToolPageState
+160. _GrowingMultilineFieldState
+161. _ImageMaskEditorPageState
+162. _JobResultViewerState
+163. _LoadedImage
+164. _MaskPainter
+165. _MissingImportsDialogState
+166. _ModulesListViewState
+167. _NotFoundResult
+168. _PlanStatusBanner
+169. _ProjectInitiationPageState
+170. _ProjectPickerButtonState
+171. _ShowModulesButtonState
+172. _SideFileList
+173. _Stroke
+174. _TaskItem
+175. _VisualReviewDialogState
