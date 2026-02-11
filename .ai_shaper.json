@@ -3,5 +3,6 @@
   "projectKind": "flutter",
   "allowedFileExtensions": [".dart"],
   "additionalAiInstructions": "",
-  "coreProjectFolderName" : "lib"
+  "coreProjectFolderName" : "lib",
+  "testFolderName":""
 }
