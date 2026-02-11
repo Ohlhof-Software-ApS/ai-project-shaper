@@ -14,15 +14,12 @@ class RateInputRequestPayload extends OpenAiRequestPayload {
           Questions and Feedback should be 80% focussed on core and 20% on side features.
           Your tone and explanations need to be critical, but guiding and encouraging. Never sugar coat anything. Keep the output always concise and actionable. Each feedback and question output need to fit in 200 characters. prioritize what you output. There are more iterations expected to cover feedback and question elements which did not make your cut.''',
           outputName: 'rating_format',
-          outputObjectDescription:
-              'provides structured rating and reasoning format',
+          outputObjectDescription: 'provides structured rating and reasoning format',
           properties: [
             NumberPropery('score', minimum: 0.0, maximum: 10.0),
             StringPropery('reasoning', maxLength: 1250),
-            ArrayPropery('feedback',
-                itemsType: JsonPropertyType.string, maxItems: 5),
-            ArrayPropery('questions',
-                itemsType: JsonPropertyType.string, maxItems: 3),
+            ArrayPropery('feedback', itemsType: JsonPropertyType.string, maxItems: 5),
+            ArrayPropery('questions', itemsType: JsonPropertyType.string, maxItems: 3),
           ],
         );
 }
@@ -79,13 +76,8 @@ class OptimizeFileGameOnlyRequestPayload extends OpenAiRequestPayload {
           properties: [
             StringPropery('code', maxLength: 9999999),
             ArrayPropery('classes',
-                itemsType: JsonPropertyType.string,
-                maxItems: 99,
-                itemsMaxLength: 9999999),
-            ArrayPropery('fileNames',
-                itemsType: JsonPropertyType.string,
-                maxItems: 99,
-                itemsMaxLength: 30)
+                itemsType: JsonPropertyType.string, maxItems: 99, itemsMaxLength: 9999999),
+            ArrayPropery('fileNames', itemsType: JsonPropertyType.string, maxItems: 99, itemsMaxLength: 30)
             // StringPropery('reprompt', maxLength: 15000),
           ],
         );
@@ -183,23 +175,18 @@ class SearchInspirationRequestPayload extends OpenAiRequestPayload {
           instructions:
               '''Act as a creative product researcher. Based on the user's description, list inspiring, diverse app/product examples, patterns or references to spark ideation. Keep each item specific and concise.''',
           outputName: 'inspiration_list',
-          outputObjectDescription:
-              'List of concise inspiration ideas based on the description',
+          outputObjectDescription: 'List of concise inspiration ideas based on the description',
           properties: [
-            ArrayPropery('ideas',
-                itemsType: JsonPropertyType.string,
-                maxItems: 10,
-                itemsMaxLength: 300),
+            ArrayPropery('ideas', itemsType: JsonPropertyType.string, maxItems: 10, itemsMaxLength: 300),
           ],
         );
 }
 
 class GenericPromptRequestPayload extends OpenAiRequestPayload {
-  GenericPromptRequestPayload(
-      {required super.input, super.additionalInstructions, super.images})
+  GenericPromptRequestPayload({required super.input, super.additionalInstructions, super.images})
       : super(
           instructions:
-              '''You are a generic digital assistant, you are given a text input and should try help the user with whatever he or she asked for. Output in human readable text, formatted in markdown. The property for your answer is called content.
+              ''''You are a generic digital assistant, you are given a text input and should try help the user with whatever he or she asked for. Output in human readable text, formatted in markdown. The answer can contain code if that has been asked for, but the focus is about helping, explaining, structuring in regards to the question/text input. The property for your answer is called content.'
               ''',
           outputName: 'generic_response',
           outputObjectDescription: 'A generic markdown response',

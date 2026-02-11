@@ -109,8 +109,9 @@ class GeminiDataSource extends AiDataSource {
         instructions: instr, inputText: input, properties: props, extraParts: extraParts);
     final resp = await _client.generateContent(model: _model, payload: payload.toJson());
     final jsonOut = GeminiApiClient.extractFirstJson(resp);
-    if (jsonOut == null)
+    if (jsonOut == null) {
       throw UnexpectedResponseException(200, 'Structured JSON not found in Gemini response.');
+    }
     return CodeUpdateResult.fromJson(jsonOut);
   }
 
@@ -122,8 +123,9 @@ class GeminiDataSource extends AiDataSource {
         instructions: instr, inputText: input, properties: props, extraParts: extraParts);
     final resp = await _client.generateContent(model: _model, payload: payload.toJson());
     final jsonOut = GeminiApiClient.extractFirstJson(resp);
-    if (jsonOut == null)
+    if (jsonOut == null) {
       throw UnexpectedResponseException(200, 'Structured JSON not found in Gemini response.');
+    }
     return CodeUpdateResult.fromJson(jsonOut);
   }
 
@@ -135,8 +137,9 @@ class GeminiDataSource extends AiDataSource {
         instructions: instr, inputText: prompt, properties: props, extraParts: extraParts);
     final resp = await _client.generateContent(model: _model, payload: payload.toJson());
     final jsonOut = GeminiApiClient.extractFirstJson(resp);
-    if (jsonOut == null)
+    if (jsonOut == null) {
       throw UnexpectedResponseException(200, 'Structured JSON not found in Gemini response.');
+    }
     return CodeResult.fromJson(jsonOut);
   }
 
@@ -148,8 +151,9 @@ class GeminiDataSource extends AiDataSource {
         instructions: instr, inputText: prompt, properties: props, extraParts: extraParts);
     final resp = await _client.generateContent(model: _model, payload: payload.toJson());
     final jsonOut = GeminiApiClient.extractFirstJson(resp);
-    if (jsonOut == null)
+    if (jsonOut == null) {
       throw UnexpectedResponseException(200, 'Structured JSON not found in Gemini response.');
+    }
     return CodeResult.fromJson(jsonOut);
   }
 
@@ -161,8 +165,9 @@ class GeminiDataSource extends AiDataSource {
         instructions: instr, inputText: input, properties: props, extraParts: extraParts);
     final resp = await _client.generateContent(model: _model, payload: payload.toJson());
     final jsonOut = GeminiApiClient.extractFirstJson(resp);
-    if (jsonOut == null)
+    if (jsonOut == null) {
       throw UnexpectedResponseException(200, 'Structured JSON not found in Gemini response.');
+    }
     return CodeEvaluationResult.fromJson(jsonOut);
   }
 
@@ -174,8 +179,9 @@ class GeminiDataSource extends AiDataSource {
         instructions: instr, inputText: input, properties: props, extraParts: extraParts);
     final resp = await _client.generateContent(model: _model, payload: payload.toJson());
     final jsonOut = GeminiApiClient.extractFirstJson(resp);
-    if (jsonOut == null)
+    if (jsonOut == null) {
       throw UnexpectedResponseException(200, 'Structured JSON not found in Gemini response.');
+    }
     return CodePlanResult.fromJson(jsonOut);
   }
 
@@ -188,8 +194,9 @@ class GeminiDataSource extends AiDataSource {
         instructions: instr, inputText: input, properties: props, extraParts: extraParts);
     final resp = await _client.generateContent(model: _model, payload: payload.toJson());
     final jsonOut = GeminiApiClient.extractFirstJson(resp);
-    if (jsonOut == null)
+    if (jsonOut == null) {
       throw UnexpectedResponseException(200, 'Structured JSON not found in Gemini response.');
+    }
     return CodePlanResult.fromJson(jsonOut);
   }
 
@@ -210,8 +217,9 @@ class GeminiDataSource extends AiDataSource {
         instructions: instr, inputText: prompt, properties: props, extraParts: extraParts);
     final resp = await _client.generateContent(model: _model, payload: payload.toJson());
     final jsonOut = GeminiApiClient.extractFirstJson(resp);
-    if (jsonOut == null)
+    if (jsonOut == null) {
       throw UnexpectedResponseException(200, 'Structured JSON not found in Gemini response.');
+    }
     return Rating.fromJson(jsonOut);
   }
 
@@ -227,8 +235,9 @@ class GeminiDataSource extends AiDataSource {
         instructions: instr, inputText: openAiCompat.input, properties: props, extraParts: extraParts);
     final resp = await _client.generateContent(model: _model, payload: payload.toJson());
     final jsonOut = GeminiApiClient.extractFirstJson(resp);
-    if (jsonOut == null)
+    if (jsonOut == null) {
       throw UnexpectedResponseException(200, 'Structured JSON not found in Gemini response.');
+    }
     return Summary.fromJson(jsonOut);
   }
 
@@ -250,8 +259,9 @@ class GeminiDataSource extends AiDataSource {
         instructions: instr, inputText: description, properties: props, extraParts: extraParts);
     final resp = await _client.generateContent(model: _model, payload: payload.toJson());
     final jsonOut = GeminiApiClient.extractFirstJson(resp);
-    if (jsonOut == null)
+    if (jsonOut == null) {
       throw UnexpectedResponseException(200, 'Structured JSON not found in Gemini response.');
+    }
     final list =
         (jsonOut['ideas'] as List?)?.map((e) => e.toString()).toList(growable: false) ?? const <String>[];
     return list;
@@ -268,8 +278,9 @@ class GeminiDataSource extends AiDataSource {
         instructions: instr, inputText: merged, properties: props, extraParts: extraParts);
     final resp = await _client.generateContent(model: _model, payload: payload.toJson());
     final jsonOut = GeminiApiClient.extractFirstJson(resp);
-    if (jsonOut == null)
+    if (jsonOut == null) {
       throw UnexpectedResponseException(200, 'Structured JSON not found in Gemini response.');
+    }
     return ArtworkDescriptionResult.fromJson(jsonOut);
   }
 
@@ -291,8 +302,9 @@ class GeminiDataSource extends AiDataSource {
         extraParts: extraParts);
     final resp = await _client.generateContent(model: _model, payload: payload.toJson());
     final jsonOut = GeminiApiClient.extractFirstJson(resp);
-    if (jsonOut == null)
+    if (jsonOut == null) {
       throw UnexpectedResponseException(200, 'Structured JSON not found in Gemini response.');
+    }
     return ArtworkPromptResult.fromJson(jsonOut);
   }
 
@@ -316,8 +328,9 @@ class GeminiDataSource extends AiDataSource {
     }
     final resp = await _client.generateContent(model: _model, payload: payload.toJson());
     final jsonOut = GeminiApiClient.extractFirstJson(resp);
-    if (jsonOut == null)
+    if (jsonOut == null) {
       throw UnexpectedResponseException(200, 'Structured JSON not found in Gemini response.');
+    }
     return ImageRatingResult.fromJson(jsonOut);
   }
 
@@ -498,8 +511,9 @@ class GeminiDataSource extends AiDataSource {
         instructions: instr, inputText: prompt, properties: props, extraParts: extraParts);
     final resp = await _client.generateContent(model: _model, payload: payload.toJson());
     final jsonOut = GeminiApiClient.extractFirstJson(resp);
-    if (jsonOut == null)
+    if (jsonOut == null) {
       throw UnexpectedResponseException(200, 'Structured JSON not found in Gemini response.');
+    }
     return SimpleTextResult.fromJson(jsonOut);
   }
 }
