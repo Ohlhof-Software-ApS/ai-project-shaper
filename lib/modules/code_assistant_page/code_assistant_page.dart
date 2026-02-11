@@ -1,5 +1,3 @@
-//beginning of new file. file name: /Users/frankohlhof/Development/internal/ai_project_shaper/lib/modules/code_assistant_page/code_assistant_page.dart
-
 import 'dart:convert';
 import 'dart:io';
 
@@ -7,6 +5,7 @@ import 'package:ai_project_shaper/constants.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_plan_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistable_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/services/code_file_import_service.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/utils/project_snapshot_builder.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/widgets/visual_review_dialog.dart';
 import 'package:ai_project_shaper/modules/editor_browser/data/utils/marker_comment_cleaner.dart';
 import 'package:ai_project_shaper/modules/editor_browser/presentation/widgets/editor_file_picker_button.dart';
@@ -182,6 +181,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
   bool _cleanupBusy = false;
   bool _alwaysAutoRun = true;
   bool _visualReviewEnabled = true;
+  bool _grantProjectAccess = false;
 
   // Artwork pipeline controls
   int _imagesPerScene = 3;
@@ -753,13 +753,49 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                               child: Column(
                                 children: [
                                   const SizedBox(height: 8),
+                                  Row(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      Checkbox(
+                                          value: _grantProjectAccess,
+                                          onChanged: (v) =>
+                                              setState(() => _grantProjectAccess = v ?? false)),
+                                      Flexible(
+                                          child: const Text('Grant access to project',
+                                              overflow: TextOverflow.ellipsis)),
+                                    ],
+                                  ),
                                   _actionButton(
                                     icon: Icons.assistant,
                                     label: 'Ask Generic Assistant',
-                                    onPressed: () => _startJob(
-                                      JobType.generic,
-                                      _controller.text.trim(),
-                                    ),
+                                    onPressed: () async {
+                                      var prompt = _controller.text.trim();
+                                      if (_grantProjectAccess) {
+                                        ScaffoldMessenger.of(context).showSnackBar(
+                                          const SnackBar(
+                                              content: Text('Generating project snapshot...'),
+                                              duration: Duration(seconds: 1)),
+                                        );
+                                        try {
+                                          final snap =
+                                              await ProjectSnapshotBuilder.buildWholeCoreProjectFolderSnapshot(
+                                                  rootPath: currentGlobalEditorRootPath);
+                                          prompt =
+                                              'These are all the project\'s code files in a single string. Use it for additional context to answer the question : $prompt\n\n$snap';
+                                        } catch (e) {
+                                          if (mounted) {
+                                            ScaffoldMessenger.of(context).showSnackBar(
+                                              SnackBar(content: Text('Failed to generate snapshot: $e')),
+                                            );
+                                          }
+                                          return;
+                                        }
+                                      }
+                                      _startJob(
+                                        JobType.generic,
+                                        prompt,
+                                      );
+                                    },
                                     isBusy: false,
                                   ),
                                 ],
