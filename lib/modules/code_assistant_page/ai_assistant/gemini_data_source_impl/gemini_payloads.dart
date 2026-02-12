@@ -1,3 +1,4 @@
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/screenshot_review_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/simple_text_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/open_ai_json_property.dart';
 
@@ -142,6 +143,94 @@ class GeminiPayloads {
   static (String, List<JsonPropery>) genericPrompt(String additionalIns) {
     final instr =
         'You are a generic digital assistant, you are given a text input and should try help the user with whatever he or she asked for. Output in human readable text, formatted in markdown. The answer can contain code if that has been asked for, but the focus is about helping, explaining, structuring in regards to the question/text input. The property for your answer is called content.';
+    return (
+      _addAdditional(instr, additionalIns),
+      SimpleTextResult.payloadProperties(),
+    );
+  }
+
+  // --- QA Specific Payloads ---
+
+  static (String, List<JsonPropery>) reviewTests(String additionalIns, String qaInstructions) {
+    final instr =
+        '''You are a QA Lead and Flutter Expert. You are reviewing the existing tests (unit, widget, integration) and implementation code. 
+        Task: Review the existing tests against the project specific QA instructions and the existing code. Identify missing parts, outdated tests, or areas where visual verification is needed.
+        
+        Project Specific QA Instructions: $qaInstructions
+        
+        Instructions:
+        1. Analyze the 'test' and 'integration_test' folders in the input.
+        2. Compare against the implementation code in 'lib'.
+        3. Look for gaps where critical paths are not covered.
+        4. Explicitly encourage adding visual checks (screenshots) in integration tests for UI state changes.
+        5. Output a plan to update/create tests. Use 'tasks' to list specific update instructions and 'fileNameToAddTheTaskTo' for the target test file (e.g. integration_test/app_test.dart). If a file doesn't exist, name it logically.
+        6. The 'result' property should contain a markdown summary of your findings and the plan.
+        ''';
+    return (
+      _addAdditional(instr, additionalIns),
+      [
+        StringPropery('result', maxLength: 99999),
+        ArrayPropery('fileNameToAddTheTaskTo',
+            itemsType: JsonPropertyType.string, maxItems: 99, itemsMaxLength: 3000),
+        ArrayPropery('tasks', itemsType: JsonPropertyType.string, maxItems: 99, itemsMaxLength: 30000),
+      ],
+    );
+  }
+
+  static (String, List<JsonPropery>) implementTests(String additionalIns) {
+    final instr =
+        '''You are a Flutter Test Engineer. You are given tasks to implement or update tests (unit, widget, integration) in a Flutter project.
+        Task: Implement the requested changes in the test files. 
+        
+        Directives:
+        - Use 'flutter_test' for unit/widget tests and 'integration_test' package for integration tests.
+        - When writing integration tests, include visual checks where appropriate. To perform a visual check, take a screenshot using `binding.takeScreenshot('name')`. 
+        - HOWEVER, for the special AI visual QA flow, you MUST ADD a print statement immediately after taking a screenshot. 
+        - Format: `print('AI_SHAPER_SCREENSHOT:{"path":"screenshots/qa_timestamp/name.png", "args": "describe what should be visible"}');` 
+        - Note: The actual path in the print statement is symbolic for the AI reviewer context, the driver handles the actual file saving. Just ensure the print statement is present with a JSON payload describing the check intent in 'args'.
+        
+        Output the full code for the test files.
+        $kGeminiImageGenerationInstructions
+        ''';
+    return (
+      _addAdditional(instr, additionalIns),
+      _codeUpdateProperties(),
+    );
+  }
+
+  static (String, List<JsonPropery>) reviewScreenshot(String additionalIns, String contextArgs) {
+    final instr =
+        '''You are a meticulous QA Visual Tester. You are provided with a screenshot of a mobile app and a context argument describing what should be visible or verified.
+        
+        Context/Expectation: $contextArgs
+        
+        Task: Rate the screenshot based on the expectation and general visual quality.
+        - Score (0-100): 
+          - < 50: FAIL. Major issues, missing elements (e.g. menu not open when expected), or layout broken.
+          - 50-80: PASS with warnings. Minor alignment issues, readable but not perfect.
+          - 80-100: PASS. Looks good and matches expectations.
+        - Passed (0 or 1): 1 if Score >= 50, else 0.
+        - Summary: Markdown explanation of the rating. Point out specific defects if any.
+        ''';
+    return (
+      _addAdditional(instr, additionalIns),
+      ScreenshotReviewResult.payloadProperties(),
+    );
+  }
+
+  static (String, List<JsonPropery>) summarizeQa(String additionalIns) {
+    final instr =
+        '''You are a QA Manager. You are given a raw execution log of a QA session, including test output, screenshot review scores, and potential failures.
+        Task: Summarize the QA session into a professional Markdown report.
+        
+        The report should include:
+        - Overview of tests run.
+        - Summary of visual review findings (pass/fail rates).
+        - Critical defects found.
+        - Recommendations.
+        
+        The output file must be named qa_report_{yyyyMMddhhmmss}.md (you generate the timestamp).
+        ''';
     return (
       _addAdditional(instr, additionalIns),
       SimpleTextResult.payloadProperties(),

@@ -7,6 +7,7 @@ import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_da
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_update_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/image_rating_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/image_result.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/screenshot_review_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/project_brainstorming/rating.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/project_brainstorming/summary.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/open_ai_json_property.dart';
@@ -199,6 +200,70 @@ class GeminiDataSource extends AiDataSource {
     }
     return CodePlanResult.fromJson(jsonOut);
   }
+
+  // ---------- QA Flow ----------
+
+  @override
+  Future<CodePlanResult> reviewTests(String input, String qaInstructions, {List<ContextImage>? contextImages}) async {
+    final (instr, props) = GeminiPayloads.reviewTests(_addIns, qaInstructions);
+    final extraParts = await _buildContextParts(contextImages);
+    final payload = GeminiRequestPayload(
+        instructions: instr, inputText: input, properties: props, extraParts: extraParts);
+    final resp = await _client.generateContent(model: _model, payload: payload.toJson());
+    final jsonOut = GeminiApiClient.extractFirstJson(resp);
+    if (jsonOut == null) {
+      throw UnexpectedResponseException(200, 'Structured JSON not found in Gemini response.');
+    }
+    return CodePlanResult.fromJson(jsonOut);
+  }
+
+  @override
+  Future<CodeUpdateResult> implementTests(String input, {List<ContextImage>? contextImages}) async {
+    final (instr, props) = GeminiPayloads.implementTests(_addIns);
+    final extraParts = await _buildContextParts(contextImages);
+    final payload = GeminiRequestPayload(
+        instructions: instr, inputText: input, properties: props, extraParts: extraParts);
+    final resp = await _client.generateContent(model: _model, payload: payload.toJson());
+    final jsonOut = GeminiApiClient.extractFirstJson(resp);
+    if (jsonOut == null) {
+      throw UnexpectedResponseException(200, 'Structured JSON not found in Gemini response.');
+    }
+    return CodeUpdateResult.fromJson(jsonOut);
+  }
+
+  @override
+  Future<ScreenshotReviewResult> reviewScreenshot(String base64Image, String contextArgs) async {
+    final (instr, props) = GeminiPayloads.reviewScreenshot(_addIns, contextArgs);
+    // Construct a specific payload for just this screenshot + args
+    final imagePart = GeminiRequestPayload.inlineImagePart(base64: base64Image, mimeType: 'image/png');
+    final payload = GeminiRequestPayload(
+        instructions: instr,
+        inputText: 'Review the attached screenshot.',
+        properties: props,
+        extraParts: [imagePart]);
+    
+    final resp = await _client.generateContent(model: _model, payload: payload.toJson());
+    final jsonOut = GeminiApiClient.extractFirstJson(resp);
+    if (jsonOut == null) {
+      throw UnexpectedResponseException(200, 'Structured JSON not found in Gemini response.');
+    }
+    return ScreenshotReviewResult.fromJson(jsonOut);
+  }
+
+  @override
+  Future<SimpleTextResult> summarizeQa(String executionLog) async {
+    final (instr, props) = GeminiPayloads.summarizeQa(_addIns);
+    // Log text might be long, but usually fits context window
+    final payload = GeminiRequestPayload(
+        instructions: instr, inputText: executionLog, properties: props);
+    final resp = await _client.generateContent(model: _model, payload: payload.toJson());
+    final jsonOut = GeminiApiClient.extractFirstJson(resp);
+    if (jsonOut == null) {
+      throw UnexpectedResponseException(200, 'Structured JSON not found in Gemini response.');
+    }
+    return SimpleTextResult.fromJson(jsonOut);
+  }
+
 
   // ---------- Product ideation ----------
   @override
