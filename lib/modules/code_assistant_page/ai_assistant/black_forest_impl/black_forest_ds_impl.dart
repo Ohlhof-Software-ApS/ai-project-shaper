@@ -1,3 +1,5 @@
+//beginning of new file. file name: /Users/frankohlhof/Development/internal/ai_project_shaper/lib/modules/code_assistant_page/ai_assistant/black_forest_impl/black_forest_ds_impl.dart
+
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_data_source.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/artwork_description_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/artwork_prompt_result.dart';
@@ -7,6 +9,7 @@ import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_da
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_update_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/image_rating_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/image_result.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/screenshot_review_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/black_forest_impl/black_forest_api_client.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_exceptions.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/project_brainstorming/rating.dart';
@@ -141,4 +144,19 @@ class BlackForestDatasourceImpl extends AiDataSource {
   @override
   Future<SimpleTextResult> genericPrompt(String prompt, {List<ContextImage>? contextImages}) =>
       throw UnimplementedError();
+
+  @override
+  Future<CodeUpdateResult> implementTests(String input, {List<ContextImage>? contextImages}) =>
+      throw UnimplementedError();
+
+  @override
+  Future<ScreenshotReviewResult> reviewScreenshot(String base64Image, String contextArgs) =>
+      throw UnimplementedError();
+
+  @override
+  Future<CodePlanResult> reviewTests(String input, String qaInstructions, {List<ContextImage>? contextImages}) =>
+      throw UnimplementedError();
+
+  @override
+  Future<SimpleTextResult> summarizeQa(String executionLog) => throw UnimplementedError();
 }

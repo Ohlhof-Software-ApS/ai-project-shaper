@@ -1,8 +1,11 @@
+//beginning of new file. file name: /Users/frankohlhof/Development/internal/ai_project_shaper/lib/modules/code_assistant_page/ai_assistant/open_ai_impl/open_ai_request_payload.dart
+
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/open_ai_json_property.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/base_request_payload.dart';
 
 export 'coding_ai_requests_payloads.dart';
 export 'legacy_ai_requests_payloads.dart';
+export 'qa_ai_requests_payloads.dart';
 
 abstract class OpenAiRequestPayload implements BaseRequestPayload {
   final String instructions;

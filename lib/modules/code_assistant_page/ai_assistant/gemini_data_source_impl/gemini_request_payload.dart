@@ -97,3 +97,4 @@ class GeminiRequestPayload implements BaseRequestPayload {
     return {'text': text};
   }
 }
+//TODO Modify `_buildResponseSchema` to filter the `required` list, including property names only if `p.required` is true (commit_message remains required).

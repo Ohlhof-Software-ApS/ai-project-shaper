@@ -1,3 +1,10 @@
+//beginning of new file. file name: /Users/frankohlhof/Development/internal/ai_project_shaper/lib/modules/code_assistant_page/utils/project_config.dart
+
+import 'dart:convert';
+import 'dart:io';
+
+import '../../constants.dart';
+
 class ProjectConfig {
   final String? additionalAiInstructions;
   final List<String> allowedFileExtensions;

@@ -183,3 +183,4 @@ class StringPropery extends JsonPropery {
     return result;
   }
 }
+//TODO Update `StringPropery` constructor to accept a named argument `bool required = true` and pass it to the super constructor.
