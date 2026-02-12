@@ -1,8 +1,0 @@
-lib/modules/code_assistant_page/ai_assistant/open_ai_impl/open_ai_json_property.dart
-lib/modules/code_assistant_page/ai_assistant/open_ai_impl/open_ai_request_payload.dart
-lib/modules/code_assistant_page/ai_assistant/gemini_data_source_impl/gemini_request_payload.dart
-lib/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/simple_text_result.dart
-lib/modules/code_assistant_page/ai_assistant/gemini_data_source_impl/gemini_payloads.dart
-lib/modules/code_assistant_page/ai_assistant/open_ai_impl/qa_ai_requests_payloads.dart
-lib/modules/code_assistant_page/ai_assistant/open_ai_impl/open_ai_request_payload.dart
-lib/modules/code_assistant_page/ai_assistant/open_ai_impl/openai_data_source.dart
