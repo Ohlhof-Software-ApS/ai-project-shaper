@@ -1,8 +1,3 @@
-lib/modules/code_assistant_page/utils/project_config.dart
-lib/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/screenshot_review_result.dart
-lib/modules/code_assistant_page/ai_assistant/ai_data_source/ai_data_source.dart
-lib/modules/code_assistant_page/ai_assistant/gemini_data_source_impl/gemini_payloads.dart
-lib/modules/code_assistant_page/ai_assistant/gemini_data_source_impl/gemini_data_source.dart
 lib/modules/code_assistant_page/utils/qa_workflow_orchestrator.dart
-lib/modules/code_assistant_page/utils/job_models.dart
-lib/modules/code_assistant_page/code_assistant_page.dart
+lib/modules/code_assistant_page/ai_assistant/gemini_data_source_impl/gemini_payloads.dart
+lib/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/simple_text_result.dart

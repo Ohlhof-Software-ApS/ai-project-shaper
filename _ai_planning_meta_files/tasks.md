@@ -1,24 +1,14 @@
-Add `List<String> qaInstructions` to the `ProjectConfig` class and its `fromJson`/`toJson` methods. Update `ProjectConfigProvider` to expose this list via a getter.
+Modify `QaWorkflowOrchestrator` to generate the `test_driver/ai_shaper_driver.dart` content dynamically. 
+1. Change `_aiShaperDriverContent` from a const String to a method `_generateDriverContent(String sessionTimestamp)`.
+2. In `runQaFlow`, generate a `sessionTimestamp` (e.g. `yyyyMMddHHmmss`) at the start.
+3. Pass this timestamp to `_ensureTestDriverExists` and use it to generate the driver content so that screenshots are saved to `screenshots/qa_$sessionTimestamp`.
+4. Ensure `_runTestsAndReviewScreenshots` knows this path logic or relies entirely on the path printed by the driver (which is already the case, but the driver needs to write to the correct folder).
 
-Create a new class `ScreenshotReviewResult` extending `PersistableResult`. Properties: `int score` (0-100), `bool passed`, `String summary` (markdown). Implement `payloadProperties` schema for JSON parsing.
+Update `GeminiPayloads.implementTests` instructions.
+1. Remove the instruction that tells the AI to explicitly write `print('AI_SHAPER_SCREENSHOT:...')` code statements in the test files.
+2. Instead, instruct the AI to perform visual checks by calling `binding.takeScreenshot('screenshot_name', {'description': 'Expected visual state description...'})`.
+3. Explain that the test driver handles the actual file saving and logging based on this call.
 
-Update `AiDataSource` abstract class with four new methods: `reviewTests(String input, String qaInstructions, {List<ContextImage>? contextImages})` returning `CodePlanResult`; `implementTests(String input, {List<ContextImage>? contextImages})` returning `CodeUpdateResult`; `reviewScreenshot(String base64Image, String contextArgs)` returning `ScreenshotReviewResult`; and `summarizeQa(String executionLog)` returning `SimpleTextResult`.
-
-Implement specific prompts in `GeminiPayloads`: 
-1. `reviewTests`: Instruct AI to review test coverage vs code and `qaInstructions`, encouraging visual checks. 
-2. `implementTests`: Focused on writing Flutter integration tests. 
-3. `reviewScreenshot`: Instruct AI to score image 0-100. Fail (<50) if visually poor or missing elements. Return strict JSON. 
-4. `summarizeQa`: Instructions to compile a markdown report from logs.
-
-Implement the four new methods in `GeminiDataSource` using `GeminiPayloads`. Ensure `reviewScreenshot` handles the image payload correctly (similar to `rateImage` but with the specific QA schema).
-
-Create `QaWorkflowOrchestrator` class. 
-1. Implement `runQaFlow(GenerationJob job)`.
-2. **Phase 1 (Improvement)**: Loop: `ProjectSnapshotBuilder.buildWholeCoreProjectFolderSnapshot` -> `reviewTests` -> `TaskApplicator` -> `implementTests`.
-3. **Phase 2 (Setup)**: Write a temporary `test_driver/ai_shaper_driver.dart` that implements `integrationDriver` with a `onScreenshot` callback. This callback must write the image bytes to a `screenshots/qa_{ts}` folder and `print('AI_SHAPER_SCREENSHOT:{...json path+args...}')`.
-4. **Phase 3 (Execution)**: Use `Process.start` to run `flutter drive --driver=test_driver/ai_shaper_driver.dart --target=integration_test/app_test.dart` (iterate all found tests). Listen to stdout. When `AI_SHAPER_SCREENSHOT` is seen, pause (non-blocking wait), read file, call `reviewScreenshot`, store result.
-5. **Phase 4 (Report)**: Aggregate results and call `summarizeQa`.
-
-Add `qaFlow` to the `JobType` enum. Update `JobTypeX` extension to provide a label ('QA Flow') and icon (e.g., `Icons.fact_check`).
-
-Add a new action button 'Run Full QA' in `AiCodeAssistantPage` (near 'Plan implementation'). This button should start a job of type `JobType.qaFlow`. Use `GlobalJobStarter` or direct manager call to initiate the `QaWorkflowOrchestrator` logic.
+Update `SimpleTextResult` to allow the AI to specify the filename.
+1. In `payloadProperties()`, add `StringPropery('fileName', maxLength: 255)`.
+2. In `fromJson`, read `json['fileName']` and use it if present; fallback to `'answer.md'` only if missing.

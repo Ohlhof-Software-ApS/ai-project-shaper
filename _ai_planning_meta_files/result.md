@@ -1,36 +1,15 @@
-### Implementation Plan: End-to-End QA Orchestration Flow
+# Result Report
 
-Based on your detailed plan, I have designed a comprehensive QA workflow that integrates automated code review, test generation, execution, and visual validation. 
+I have reviewed the provided code against the acceptance criteria. Here is the summary:
 
-#### 1. Configuration & Data Structures
-- **Project Config**: Extend `ProjectConfig` to support persistent `qaInstructions`. This allows users to define project-specific quality standards that persist across sessions.
-- **New Result Types**: Create `ScreenshotReviewResult` to encapsulate visual scores (0-100), pass/fail status, and markdown summaries.
+1.  **ProjectConfig QA Instructions**: **Fully Met**. The `ProjectConfig` class in `lib/modules/code_assistant_page/utils/project_config.dart` includes `qaInstructions` (List<String>), and properly loads/saves it from `.ai_shaper.json`.
+2.  **ScreenshotReviewResult Parsing**: **Fully Met**. The class `ScreenshotReviewResult` correctly implements JSON parsing for `score`, `passed`, and `summary`.
+3.  **reviewTests AI Call**: **Fully Met**. The `GeminiPayloads.reviewTests` correctly prompts the AI to generate tasks for test updates, specifically mentioning visual checks.
+4.  **implementTests AI Call**: **Partially Met**. The AI call exists, but the instructions in `GeminiPayloads.implementTests` tell the AI to manually `print('AI_SHAPER_SCREENSHOT...')` inside the test code. This conflicts with the `QaWorkflowOrchestrator` driver design, where the driver itself listens for `binding.takeScreenshot` and prints the JSON. If the test code also prints it (with a guessed path), it causes redundancy or confusion. The AI should instead be instructed to pass the context in the `args` parameter of `binding.takeScreenshot`.
+5.  **QaWorkflowOrchestrator Driver Creation**: **Partially Met**. The orchestrator creates the file, but the content is hardcoded (`const String _aiShaperDriverContent`). The acceptance criteria implies the screenshot folder should be named `qa_{timestamp}` captured when the loop starts. The current driver code uses a local timestamp per file and a static folder name `qa_screenshots`. It needs to be dynamic to group screenshots by the QA session.
+6.  **Orchestrator Execution**: **Fully Met**. The orchestrator successfully runs `flutter drive`, captures stdout, and detects the tag.
+7.  **Screenshot Processing**: **Fully Met**. The system reads the image, calls the AI, and parses results as requested.
+8.  **QA Report Generation**: **Partially Met**. The `SimpleTextResult` class hardcodes the output filename to `answer.md` in `fromJson` and does not request `fileName` in its schema properties. The requirement is to generate a file named `qa_report_{timestamp}.md`. The AI cannot affect the filename currently.
+9.  **UI Integration**: **Fully Met**. The UI includes a button to trigger the QA flow.
 
-#### 2. AI Data Source Extensions
-New capabilities will be added to the `AiDataSource` interface and `GeminiDataSource` implementation:
-- **`reviewTests`**: Analyzes existing tests against the code and QA instructions. Returns a `CodePlanResult` (tasks).
-- **`implementTests`**: Generates or updates test code (specifically targeting `test/` and `integration_test/`). Returns `CodeUpdateResult`.
-- **`reviewScreenshot`**: Multimodal analysis of screenshots captured during test execution. Returns `ScreenshotReviewResult`.
-- **`summarizeQa`**: Aggregates all findings into a final markdown report.
-
-#### 3. QA Workflow Orchestrator (`QaWorkflowOrchestrator`)
-This is the core engine (similar to the existing `WorkflowOrchestrator`) that manages the lifecycle:
-1.  **Test Improvement Loop**: 
-    - Fetches code + existing tests.
-    - Asks AI to review tests against `qaInstructions`.
-    - Applies tasks (TODOs) -> AI implements updates -> Reviews again (up to max iterations).
-    - *Crucial*: Instructions will explicitly encourage adding visual checks (screenshots) after state changes.
-2.  **Driver Setup**: 
-    - Automatically generates/checks a `test_driver/ai_shaper_driver.dart` file. This driver acts as the bridge, listening for `binding.takeScreenshot` calls from the app, saving them to `screenshots/qa_{timestamp}/`, and printing the specific `AI_SHAPER_SCREENSHOT:{...}` token to stdout.
-3.  **Test Execution**: 
-    - Uses `Process.start` to run `flutter drive` targeting the integration tests.
-    - Listens to `stdout` for the screenshot token.
-    - When a screenshot is detected: pauses (conceptually), reads the image file, sends it to the AI for `reviewScreenshot`, and records the result.
-4.  **Reporting**: 
-    - Compiles test logs (pass/fail) and visual review scores into `qa_report_{timestamp}.md`.
-
-#### 4. UI Integration
-- Add a **"Run Full QA Flow"** button to the `AiCodeAssistantPage`.
-- This triggers the orchestrator as a background job sequence, providing progress updates (e.g., "Improving tests...", "Running visual checks...", "Generating report").
-
-This approach ensures that tests are not only functional but also visually verified by AI, mimicking a human QA tester's workflow.
+I will generate tasks to fix the driver generation (dynamic path), update the test implementation prompts (use `takeScreenshot` args), and enable dynamic filenames for the QA report.
