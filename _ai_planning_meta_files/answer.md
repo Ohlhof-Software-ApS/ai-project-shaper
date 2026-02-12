@@ -1,78 +1,84 @@
-In Flutter's `integration_test` package, the `takeScreenshot` method on the binding class allows you to capture the state of the application. Here is the breakdown of its arguments and how to implement the custom messaging logic you described.
+# Communication Options for Integration Driver
 
-### 1. Arguments of `binding.takeScreenshot`
+Given that you are currently using `Process.run` (which buffers output until the process terminates) and you want to receive messages **while** the driver is running (real-time), you have two primary options. 
 
-The signature for the method is:
+### Recommendation: Local HTTP Server (Best Option)
 
-```dart
-Future<void> takeScreenshot(String screenshotName, [Map<String, Object?>? args])
-```
+The most robust way to get a "call" back to your main program while using `Process.run` is to establish an out-of-band communication channel. A temporary local HTTP server is ideal for this.
 
-*   **`screenshotName` (String)**: The identifier for the screenshot file.
-*   **`args` (Map<String, Object?>?)**: An optional map of arguments. This is the channel through which you can pass metadata (like your note) from the device (test) to the host (driver).
+**Why it is best:**
+*   **Works with `Process.run`:** Even though `Process.run` awaits completion, Dart's event loop continues to run, allowing your app to handle incoming HTTP requests concurrently.
+*   **Clean Data:** You send structured JSON payloads (screenshot path, test name, etc.) instead of parsing noisy text logs.
+*   **Decoupled:** It separates the "signal" (screenshot taken) from the "noise" (standard CLI output).
+
+**Implementation Strategy:**
+
+1.  **In AI Project Shaper (Main App):**
+    *   Start an `HttpServer` on the loopback address (`InternetAddress.loopbackIPv4`) with an ephemeral port (`0`).
+    *   Pass the assigned port to the integration driver via an environment variable when calling `Process.run`.
+
+    ```dart
+    // 1. Start Server
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    server.listen((HttpRequest request) {
+      // Handle message, e.g., read screenshot path
+      print('Message received from driver');
+      request.response.close();
+    });
+
+    // 2. Run Process with Port
+    await Process.run(
+      'flutter',
+      ['drive', ...],
+      environment: {'AI_SHAPER_CALLBACK_PORT': server.port.toString()},
+    );
+    
+    await server.close();
+    ```
+
+2.  **In Integration Driver (External Project):**
+    *   Read the port from `Platform.environment`.
+    *   Send a POST request when `onScreenshot` fires.
+
+    ```dart
+    // In your integration_test_driver.dart
+    final port = Platform.environment['AI_SHAPER_CALLBACK_PORT'];
+    
+    integrationDriver(
+      onScreenshot: (String path) async {
+        if (port != null) {
+           final url = Uri.parse('http://127.0.0.1:$port/screenshot');
+           final request = await HttpClient().postUrl(url);
+           request.headers.add('content-type', 'application/json');
+           request.write(jsonEncode({'path': path}));
+           await request.close();
+        }
+        return true;
+      },
+    );
+    ```
 
 ---
 
-### 2. How to pass and read a "note"
+### Alternative: Standard Output (Requires `Process.start`)
 
-To achieve your goal of passing a note and printing it in the console via the driver, you need to modify two files: the test file running on the device and the driver file running on the host.
+If you prefer not to open network ports, you must switch from `Process.run` to `Process.start`. `Process.run` does not expose the output stream until the process finishes, so you would receive all screenshot notifications at the very end, which defeats the purpose.
 
-#### A. The Test File (`integration_test/app_test.dart`)
-
-When you call `takeScreenshot`, pass your note inside the optional `args` map.
-
-```dart
-import 'package:flutter_test/flutter_test.dart';
-import 'package:integration_test/integration_test.dart';
-
-void main() {
-  final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
-
-  testWidgets('verify screenshot with note', (WidgetTester tester) async {
-    // Build your app and trigger actions...
-    
-    // Take a screenshot and pass the custom note
-    await binding.takeScreenshot(
-      'login_screen',
-      {
-        'note': 'Checking UI layout after login',
-        'custom_log': 'User ID: 12345'
-      },
-    );
-  });
-}
-```
-
-#### B. The Driver File (`test_driver/integration_test.dart`)
-
-You must use the `integrationDriver` function (usually found in `integration_test_driver_extended.dart` or standard `integration_test_driver.dart` depending on your setup) and provide a custom `onScreenshot` callback. This callback receives the arguments passed from the test.
+**Implementation Strategy:**
+1.  **Switch to `Process.start`:** This gives you a handle to the process immediately.
+2.  **Listen to `stdout`:** Parse lines for a specific prefix string.
+3.  **In Driver:** simply `print('AI_SHAPER_MSG:SCREENSHOT:/path/to/file')`.
 
 ```dart
-import 'package:integration_test/integration_test_driver_extended.dart';
-import 'package:flutter_driver/flutter_driver.dart';
-
-Future<void> main() async {
-  await integrationDriver(
-    onScreenshot: (String name, Map<String, Object?>? args, [Map<String, Object?>? resultingArgs]) async {
-      // 1. Handle the actual screenshot saving (optional, standard logic exists if you return true/false properly)
-      // Usually, you might want to save the screenshot to disk here using the driver.
-      
-      // 2. Read your note
-      if (args != null && args.containsKey('note')) {
-        print('--------------------------------------------------');
-        print('DRIVER LOG: Screenshot "$name" taken.');
-        print('NOTE: ${args['note']}');
-        print('--------------------------------------------------');
+final process = await Process.start('flutter', ['drive', ...]);
+process.stdout
+    .transform(utf8.decoder)
+    .transform(const LineSplitter())
+    .listen((line) {
+      if (line.startsWith('AI_SHAPER_MSG:')) {
+        // Handle message
       }
-
-      // Return true to indicate the screenshot was handled successfully
-      return true;
-    },
-  );
-}
+    });
 ```
 
-### Summary
-
-1.  **Send**: Use the second argument of `takeScreenshot` (`Map<String, Object?>`) to send data.
-2.  **Receive**: Define the `onScreenshot` parameter in your `integrationDriver` call to intercept that map and perform actions like logging to the console.
+**Verdict:** Use the **Local HTTP Server** approach if you want to keep `Process.run` or need structured data. Use **Process.start + Stdout** if you want to avoid networking code and just need a simple signal.
