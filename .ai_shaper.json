@@ -4,5 +4,5 @@
   "allowedFileExtensions": [".dart"],
   "additionalAiInstructions": "",
   "coreProjectFolderName" : "lib",
-  "testFolderName":""
+  "generalProjectAcceptanceCriteria":""
 }
