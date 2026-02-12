@@ -1,14 +1,20 @@
-Modify `QaWorkflowOrchestrator` to generate the `test_driver/ai_shaper_driver.dart` content dynamically. 
-1. Change `_aiShaperDriverContent` from a const String to a method `_generateDriverContent(String sessionTimestamp)`.
-2. In `runQaFlow`, generate a `sessionTimestamp` (e.g. `yyyyMMddHHmmss`) at the start.
-3. Pass this timestamp to `_ensureTestDriverExists` and use it to generate the driver content so that screenshots are saved to `screenshots/qa_$sessionTimestamp`.
-4. Ensure `_runTestsAndReviewScreenshots` knows this path logic or relies entirely on the path printed by the driver (which is already the case, but the driver needs to write to the correct folder).
+Update `StringPropery` constructor to accept a named argument `bool required = true` and pass it to the super constructor.
 
-Update `GeminiPayloads.implementTests` instructions.
-1. Remove the instruction that tells the AI to explicitly write `print('AI_SHAPER_SCREENSHOT:...')` code statements in the test files.
-2. Instead, instruct the AI to perform visual checks by calling `binding.takeScreenshot('screenshot_name', {'description': 'Expected visual state description...'})`.
-3. Explain that the test driver handles the actual file saving and logging based on this call.
+Modify `_createRequiredPropertiesList` to iterate through `properties` and only add `property.name` to the list if `property.required` is true.
 
-Update `SimpleTextResult` to allow the AI to specify the filename.
-1. In `payloadProperties()`, add `StringPropery('fileName', maxLength: 255)`.
-2. In `fromJson`, read `json['fileName']` and use it if present; fallback to `'answer.md'` only if missing.
+Modify `_buildResponseSchema` to filter the `required` list, including property names only if `p.required` is true (commit_message remains required).
+
+1. Modify `payloadProperties` to accept an optional named argument `bool fileNameRequired = false`. Add `StringPropery('fileName', maxLength: 255, required: fileNameRequired)` to the returned list.
+2. Update `fromJson` to check for `json['fileName']`. If present and not empty, use it; otherwise fallback to 'answer.md'.
+
+Update `summarizeQa` to call `SimpleTextResult.payloadProperties(fileNameRequired: true)`. This forces the AI to provide the requested timestamped filename.
+
+Create a new file `lib/modules/code_assistant_page/ai_assistant/open_ai_impl/qa_ai_requests_payloads.dart`. Implement the following classes extending `OpenAiRequestPayload` (refer to `GeminiPayloads` for instructions/properties):
+- `ReviewTestsRequestPayload`: inputs `input` (code context) and `qaInstructions`.
+- `ImplementTestsRequestPayload`: input `input` (plan/snapshot).
+- `ReviewScreenshotRequestPayload`: inputs `imageBase64` (handled via `images` list construction similar to RateImage) and `contextArgs`.
+- `SummarizeQaRequestPayload`: input `executionLog`, properties `SimpleTextResult.payloadProperties(fileNameRequired: true)`.
+
+Export `qa_ai_requests_payloads.dart`.
+
+Implement the missing QA methods (`reviewTests`, `implementTests`, `reviewScreenshot`, `summarizeQa`) using the newly created request payloads. For `reviewScreenshot`, construct the image parts similar to `rateImage`.
