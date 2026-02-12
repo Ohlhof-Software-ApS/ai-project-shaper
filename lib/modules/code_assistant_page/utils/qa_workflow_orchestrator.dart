@@ -30,10 +30,11 @@ class QaWorkflowOrchestrator {
     await _runTestReviewPhase(parentJob);
 
     // 2. Setup Driver: Ensure the special integration driver exists
-    await _ensureTestDriverExists();
+    final sessionTimestamp = PersistantFileHelper.timestampYYYYMMddHHmmsss(DateTime.now());
+    await _ensureTestDriverExists(sessionTimestamp);
 
     // 3. Execution Phase: Run tests and intercept screenshots
-    final log = await _runTestsAndReviewScreenshots(parentJob);
+    final log = await _runTestsAndReviewScreenshots(parentJob, sessionTimestamp);
 
     // 4. Summarize Phase
     await _summarizeResults(parentJob, log);
@@ -47,7 +48,6 @@ class QaWorkflowOrchestrator {
         await ProjectSnapshotBuilder.buildWholeCoreProjectFolderSnapshot(rootPath: rootPath);
 
     // We also need to read the 'test' and 'integration_test' folders explicitly as snapshot builder might skip them if not 'core'
-    // Let's assume snapshot builder covers lib. We append test files.
     final testSnapshot = await _buildTestFolderSnapshot(rootPath);
     final fullContext = '$projectSnapshot\n\n// TESTS SNAPSHOT\n$testSnapshot';
 
@@ -73,9 +73,7 @@ class QaWorkflowOrchestrator {
             tasks: plan.tasks, fileNames: plan.fileNameToAddTheTaskTo, rootPath: rootPath);
 
         // Run Implementation of tests (similar to 'update' but tailored for tests)
-        // We pass the updated test snapshot + the tasks as context is embedded in the files now
         final updatedTestSnapshot = await _buildTestFolderSnapshot(rootPath);
-        // Actually, we should just read the specific files modified, but a full snapshot is safer for context.
         final implJob = manager.startJob(
           type: JobType.update,
           prompt: 'Implement test updates based on TODOs.',
@@ -92,21 +90,17 @@ class QaWorkflowOrchestrator {
     }
   }
 
-  Future<void> _ensureTestDriverExists() async {
+  Future<void> _ensureTestDriverExists(String sessionTimestamp) async {
     final driverDir = Directory('$rootPath/test_driver');
     if (!await driverDir.exists()) {
       await driverDir.create(recursive: true);
     }
     final driverFile = File('$rootPath/test_driver/ai_shaper_driver.dart');
-    // Always overwrite to ensure it has the correct logic
-    await driverFile.writeAsString(_aiShaperDriverContent);
+    // Always overwrite to ensure it has the correct logic and timestamp
+    await driverFile.writeAsString(_generateDriverContent(sessionTimestamp));
   }
 
-  Future<String> _runTestsAndReviewScreenshots(GenerationJob parentJob) async {
-    // We will run 'flutter drive' targeting all files in integration_test.
-    // For simplicity, let's assume we find one main entry point or iterate.
-    // A common pattern is integration_test/app_test.dart. Let's look for it.
-
+  Future<String> _runTestsAndReviewScreenshots(GenerationJob parentJob, String sessionTimestamp) async {
     // Find integration tests
     final integrationDir = Directory('$rootPath/integration_test');
     if (!await integrationDir.exists()) {
@@ -125,17 +119,9 @@ class QaWorkflowOrchestrator {
     final logBuffer = StringBuffer();
     logBuffer.writeln('QA Execution Log started at ${DateTime.now()}\n');
 
-    // We'll run them one by one or create a test suite. Running one by one is safer for isolation.
     for (final testFile in testFiles) {
       final testName = testFile.path.split('/').last;
       logBuffer.writeln('Running test: $testName');
-
-      // Setup screenshot folder for this run
-      final ts = PersistantFileHelper.timestampYYYYMMddHHmmsss(DateTime.now());
-      final screenshotDirName = 'qa_$ts';
-      // We don't need to pass this to the driver via args easily without complex setup,
-      // but the driver content below uses a fixed pattern or we can try to pass via env vars if needed.
-      // For simplicity, the driver below handles saving to a folder relative to project.
 
       final process = await Process.start(
         'flutter',
@@ -151,7 +137,6 @@ class QaWorkflowOrchestrator {
 
       // Listen to stdout for AI_SHAPER_SCREENSHOT
       final stdoutSub = process.stdout.transform(utf8.decoder).transform(const LineSplitter()).listen((line) async {
-        // Capture logs for summary
         print('[QA-Driver] $line'); // Echo to console
         logBuffer.writeln(line);
 
@@ -162,7 +147,7 @@ class QaWorkflowOrchestrator {
             final relativePath = data['path'];
             final args = data['args'];
             
-            // Determine full path. The driver writes relative to project root usually.
+            // Determine full path. The driver writes relative to project root.
             final fullPath = '$rootPath/$relativePath';
             final file = File(fullPath);
             
@@ -170,10 +155,6 @@ class QaWorkflowOrchestrator {
               final bytes = await file.readAsBytes();
               final b64 = base64Encode(bytes);
 
-              // Run review job (synchronously blocking the stream listener effectively, but process continues running)
-              // Ideally we might want to pause the test? Integration tests run independently.
-              // We just process it as it comes.
-              
               await _processScreenshotReview(parentJob, b64, args, relativePath, logBuffer);
             } else {
               logBuffer.writeln('Error: Screenshot file not found at $fullPath');
@@ -201,8 +182,8 @@ class QaWorkflowOrchestrator {
 
   Future<void> _processScreenshotReview(GenerationJob parentJob, String b64, String args, String path, StringBuffer log) async {
     final job = manager.startJob(
-      type: JobType.visualReview, // Reusing existing visual review type or create a specific one if needed. Let's use generic imageRate behavior but via proper method.
-      prompt: 'Reviewing screenshot: $path', 
+      type: JobType.visualReview,
+      prompt: 'Reviewing screenshot: $path',
       generator: (_) async {
         return aiDataSource.reviewScreenshot(b64, args);
       },
@@ -228,7 +209,7 @@ class QaWorkflowOrchestrator {
 
   Future<void> _summarizeResults(GenerationJob parentJob, String log) async {
     manager.startJob(
-      type: JobType.generic, // or create a specific summary type
+      type: JobType.generic,
       prompt: 'Summarize QA Session',
       generator: (_) async {
         return aiDataSource.summarizeQa(log);
@@ -265,7 +246,9 @@ class QaWorkflowOrchestrator {
     }
   }
 
-  static const String _aiShaperDriverContent = r'''
+  String _generateDriverContent(String sessionTimestamp) {
+    // Dynamic generation of driver content with session-specific folder
+    return '''
 import 'dart:convert';
 import 'dart:io';
 import 'package:integration_test/integration_test_driver_extended.dart';
@@ -278,13 +261,12 @@ Future<void> main() async {
     driver: driver,
     onScreenshot: (String name, List<int> bytes, [Map<String, Object?>? args]) async {
       // 1. Save image to disk
-      final timestamp = DateTime.now().millisecondsSinceEpoch;
-      final dirName = 'qa_screenshots';
+      final dirName = 'qa_$sessionTimestamp';
       final dir = Directory('screenshots/$dirName');
       if (!await dir.exists()) {
         await dir.create(recursive: true);
       }
-      final filePath = '${dir.path}/${name}_$timestamp.png';
+      final filePath = '${dir.path}/${name}.png';
       final file = File(filePath);
       await file.writeAsBytes(bytes);
       
@@ -296,7 +278,7 @@ Future<void> main() async {
       // Print to stdout so the parent process can read it
       print('AI_SHAPER_SCREENSHOT:${jsonEncode(payload)}');
       
-      // 3. Pause briefly to allow AI to process if needed (optional, orchestrator handles async)
+      // 3. Pause briefly to allow AI to process if needed
       await Future.delayed(const Duration(seconds: 3));
       
       return true;
@@ -304,4 +286,5 @@ Future<void> main() async {
   );
 }
 ''';
+  }
 }

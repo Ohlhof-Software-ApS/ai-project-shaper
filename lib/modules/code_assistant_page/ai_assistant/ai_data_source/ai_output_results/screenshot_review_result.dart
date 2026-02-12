@@ -17,12 +17,7 @@ class ScreenshotReviewResult extends PersistableResult {
 
   static List<JsonPropery> payloadProperties() => [
         NumberPropery('score', minimum: 0, maximum: 100),
-        // Gemini doesn't always support boolean types in schema perfectly in all versions, but let's try boolean or integer 0/1
-        // Using integer 0/1 for max compatibility if needed, but standardizing on boolean for now as typical.
-        // Actually, let's use boolean.
-        // BooleanProperty not in open_ai_json_property.dart? Let's check.
-        // It seems JsonPropertyType only has number, array, string, object. 
-        // We'll map passed to an integer (0 = false, 1 = true) to be safe with the schema builder available.
+        // Use 0/1 integer for safer boolean mapping in schema
         NumberPropery('passed_int', minimum: 0, maximum: 1),
         StringPropery('summary', maxLength: 10000),
       ];
@@ -30,7 +25,6 @@ class ScreenshotReviewResult extends PersistableResult {
   factory ScreenshotReviewResult.fromJson(Map<String, dynamic> json) {
     final cm = (json['commit_message'] ?? '').toString();
     
-    // Handle passed_int or passed if boolean works
     bool passedVal = false;
     if (json.containsKey('passed')) {
       passedVal = json['passed'] == true;

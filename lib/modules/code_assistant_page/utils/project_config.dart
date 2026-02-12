@@ -1,9 +1,3 @@
-import 'dart:collection';
-import 'dart:convert';
-import 'dart:io';
-
-import 'package:ai_project_shaper/constants.dart';
-
 class ProjectConfig {
   final String? additionalAiInstructions;
   final List<String> allowedFileExtensions;

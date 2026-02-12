@@ -184,10 +184,10 @@ class GeminiPayloads {
         
         Directives:
         - Use 'flutter_test' for unit/widget tests and 'integration_test' package for integration tests.
-        - When writing integration tests, include visual checks where appropriate. To perform a visual check, take a screenshot using `binding.takeScreenshot('name')`. 
-        - HOWEVER, for the special AI visual QA flow, you MUST ADD a print statement immediately after taking a screenshot. 
-        - Format: `print('AI_SHAPER_SCREENSHOT:{"path":"screenshots/qa_timestamp/name.png", "args": "describe what should be visible"}');` 
-        - Note: The actual path in the print statement is symbolic for the AI reviewer context, the driver handles the actual file saving. Just ensure the print statement is present with a JSON payload describing the check intent in 'args'.
+        - When writing integration tests, include visual checks where appropriate. 
+        - To perform a visual check, call `binding.takeScreenshot('screenshot_name', {'description': 'Expected visual state description...'})`.
+        - Do NOT write print statements for screenshots manually. The test driver will handle the actual file saving and logging based on the takeScreenshot call.
+        - Ensure names for screenshots are unique per test.
         
         Output the full code for the test files.
         $kGeminiImageGenerationInstructions
