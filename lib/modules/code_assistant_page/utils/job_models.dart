@@ -1,3 +1,5 @@
+//beginning of new file. file name: /Users/frankohlhof/Development/internal/ai_project_shaper/lib/modules/code_assistant_page/utils/job_models.dart
+
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistable_result.dart';
 import 'package:flutter/material.dart';
 
@@ -15,22 +17,19 @@ enum JobType {
   allInOneWeb,
   evaluate,
   plan,
-  review, // NEW
-  taskApply, // NEW: applying TODO tasks into files
+  review,
+  taskApply,
   imageCreate,
   imageRate,
   imageFinetune,
-  // NEW: artwork pipeline and prompt crafting
   artworkPipeline,
   artworkPrompt,
-  // NEW: imagination step before prompt crafting
   artworkImagine,
-  // NEW: parent grouping for batches of imageCreate jobs
   imageBatch,
-  // NEW: Git summary job
   gitSummary,
-  generic, // NEW: Generic assistant
-  visualReview, // NEW: Manual visual review step
+  generic,
+  visualReview,
+  qaFlow, // NEW: Full QA end-to-end flow
 }
 
 /// Status of a job in the job manager.
@@ -41,7 +40,7 @@ enum JobStatus {
   success,
   error,
   cancelled,
-  waiting, // NEW: Waiting for user action
+  waiting,
 }
 
 /// Immutable snapshot for display + mutable fields updated by the manager.
@@ -134,6 +133,8 @@ extension JobTypeX on JobType {
         return 'Generic Assistant';
       case JobType.visualReview:
         return 'Visual Review';
+      case JobType.qaFlow:
+        return 'QA Flow';
     }
   }
 
@@ -181,6 +182,8 @@ extension JobTypeX on JobType {
         return Icons.assistant;
       case JobType.visualReview:
         return Icons.visibility;
+      case JobType.qaFlow:
+        return Icons.fact_check;
     }
   }
 }

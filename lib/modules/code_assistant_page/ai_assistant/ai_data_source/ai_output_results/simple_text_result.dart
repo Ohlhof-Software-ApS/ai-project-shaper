@@ -35,3 +35,5 @@ class SimpleTextResult extends PersistableResult {
     };
   }
 }
+//TODO Update `SimpleTextResult` to allow the AI to specify the filename. 1. In `payloadProperties()`, add `StringPropery('fileName', maxLength: 255)`. 2. In `fromJson`, read `json['fileName']` and use it if present; fallback to `'answer.md'` only if missing.
+//TODO 1. Modify `payloadProperties` to accept an optional named argument `bool fileNameRequired = false`. Add `StringPropery('fileName', maxLength: 255, required: fileNameRequired)` to the returned list. 2. Update `fromJson` to check for `json['fileName']`. If present and not empty, use it; otherwise fallback to 'answer.md'.

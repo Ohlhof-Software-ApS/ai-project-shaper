@@ -1,3 +1,5 @@
+//beginning of new file. file name: /Users/frankohlhof/Development/internal/ai_project_shaper/lib/modules/code_assistant_page/ai_assistant/open_ai_impl/openai_data_source.dart
+
 import 'dart:convert';
 
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_data_source.dart';
@@ -10,6 +12,7 @@ import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_da
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_update_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/image_rating_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/image_result.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/screenshot_review_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/simple_text_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/base_request_payload.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/bf_artwork_prompt_request_payload.dart';
@@ -370,6 +373,53 @@ class OpenAiDataSource implements AiDataSource {
     final parts = await _loadContextImagesAsOpenAiParts(contextImages);
     final payload =
         GenericPromptRequestPayload(input: prompt, additionalInstructions: _addIns, images: parts);
+    final resp = await _post(payload);
+    final jsonOut = _extractFirstJson(resp);
+    if (jsonOut == null) throw UnexpectedResponseException(200, 'Structured JSON not found in response.');
+    return SimpleTextResult.fromJson(jsonOut);
+  }
+
+  // ---------- QA Flow ----------
+
+  @override
+  Future<CodePlanResult> reviewTests(String input, String qaInstructions, {List<ContextImage>? contextImages}) async {
+    final parts = await _loadContextImagesAsOpenAiParts(contextImages);
+    final payload = ReviewTestsRequestPayload(
+        input: input, qaInstructions: qaInstructions, additionalInstructions: _addIns, images: parts);
+    return _executePayload<CodePlanResult>(payload, CodePlanResult.fromJson);
+  }
+
+  @override
+  Future<CodeUpdateResult> implementTests(String input, {List<ContextImage>? contextImages}) async {
+    final parts = await _loadContextImagesAsOpenAiParts(contextImages);
+    final payload = ImplementTestsRequestPayload(
+        input: input, additionalInstructions: _addIns, images: parts);
+    return _executePayload<CodeUpdateResult>(payload, CodeUpdateResult.fromJson);
+  }
+
+  @override
+  Future<ScreenshotReviewResult> reviewScreenshot(String base64Image, String contextArgs) async {
+    // We treat the screenshot as part of the context images, but the payload requires base64 directly.
+    // RateImageRequestPayload handles 'input_image' type.
+    final payload = ReviewScreenshotRequestPayload(
+        input: 'Review attached screenshot.', 
+        contextArgs: contextArgs, 
+        additionalInstructions: _addIns,
+        images: [{
+          'type': 'input_image',
+          'image_url': _asDataUrl(base64Image, 'image/png'),
+        }]);
+    
+    final resp = await _post(payload);
+    final jsonOut = _extractFirstJson(resp);
+    if (jsonOut == null) throw UnexpectedResponseException(200, 'Structured JSON not found in response.');
+    return ScreenshotReviewResult.fromJson(jsonOut);
+  }
+
+  @override
+  Future<SimpleTextResult> summarizeQa(String executionLog) async {
+    final payload = SummarizeQaRequestPayload(
+        input: executionLog, additionalInstructions: _addIns);
     final resp = await _post(payload);
     final jsonOut = _extractFirstJson(resp);
     if (jsonOut == null) throw UnexpectedResponseException(200, 'Structured JSON not found in response.');

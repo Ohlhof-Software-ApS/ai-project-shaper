@@ -1,28 +1,34 @@
-import 'dart:collection';
+//beginning of new file. file name: /Users/frankohlhof/Development/internal/ai_project_shaper/lib/modules/code_assistant_page/utils/project_config.dart
+
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:ai_project_shaper/constants.dart';
+import '../../constants.dart';
 
 class ProjectConfig {
   final String? additionalAiInstructions;
   final List<String> allowedFileExtensions;
   final String coreProjectFolderName;
+  final List<String> qaInstructions; // New
 
-  const ProjectConfig(
-      {this.additionalAiInstructions,
-      required this.allowedFileExtensions,
-      required this.coreProjectFolderName});
+  const ProjectConfig({
+    this.additionalAiInstructions,
+    required this.allowedFileExtensions,
+    required this.coreProjectFolderName,
+    this.qaInstructions = const [],
+  });
 
   factory ProjectConfig.fromJson(Map<String, dynamic> json) {
     final add = (json['additionalAiInstructions'] ?? json['additional_instructions'] ?? '').toString().trim();
-    final String coreFolderName = json['coreProjectFolderName'];
-    final exts = json['allowedFileExtensions'] as List;
+    final String coreFolderName = json['coreProjectFolderName'] ?? 'lib';
+    final exts = (json['allowedFileExtensions'] as List?) ?? [];
+    final qa = (json['qaInstructions'] as List?)?.map((e) => e.toString()).toList() ?? [];
 
     return ProjectConfig(
       additionalAiInstructions: add.isEmpty ? null : add,
       allowedFileExtensions: exts.map((e) => e.toString()).toList(),
       coreProjectFolderName: coreFolderName,
+      qaInstructions: qa,
     );
   }
 
@@ -30,6 +36,7 @@ class ProjectConfig {
         'additionalAiInstructions': additionalAiInstructions,
         'allowedFileExtensions': allowedFileExtensions,
         'coreFolderName': coreProjectFolderName,
+        'qaInstructions': qaInstructions,
       };
 
   /// Loads .ai_shaper.json from [projectRoot]. Returns null if missing or invalid.
@@ -52,11 +59,17 @@ class ProjectConfig {
 /// Simple provider for the current additional instruction string.
 class ProjectConfigProvider {
   static String? _currentAdditional;
+  static List<String> _currentQaInstructions = [];
 
   static String get currentAdditional => _currentAdditional ?? '';
+  static List<String> get currentQaInstructions => _currentQaInstructions;
 
   static void setCurrentAdditional(String? value) {
     _currentAdditional = (value ?? '').trim().isEmpty ? null : value!.trim();
+  }
+
+  static void setCurrentQaInstructions(List<String> list) {
+    _currentQaInstructions = List.unmodifiable(list);
   }
 
   /// Convenience to load config for a root and set provider state.
@@ -65,6 +78,7 @@ class ProjectConfigProvider {
     ProjectConfig? cfg;
     cfg = await ProjectConfig.loadFor(projectRoot);
     setCurrentAdditional(cfg?.additionalAiInstructions);
+    setCurrentQaInstructions(cfg?.qaInstructions ?? []);
   }
 
   static Future<String> getCoreProjectFolderPath(String projectRoot) async {

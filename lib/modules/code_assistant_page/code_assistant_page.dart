@@ -42,6 +42,7 @@ import 'utils/project_config.dart';
 import 'ai_assistant/ai_source_factory.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/models/context_image.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/widgets/context_images_selector.dart';
+import 'utils/qa_workflow_orchestrator.dart'; // Import QA orchestrator
 
 /// Page: prompt input + multiple generation buttons; supports parallel jobs with a job list.
 class AiCodeAssistantPage extends StatefulWidget {
@@ -258,7 +259,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
     // Capture context images state at job start time
     final currentContext = List<ContextImage>.from(_contextImages);
 
-    if (prompt.trim().isEmpty && type != JobType.update && type != JobType.evaluate && type != JobType.plan) {
+    if (prompt.trim().isEmpty && type != JobType.update && type != JobType.evaluate && type != JobType.plan && type != JobType.qaFlow) {
       return _jobManager.startJob(
         type: type,
         prompt: prompt,
@@ -331,6 +332,11 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
         case JobType.visualReview:
           throw StateError(
               'visualReview is scheduled by the orchestrator and requires an explicit generator.');
+        case JobType.qaFlow:
+          // QA Flow is special, it starts a job that is then orchestrated
+          // We use a dummy generator here, the real work happens in the UI callback or side effect
+          generator = (_) async => SimpleTextResult(fileName: 'qa_started.md', content: 'QA Flow Started');
+          break;
       }
     }
 
@@ -568,6 +574,15 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
   }
 
   String _slugFromText(String text) => PersistantFileHelper.toSnakeSlug(text);
+
+  Future<void> _runQaFlow() async {
+    final qaJob = _startJob(JobType.qaFlow, 'Starting full QA flow...');
+    final orch = QaWorkflowOrchestrator(
+        manager: _jobManager,
+        aiDataSource: AiSourceFactory.preferred(),
+        rootPath: currentGlobalEditorRootPath);
+    await orch.runQaFlow(qaJob);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -921,6 +936,20 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                               );
                                             }
                                           },
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      // NEW: Run Full QA Button
+                                      Tooltip(
+                                        message: 'Run full end-to-end QA with visual checks',
+                                        child: ElevatedButton(
+                                          style: ElevatedButton.styleFrom(
+                                            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                                            backgroundColor: Theme.of(context).colorScheme.tertiaryContainer,
+                                            foregroundColor: Theme.of(context).colorScheme.onTertiaryContainer,
+                                          ),
+                                          onPressed: _runQaFlow,
+                                          child: const Icon(Icons.fact_check),
                                         ),
                                       ),
                                     ],
