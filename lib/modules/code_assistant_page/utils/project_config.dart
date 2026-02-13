@@ -3,7 +3,7 @@
 import 'dart:convert';
 import 'dart:io';
 
-import '../../constants.dart';
+import 'package:ai_project_shaper/constants.dart';
 
 class ProjectConfig {
   final String? additionalAiInstructions;

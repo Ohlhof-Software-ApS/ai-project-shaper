@@ -1,5 +1,6 @@
-//beginning of new file. file name: /Users/frankohlhof/Development/internal/ai_project_shaper/lib/modules/code_assistant_page/utils/qa_workflow_orchestrator.dart
-
+//PLAN update runQaFlow to include a loop (max iterations 10) like the workflow_orchestrator.dart does for Plan implementations (but the checkboxes visual review and always auto-run still only apply to plan implementation flow, this one does always auto loop and never has a manual review step anywhere). The looping part is running the job with ds.reviewTests again after the update job to see if the test now align with the QA instructions and if they do not (Tasks are not empty) the loop goes on with another update job, followed by another review to see if it's now all according to instructions until it either tried for 10 loops or at some point a review actually returned no tasks.
+//PLAN Update the whole QA loop flow to also utilize git commits like we have for other jobs as well (perform git commands like plan Implementation does for that flow - means switch dev branch, create and checkout new ai branch, commit after every step and ultimately merge back into dev creating a merge request commit)
+//PLAN The Plan Implementation flow uses a function at some point to make sure the entire output files are put into sub folders based on their path are put into the core folder coreProjectFolderName which is the lib folder for this project's config file. However this is apparently also applied when this qa workflow creates files during apply tasks or when writing the content from the implement test job. This currently leads to files with the path (in the CodeUpdateResult) of e.g. 'Users/frankohlhof/Development/internal/ai_project_shaper/test/data/git_service_test.dart' is not written in the corresponding file in the test folder, but instead due to the active general function of 'make sure all fileName entries from AI are actually somewhere in lib/coreProjectFolderName' and if not prefix that folder name' forces the generated test files into (same example name) 'lib/Users/frankohlhof/Development/internal/ai_project_shaper/test/data/git_service_test.dart' which does not make sense and causes several problems. Fix that by finding appending the mentioned check and append the logic to not apply the coreProjectFolderName prefix to tests but also to check if their path is a legit path to either the test or the integration_test folder in the currentProjectRootDirectory
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -24,8 +25,7 @@ class QaWorkflowOrchestrator {
   final AiDataSource aiDataSource;
   final String rootPath;
 
-  QaWorkflowOrchestrator(
-      {required this.manager, required this.aiDataSource, required this.rootPath});
+  QaWorkflowOrchestrator({required this.manager, required this.aiDataSource, required this.rootPath});
 
   Future<void> runQaFlow(GenerationJob parentJob) async {
     // 1. Initial Review: Check test coverage and quality vs code
@@ -80,7 +80,8 @@ class QaWorkflowOrchestrator {
           type: JobType.update,
           prompt: 'Implement test updates based on TODOs.',
           generator: (p) async {
-            return aiDataSource.implementTests(updatedTestSnapshot);
+            return aiDataSource.implementTests(
+                'All test and integreation_test files as single String:\n$updatedTestSnapshot\n\nFor reference all code implementations as single string: $projectSnapshot');
           },
           basePathSnapshot: rootPath,
           titleSuffix: 'qa implement',
@@ -109,10 +110,7 @@ class QaWorkflowOrchestrator {
       return 'No integration_test folder found. Skipped execution phase.';
     }
 
-    final testFiles = await integrationDir
-        .list()
-        .where((e) => e.path.endsWith('_test.dart'))
-        .toList();
+    final testFiles = await integrationDir.list().where((e) => e.path.endsWith('_test.dart')).toList();
 
     if (testFiles.isEmpty) {
       return 'No integration tests found ending in _test.dart.';
@@ -138,7 +136,8 @@ class QaWorkflowOrchestrator {
       );
 
       // Listen to stdout for AI_SHAPER_SCREENSHOT
-      final stdoutSub = process.stdout.transform(utf8.decoder).transform(const LineSplitter()).listen((line) async {
+      final stdoutSub =
+          process.stdout.transform(utf8.decoder).transform(const LineSplitter()).listen((line) async {
         print('[QA-Driver] $line'); // Echo to console
         logBuffer.writeln(line);
 
@@ -148,11 +147,11 @@ class QaWorkflowOrchestrator {
             final data = jsonDecode(jsonPart);
             final relativePath = data['path'];
             final args = data['args'];
-            
+
             // Determine full path. The driver writes relative to project root.
             final fullPath = '$rootPath/$relativePath';
             final file = File(fullPath);
-            
+
             if (await file.exists()) {
               final bytes = await file.readAsBytes();
               final b64 = base64Encode(bytes);
@@ -168,13 +167,13 @@ class QaWorkflowOrchestrator {
       });
 
       final stderrSub = process.stderr.transform(utf8.decoder).listen((data) {
-         print('[QA-Driver-Err] $data');
-         logBuffer.writeln('[STDERR] $data');
+        print('[QA-Driver-Err] $data');
+        logBuffer.writeln('[STDERR] $data');
       });
 
       final exitCode = await process.exitCode;
       logBuffer.writeln('Test $testName finished with exit code $exitCode\n');
-      
+
       await stdoutSub.cancel();
       await stderrSub.cancel();
     }
@@ -182,7 +181,8 @@ class QaWorkflowOrchestrator {
     return logBuffer.toString();
   }
 
-  Future<void> _processScreenshotReview(GenerationJob parentJob, String b64, String args, String path, StringBuffer log) async {
+  Future<void> _processScreenshotReview(
+      GenerationJob parentJob, String b64, String args, String path, StringBuffer log) async {
     final job = manager.startJob(
       type: JobType.visualReview,
       prompt: 'Reviewing screenshot: $path',
@@ -194,7 +194,7 @@ class QaWorkflowOrchestrator {
       parentId: parentJob.id,
       groupId: parentJob.id,
     );
-    
+
     await _waitForCompletion(job);
 
     if (job.status == JobStatus.success && job.result is ScreenshotReviewResult) {
@@ -230,12 +230,12 @@ class QaWorkflowOrchestrator {
       if (!await dir.exists()) continue;
       await for (final entity in dir.list(recursive: true)) {
         if (entity is File && entity.path.endsWith('.dart')) {
-           try {
-             final content = await entity.readAsString();
-             buffer.writeln('//beginning of new file. file name: ${entity.path}');
-             buffer.writeln(content);
-             buffer.writeln();
-           } catch (_) {}
+          try {
+            final content = await entity.readAsString();
+            buffer.writeln('//beginning of new file. file name: ${entity.path}');
+            buffer.writeln(content);
+            buffer.writeln();
+          } catch (_) {}
         }
       }
     }
@@ -243,7 +243,8 @@ class QaWorkflowOrchestrator {
   }
 
   Future<void> _waitForCompletion(GenerationJob job) async {
-    while (job.status == JobStatus.queued || job.status == JobStatus.running || job.status == JobStatus.saving) {
+    while (
+        job.status == JobStatus.queued || job.status == JobStatus.running || job.status == JobStatus.saving) {
       await Future.delayed(const Duration(milliseconds: 200));
     }
   }
@@ -264,11 +265,11 @@ Future<void> main() async {
     onScreenshot: (String name, List<int> bytes, [Map<String, Object?>? args]) async {
       // 1. Save image to disk
       final dirName = 'qa_$sessionTimestamp';
-      final dir = Directory('screenshots/$dirName');
+      final dir = Directory('screenshots/\$dirName');
       if (!await dir.exists()) {
         await dir.create(recursive: true);
       }
-      final filePath = '${dir.path}/${name}.png';
+      final filePath = '\${dir.path}/\${name}.png';
       final file = File(filePath);
       await file.writeAsBytes(bytes);
       
@@ -278,7 +279,7 @@ Future<void> main() async {
         'args': args?.toString() ?? 'No context provided',
       };
       // Print to stdout so the parent process can read it
-      print('AI_SHAPER_SCREENSHOT:${jsonEncode(payload)}');
+      print('AI_SHAPER_SCREENSHOT:\${jsonEncode(payload)}');
       
       // 3. Pause briefly to allow AI to process if needed
       await Future.delayed(const Duration(seconds: 3));

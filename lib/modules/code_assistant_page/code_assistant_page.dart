@@ -259,7 +259,11 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
     // Capture context images state at job start time
     final currentContext = List<ContextImage>.from(_contextImages);
 
-    if (prompt.trim().isEmpty && type != JobType.update && type != JobType.evaluate && type != JobType.plan && type != JobType.qaFlow) {
+    if (prompt.trim().isEmpty &&
+        type != JobType.update &&
+        type != JobType.evaluate &&
+        type != JobType.plan &&
+        type != JobType.qaFlow) {
       return _jobManager.startJob(
         type: type,
         prompt: prompt,
@@ -773,8 +777,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                     children: [
                                       Checkbox(
                                           value: _grantProjectAccess,
-                                          onChanged: (v) =>
-                                              setState(() => _grantProjectAccess = v ?? false)),
+                                          onChanged: (v) => setState(() => _grantProjectAccess = v ?? false)),
                                       Flexible(
                                           child: const Text('Grant access to project',
                                               overflow: TextOverflow.ellipsis)),
@@ -792,8 +795,8 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                               duration: Duration(seconds: 1)),
                                         );
                                         try {
-                                          final snap =
-                                              await ProjectSnapshotBuilder.buildWholeCoreProjectFolderSnapshot(
+                                          final snap = await ProjectSnapshotBuilder
+                                              .buildWholeCoreProjectFolderSnapshot(
                                                   rootPath: currentGlobalEditorRootPath);
                                           prompt =
                                               'These are all the project\'s code files in a single string. Use it for additional context to answer the question : $prompt\n\n$snap';
@@ -827,132 +830,110 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                           children: [
                             Expanded(
                               child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
-                                  Row(
-                                    children: [
-                                      Expanded(
-                                        child: EditorFilePickerButton(
-                                          label: 'Plan implementation',
-                                          iconData: Icons.rule_folder_outlined,
-                                          onFilesPicked: (List<String> filePaths) async {
-                                            final result =
-                                                await CodeFileImportService.buildPromptFromPickedFiles(
-                                              context: context,
-                                              initialFilePaths: filePaths,
+                                  EditorFilePickerButton(
+                                    label: 'Plan implementation',
+                                    iconData: Icons.rule_folder_outlined,
+                                    onFilesPicked: (List<String> filePaths) async {
+                                      final result = await CodeFileImportService.buildPromptFromPickedFiles(
+                                        context: context,
+                                        initialFilePaths: filePaths,
+                                      );
+
+                                      // No dialog prompts anymore; generate branch name automatically
+                                      final branch = _sanitizeAiBranchName(null);
+
+                                      final git = const GitClient();
+                                      String? baseBranch;
+                                      String? baseCommit;
+                                      try {
+                                        final b = await git.run(['rev-parse', '--abbrev-ref', 'HEAD'],
+                                            workingDirectory: currentGlobalEditorRootPath);
+                                        if (b.isSuccess) baseBranch = b.stdout.trim();
+                                        final c = await git.run(['rev-parse', 'HEAD'],
+                                            workingDirectory: currentGlobalEditorRootPath);
+                                        if (c.isSuccess) baseCommit = c.stdout.trim();
+                                      } catch (_) {}
+
+                                      String? integrationBranch;
+                                      if ((baseBranch ?? '').isNotEmpty) {
+                                        try {
+                                          if (baseBranch == 'dev') {
+                                            integrationBranch = 'dev';
+                                          } else {
+                                            // New safe reset logic for dev branch
+                                            await _handleDevBranchLogic(git, baseBranch!);
+                                            integrationBranch = 'dev';
+                                          }
+                                        } catch (_) {}
+                                      }
+
+                                      try {
+                                        final co = await git.run(['checkout', '-b', branch],
+                                            workingDirectory: currentGlobalEditorRootPath);
+                                        if (co.isSuccess) {
+                                          GitWorkflowContext.instance.setAllForRoot(
+                                            currentGlobalEditorRootPath,
+                                            workingBranch: branch,
+                                            baseBranch: baseBranch ?? '',
+                                            baseCommit: baseCommit ?? '',
+                                            integrationBranch: integrationBranch,
+                                          );
+                                        } else {
+                                          // Store base info if available; working branch unknown
+                                          if ((baseBranch ?? '').isNotEmpty &&
+                                              (baseCommit ?? '').isNotEmpty) {
+                                            GitWorkflowContext.instance.setPlanBaseForRoot(
+                                              currentGlobalEditorRootPath,
+                                              baseBranch: baseBranch!,
+                                              baseCommit: baseCommit!,
                                             );
+                                          }
+                                        }
+                                      } catch (_) {
+                                        // proceed without git context
+                                        if ((baseBranch ?? '').isNotEmpty && (baseCommit ?? '').isNotEmpty) {
+                                          GitWorkflowContext.instance.setPlanBaseForRoot(
+                                            currentGlobalEditorRootPath,
+                                            baseBranch: baseBranch!,
+                                            baseCommit: baseCommit!,
+                                          );
+                                        }
+                                      }
 
-                                            // No dialog prompts anymore; generate branch name automatically
-                                            final branch = _sanitizeAiBranchName(null);
+                                      // Ensure additional instructions provider is set
+                                      await ProjectConfigProvider.setCurrentForRoot(
+                                          currentGlobalEditorRootPath);
 
-                                            final git = const GitClient();
-                                            String? baseBranch;
-                                            String? baseCommit;
-                                            try {
-                                              final b = await git.run(['rev-parse', '--abbrev-ref', 'HEAD'],
-                                                  workingDirectory: currentGlobalEditorRootPath);
-                                              if (b.isSuccess) baseBranch = b.stdout.trim();
-                                              final c = await git.run(['rev-parse', 'HEAD'],
-                                                  workingDirectory: currentGlobalEditorRootPath);
-                                              if (c.isSuccess) baseCommit = c.stdout.trim();
-                                            } catch (_) {}
+                                      final currentContext = List<ContextImage>.from(_contextImages);
 
-                                            String? integrationBranch;
-                                            if ((baseBranch ?? '').isNotEmpty) {
-                                              try {
-                                                if (baseBranch == 'dev') {
-                                                  integrationBranch = 'dev';
-                                                } else {
-                                                  // New safe reset logic for dev branch
-                                                  await _handleDevBranchLogic(git, baseBranch!);
-                                                  integrationBranch = 'dev';
-                                                }
-                                              } catch (_) {}
-                                            }
+                                      final job = _startJob(
+                                        JobType.plan,
+                                        result.prompt,
+                                        overrideGenerator: (p) async {
+                                          final AiDataSource ds = AiSourceFactory.preferred();
+                                          return ds.planImplementation(p, contextImages: currentContext);
+                                        },
+                                      );
 
-                                            try {
-                                              final co = await git.run(['checkout', '-b', branch],
-                                                  workingDirectory: currentGlobalEditorRootPath);
-                                              if (co.isSuccess) {
-                                                GitWorkflowContext.instance.setAllForRoot(
-                                                  currentGlobalEditorRootPath,
-                                                  workingBranch: branch,
-                                                  baseBranch: baseBranch ?? '',
-                                                  baseCommit: baseCommit ?? '',
-                                                  integrationBranch: integrationBranch,
-                                                );
-                                              } else {
-                                                // Store base info if available; working branch unknown
-                                                if ((baseBranch ?? '').isNotEmpty &&
-                                                    (baseCommit ?? '').isNotEmpty) {
-                                                  GitWorkflowContext.instance.setPlanBaseForRoot(
-                                                    currentGlobalEditorRootPath,
-                                                    baseBranch: baseBranch!,
-                                                    baseCommit: baseCommit!,
-                                                  );
-                                                }
-                                              }
-                                            } catch (_) {
-                                              // proceed without git context
-                                              if ((baseBranch ?? '').isNotEmpty &&
-                                                  (baseCommit ?? '').isNotEmpty) {
-                                                GitWorkflowContext.instance.setPlanBaseForRoot(
-                                                  currentGlobalEditorRootPath,
-                                                  baseBranch: baseBranch!,
-                                                  baseCommit: baseCommit!,
-                                                );
-                                              }
-                                            }
+                                      await _awaitJob(job);
+                                      if (!mounted) return;
 
-                                            // Ensure additional instructions provider is set
-                                            await ProjectConfigProvider.setCurrentForRoot(
-                                                currentGlobalEditorRootPath);
-
-                                            final currentContext = List<ContextImage>.from(_contextImages);
-
-                                            final job = _startJob(
-                                              JobType.plan,
-                                              result.prompt,
-                                              overrideGenerator: (p) async {
-                                                final AiDataSource ds = AiSourceFactory.preferred();
-                                                return ds.planImplementation(p,
-                                                    contextImages: currentContext);
-                                              },
-                                            );
-
-                                            await _awaitJob(job);
-                                            if (!mounted) return;
-
-                                            if (job.status == JobStatus.success &&
-                                                job.result is CodePlanResult &&
-                                                _alwaysAutoRun) {
-                                              // Register auto-resume for this plan group implicitly via runPlanWorkflowAuto
-                                              // Pass callback for visual review if enabled (this handles the job/ui registration internally)
-                                              await GlobalJobStarter.instance.runPlanWorkflowAuto(
-                                                job,
-                                                maxIterations: 10,
-                                                globalContextImages: _contextImages,
-                                                onVisualReview: _onVisualReviewRequest,
-                                                isVisualReviewEnabled: () => _visualReviewEnabled,
-                                              );
-                                            }
-                                          },
-                                        ),
-                                      ),
-                                      const SizedBox(width: 8),
-                                      // NEW: Run Full QA Button
-                                      Tooltip(
-                                        message: 'Run full end-to-end QA with visual checks',
-                                        child: ElevatedButton(
-                                          style: ElevatedButton.styleFrom(
-                                            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                                            backgroundColor: Theme.of(context).colorScheme.tertiaryContainer,
-                                            foregroundColor: Theme.of(context).colorScheme.onTertiaryContainer,
-                                          ),
-                                          onPressed: _runQaFlow,
-                                          child: const Icon(Icons.fact_check),
-                                        ),
-                                      ),
-                                    ],
+                                      if (job.status == JobStatus.success &&
+                                          job.result is CodePlanResult &&
+                                          _alwaysAutoRun) {
+                                        // Register auto-resume for this plan group implicitly via runPlanWorkflowAuto
+                                        // Pass callback for visual review if enabled (this handles the job/ui registration internally)
+                                        await GlobalJobStarter.instance.runPlanWorkflowAuto(
+                                          job,
+                                          maxIterations: 10,
+                                          globalContextImages: _contextImages,
+                                          onVisualReview: _onVisualReviewRequest,
+                                          isVisualReviewEnabled: () => _visualReviewEnabled,
+                                        );
+                                      }
+                                    },
                                   ),
                                   Align(
                                     alignment: Alignment.centerLeft,
@@ -1198,137 +1179,31 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                     },
                                     isBusy: false,
                                   ),
+                                  SizedBox(
+                                    height: 8,
+                                  ),
+                                  ElevatedButton(
+                                    style: ElevatedButton.styleFrom(
+                                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                                      backgroundColor: Theme.of(context).colorScheme.secondaryContainer,
+                                      foregroundColor: Theme.of(context).colorScheme.onSecondaryContainer,
+                                    ),
+                                    onPressed: _runQaFlow,
+                                    child: Row(
+                                      children: [
+                                        const Icon(Icons.fact_check),
+                                        SizedBox(
+                                          width: 8,
+                                        ),
+                                        Text('QA Loop')
+                                      ],
+                                    ),
+                                  ),
                                 ],
                               ),
                             ),
                             SizedBox(
                               width: 50,
-                            ),
-                            Expanded(
-                              child: Column(
-                                children: [
-                                  const SizedBox(height: 16),
-                                  _actionButton(
-                                    icon: Icons.sports_esports,
-                                    label: 'Generate All in One - Game',
-                                    onPressed: () => _startJob(
-                                      JobType.allInOneGame,
-                                      _controller.text.trim(),
-                                    ),
-                                    isBusy: false,
-                                  ),
-                                  const SizedBox(height: 8),
-                                  _actionButton(
-                                    icon: Icons.language,
-                                    label: 'Generate All in One - Web',
-                                    onPressed: () => _startJob(
-                                      JobType.allInOneWeb,
-                                      _controller.text.trim(),
-                                    ),
-                                    isBusy: false,
-                                  ),
-                                  const SizedBox(height: 8),
-                                  EditorFilePickerButton(
-                                    onFilesPicked: (List<String> filePaths) async {
-                                      final result = await CodeFileImportService.buildPromptFromPickedFiles(
-                                        context: context,
-                                        initialFilePaths: filePaths,
-                                      );
-                                      if (!mounted) return;
-                                      _startJob(JobType.update, result.prompt);
-                                    },
-                                  ),
-                                  const SizedBox(height: 8),
-                                  EditorFilePickerButton(
-                                    label: 'Pick image to rate',
-                                    iconData: Icons.image_search,
-                                    onFilesPicked: (List<String> filePaths) async {
-                                      final String? imagePath = filePaths.firstWhere(
-                                        (p) {
-                                          final l = p.toLowerCase();
-                                          return l.endsWith('.png') ||
-                                              l.endsWith('.jpg') ||
-                                              l.endsWith('.jpeg') ||
-                                              l.endsWith('.webp');
-                                        },
-                                        orElse: () => '',
-                                      );
-
-                                      if (imagePath == null || imagePath.isEmpty) {
-                                        ScaffoldMessenger.of(context).showSnackBar(
-                                          const SnackBar(
-                                              content: Text(
-                                                  'Please pick an image file (.png, .jpg, .jpeg, .webp)')),
-                                        );
-                                        return;
-                                      }
-
-                                      try {
-                                        final bytes = await File(imagePath).readAsBytes();
-                                        final b64 = base64Encode(bytes);
-                                        final requirements = PromptBuilder.composeImageRequirementsForRating(
-                                          _controller.text.trim(),
-                                          _selectedArtworkContext,
-                                        );
-
-                                        final titleSuffix = _selectedArtworkContext.isNeutral
-                                            ? null
-                                            : _selectedArtworkContext.name;
-
-                                        final currentContext = List<ContextImage>.from(_contextImages);
-
-                                        _startJob(
-                                          JobType.imageRate,
-                                          requirements,
-                                          titleSuffix: titleSuffix,
-                                          overrideGenerator: (p) =>
-                                              widget.onRateImage(b64, p, currentContext),
-                                        );
-                                      } catch (e) {
-                                        ScaffoldMessenger.of(context).showSnackBar(
-                                          SnackBar(content: Text('Failed to read image: $e')),
-                                        );
-                                      }
-                                    },
-                                  ),
-                                  const SizedBox(height: 8),
-                                  EditorFilePickerButton(
-                                    label: 'Pick files to evaluate',
-                                    iconData: Icons.fact_check_outlined,
-                                    onFilesPicked: (List<String> filePaths) async {
-                                      final result = await CodeFileImportService.buildPromptFromPickedFiles(
-                                        context: context,
-                                        initialFilePaths: filePaths,
-                                      );
-                                      _startJob(JobType.evaluate, result.prompt);
-                                    },
-                                  ),
-                                  const SizedBox(height: 8),
-                                  EditorFilePickerButton(
-                                    label: 'Finetune image (mask)',
-                                    iconData: Icons.brush_outlined,
-                                    onFilesPicked: (List<String> filePaths) async {
-                                      final String? imagePath = filePaths.firstWhere(
-                                        (p) {
-                                          final l = p.toLowerCase();
-                                          return l.endsWith('.png') ||
-                                              l.endsWith('.jpg') ||
-                                              l.endsWith('.jpeg');
-                                        },
-                                        orElse: () => '',
-                                      );
-                                      if (imagePath == null || imagePath.isEmpty) {
-                                        ScaffoldMessenger.of(context).showSnackBar(
-                                          const SnackBar(content: Text('Please pick a .png or .jpg image')),
-                                        );
-                                        return;
-                                      }
-
-                                      await _openMaskEditorForFile(imagePath);
-                                    },
-                                  ),
-                                ],
-                              ),
                             ),
                           ],
                         ),

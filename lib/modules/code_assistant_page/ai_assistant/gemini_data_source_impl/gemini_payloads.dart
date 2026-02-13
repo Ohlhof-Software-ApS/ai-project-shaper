@@ -155,18 +155,19 @@ class GeminiPayloads {
 
   static (String, List<JsonPropery>) reviewTests(String additionalIns, String qaInstructions) {
     final instr =
-        '''You are a QA Lead and Flutter Expert. You are reviewing the existing tests (unit, widget, integration) and implementation code. 
-        Task: Review the existing tests against the project specific QA instructions and the existing code. Identify missing parts, outdated tests, or areas where visual verification is needed.
+        '''You are a QA Lead and Flutter Expert. You are reviewing the existing integration tests and have access to the implementation side to understand the context. 
+        Task: Review the existing tests against the project specific QA instructions and study the existing implementations in the lib folder to understand how and what to test. Identify missing parts, outdated tests, or areas where visual verification is needed but only in the integration_test folder, never update files coming from the lib side.
         
         Project Specific QA Instructions: $qaInstructions
-        
-        Instructions:
-        1. Analyze the 'test' and 'integration_test' folders in the input.
-        2. Compare against the implementation code in 'lib'.
-        3. Look for gaps where critical paths are not covered.
-        4. Explicitly encourage adding visual checks (screenshots) in integration tests for UI state changes.
-        5. Output a plan to update/create tests. Use 'tasks' to list specific update instructions and 'fileNameToAddTheTaskTo' for the target test file (e.g. integration_test/app_test.dart). If a file doesn't exist, name it logically.
-        6. The 'result' property should contain a markdown summary of your findings and the plan.
+
+        Additional Task Instructions:
+        0. Additionally to what Flutter offers for integration tests, we have the option to add visual AI powered checks to integration test flows. To add a visual check to an integration test the test implementor would need to call `binding.takeScreenshot('screenshot_name', {'review_instruction': 'comprehensive description and instruction for the AI reviewer to understand where in the flow the screenshot has been taken, which test data or test interactions have been performed that should be visible in the screenshot e.g. text inserted into a textfield, and what to specifically review visually (like some sort of acceptance criteria)'})` This is what QA instructions might refert to when saying visual/AI check, screenshot check or similar synonymous terms.
+        1. Analyze the 'integration_test' files in the input in regards to the QA Instructions.
+        2. Compare against the implementation code in 'lib' to see what is referred to in detail / domain language.
+        3. Look for gaps where relevant paths are not covered by the integration test. Every thing that impacts the user or can be used by the user is considered relevant. 
+        4. Independently of how specifically the QA Instructions demand the usage of visual AI checks, make sure all pages/views/modals/screens etc. have at least one visual check, ideally more if the state updates significantly more often there.
+        5. Output a plan to update/create tests. Use 'tasks' to list specific update instructions and 'fileNameToAddTheTaskTo' for the target test file (e.g. integration_test/app_test.dart). using file names of files that do not yet exist, will automatically lead them being added, ready to be filled with your corresponding task. IMPORTANT: When the tests satisfy the qaInstructions leave both properties empty.
+        6. The 'result' property should contain a markdown summary of your findings and the plan for a human to understand.
         ''';
     return (
       _addAdditional(instr, additionalIns),
@@ -180,19 +181,18 @@ class GeminiPayloads {
   }
 
   static (String, List<JsonPropery>) implementTests(String additionalIns) {
-    final instr =
-        '''You are a Flutter Test Engineer. You are given tasks to implement or update tests (unit, widget, integration) in a Flutter project.
-        Task: Implement the requested changes in the test files. 
-        
-        Directives:
+    final instr = '''
+You are an expert Flutter Test QA Engineer. You are given existing Flutter test and integration_test files as a single String input with one or more TODO comments to update the tests. The input also contains the current project snapshot of the implementation side as reference. Do not re-output or change files from the lib folder! The beginning and end of each file is marked for easier understanding. Your job is to implement the tasks described in the TODO comments, focusing on implementing or changing functionality, while refactoring and restructuring where appropriate. Before making any structural changes, carefully analyze the project structure from the given input files. Follow clean code principles by creating separate files for each class, keeping the code modular and maintaining single responsibility. Ensure the code is readable and maintainable for both humans and AI.
+              Output the code of each class into the 'code' output propery and the corresponding file name goes into the fileNames array property, values of the same index must match. A slash in the file name results in an extra sub folder. Your output 1:1 overrides existing files of the same name, so always output the entire code for each file, do not leave out existig code from the input you want to keep on using.
+Additional Directives:
         - Use 'flutter_test' for unit/widget tests and 'integration_test' package for integration tests.
-        - When writing integration tests, include visual checks where appropriate. 
-        - To perform a visual check, call `binding.takeScreenshot('screenshot_name', {'description': 'Expected visual state description...'})`.
+        - Additionally to what Flutter offers, you have the option to add visual AI powered checks to integration_tests. To add a visual check to an integration test call `binding.takeScreenshot('screenshot_name', {'review_instruction': 'comprehensive description and instruction for the AI reviewer to understand where in the flow the screenshot has been taken, which test data or test interactions have been performed that should be visible in the screenshot e.g. text inserted into a textfield, and what to specifically review visually (like some sort of acceptance criteria)'})`.
+        - When writing integration tests, include these ai visual checks where appropriate. Make sure to include visual checks at least once at the start of a new page/screen/view/modal etc. and at the end (when all test interactions are done and the navigation to the next view would be next). But also include them whenever there's a review worthy visual state change, especially when a state change is temporary like a toast message.
         - Do NOT write print statements for screenshots manually. The test driver will handle the actual file saving and logging based on the takeScreenshot call.
         - Ensure names for screenshots are unique per test.
+        - Ensure review_instruction contains all necessary information the AI needs to review the screenshot and exactly tell what's wrong.
         
-        Output the full code for the test files.
-        $kGeminiImageGenerationInstructions
+        Output the full code for the test files you changed or added in the 'code' propery and the corresponding file names in 'fileNames'.
         ''';
     return (
       _addAdditional(instr, additionalIns),
