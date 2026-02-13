@@ -30,7 +30,7 @@ import 'package:ai_project_shaper/modules/code_assistant_page/models/context_ima
 import 'dart:io';
 
 class GeminiDataSource extends AiDataSource {
-  GeminiDataSource({required this.apiKey, String model = 'gemini-2.0-flash'}) // Updated model default
+  GeminiDataSource({required this.apiKey, String model = 'gemini-3-pro-preview'}) // Updated model default
       : _client = GeminiApiClient(apiKey: apiKey),
         _model = model;
 
