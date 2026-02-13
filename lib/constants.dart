@@ -6,6 +6,8 @@ const String kScreenshotFolderPath = '/Users/frankohlhof/Development/screenshots
 
 const kUnknown = 'unknown';
 
+const kEmptyCm = 'empty commit message';
+
 const kOpenAiApiKey = String.fromEnvironment('OPEN_AI_KEY', defaultValue: kUnknown);
 const kGeminiApiKey = String.fromEnvironment('GEMINI_API_KEY', defaultValue: kUnknown);
 const kBlackForestAiApiKey = String.fromEnvironment('BF_AI_KEY', defaultValue: kUnknown);

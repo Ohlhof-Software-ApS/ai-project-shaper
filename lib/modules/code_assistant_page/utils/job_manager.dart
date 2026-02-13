@@ -2,6 +2,8 @@ import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_da
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/image_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/models/context_image.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/job_models.dart';
+import 'package:ai_project_shaper/modules/git/git_client.dart';
+import 'package:ai_project_shaper/modules/git/git_workflow_context.dart';
 import 'package:flutter/material.dart';
 
 /// Manages AI code generation jobs. Supports running multiple jobs in parallel.
@@ -118,7 +120,43 @@ class AiCodeJobManager extends ChangeNotifier {
         return;
       }
 
+      // --- Git branch safety & auto-commit (C2/C4) ---
+      // Determine desired branch for this project root, if any.
+      final String? desiredBranch = GitWorkflowContext.instance.getBranchForRoot(job.basePathSnapshot);
+      GitClient? git;
+      bool onBranchBefore = false;
+
+      try {
+        if (desiredBranch != null && desiredBranch.trim().isNotEmpty) {
+          git = const GitClient();
+          onBranchBefore =
+              await GitWorkflowContext.instance.ensureOnBranch(client: git, root: job.basePathSnapshot);
+          // If ensure fails, we continue and still save files, but might skip commit later.
+        }
+      } catch (_) {
+        // Ignore failures before saving.
+      }
+
+      // Always save files regardless of git state (branch switch may fail but saving must not).
+
       await res.saveToDisk(basePath: job.basePathSnapshot);
+
+      // If no branch was chosen, skip committing entirely as per spec.
+      if (desiredBranch != null && desiredBranch.trim().isNotEmpty && git != null) {
+        try {
+          final onBranchNow =
+              await GitWorkflowContext.instance.ensureOnBranch(client: git, root: job.basePathSnapshot);
+          if (onBranchBefore && onBranchNow) {
+            await git.run(['add', '-A'], workingDirectory: job.basePathSnapshot);
+            final msg = ((res.commitMessage ?? '').trim().isNotEmpty) ? res.commitMessage!.trim() : null;
+            if (msg != null) {
+              await git.run(['commit', '-m', msg], workingDirectory: job.basePathSnapshot);
+            }
+          }
+        } catch (_) {
+          // Swallow git errors; do not fail the job because of git issues.
+        }
+      }
 
       if (job.isCancelled) {
         job.status = JobStatus.cancelled;

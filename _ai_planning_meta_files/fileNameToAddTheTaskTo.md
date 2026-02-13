@@ -1,3 +1,0 @@
-integration_test/app_test.dart
-widget_test.dart
-test/data/git_service_test.dart

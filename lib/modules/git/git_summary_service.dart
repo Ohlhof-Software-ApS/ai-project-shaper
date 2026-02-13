@@ -20,9 +20,9 @@ class GitSummaryService {
         final advice = 'This folder is not a git repository. '
             'Initialize git (git init) and create a working branch (e.g., ai/feature-xyz) with the Plan button, then re-run the summary.';
         return GitSummaryResult(
-          markdown: _mdHeader('Not a git repository at $projectRoot') + '\n\n' + advice,
-          fileName: _fileName(iteration),
-        );
+            markdown: '${_mdHeader('Not a git repository at $projectRoot')}\n\n$advice',
+            fileName: _fileName(iteration),
+            commitMessage: 'Not a git repository at $projectRoot\n\n$advice');
       }
 
       final currentBranchRes =
@@ -33,11 +33,11 @@ class GitSummaryService {
         final advice =
             'No recorded base commit. Create an ai/ branch from the Plan button to record the base and run changes; then re-run the summary.';
         return GitSummaryResult(
-          markdown: _mdHeader('Missing base commit information') +
-              '\n\n$advice\n\n' +
-              _mdContext(baseBranch, baseCommit, currentBranch),
-          fileName: _fileName(iteration),
-        );
+            markdown:
+                '${_mdHeader('Missing base commit information')}\n\n$advice\n\n${_mdContext(baseBranch, baseCommit, currentBranch)}',
+            fileName: _fileName(iteration),
+            commitMessage: 'Missing base commit information'
+                '\n\n$advice\n\n');
       }
 
       final base = baseCommit!.trim();
@@ -94,12 +94,13 @@ class GitSummaryService {
         ..writeln('## Diffs per file')
         ..writeln(diffs.isEmpty ? '(no changes to diff)' : diffs.join('\n\n'));
 
-      return GitSummaryResult(markdown: md.toString(), fileName: _fileName(iteration));
+      return GitSummaryResult(
+          markdown: md.toString(), fileName: _fileName(iteration), commitMessage: 'Add Summary Result');
     } catch (e) {
       return GitSummaryResult(
-        markdown: _mdHeader('Git summary failed') + '\n\n$e',
-        fileName: _fileName(iteration),
-      );
+          markdown: '${_mdHeader('Git summary failed')}\n\n$e',
+          fileName: _fileName(iteration),
+          commitMessage: 'Git Summary failed');
     }
   }
 

@@ -865,9 +865,7 @@ class _JobResultViewerState extends State<JobResultViewer> {
           rootPath: root,
         );
         return SimpleTextResult(
-          fileName: 'applied_tasks_plan.md',
-          content: report.toMarkdown(),
-        );
+            fileName: 'applied_tasks_plan.md', content: report.toMarkdown(), commitMessage: prompt);
       },
       titleSuffix: 'apply manual',
       parentId: _currentJob.id,

@@ -1,3 +1,4 @@
+import 'package:ai_project_shaper/constants.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistable_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/open_ai_json_property.dart';
 
@@ -12,8 +13,8 @@ class CodePlanResult extends PersistableResult {
     required this.fileNameToAddTheTaskTo,
     required this.tasks,
     required this.acceptanceCriteria,
-    String? commitMessage,
-  }) : super(commitMessage: commitMessage);
+    required super.commitMessage,
+  });
 
   static List<JsonPropery> payloadProperties({bool includeAcceptanceCritera = true}) => [
         StringPropery('result', maxLength: 99999),
@@ -26,7 +27,7 @@ class CodePlanResult extends PersistableResult {
       ];
 
   factory CodePlanResult.fromJson(Map<String, dynamic> json) {
-    final cm = (json['commit_message'] ?? '').toString();
+    final cm = (json['commit_message'] ?? kEmptyCm).toString();
     return CodePlanResult(
       fileNameToAddTheTaskTo:
           (json['fileNameToAddTheTaskTo'] as List?)?.map((e) => e.toString()).toList() ?? const [],
@@ -34,7 +35,7 @@ class CodePlanResult extends PersistableResult {
       acceptanceCriteria:
           (json['acceptanceCriteria'] as List?)?.map((e) => e.toString()).toList() ?? const [],
       result: json['result'],
-      commitMessage: cm.isEmpty ? null : cm,
+      commitMessage: cm,
     );
   }
 

@@ -1,6 +1,3 @@
-//PLAN update runQaFlow to include a loop (max iterations 10) like the workflow_orchestrator.dart does for Plan implementations (but the checkboxes visual review and always auto-run still only apply to plan implementation flow, this one does always auto loop and never has a manual review step anywhere). The looping part is running the job with ds.reviewTests again after the update job to see if the test now align with the QA instructions and if they do not (Tasks are not empty) the loop goes on with another update job, followed by another review to see if it's now all according to instructions until it either tried for 10 loops or at some point a review actually returned no tasks.
-//PLAN Update the whole QA loop flow to also utilize git commits like we have for other jobs as well (perform git commands like plan Implementation does for that flow - means switch dev branch, create and checkout new ai branch, commit after every step and ultimately merge back into dev creating a merge request commit)
-//PLAN The Plan Implementation flow uses a function at some point to make sure the entire output files are put into sub folders based on their path are put into the core folder coreProjectFolderName which is the lib folder for this project's config file. However this is apparently also applied when this qa workflow creates files during apply tasks or when writing the content from the implement test job. This currently leads to files with the path (in the CodeUpdateResult) of e.g. 'Users/frankohlhof/Development/internal/ai_project_shaper/test/data/git_service_test.dart' is not written in the corresponding file in the test folder, but instead due to the active general function of 'make sure all fileName entries from AI are actually somewhere in lib/coreProjectFolderName' and if not prefix that folder name' forces the generated test files into (same example name) 'lib/Users/frankohlhof/Development/internal/ai_project_shaper/test/data/git_service_test.dart' which does not make sense and causes several problems. Fix that by finding appending the mentioned check and append the logic to not apply the coreProjectFolderName prefix to tests but also to check if their path is a legit path to either the test or the integration_test folder in the currentProjectRootDirectory
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -18,78 +15,190 @@ import 'package:ai_project_shaper/modules/code_assistant_page/utils/job_models.d
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/project_config.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/project_snapshot_builder.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/task_applicator.dart';
+import 'package:ai_project_shaper/modules/git/git_client.dart';
+import 'package:ai_project_shaper/modules/git/git_workflow_context.dart';
 
-/// Orchestrates the QA flow: Review Tests -> Implement Tests -> Run Tests (with Visusal Checks) -> Summarize.
+/// Orchestrates the QA flow: Review Tests -> Implement Tests -> Run Tests (with Visual Checks) -> Summarize.
+/// Now includes iterative improvement loops and git integration.
 class QaWorkflowOrchestrator {
   final AiCodeJobManager manager;
   final AiDataSource aiDataSource;
   final String rootPath;
+  final GitClient _git = const GitClient();
 
   QaWorkflowOrchestrator({required this.manager, required this.aiDataSource, required this.rootPath});
 
   Future<void> runQaFlow(GenerationJob parentJob) async {
-    // 1. Initial Review: Check test coverage and quality vs code
-    await _runTestReviewPhase(parentJob);
+    // 0. Git Initialization
+    final branchInfo = await _initializeGitBranch();
+    final qaBranch = branchInfo.workingBranch;
+    final integrationBranch = branchInfo.integrationBranch;
 
-    // 2. Setup Driver: Ensure the special integration driver exists
-    final sessionTimestamp = PersistantFileHelper.timestampYYYYMMddHHmmsss(DateTime.now());
-    await _ensureTestDriverExists(sessionTimestamp);
+    if (qaBranch == null) {
+      print('Failed to initialize QA branch. Aborting QA flow.');
+      return;
+    }
 
-    // 3. Execution Phase: Run tests and intercept screenshots
-    final log = await _runTestsAndReviewScreenshots(parentJob, sessionTimestamp);
+    try {
+      // 1. Improvement Loop: Review -> Apply -> Implement -> Commit
+      await _runImprovementLoop(parentJob, qaBranch);
 
-    // 4. Summarize Phase
-    await _summarizeResults(parentJob, log);
+      // 2. Setup Driver: Ensure the special integration driver exists
+      final sessionTimestamp = PersistantFileHelper.timestampYYYYMMddHHmmsss(DateTime.now());
+      await _ensureTestDriverExists(sessionTimestamp);
+
+      // 3. Execution Phase: Run tests and intercept screenshots
+      final log = await _runTestsAndReviewScreenshots(parentJob, sessionTimestamp);
+
+      // 4. Summarize Phase
+      await _summarizeResults(parentJob, log);
+
+      // 5. Final Commit & Merge
+      await _gitCommit(qaBranch, 'QA: Summary');
+      if (integrationBranch != null) {
+        await _mergeBack(qaBranch, integrationBranch);
+      }
+    } catch (e) {
+      print('QA Flow Error: $e');
+      // Optionally attempt to return to integration branch if something fails hard
+      if (integrationBranch != null) {
+        await _git.run(['checkout', integrationBranch], workingDirectory: rootPath);
+      }
+    }
   }
 
-  Future<void> _runTestReviewPhase(GenerationJob parentJob) async {
-    // Load config to get QA instructions
+  Future<GitBranchInfo> _initializeGitBranch() async {
+    // Detect current branch as base or use configured integration branch
+    String base = 'dev'; // Default to dev
+    final currentBranchRes =
+        await _git.run(['rev-parse', '--abbrev-ref', 'HEAD'], workingDirectory: rootPath);
+    if (currentBranchRes.isSuccess) {
+      final current = currentBranchRes.stdout.trim();
+      if (current != 'HEAD') base = current;
+    }
+
+    // Try to respect existing context if any
+    final ctxIntegration = GitWorkflowContext.instance.getIntegrationBranchForRoot(rootPath);
+    if (ctxIntegration != null) base = ctxIntegration;
+
+    // Create unique QA branch name
+    final ts = PersistantFileHelper.timestampYYYYMMddHHmmsss(DateTime.now());
+    final qaBranch = 'ai/qa-$ts';
+
+    // Checkout base first (to be sure)
+    await _git.run(['checkout', base], workingDirectory: rootPath);
+    // Create and checkout new branch
+    final createRes = await _git.run(['checkout', '-b', qaBranch], workingDirectory: rootPath);
+
+    if (!createRes.isSuccess) {
+      print('Git branch creation failed: ${createRes.stderr}');
+      return GitBranchInfo();
+    }
+
+    GitWorkflowContext.instance.setBranchForRoot(rootPath, qaBranch);
+    GitWorkflowContext.instance.setIntegrationBranchForRoot(rootPath, base);
+
+    return GitBranchInfo(workingBranch: qaBranch, integrationBranch: base);
+  }
+
+  Future<void> _runImprovementLoop(GenerationJob parentJob, String branchName) async {
+    const maxIterations = 10;
     await ProjectConfigProvider.setCurrentForRoot(rootPath);
     final qaInstructions = ProjectConfigProvider.currentQaInstructions.join('\n');
-    final projectSnapshot =
-        await ProjectSnapshotBuilder.buildWholeCoreProjectFolderSnapshot(rootPath: rootPath);
 
-    // We also need to read the 'test' and 'integration_test' folders explicitly as snapshot builder might skip them if not 'core'
-    final testSnapshot = await _buildTestFolderSnapshot(rootPath);
-    final fullContext = '$projectSnapshot\n\n// TESTS SNAPSHOT\n$testSnapshot';
+    for (int i = 1; i <= maxIterations; i++) {
+      // Snapshot
+      final projectSnapshot =
+          await ProjectSnapshotBuilder.buildWholeCoreProjectFolderSnapshot(rootPath: rootPath);
+      final testSnapshot = await _buildTestFolderSnapshot(rootPath);
+      final fullContext = '$projectSnapshot\n\n// TESTS SNAPSHOT\n$testSnapshot';
 
-    final reviewJob = manager.startJob(
-      type: JobType.review,
-      prompt: 'Review existing tests against code and QA instructions.',
-      generator: (_) async {
-        return aiDataSource.reviewTests(fullContext, qaInstructions);
-      },
-      basePathSnapshot: rootPath,
-      titleSuffix: 'qa review',
-      parentId: parentJob.id,
-      groupId: parentJob.id,
-    );
+      // Review Job
+      final reviewJob = manager.startJob(
+        type: JobType.review,
+        prompt: 'Review tests (Iter $i) against QA instructions.',
+        generator: (_) => aiDataSource.reviewTests(fullContext, qaInstructions),
+        basePathSnapshot: rootPath,
+        titleSuffix: 'qa review $i',
+        parentId: parentJob.id,
+        groupId: parentJob.id,
+        iteration: i,
+      );
+      await _waitForCompletion(reviewJob);
 
-    await _waitForCompletion(reviewJob);
-
-    if (reviewJob.status == JobStatus.success && reviewJob.result is CodePlanResult) {
-      final plan = reviewJob.result as CodePlanResult;
-      if (plan.tasks.isNotEmpty) {
-        // Apply tasks to files
-        await TaskApplicator.apply(
-            tasks: plan.tasks, fileNames: plan.fileNameToAddTheTaskTo, rootPath: rootPath);
-
-        // Run Implementation of tests (similar to 'update' but tailored for tests)
-        final updatedTestSnapshot = await _buildTestFolderSnapshot(rootPath);
-        final implJob = manager.startJob(
-          type: JobType.update,
-          prompt: 'Implement test updates based on TODOs.',
-          generator: (p) async {
-            return aiDataSource.implementTests(
-                'All test and integreation_test files as single String:\n$updatedTestSnapshot\n\nFor reference all code implementations as single string: $projectSnapshot');
-          },
-          basePathSnapshot: rootPath,
-          titleSuffix: 'qa implement',
-          parentId: parentJob.id,
-          groupId: parentJob.id,
-        );
-        await _waitForCompletion(implJob);
+      if (reviewJob.status != JobStatus.success || reviewJob.result is! CodePlanResult) {
+        print('Review job failed or invalid result. Stopping loop.');
+        break;
       }
+
+      final plan = reviewJob.result as CodePlanResult;
+      if (plan.tasks.isEmpty) {
+        print('QA Review passed with no tasks. Tests are ready.');
+        break;
+      }
+
+      // Apply Tasks Job
+      final applyJob = manager.startJob(
+        type: JobType.taskApply,
+        prompt: 'Apply ${plan.tasks.length} QA tasks.',
+        generator: (_) async {
+          final report = await TaskApplicator.apply(
+              tasks: plan.tasks, fileNames: plan.fileNameToAddTheTaskTo, rootPath: rootPath);
+          return SimpleTextResult(
+              fileName: 'qa_applied_tasks_$i.md',
+              content: report.toMarkdown(),
+              commitMessage: 'applied qa tasks');
+        },
+        basePathSnapshot: rootPath,
+        titleSuffix: 'qa apply $i',
+        parentId: parentJob.id,
+        groupId: parentJob.id,
+        iteration: i,
+      );
+      await _waitForCompletion(applyJob);
+
+      // Commit after applying tasks
+      await _gitCommit(branchName, 'QA: Applied tasks');
+
+      // Implement Job
+      final updatedTestSnapshot = await _buildTestFolderSnapshot(rootPath);
+      final implJob = manager.startJob(
+        type: JobType.update,
+        prompt: 'Implement QA updates (Iter $i).',
+        generator: (p) => aiDataSource
+            .implementTests('All test files:\n$updatedTestSnapshot\n\nReference Code:\n$projectSnapshot'),
+        basePathSnapshot: rootPath,
+        titleSuffix: 'qa implement $i',
+        parentId: parentJob.id,
+        groupId: parentJob.id,
+        iteration: i,
+      );
+      await _waitForCompletion(implJob);
+
+      // Commit this iteration
+      await _gitCommit(branchName, 'QA: Implemented tests');
+    }
+  }
+
+  Future<void> _gitCommit(String branch, String message) async {
+    await _git.run(['add', '.'], workingDirectory: rootPath);
+    await _git.run(['commit', '-m', message], workingDirectory: rootPath);
+  }
+
+  Future<void> _mergeBack(String sourceBranch, String targetBranch) async {
+    // Checkout target
+    await _git.run(['checkout', targetBranch], workingDirectory: rootPath);
+    // Merge source
+    final mergeRes = await _git.run(['merge', '--no-ff', '-m', 'Merge QA branch $sourceBranch', sourceBranch],
+        workingDirectory: rootPath);
+    if (mergeRes.isSuccess) {
+      // Cleanup source branch
+      await _git.run(['branch', '-d', sourceBranch], workingDirectory: rootPath);
+      GitWorkflowContext.instance.setBranchForRoot(rootPath, targetBranch);
+    } else {
+      print('Merge failed: ${mergeRes.stderr}');
+      await _git.run(['merge', '--abort'], workingDirectory: rootPath);
+      await _git.run(['checkout', sourceBranch], workingDirectory: rootPath);
     }
   }
 
@@ -210,7 +319,7 @@ class QaWorkflowOrchestrator {
   }
 
   Future<void> _summarizeResults(GenerationJob parentJob, String log) async {
-    manager.startJob(
+    final summaryJob = manager.startJob(
       type: JobType.generic,
       prompt: 'Summarize QA Session',
       generator: (_) async {
@@ -221,6 +330,7 @@ class QaWorkflowOrchestrator {
       parentId: parentJob.id,
       groupId: parentJob.id,
     );
+    await _waitForCompletion(summaryJob);
   }
 
   Future<String> _buildTestFolderSnapshot(String root) async {
@@ -265,7 +375,7 @@ Future<void> main() async {
     onScreenshot: (String name, List<int> bytes, [Map<String, Object?>? args]) async {
       // 1. Save image to disk
       final dirName = 'qa_$sessionTimestamp';
-      final dir = Directory('screenshots/\$dirName');
+      final dir = Directory('$currentGlobalEditorRootPath/screenshots/\$dirName');
       if (!await dir.exists()) {
         await dir.create(recursive: true);
       }

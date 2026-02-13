@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:ai_project_shaper/constants.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/open_ai_json_property.dart';
 
 import 'persistable_result.dart';
@@ -18,7 +19,7 @@ class CodeUpdateResult extends PersistableResult {
   CodeUpdateResult({
     required this.code,
     required this.fileNames,
-    super.commitMessage,
+    required super.commitMessage,
     this.imageAssetNames = const [],
     this.imagePrompts = const [],
     this.imageAssetAspectRatios = const [],
@@ -36,7 +37,7 @@ class CodeUpdateResult extends PersistableResult {
       ];
 
   factory CodeUpdateResult.fromJson(Map<String, dynamic> json) {
-    final cm = (json['commit_message'] ?? '').toString();
+    final cm = (json['commit_message'] ?? kEmptyCm).toString();
     return CodeUpdateResult(
       code: (json['code'] as List?)?.map((e) => e.toString()).toList() ?? const [],
       fileNames: (json['fileNames'] as List?)?.map((e) => e.toString()).toList() ?? const [],
@@ -44,7 +45,7 @@ class CodeUpdateResult extends PersistableResult {
       imagePrompts: (json['imagePrompts'] as List?)?.map((e) => e.toString()).toList() ?? const [],
       imageAssetAspectRatios:
           (json['imageAssetAspectRatios'] as List?)?.map((e) => e.toString()).toList() ?? const [],
-      commitMessage: cm.isEmpty ? null : cm,
+      commitMessage: cm,
     );
   }
 

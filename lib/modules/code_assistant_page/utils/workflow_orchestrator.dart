@@ -82,7 +82,9 @@ class WorkflowOrchestrator {
             final report =
                 await TaskApplicator.apply(tasks: currentTasks, fileNames: currentFiles, rootPath: root);
             return SimpleTextResult(
-                fileName: 'applied_tasks_iteration_$iteration.md', content: report.toMarkdown());
+                fileName: 'applied_tasks_iteration_$iteration.md',
+                content: report.toMarkdown(),
+                commitMessage: 'applied task iteration $iteration');
           },
           root: root,
           titleSuffix: 'apply • iter $iteration',
@@ -160,7 +162,9 @@ class WorkflowOrchestrator {
                 reviewContext = res;
               }
               return SimpleTextResult(
-                  fileName: 'visual_review_log.md', content: 'Visual review completed by user.');
+                  fileName: 'visual_review_log.md',
+                  content: 'Visual review completed by user.',
+                  commitMessage: 'Visual review completed by user.');
             },
             basePathSnapshot: root,
             titleSuffix: 'waiting for user',
@@ -249,12 +253,13 @@ class WorkflowOrchestrator {
 
           // Update the original plan job with the new tasks so the next iteration picks them up
           // and the user can see/edit them in the UI.
+          var currentPlanJobAsCodePlanResult = (currentPlanJob.result as CodePlanResult);
           final updatedPlanResult = CodePlanResult(
-            result: (currentPlanJob.result as CodePlanResult).result,
+            result: currentPlanJobAsCodePlanResult.result,
             fileNameToAddTheTaskTo: nextFiles,
             tasks: nextTasks,
-            acceptanceCriteria: (currentPlanJob.result as CodePlanResult).acceptanceCriteria,
-            commitMessage: null,
+            acceptanceCriteria: currentPlanJobAsCodePlanResult.acceptanceCriteria,
+            commitMessage: currentPlanJobAsCodePlanResult.commitMessage,
           );
 
           manager.updateJobResult(planJob.id, updatedPlanResult);
@@ -490,7 +495,10 @@ class WorkflowOrchestrator {
         prompt: 'Apply ${tasks.length} tasks as //TODO comments to the project.',
         generator: (_) async {
           final report = await TaskApplicator.apply(tasks: tasks, fileNames: files, rootPath: root);
-          return SimpleTextResult(fileName: 'applied_tasks_resume.md', content: report.toMarkdown());
+          return SimpleTextResult(
+              fileName: 'applied_tasks_resume.md',
+              content: report.toMarkdown(),
+              commitMessage: 'applied tasks');
         },
         root: root,
         titleSuffix: 'apply (resume)',

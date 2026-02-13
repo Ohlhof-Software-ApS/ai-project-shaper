@@ -5,7 +5,7 @@ class GitSummaryResult extends PersistableResult {
   final String markdown;
   final String? fileName;
 
-  GitSummaryResult({required this.markdown, this.fileName, String? commitMessage})
+  GitSummaryResult({required this.markdown, this.fileName, required String commitMessage})
       : super(commitMessage: commitMessage);
 
   @override

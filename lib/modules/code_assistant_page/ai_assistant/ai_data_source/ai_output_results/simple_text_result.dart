@@ -1,3 +1,4 @@
+import 'package:ai_project_shaper/constants.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistable_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/open_ai_json_property.dart';
 
@@ -6,19 +7,18 @@ class SimpleTextResult extends PersistableResult {
   final String fileName; // relative file name, e.g. applied_tasks.md
   final String content;
 
-  SimpleTextResult({required this.fileName, required this.content, String? commitMessage})
-      : super(commitMessage: commitMessage);
+  SimpleTextResult({required this.fileName, required this.content, required super.commitMessage});
 
   static List<JsonPropery> payloadProperties() => [
         StringPropery('content', maxLength: 999999),
       ];
 
   factory SimpleTextResult.fromJson(Map<String, dynamic> json) {
-    final cm = (json['commit_message'] ?? '').toString();
+    final cm = (json['commit_message'] ?? kEmptyCm).toString();
     return SimpleTextResult(
       fileName: 'answer.md',
       content: (json['content'] ?? '').toString(),
-      commitMessage: cm.isEmpty ? null : cm,
+      commitMessage: cm,
     );
   }
 

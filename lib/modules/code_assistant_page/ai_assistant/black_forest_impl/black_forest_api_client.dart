@@ -71,7 +71,7 @@ class BlackForestApiClient {
       throw UnexpectedResponseException(500, 'Job finished but no images returned');
     }
 
-    return ImageResult(images);
+    return ImageResult(images, commitMessage: 'image from ${prompt.substring(0, 20)}...');
   }
 
   Future<Map<String, dynamic>> _postJson(

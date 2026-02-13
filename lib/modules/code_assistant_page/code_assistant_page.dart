@@ -267,7 +267,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
       return _jobManager.startJob(
         type: type,
         prompt: prompt,
-        generator: (_) async => SimpleTextResult(fileName: 'noop.md', content: ''),
+        generator: (_) async => SimpleTextResult(fileName: 'noop.md', content: '', commitMessage: 'noop.md'),
         basePathSnapshot: currentGlobalEditorRootPath,
       );
     }
@@ -339,7 +339,8 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
         case JobType.qaFlow:
           // QA Flow is special, it starts a job that is then orchestrated
           // We use a dummy generator here, the real work happens in the UI callback or side effect
-          generator = (_) async => SimpleTextResult(fileName: 'qa_started.md', content: 'QA Flow Started');
+          generator = (_) async => SimpleTextResult(
+              fileName: 'qa_started.md', content: 'QA Flow Started', commitMessage: 'Qa Flow started');
           break;
       }
     }
@@ -420,8 +421,10 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
     final parentJob = _jobManager.startJob(
       type: JobType.artworkPipeline,
       prompt: promptInput,
-      generator: (_) async =>
-          SimpleTextResult(fileName: 'artwork_pipeline_summary.md', content: summary.toString()),
+      generator: (_) async => SimpleTextResult(
+          fileName: 'artwork_pipeline_summary.md',
+          content: summary.toString(),
+          commitMessage: 'added artwork summary pipeline files'),
       basePathSnapshot: currentGlobalEditorRootPath,
       titleSuffix: titleSuffix,
     );
@@ -1133,7 +1136,9 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                         type: JobType.imageBatch,
                                         prompt: raw,
                                         generator: (_) async => SimpleTextResult(
-                                            fileName: 'batch_summary.md', content: summary.toString()),
+                                            fileName: 'batch_summary.md',
+                                            content: summary.toString(),
+                                            commitMessage: 'added image batch files'),
                                         basePathSnapshot: currentGlobalEditorRootPath,
                                         titleSuffix: styleTitleSuffix,
                                       );

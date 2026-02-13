@@ -30,11 +30,11 @@ class ImageResult extends PersistableResult {
   List<String>? savedFilePaths;
   String? savedDirPath;
 
-  ImageResult(this.images);
+  ImageResult(this.images, {required super.commitMessage});
 
   factory ImageResult.fromBase64List(List<String> b64) {
     final bytes = b64.map((s) => base64Decode(s)).toList();
-    return ImageResult(bytes);
+    return ImageResult(bytes, commitMessage: kEmptyCm);
   }
 
   @override

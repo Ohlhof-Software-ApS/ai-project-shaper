@@ -7,8 +7,8 @@ import 'persistant_file_helper.dart';
 /// to disk. Subclasses only need to implement [filesToPersist] to declare
 /// which files should be written and with what contents.
 abstract class PersistableResult {
-  final String? commitMessage;
-  const PersistableResult({this.commitMessage});
+  final String commitMessage;
+  const PersistableResult({required this.commitMessage});
 
   /// Subclasses declare the files to write: key = relative or logical path
   /// (can include subfolders), value = contents.

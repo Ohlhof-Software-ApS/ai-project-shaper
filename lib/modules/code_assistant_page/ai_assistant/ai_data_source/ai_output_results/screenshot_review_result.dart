@@ -2,6 +2,7 @@
 
 import 'dart:convert';
 
+import 'package:ai_project_shaper/constants.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistable_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/open_ai_json_property.dart';
 
@@ -14,7 +15,7 @@ class ScreenshotReviewResult extends PersistableResult {
     required this.score,
     required this.passed,
     required this.summary,
-    String? commitMessage,
+    required String commitMessage,
   }) : super(commitMessage: commitMessage);
 
   static List<JsonPropery> payloadProperties() => [
@@ -25,8 +26,8 @@ class ScreenshotReviewResult extends PersistableResult {
       ];
 
   factory ScreenshotReviewResult.fromJson(Map<String, dynamic> json) {
-    final cm = (json['commit_message'] ?? '').toString();
-    
+    final cm = (json['commit_message'] ?? kEmptyCm).toString();
+
     bool passedVal = false;
     if (json.containsKey('passed')) {
       passedVal = json['passed'] == true;
@@ -38,7 +39,7 @@ class ScreenshotReviewResult extends PersistableResult {
       score: (json['score'] as num).toInt(),
       passed: passedVal,
       summary: (json['summary'] ?? '').toString(),
-      commitMessage: cm.isEmpty ? null : cm,
+      commitMessage: cm,
     );
   }
 
