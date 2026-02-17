@@ -91,7 +91,7 @@ class GeminiRequestPayload implements BaseRequestPayload {
       },
     };
   }
-  
+
   /// Helper to create a text part.
   static Map<String, dynamic> textPart(String text) {
     return {'text': text};

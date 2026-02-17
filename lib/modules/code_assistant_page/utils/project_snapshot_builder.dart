@@ -1,5 +1,3 @@
-//beginning of new file. file name: /Users/frankohlhof/Development/internal/ai_project_shaper/lib/modules/code_assistant_page/utils/project_snapshot_builder.dart
-
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -104,7 +102,7 @@ class ProjectSnapshotBuilder {
           }
           if (type != FileSystemEntityType.file) continue;
           if (DevPathFilter.shouldExcludePath(path, isDirectory: false)) continue;
-          
+
           // Calculate relative path for display
           String relPath = path.replaceAll('\\', '/');
           if (relPath.startsWith('$base/')) {
@@ -122,11 +120,48 @@ class ProjectSnapshotBuilder {
     // Sort for consistency
     assetFiles.sort();
 
-    buffer.writeln(header ?? 'LIST OF ALREADY EXISTING ASSETS. These do not need to be re-generated, UNLESS they explicitly are tasked to be re-done:');
+    buffer.writeln(header ??
+        'LIST OF ALREADY EXISTING ASSETS. These do not need to be re-generated, UNLESS they explicitly are tasked to be re-done:');
     for (final f in assetFiles) {
       buffer.writeln(' - $f');
     }
-    
+
+    return buffer.toString();
+  }
+
+  /// Scans `test` and `integration_test` folders for .dart files and creates a snapshot.
+  static Future<String> buildTestFolderSnapshot({String? rootPath}) async {
+    final base = (rootPath ?? currentGlobalEditorRootPath).replaceAll('\\', '/');
+    final buffer = StringBuffer();
+
+    for (final folder in ['test', 'integration_test']) {
+      final dir = Directory('$base/$folder');
+      if (!await dir.exists()) continue;
+
+      // Simple recursive walk via Directory.list(recursive: true)
+      try {
+        await for (final entity in dir.list(recursive: true, followLinks: false)) {
+          if (entity is File) {
+            final path = entity.path;
+            if (!path.toLowerCase().endsWith('.dart')) continue;
+            if (DevPathFilter.shouldExcludePath(path, isDirectory: false)) continue;
+
+            try {
+              final content = await entity.readAsString();
+              final cleaned = FilePathCommentLineCleaner.removeLinesWithFilePathComments(content, path);
+              buffer.writeln('//beginning of new file. file name: $path');
+              buffer.writeln();
+              buffer.writeln(cleaned);
+              buffer.writeln();
+            } catch (_) {
+              // Ignore read errors
+            }
+          }
+        }
+      } catch (_) {
+        // Ignore directory listing errors
+      }
+    }
     return buffer.toString();
   }
 }
