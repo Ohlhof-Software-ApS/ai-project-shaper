@@ -1,4 +1,3 @@
-//PLAN update the qa orchestrated flow: Make sure all integration tests are executed on the following device : iPhone 16 Plus (mobile) • 4BD2E989-D9C7-4A9A-9121-0FCAC4221077 • ios            • com.apple.CoreSimulator.SimRuntime.iOS-18-4 (simulator). Make it a clear variable to easiliy update the used device manually later on. The last tests revealed neither _ensureTestDriverExists nor _runTestsAndReviewScreenshots add proper jobs to the job list (and being displayed in the ui job viewer list). Make both functions execute their functionality as jobs so users can see where in the flow we are right now and what's being executed and being able to view a jobs result when it's done. When proper Job results are missing, add new types end to end.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -27,6 +26,9 @@ class QaWorkflowOrchestrator {
   final String rootPath;
   final GitClient _git = const GitClient();
 
+  static const String kTargetDeviceId = '4BD2E989-D9C7-4A9A-9121-0FCAC4221077';
+  static const String kTargetDeviceName = 'iPhone 16 Plus';
+
   QaWorkflowOrchestrator({required this.manager, required this.aiDataSource, required this.rootPath});
 
   Future<void> runQaFlow(GenerationJob parentJob) async {
@@ -46,7 +48,7 @@ class QaWorkflowOrchestrator {
 
       // 2. Setup Driver: Ensure the special integration driver exists
       final sessionTimestamp = PersistantFileHelper.timestampYYYYMMddHHmmsss(DateTime.now());
-      await _ensureTestDriverExists(sessionTimestamp);
+      await _ensureTestDriverExists(parentJob, sessionTimestamp);
 
       // 3. Execution Phase: Run tests and intercept screenshots
       final log = await _runTestsAndReviewScreenshots(parentJob, sessionTimestamp);
@@ -203,92 +205,139 @@ class QaWorkflowOrchestrator {
     }
   }
 
-  Future<void> _ensureTestDriverExists(String sessionTimestamp) async {
-    final driverDir = Directory('$rootPath/test_driver');
-    if (!await driverDir.exists()) {
-      await driverDir.create(recursive: true);
-    }
-    final driverFile = File('$rootPath/test_driver/ai_shaper_driver.dart');
-    // Always overwrite to ensure it has the correct logic and timestamp
-    await driverFile.writeAsString(_generateDriverContent(sessionTimestamp));
+  Future<void> _ensureTestDriverExists(GenerationJob parentJob, String sessionTimestamp) async {
+    final job = manager.startJob(
+      type: JobType.taskApply,
+      prompt: 'Setup AI Shaper Test Driver',
+      generator: (_) async {
+        final content = _generateDriverContent(sessionTimestamp);
+        return SimpleTextResult(
+          fileName: 'test_driver/ai_shaper_driver.dart',
+          content: content,
+          commitMessage: 'Setup test driver',
+        );
+      },
+      basePathSnapshot: rootPath,
+      titleSuffix: 'setup driver',
+      parentId: parentJob.id,
+      groupId: parentJob.id,
+    );
+    await _waitForCompletion(job);
   }
 
   Future<String> _runTestsAndReviewScreenshots(GenerationJob parentJob, String sessionTimestamp) async {
-    // Find integration tests
-    final integrationDir = Directory('$rootPath/integration_test');
-    if (!await integrationDir.exists()) {
-      return 'No integration_test folder found. Skipped execution phase.';
-    }
-
-    final testFiles = await integrationDir.list().where((e) => e.path.endsWith('_test.dart')).toList();
-
-    if (testFiles.isEmpty) {
-      return 'No integration tests found ending in _test.dart.';
-    }
-
-    final logBuffer = StringBuffer();
-    logBuffer.writeln('QA Execution Log started at ${DateTime.now()}\n');
-
-    for (final testFile in testFiles) {
-      final testName = testFile.path.split('/').last;
-      logBuffer.writeln('Running test: $testName');
-
-      final process = await Process.start(
-        'fvm flutter',
-        [
-          'drive',
-          '--driver=test_driver/ai_shaper_driver.dart',
-          '--target=${testFile.path}',
-          // '--keep-app-running', // optional
-        ],
-        workingDirectory: rootPath,
-        runInShell: true,
-      );
-
-      // Listen to stdout for AI_SHAPER_SCREENSHOT
-      final stdoutSub =
-          process.stdout.transform(utf8.decoder).transform(const LineSplitter()).listen((line) async {
-        print('[QA-Driver] $line'); // Echo to console
-        logBuffer.writeln(line);
-
-        if (line.contains('AI_SHAPER_SCREENSHOT:')) {
-          final jsonPart = line.substring(line.indexOf('AI_SHAPER_SCREENSHOT:') + 21);
-          try {
-            final data = jsonDecode(jsonPart);
-            final relativePath = data['path'];
-            final args = data['args'];
-
-            // Determine full path. The driver writes relative to project root.
-            final fullPath = '$rootPath/$relativePath';
-            final file = File(fullPath);
-
-            if (await file.exists()) {
-              final bytes = await file.readAsBytes();
-              final b64 = base64Encode(bytes);
-
-              await _processScreenshotReview(parentJob, b64, args, relativePath, logBuffer);
-            } else {
-              logBuffer.writeln('Error: Screenshot file not found at $fullPath');
-            }
-          } catch (e) {
-            logBuffer.writeln('Error parsing screenshot msg: $e');
-          }
+    final job = manager.startJob(
+      type: JobType.generic,
+      prompt: 'Run Integration Tests on $kTargetDeviceName',
+      generator: (_) async {
+        final integrationDir = Directory('$rootPath/integration_test');
+        if (!await integrationDir.exists()) {
+          return SimpleTextResult(
+              fileName: 'qa_error.md', content: 'No integration_test folder found.', commitMessage: 'qa error');
         }
-      });
 
-      final stderrSub = process.stderr.transform(utf8.decoder).listen((data) {
-        print('[QA-Driver-Err] $data');
-        logBuffer.writeln('[STDERR] $data');
-      });
+        final testFiles = await integrationDir.list().where((e) => e.path.endsWith('_test.dart')).toList();
+        if (testFiles.isEmpty) {
+          return SimpleTextResult(
+              fileName: 'qa_error.md', content: 'No integration tests found.', commitMessage: 'qa error');
+        }
 
-      final exitCode = await process.exitCode;
-      logBuffer.writeln('Test $testName finished with exit code $exitCode\n');
+        final logBuffer = StringBuffer();
+        logBuffer.writeln('QA Execution Log started at ${DateTime.now()}\n');
+        logBuffer.writeln('Target Device: $kTargetDeviceName ($kTargetDeviceId)\n');
 
-      await stdoutSub.cancel();
-      await stderrSub.cancel();
+        final List<Future<void>> pendingReviews = [];
+
+        for (final testFile in testFiles) {
+          final testName = testFile.path.split('/').last;
+          logBuffer.writeln('Running test: $testName');
+
+          final process = await Process.start(
+            'fvm flutter',
+            [
+              'drive',
+              '-d',
+              kTargetDeviceId,
+              '--driver=test_driver/ai_shaper_driver.dart',
+              '--target=${testFile.path}',
+              // '--keep-app-running', // optional
+            ],
+            workingDirectory: rootPath,
+            runInShell: true,
+          );
+
+          // Listen to stdout for AI_SHAPER_SCREENSHOT
+          final stdoutSub = process.stdout
+              .transform(utf8.decoder)
+              .transform(const LineSplitter())
+              .listen((line) async {
+            print('[QA-Driver] $line'); // Echo to console
+            logBuffer.writeln(line);
+
+            if (line.contains('AI_SHAPER_SCREENSHOT:')) {
+              final jsonPart = line.substring(line.indexOf('AI_SHAPER_SCREENSHOT:') + 21);
+              try {
+                final data = jsonDecode(jsonPart);
+                final relativePath = data['path'];
+                final args = data['args'];
+
+                // Determine full path. The driver writes relative to project root.
+                final fullPath = '$rootPath/$relativePath';
+                final file = File(fullPath);
+
+                if (await file.exists()) {
+                  final bytes = await file.readAsBytes();
+                  final b64 = base64Encode(bytes);
+
+                  // Track the review future
+                  pendingReviews
+                      .add(_processScreenshotReview(parentJob, b64, args, relativePath, logBuffer));
+                } else {
+                  logBuffer.writeln('Error: Screenshot file not found at $fullPath');
+                }
+              } catch (e) {
+                logBuffer.writeln('Error parsing screenshot msg: $e');
+              }
+            }
+          });
+
+          final stderrSub = process.stderr.transform(utf8.decoder).listen((data) {
+            print('[QA-Driver-Err] $data');
+            logBuffer.writeln('[STDERR] $data');
+          });
+
+          final exitCode = await process.exitCode;
+          logBuffer.writeln('Test $testName finished with exit code $exitCode\n');
+
+          await stdoutSub.cancel();
+          await stderrSub.cancel();
+        }
+
+        // Ensure all screenshot reviews are finished before finalizing the log
+        if (pendingReviews.isNotEmpty) {
+          logBuffer.writeln('Waiting for ${pendingReviews.length} screenshot reviews to complete...');
+          await Future.wait(pendingReviews);
+          logBuffer.writeln('All screenshot reviews completed.');
+        }
+
+        return SimpleTextResult(
+          fileName: 'qa_execution_log.md',
+          content: logBuffer.toString(),
+          commitMessage: 'QA execution log',
+        );
+      },
+      basePathSnapshot: rootPath,
+      titleSuffix: 'run tests',
+      parentId: parentJob.id,
+      groupId: parentJob.id,
+    );
+
+    await _waitForCompletion(job);
+
+    if (job.status == JobStatus.success && job.result is SimpleTextResult) {
+      return (job.result as SimpleTextResult).content;
     }
-
-    return logBuffer.toString();
+    return 'QA Execution failed or no log generated.';
   }
 
   Future<void> _processScreenshotReview(
@@ -357,11 +406,11 @@ Future<void> main() async {
     onScreenshot: (String name, List<int> bytes, [Map<String, Object?>? args]) async {
       // 1. Save image to disk
       final dirName = 'qa_$sessionTimestamp';
-      final dir = Directory('$currentGlobalEditorRootPath/screenshots/\$dirName');
+      final dir = Directory('$currentGlobalEditorRootPath/screenshots/\u0024dirName');
       if (!await dir.exists()) {
         await dir.create(recursive: true);
       }
-      final filePath = '\${dir.path}/\${name}.png';
+      final filePath = '\u0024{dir.path}/\u0024{name}.png';
       final file = File(filePath);
       await file.writeAsBytes(bytes);
       
@@ -371,7 +420,7 @@ Future<void> main() async {
         'args': args?.toString() ?? 'No context provided',
       };
       // Print to stdout so the parent process can read it
-      print('AI_SHAPER_SCREENSHOT:\${jsonEncode(payload)}');
+      print('AI_SHAPER_SCREENSHOT:\u0024{jsonEncode(payload)}');
       
       // 3. Pause briefly to allow AI to process if needed
       await Future.delayed(const Duration(seconds: 3));
@@ -383,4 +432,3 @@ Future<void> main() async {
 ''';
   }
 }
-//TODO //PLAN_IMPLEMENTATION // 1. Define constants for the target device (ID and Name) at the top of the class. // 2. Refactor `_ensureTestDriverExists`: Wrap the file creation logic inside a `manager.startJob` call (JobType.taskApply). Return a SimpleTextResult. // 3. Refactor `_runTestsAndReviewScreenshots`: Wrap the process execution logic inside a `manager.startJob` call (JobType.generic). The generator should return the execution log as a SimpleTextResult. // 4. Update the `flutter drive` command in the execution logic to use the `-d` flag with the new device ID constant. // 5. Ensure that the new jobs use `parentJob.id` as their `parentId` and `groupId` to maintain the visual hierarchy in the job list.
