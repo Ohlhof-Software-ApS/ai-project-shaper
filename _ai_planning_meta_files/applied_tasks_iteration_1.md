@@ -1,12 +1,8 @@
 # Applied tasks report
 
-- Applied tasks: 3
+- Applied tasks: 1
 - Created files: 0
 
 ## Details by file
-- lib/modules/code_assistant_page/utils/project_snapshot_builder.dart
-  - Implement `buildTestFolderSnapshot` in `ProjectSnapshotBuilder`. It should scan `test` and `integration_test` folders for `.dart` files, read their content, clean file path comments using `FilePathCommentLineCleaner`, and append them to a buffer with the file name header. It should take an optional `rootPath` argument defaulting to `currentGlobalEditorRootPath`. Also remove the `//PLAN` comment.
 - lib/modules/code_assistant_page/utils/qa_workflow_orchestrator.dart
-  - Replace the local `_buildTestFolderSnapshot` method with `ProjectSnapshotBuilder.buildTestFolderSnapshot` in `QaWorkflowOrchestrator`. Update `_runImprovementLoop` to use the new static method. Ensure imports are updated.
-- lib/modules/code_assistant_page/code_assistant_page.dart
-  - Update the "Ask Generic Assistant" button callback. When `_grantProjectAccess` is true, generate snapshots for: 1) Core project (`ProjectSnapshotBuilder.buildWholeCoreProjectFolderSnapshot`), 2) Tests (`ProjectSnapshotBuilder.buildTestFolderSnapshot`), and 3) Assets (`ProjectSnapshotBuilder.buildAssetListSnapshot`). Combine all three into the prompt text sent to the AI.
+  - //PLAN_IMPLEMENTATION // 1. Define constants for the target device (ID and Name) at the top of the class. // 2. Refactor `_ensureTestDriverExists`: Wrap the file creation logic inside a `manager.startJob` call (JobType.taskApply). Return a SimpleTextResult. // 3. Refactor `_runTestsAndReviewScreenshots`: Wrap the process execution logic inside a `manager.startJob` call (JobType.generic). The generator should return the execution log as a SimpleTextResult. // 4. Update the `flutter drive` command in the execution logic to use the `-d` flag with the new device ID constant. // 5. Ensure that the new jobs use `parentJob.id` as their `parentId` and `groupId` to maintain the visual hierarchy in the job list.
