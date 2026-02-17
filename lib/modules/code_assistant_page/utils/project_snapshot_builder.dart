@@ -131,3 +131,4 @@ class ProjectSnapshotBuilder {
     return buffer.toString();
   }
 }
+//TODO Implement `buildTestFolderSnapshot` in `ProjectSnapshotBuilder`. It should scan `test` and `integration_test` folders for `.dart` files, read their content, clean file path comments using `FilePathCommentLineCleaner`, and append them to a buffer with the file name header. It should take an optional `rootPath` argument defaulting to `currentGlobalEditorRootPath`. Also remove the `//PLAN` comment.

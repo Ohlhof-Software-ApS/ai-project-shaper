@@ -401,3 +401,4 @@ Future<void> main() async {
 ''';
   }
 }
+//TODO Replace the local `_buildTestFolderSnapshot` method with `ProjectSnapshotBuilder.buildTestFolderSnapshot` in `QaWorkflowOrchestrator`. Update `_runImprovementLoop` to use the new static method. Ensure imports are updated.

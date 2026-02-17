@@ -1,10 +1,12 @@
 # Applied tasks report
 
-- Applied tasks: 2
+- Applied tasks: 3
 - Created files: 0
 
 ## Details by file
-- lib/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistant_file_helper.dart
-  - Update `_resolveFlutterRelative` to include `integration_test` and `test_driver` in `assetRoots`. Add logic to strip prefixes before `/test/` or `/integration_test/` to fix malformed paths.
+- lib/modules/code_assistant_page/utils/project_snapshot_builder.dart
+  - Implement `buildTestFolderSnapshot` in `ProjectSnapshotBuilder`. It should scan `test` and `integration_test` folders for `.dart` files, read their content, clean file path comments using `FilePathCommentLineCleaner`, and append them to a buffer with the file name header. It should take an optional `rootPath` argument defaulting to `currentGlobalEditorRootPath`. Also remove the `//PLAN` comment.
 - lib/modules/code_assistant_page/utils/qa_workflow_orchestrator.dart
-  - Rewrite `QaWorkflowOrchestrator` to: 1. Initialize Git context and create a new `ai/qa-...` branch from `dev` (or configured integration branch). 2. Implement a loop (max 10) that runs `reviewTests`. If tasks are found, apply them and run `implementTests`, then commit changes. If no tasks, break. 3. Execute the integration tests via `flutter drive`. 4. Summarize results and commit the report. 5. Merge the branch back to the integration branch.
+  - Replace the local `_buildTestFolderSnapshot` method with `ProjectSnapshotBuilder.buildTestFolderSnapshot` in `QaWorkflowOrchestrator`. Update `_runImprovementLoop` to use the new static method. Ensure imports are updated.
+- lib/modules/code_assistant_page/code_assistant_page.dart
+  - Update the "Ask Generic Assistant" button callback. When `_grantProjectAccess` is true, generate snapshots for: 1) Core project (`ProjectSnapshotBuilder.buildWholeCoreProjectFolderSnapshot`), 2) Tests (`ProjectSnapshotBuilder.buildTestFolderSnapshot`), and 3) Assets (`ProjectSnapshotBuilder.buildAssetListSnapshot`). Combine all three into the prompt text sent to the AI.
