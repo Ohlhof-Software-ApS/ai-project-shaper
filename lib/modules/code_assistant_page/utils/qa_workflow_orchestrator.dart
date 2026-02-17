@@ -322,12 +322,12 @@ class QaWorkflowOrchestrator {
           logBuffer.writeln('Running test: $testName');
 
           final process = await Process.start(
-            'fvm flutter',
+            'flutter',
             [
               'drive',
               '-d',
               kTargetDeviceId,
-              '--driver=test_driver/ai_shaper_driver.dart',
+              '--driver=$rootPath/test_driver/ai_shaper_driver.dart',
               '--target=${testFile.path}',
               // '--keep-app-running', // optional
             ],
@@ -454,6 +454,8 @@ import 'package:integration_test/integration_test_driver_extended.dart';
 import 'package:flutter_driver/flutter_driver.dart';
 
 Future<void> main() async {
+
+print('TEST_DRIVER STARTING UP!');
   final driver = await FlutterDriver.connect();
   
   await integrationDriver(
@@ -461,6 +463,7 @@ Future<void> main() async {
     onScreenshot: (String name, List<int> bytes, [Map<String, Object?>? args]) async {
       // 1. Save image to disk
       final dirName = 'qa_$sessionTimestamp';
+      print('TEST_DRIVER DEBUG \$dirName');
       final dir = Directory('$currentGlobalEditorRootPath/screenshots/\u0024dirName');
       if (!await dir.exists()) {
         await dir.create(recursive: true);
