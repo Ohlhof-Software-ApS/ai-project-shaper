@@ -233,7 +233,7 @@ class QaWorkflowOrchestrator {
       logBuffer.writeln('Running test: $testName');
 
       final process = await Process.start(
-        'flutter',
+        'fvm flutter',
         [
           'drive',
           '--driver=test_driver/ai_shaper_driver.dart',

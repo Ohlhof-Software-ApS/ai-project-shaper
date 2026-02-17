@@ -1,0 +1,3 @@
+lib/modules/code_assistant_page/utils/project_snapshot_builder.dart
+lib/modules/code_assistant_page/utils/qa_workflow_orchestrator.dart
+lib/modules/code_assistant_page/code_assistant_page.dart

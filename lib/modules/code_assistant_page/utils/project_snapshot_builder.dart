@@ -1,4 +1,4 @@
-//beginning of new file. file name: /Users/frankohlhof/Development/internal/ai_project_shaper/lib/modules/code_assistant_page/utils/project_snapshot_builder.dart
+//PLAN update snapshot builder to also contain the functionality to build a test/integration_test folders snapshot, currently done in _buildTestFolderSnapshot to have both in a unified way and make both available everywhere. Then add a snapshot of the test folders to the Ask Generic Assistant button/function's final prompt on the Code Assistant Page when _grantProjectAccess is toggled so both snapshot's are added. The same should be true for an existing asset list, so likewise add the asset list screenshot for that call as well (adding all three snapshots in total, together with the prompt of course)
 
 import 'dart:async';
 import 'dart:convert';
@@ -104,7 +104,7 @@ class ProjectSnapshotBuilder {
           }
           if (type != FileSystemEntityType.file) continue;
           if (DevPathFilter.shouldExcludePath(path, isDirectory: false)) continue;
-          
+
           // Calculate relative path for display
           String relPath = path.replaceAll('\\', '/');
           if (relPath.startsWith('$base/')) {
@@ -122,11 +122,12 @@ class ProjectSnapshotBuilder {
     // Sort for consistency
     assetFiles.sort();
 
-    buffer.writeln(header ?? 'LIST OF ALREADY EXISTING ASSETS. These do not need to be re-generated, UNLESS they explicitly are tasked to be re-done:');
+    buffer.writeln(header ??
+        'LIST OF ALREADY EXISTING ASSETS. These do not need to be re-generated, UNLESS they explicitly are tasked to be re-done:');
     for (final f in assetFiles) {
       buffer.writeln(' - $f');
     }
-    
+
     return buffer.toString();
   }
 }
