@@ -1,9 +1,37 @@
-### Implementation Plan: Robust QA Driver with Metadata Tunneling
+# QA Workflow Implementation Review
 
-I will refactor the QA Workflow Orchestrator to solve the crash issue caused by passing arguments map in `integration_test` on certain platforms. Instead of relying on the native `args` parameter, we will tunnel metadata (like review instructions) through the screenshot name using a JSON suffix and a delimiter.
+## 1. File Creation
+- **Criteria:** `test_driver/ai_shaper_driver.dart` and `integration_test/helper/visual_check.dart` are created/updated.
+- **Status:** **Met**.
+- **Evidence:** The `QaWorkflowOrchestrator` class in `lib/modules/code_assistant_page/utils/qa_workflow_orchestrator.dart` includes the `_ensureTestDriverExists` method. This method uses `_generateDriverContent` and `_generateVisualCheckContent` to generate the code and schedules a `CodeUpdateResult` job to persist these files at the specified paths.
 
-**Key Changes:**
+## 2. Driver Code Logic
+- **Criteria:** Driver imports `dart:convert`, implements splitting using `___META___`, extracts metadata into `args`, and prints `AI_SHAPER_SCREENSHOT` JSON.
+- **Status:** **Met**.
+- **Evidence:** The `_generateDriverContent` method generates code that:
+  - Imports `dart:convert`.
+  - Defines `const delimiter = '___META___';`.
+  - Splits the screenshot name on the delimiter.
+  - Decodes the JSON part and merges it into `finalArgs`.
+  - Prints `AI_SHAPER_SCREENSHOT:${jsonEncode(payload)}` where payload contains the restored `args`.
 
-1.  **Refactor Test Driver Generation:** Update `_generateDriverContent` in `QaWorkflowOrchestrator` to inject new driver logic. This logic will detect the `___META___` delimiter in the screenshot name, split it to recover the clean filename, and decode the JSON suffix back into the arguments map.
-2.  **Generate Visual Helper:** Introduce a new helper generator `_generateVisualCheckContent`. This produces a Dart class `VisualCheck` to be used within the target project's integration tests. It handles the encoding of the metadata into the screenshot name before calling `binding.takeScreenshot`.
-3.  **Update Orchestration Step:** Modify `_ensureTestDriverExists` (renamed conceptually to `_ensureQaInfrastructure` logic) to deploy *both* the new driver (`test_driver/ai_shaper_driver.dart`) and the helper (`integration_test/helper/visual_check.dart`) using a `CodeUpdateResult`.
+## 3. VisualCheck Helper Logic
+- **Criteria:** `VisualCheck.capture` takes `name` and `reviewInstruction`, encodes metadata, and calls `binding.takeScreenshot` with the encoded name.
+- **Status:** **Met**.
+- **Evidence:** The `_generateVisualCheckContent` method generates a `VisualCheck` class where:
+  - `capture` accepts `required String reviewInstruction`.
+  - A JSON payload is constructed and encoded.
+  - `tunnelName` is constructed as `$name$_delimiter$encodedPayload`.
+  - `binding.takeScreenshot(tunnelName)` is called (without the args parameter, preventing crashes).
+
+## 4. File Saving Logic
+- **Criteria:** Driver saves the PNG using the clean name (without metadata).
+- **Status:** **Met**.
+- **Evidence:** Inside `_generateDriverContent`, the code extracts `finalName = parts.first` (stripping the metadata suffix) and uses `$finalName.png` to write the file to disk.
+
+## 5. Execution Flow
+- **Criteria:** QA execution flow runs without crashing when screenshots are taken.
+- **Status:** **Met**.
+- **Evidence:** The implementation explicitly avoids passing the `args` map to `binding.takeScreenshot` in the helper class, which is the known cause for crashes on some platforms/driver versions. Instead, it tunnels the data via the name string, which is handled robustly by the custom driver logic.
+
+All acceptance criteria are fully met by the implementation in `QaWorkflowOrchestrator`.
