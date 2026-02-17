@@ -1,4 +1,3 @@
-//PLAN rework the copied integration test driver code to no longer utilize the args (causes a crash) map but rather expecting a json as 'name' String property like this code: import 'dart:convert'; import 'dart:io'; import 'package:integration_test/integration_test_driver_extended.dart'; import 'package:flutter_driver/flutter_driver.dart';  Future<void> main() async {   print('🚗 QA_TOOL_DRIVER: Engine Starting...');   final driver = await FlutterDriver.connect();    await integrationDriver(     driver: driver,     onScreenshot: (String name, List<int> bytes, [Map<String, Object?>? args]) async {              // --- DECODER LOGIC START ---       String finalName = name;       Map<String, dynamic> finalArgs = args != null ? Map.from(args) : {};       const delimiter = '___META___';        if (name.contains(delimiter)) {         final parts = name.split(delimiter);         finalName = parts.first;         if (parts.length > 1) {           try {             final decodedMetadata = jsonDecode(parts.last);             if (decodedMetadata is Map<String, dynamic>) {               finalArgs.addAll(decodedMetadata);               print('✅ QA_TOOL: Metadata extracted successfully for $finalName');             }           } catch (e) {             print('⚠️ QA_TOOL: Failed to decode metadata from screenshot name: $e');           }         }       }       // --- DECODER LOGIC END ---        // 1. Save image to disk using the clean name       final dirName = 'qa_${DateTime.now().millisecondsSinceEpoch}';       final dir = Directory('./screenshots/$dirName'); // Adjusted path for brevity       if (!await dir.exists()) {         await dir.create(recursive: true);       }              final filePath = '${dir.path}/$finalName.png';       final file = File(filePath);       await file.writeAsBytes(bytes);        // 2. Print special token with the RESTORED args       final payload = {         'path': filePath,         'args': finalArgs, // Now contains your review_instruction       };              print('AI_SHAPER_SCREENSHOT:${jsonEncode(payload)}');              return true;     },   ); }. The integration tests in the target project will use this VisualCheck helper from now on: import 'dart:convert';  import 'package:integration_test/integration_test.dart';  /// A utility to attach QA metadata to screenshots on mobile platforms /// where the native 'args' parameter is currently unsupported. class VisualCheck {   static const String _delimiter = '___META___';    final IntegrationTestWidgetsFlutterBinding binding;    VisualCheck(this.binding);    /// Takes a screenshot while tunneling the [reviewInstructions] through the name channel.   Future<void> capture(String name, {required String reviewInstruction}) async {     // We construct a payload that the driver can verify     final payload = {       'review_instruction': reviewInstruction,       'timestamp': DateTime.now().toIso8601String(),       'platform': 'iOS Simulator', // Dynamic detection can be added here     };      // Encode JSON and attach to name with a safe delimiter     final encodedPayload = jsonEncode(payload);     final tunnelName = '$name$_delimiter$encodedPayload';      // Call the original binding WITHOUT the args map to avoid the crash     await binding.takeScreenshot(tunnelName);   } }. Also copy / ensure the current version of the helper exists in the target project like for the driver. The path of the helper is root/integration_test/helper/visual_check.dart
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -6,6 +5,7 @@ import 'dart:io';
 import 'package:ai_project_shaper/constants.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_data_source.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_plan_result.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_update_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistable_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistant_file_helper.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/screenshot_review_result.dart';
@@ -276,17 +276,19 @@ class QaWorkflowOrchestrator {
   Future<void> _ensureTestDriverExists(GenerationJob parentJob, String sessionTimestamp) async {
     final job = manager.startJob(
       type: JobType.taskApply,
-      prompt: 'Setup AI Shaper Test Driver',
+      prompt: 'Setup AI Shaper Test Driver & Infrastructure',
       generator: (_) async {
-        final content = _generateDriverContent(sessionTimestamp);
-        return SimpleTextResult(
-          fileName: 'test_driver/ai_shaper_driver.dart',
-          content: content,
-          commitMessage: 'Setup test driver',
+        final driverContent = _generateDriverContent(sessionTimestamp);
+        final visualCheckContent = _generateVisualCheckContent();
+
+        return CodeUpdateResult(
+          code: [driverContent, visualCheckContent],
+          fileNames: ['test_driver/ai_shaper_driver.dart', 'integration_test/helper/visual_check.dart'],
+          commitMessage: 'Setup test driver and visual check helper',
         );
       },
       basePathSnapshot: rootPath,
-      titleSuffix: 'setup driver',
+      titleSuffix: 'setup infra',
       parentId: parentJob.id,
       groupId: parentJob.id,
     );
@@ -447,7 +449,8 @@ class QaWorkflowOrchestrator {
   }
 
   String _generateDriverContent(String sessionTimestamp) {
-    // Dynamic generation of driver content with session-specific folder
+    // Inject rootPath into the generated code so screenshots are saved to the project's screenshot dir
+    // We use rootPath which is passed to the orchestrator.
     return '''
 import 'dart:convert';
 import 'dart:io';
@@ -455,34 +458,56 @@ import 'package:integration_test/integration_test_driver_extended.dart';
 import 'package:flutter_driver/flutter_driver.dart';
 
 Future<void> main() async {
-
-print('TEST_DRIVER STARTING UP!');
+  print('🚗 QA_TOOL_DRIVER: Engine Starting...');
   final driver = await FlutterDriver.connect();
-  
+
   await integrationDriver(
     driver: driver,
     onScreenshot: (String name, List<int> bytes, [Map<String, Object?>? args]) async {
-      // 1. Save image to disk
+      
+      // --- DECODER LOGIC START ---
+      String finalName = name;
+      Map<String, dynamic> finalArgs = args != null ? Map.from(args) : {};
+      const delimiter = '___META___';
+
+      if (name.contains(delimiter)) {
+        final parts = name.split(delimiter);
+        finalName = parts.first;
+        if (parts.length > 1) {
+          try {
+            // The rest is the json payload
+            final jsonPart = parts.sublist(1).join(delimiter);
+            final decodedMetadata = jsonDecode(jsonPart);
+            if (decodedMetadata is Map<String, dynamic>) {
+              finalArgs.addAll(decodedMetadata);
+              print('✅ QA_TOOL: Metadata extracted for \$finalName');
+            }
+          } catch (e) {
+            print('⚠️ QA_TOOL: Failed to decode metadata: \$e');
+          }
+        }
+      }
+      // --- DECODER LOGIC END ---
+
+      // 1. Save image to disk using the clean name
       final dirName = 'qa_$sessionTimestamp';
-      print('TEST_DRIVER DEBUG \$dirName');
-      final dir = Directory('$currentGlobalEditorRootPath/screenshots/\u0024dirName');
+      final dir = Directory('$rootPath/screenshots/\$dirName');
       if (!await dir.exists()) {
         await dir.create(recursive: true);
       }
-      final filePath = '\u0024{dir.path}/\u0024{name}.png';
+      
+      final filePath = '\${dir.path}/\$finalName.png';
       final file = File(filePath);
       await file.writeAsBytes(bytes);
       
-      // 2. Print special token for Orchestrator
+      // 2. Print special token with the RESTORED args
       final payload = {
         'path': filePath,
-        'args': args?.toString() ?? 'No context provided',
+        'args': finalArgs,
       };
-      // Print to stdout so the parent process can read it
-      print('AI_SHAPER_SCREENSHOT:\u0024{jsonEncode(payload)}');
       
-      // 3. Pause briefly to allow AI to process if needed
-      await Future.delayed(const Duration(seconds: 3));
+      // Print to stdout so the parent process can read it
+      print('AI_SHAPER_SCREENSHOT:\${jsonEncode(payload)}');
       
       return true;
     },
@@ -490,7 +515,38 @@ print('TEST_DRIVER STARTING UP!');
 }
 ''';
   }
+
+  String _generateVisualCheckContent() {
+    return '''
+import 'dart:convert';
+import 'package:integration_test/integration_test.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+/// A utility to attach QA metadata to screenshots on mobile platforms
+/// where the native 'args' parameter is currently unsupported or flaky.
+class VisualCheck {
+  static const String _delimiter = '___META___';
+
+  final IntegrationTestWidgetsFlutterBinding binding;
+
+  VisualCheck(this.binding);
+
+  /// Takes a screenshot while tunneling the [reviewInstruction] through the name channel.
+  Future<void> capture(String name, {required String reviewInstruction}) async {
+    // We construct a payload that the driver can verify
+    final payload = {
+      'review_instruction': reviewInstruction,
+      'timestamp': DateTime.now().toIso8601String(),
+    };
+
+    // Encode JSON and attach to name with a safe delimiter
+    final encodedPayload = jsonEncode(payload);
+    final tunnelName = '\$name\$_delimiter\$encodedPayload';
+
+    // Call the original binding WITHOUT the args map to avoid the crash
+    await binding.takeScreenshot(tunnelName);
+  }
 }
-//TODO Update `_ensureTestDriverExists` method to generate and save two files instead of one: 1) `test_driver/ai_shaper_driver.dart` and 2) `integration_test/helper/visual_check.dart`. Use `CodeUpdateResult` to return multiple files in the job generator. Ensure the job title reflects this infrastructure setup.
-//TODO Implement `_generateVisualCheckContent` method that returns the source code for the `VisualCheck` class. This class must encode `reviewInstruction` into a JSON string and append it to the screenshot name with the `___META___` delimiter.
-//TODO Update `_generateDriverContent` method to produce the new driver logic. The driver must: 1) Check for `___META___` in the incoming `name` parameter. 2) Split the string to get the clean filename and the JSON metadata. 3) Decode the JSON and merge it into `finalArgs`. 4) Use `finalName` for file saving. 5) Include `finalArgs` (containing the review instructions) in the `AI_SHAPER_SCREENSHOT` print payload.
+''';
+  }
+}
