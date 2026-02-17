@@ -1,4 +1,0 @@
-The `ProjectSnapshotBuilder` class must contain a static method `buildTestFolderSnapshot` that returns a string containing the content of dart files in `test` and `integration_test` folders.
--The `QaWorkflowOrchestrator` class must use `ProjectSnapshotBuilder.buildTestFolderSnapshot` instead of its own private implementation.
--When using the "Ask Generic Assistant" feature with "Grant access to project" enabled, the generated prompt must contain the Core Code Snapshot, the Test Folder Snapshot, and the Asset List Snapshot.
--The `//PLAN` comment regarding snapshot builder updates must be removed from `lib/modules/code_assistant_page/utils/project_snapshot_builder.dart`.

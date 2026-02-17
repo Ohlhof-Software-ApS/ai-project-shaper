@@ -1,5 +1,0 @@
-Implement `buildTestFolderSnapshot` in `ProjectSnapshotBuilder`. It should scan `test` and `integration_test` folders for `.dart` files, read their content, clean file path comments using `FilePathCommentLineCleaner`, and append them to a buffer with the file name header. It should take an optional `rootPath` argument defaulting to `currentGlobalEditorRootPath`. Also remove the `//PLAN` comment.
-
-Replace the local `_buildTestFolderSnapshot` method with `ProjectSnapshotBuilder.buildTestFolderSnapshot` in `QaWorkflowOrchestrator`. Update `_runImprovementLoop` to use the new static method. Ensure imports are updated.
-
-Update the "Ask Generic Assistant" button callback. When `_grantProjectAccess` is true, generate snapshots for: 1) Core project (`ProjectSnapshotBuilder.buildWholeCoreProjectFolderSnapshot`), 2) Tests (`ProjectSnapshotBuilder.buildTestFolderSnapshot`), and 3) Assets (`ProjectSnapshotBuilder.buildAssetListSnapshot`). Combine all three into the prompt text sent to the AI.
