@@ -1450,7 +1450,8 @@ class _PlanStatusBanner extends StatelessWidget {
                 ),
               ),
               TextButton.icon(
-                onPressed: () => _showCriteriaEditor(context, planJob!),.icon: const Icon(Icons.edit_note),
+                onPressed: () => _showCriteriaEditor(context, planJob!),
+                icon: const Icon(Icons.edit_note),
                 label: const Text('View/Edit Criteria'),
               ),
             ],

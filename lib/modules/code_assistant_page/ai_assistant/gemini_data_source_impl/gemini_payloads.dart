@@ -1,5 +1,3 @@
-
-
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/screenshot_review_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/simple_text_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/open_ai_json_property.dart';
@@ -164,10 +162,11 @@ class GeminiPayloads {
         0. Additionally to what Flutter offers for integration tests, we have the option to add visual AI powered checks to integration test flows. To add a visual check to an integration test the test implementor would need to call `binding.takeScreenshot('screenshot_name', {'review_instruction': 'comprehensive description and instruction for the AI reviewer to understand where in the flow the screenshot has been taken, which test data or test interactions have been performed that should be visible in the screenshot e.g. text inserted into a textfield, and what to specifically review visually (like some sort of acceptance criteria)'})` This is what QA instructions might refert to when saying visual/AI check, screenshot check or similar synonymous terms.
         1. Analyze the 'integration_test' files in the input in regards to the QA Instructions.
         2. Compare against the implementation code in 'lib' to see what is referred to in detail / domain language.
-        3. Look for gaps where relevant paths are not covered by the integration test. Every thing that impacts the user or can be used by the user is considered relevant. 
+        3. Look for gaps where relevant paths are not covered by the integration test.
         4. Independently of how specifically the QA Instructions demand the usage of visual AI checks, make sure all pages/views/modals/screens etc. have at least one visual check, ideally more if the state updates significantly more often there.
-        5. Output a plan to update/create tests. Write a list of specific update instructions (natural language for humans and ai to implement it, no full file code, may contain example pseudo code snippets. MUST contain what should be implemented but leave the HOW up to the one interpreting the task) in the output property 'tasks' and write the corresponding file name in 'fileNameToAddTheTaskTo' for the target test file (e.g. integration_test/app_test.dart). using file names of files that do not yet exist, will automatically lead them being added, ready to be filled with your corresponding task. IMPORTANT I: The indicies of entries in 'tasks' and 'fileNameToAddTheTaskTo' must match the output to be used correctly. IMPORTANT II: When the tests satisfy the qaInstructions leave both properties empty.
+        5. Output tasks/instructions to update/create tests. Write a list of specific update instructions (natural language for humans and ai to implement it, no full file code, may contain example pseudo code snippets. MUST contain what should be implemented but leave the HOW up to the one interpreting the task) in the output property 'tasks' and write the corresponding file name in 'fileNameToAddTheTaskTo' for the target test file (e.g. integration_test/app_test.dart). using file names of files that do not yet exist, will automatically lead them being added, ready to be filled with your corresponding task. IMPORTANT I: The indicies of entries in 'tasks' and 'fileNameToAddTheTaskTo' must match the output to be used correctly. IMPORTANT II: When the tests satisfy the qaInstructions leave both properties empty.
         6. The 'result' property should contain a markdown summary of your findings and the plan for a human to understand.
+        7. IMPORTANT: Never JUST include minor changes in the task output. Minor optimizations are fine with other tasks, but when your general verdict is things are correct according to the QA specific instructions just add a note in the 'result' property summary as a separate section. The specific instructions are meant to be guidelines to form a well working test strategy, not strict laws.
         ''';
     return (
       _addAdditional(instr, additionalIns),
@@ -280,3 +279,4 @@ Additional Directives:
     return '$base\n\n$a';
   }
 }
+//TODO Add `summarizeQaUpdate` static method to `GeminiPayloads`. It should return instructions and properties for summarizing the update loop. Update `summarizeQa` payload builder to accept `desiredFileName` and inject it into the instructions ('The output file must be named {desiredFileName}').
