@@ -713,15 +713,6 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
         padding: const EdgeInsets.all(16),
         child: Column(
           children: [
-            _PlanStatusBanner(
-              jobManager: _jobManager,
-              onEditStart: () {
-                if (!_visualReviewEnabled) {
-                  setState(() => _visualReviewEnabled = true);
-                }
-              },
-            ),
-            const SizedBox(height: 12),
             // Top card with a minimum height, remains usable even when job list grows.
             Expanded(
               flex: 5,
@@ -801,14 +792,12 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                           final snap = await ProjectSnapshotBuilder
                                               .buildWholeCoreProjectFolderSnapshot(
                                                   rootPath: currentGlobalEditorRootPath);
-                                          
-                                          final tests = await ProjectSnapshotBuilder
-                                              .buildTestFolderSnapshot(
-                                                  rootPath: currentGlobalEditorRootPath);
-                                          
-                                          final assets = await ProjectSnapshotBuilder
-                                              .buildAssetListSnapshot(
-                                                  rootPath: currentGlobalEditorRootPath);
+
+                                          final tests = await ProjectSnapshotBuilder.buildTestFolderSnapshot(
+                                              rootPath: currentGlobalEditorRootPath);
+
+                                          final assets = await ProjectSnapshotBuilder.buildAssetListSnapshot(
+                                              rootPath: currentGlobalEditorRootPath);
 
                                           prompt =
                                               'These are all the project\'s code files, tests, and assets list in a single string. Use it for additional context to answer the question: $prompt\n\n$snap\n\n// TESTS SNAPSHOT\n$tests\n\n// ASSETS LIST\n$assets';
@@ -1227,8 +1216,17 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                 ),
               ),
             ),
-            const SizedBox(height: 16),
-            Expanded(flex: 4, child: JobList(manager: _jobManager)),
+
+            const SizedBox(height: 0),
+            _PlanStatusBanner(
+              jobManager: _jobManager,
+              onEditStart: () {
+                if (!_visualReviewEnabled) {
+                  setState(() => _visualReviewEnabled = true);
+                }
+              },
+            ),
+            Expanded(flex: 3, child: JobList(manager: _jobManager)),
           ],
         ),
       ),
@@ -1389,7 +1387,7 @@ class _PlanStatusBanner extends StatelessWidget {
             planJob.prompt.length > 50 ? '${planJob.prompt.substring(0, 50)}...' : planJob.prompt;
 
         return Container(
-          margin: const EdgeInsets.only(bottom: 12),
+          margin: const EdgeInsets.only(bottom: 0),
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
           decoration: BoxDecoration(
             color: Theme.of(context).colorScheme.primaryContainer.withOpacity(0.4),

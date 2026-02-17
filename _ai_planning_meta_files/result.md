@@ -1,23 +1,29 @@
-# Review Report
+# QA Workflow Orchestrator Review
 
-## 1. ProjectSnapshotBuilder.buildTestFolderSnapshot
-**Status: Fully Met**
+I have reviewed the `QaWorkflowOrchestrator` implementation in `lib/modules/code_assistant_page/utils/qa_workflow_orchestrator.dart` against the provided acceptance criteria.
 
-The `ProjectSnapshotBuilder` class in `lib/modules/code_assistant_page/utils/project_snapshot_builder.dart` correctly contains the static method `buildTestFolderSnapshot`. It iterates through both `test` and `integration_test` directories, filters for `.dart` files, and constructs a snapshot string as required.
+## Acceptance Criteria Status
 
-## 2. QaWorkflowOrchestrator Usage
-**Status: Fully Met**
+1.  **Integration tests MUST explicitly run on device ID `4BD2E989-D9C7-4A9A-9121-0FCAC4221077`**
+    *   **Status: Met.**
+    *   **Reasoning:** The `QaWorkflowOrchestrator` defines `static const String kTargetDeviceId = '4BD2E989-D9C7-4A9A-9121-0FCAC4221077';` and passes this ID to the `flutter drive` command arguments (`-d`, `kTargetDeviceId`) within the `_runTestsAndReviewScreenshots` method.
 
-The `QaWorkflowOrchestrator` class in `lib/modules/code_assistant_page/utils/qa_workflow_orchestrator.dart` uses `ProjectSnapshotBuilder.buildTestFolderSnapshot` in `_runImprovementLoop` to generate the test context for reviews and updates (`reviewTests` and `implementTests` jobs). No private implementation for scanning test files was found in the orchestrator.
+2.  **A specific job named 'Setup QA Test Driver' (or similar) MUST appear in the job list**
+    *   **Status: Met.**
+    *   **Reasoning:** The method `_ensureTestDriverExists` creates a visible job using `manager.startJob` with the prompt `'Setup AI Shaper Test Driver'`, which effectively replaces any silent execution.
 
-## 3. Ask Generic Assistant Prompt Context
-**Status: Fully Met**
+3.  **A specific job named 'Run Integration Tests on [Device Name]' MUST appear in the job list**
+    *   **Status: Met.**
+    *   **Reasoning:** The method `_runTestsAndReviewScreenshots` starts a generic job with the prompt `'Run Integration Tests on $kTargetDeviceName'`. Since the generator runs the `flutter drive` process asynchronously while the job is active, the job will show as 'Running' during the test execution.
 
-In `lib/modules/code_assistant_page/code_assistant_page.dart`, the "Ask Generic Assistant" button's `onPressed` handler checks `_grantProjectAccess`. If enabled, it generates snapshots using `buildWholeCoreProjectFolderSnapshot`, `buildTestFolderSnapshot`, and `buildAssetListSnapshot` from `ProjectSnapshotBuilder`. It then constructs a prompt containing all three snapshots (`snap`, `tests`, `assets`) before starting the generic job.
+4.  **The execution job result MUST contain the full test log in a markdown file**
+    *   **Status: Met.**
+    *   **Reasoning:** The execution job captures both standard output and error output into a `logBuffer` and returns a `SimpleTextResult` with `fileName: 'qa_execution_log.md'` containing the complete stringified log.
 
-## 4. Removal of //PLAN Comment
-**Status: Fully Met**
+5.  **Visual screenshot review jobs MUST still appear and function correctly**
+    *   **Status: Met.**
+    *   **Reasoning:** The stdout listener in `_runTestsAndReviewScreenshots` detects `AI_SHAPER_SCREENSHOT` tokens and calls `_processScreenshotReview`, which spawns new jobs via `manager.startJob` with `JobType.visualReview`. These are added to the job manager dynamically during the parent execution.
 
-The `lib/modules/code_assistant_page/utils/project_snapshot_builder.dart` file does not contain any `//PLAN` comments regarding snapshot builder updates. The file is clean.
-
-**Conclusion:** All acceptance criteria are already implemented in the provided code.
+6.  **The flow MUST NOT proceed to summarization until the test execution job completes successfully**
+    *   **Status: Met.**
+    *   **Reasoning:** In `runQaFlow`, the code awaits `_runTestsAndReviewScreenshots` (which in turn awaits the completion of the execution job via `_waitForCompletion`) before calling `_summarizeResults`.
