@@ -432,3 +432,4 @@ Future<void> main() async {
 ''';
   }
 }
+//TODO Refactor `QaWorkflowOrchestrator`: 1. Remove `runQaFlow`. 2. Add `Future<void> runUpdateLoop(GenerationJob parentJob)`. Logic: Init Git branch `ai/qa-update-{timestamp}`, run the iterative Review/Apply/Implement loop, maintain a log of changes, call `aiDataSource.summarizeQaUpdate` with a filename `qa_update_summary_{reverseTimestamp}.md`, commit, and merge. 3. Add `Future<void> runExecutionLoop(GenerationJob parentJob)`. Logic: Init Git branch `ai/qa-run-{timestamp}`, ensure driver, run tests & review screenshots, call `aiDataSource.summarizeQa` with filename `qa_execution_summary_{reverseTimestamp}.md`, commit, and merge. 4. Helper method to calculate reverse timestamp (string reversed).

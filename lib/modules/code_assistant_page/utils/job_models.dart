@@ -187,3 +187,4 @@ extension JobTypeX on JobType {
     }
   }
 }
+//TODO Add `qaUpdate` and `qaRun` to the `JobType` enum. Update `JobTypeX` extension to provide labels ('Run Update Tests', 'Run Tests') and icons (e.g., `Icons.update`, `Icons.play_arrow`) for these new types.

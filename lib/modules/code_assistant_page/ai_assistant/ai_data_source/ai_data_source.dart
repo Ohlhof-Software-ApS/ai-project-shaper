@@ -77,3 +77,4 @@ abstract class AiDataSource {
   Future<ScreenshotReviewResult> reviewScreenshot(String base64Image, String contextArgs);
   Future<SimpleTextResult> summarizeQa(String executionLog);
 }
+//TODO Add `Future<SimpleTextResult> summarizeQaUpdate(String updateLog, {String? desiredFileName})` to the `AiDataSource` abstract class. Update `summarizeQa` signature to also accept optional `desiredFileName`.

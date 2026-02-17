@@ -1495,3 +1495,4 @@ class _PlanStatusBanner extends StatelessWidget {
     }
   }
 }
+//TODO Update `AiCodeAssistantPage`: 1. Remove the old 'QA Loop' button. 2. Add two new buttons in the UI: 'Run Update Tests' (calling `_startJob` with `JobType.qaUpdate`) and 'Run Tests' (calling `_startJob` with `JobType.qaRun`). 3. Update `_startJob` to handle these new types by creating a dummy initial job and then delegating to `QaWorkflowOrchestrator.runUpdateLoop` or `runExecutionLoop` respectively.

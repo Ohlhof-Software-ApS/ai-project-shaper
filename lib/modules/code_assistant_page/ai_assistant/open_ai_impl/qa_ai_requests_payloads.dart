@@ -95,3 +95,4 @@ class SummarizeQaRequestPayload extends OpenAiRequestPayload {
           properties: SimpleTextResult.payloadProperties(),
         );
 }
+//TODO Create `SummarizeQaUpdateRequestPayload` class extending `OpenAiRequestPayload`. It should instruct the AI to summarize the test update iterations (files changed, tasks applied) into a markdown report. The `properties` should match `SimpleTextResult`. Also update `SummarizeQaRequestPayload` to include instructions about using the specific `desiredFileName` if provided.
