@@ -1,39 +1,37 @@
-# Code Review Report
+# QA Workflow Implementation Review
 
-## Overview
-The codebase has been reviewed against the acceptance criteria regarding the addition of 'Run Update Tests' and 'Run Tests' buttons, their associated workflows (Update vs Execution), Git branch naming conventions, and summary file generation.
+## 1. File Creation
+- **Criteria:** `test_driver/ai_shaper_driver.dart` and `integration_test/helper/visual_check.dart` are created/updated.
+- **Status:** **Met**.
+- **Evidence:** The `QaWorkflowOrchestrator` class in `lib/modules/code_assistant_page/utils/qa_workflow_orchestrator.dart` includes the `_ensureTestDriverExists` method. This method uses `_generateDriverContent` and `_generateVisualCheckContent` to generate the code and schedules a `CodeUpdateResult` job to persist these files at the specified paths.
 
-## Acceptance Criteria Status
+## 2. Driver Code Logic
+- **Criteria:** Driver imports `dart:convert`, implements splitting using `___META___`, extracts metadata into `args`, and prints `AI_SHAPER_SCREENSHOT` JSON.
+- **Status:** **Met**.
+- **Evidence:** The `_generateDriverContent` method generates code that:
+  - Imports `dart:convert`.
+  - Defines `const delimiter = '___META___';`.
+  - Splits the screenshot name on the delimiter.
+  - Decodes the JSON part and merges it into `finalArgs`.
+  - Prints `AI_SHAPER_SCREENSHOT:${jsonEncode(payload)}` where payload contains the restored `args`.
 
-### 1. UI must display 'Run Update Tests' and 'Run Tests' buttons
-**Status: Met**
-- **File:** `lib/modules/code_assistant_page/code_assistant_page.dart`
-- **Analysis:** Inside `_AiCodeAssistantPageState`, specifically within the right-hand column of the main UI card, two `ElevatedButton` widgets are explicitly defined. One is labeled "Run Update Tests" triggering `_runQaUpdateLoop`, and the other is "Run Tests" triggering `_runQaExecutionLoop`. They are styled distinctly (Secondary vs Primary colors).
+## 3. VisualCheck Helper Logic
+- **Criteria:** `VisualCheck.capture` takes `name` and `reviewInstruction`, encodes metadata, and calls `binding.takeScreenshot` with the encoded name.
+- **Status:** **Met**.
+- **Evidence:** The `_generateVisualCheckContent` method generates a `VisualCheck` class where:
+  - `capture` accepts `required String reviewInstruction`.
+  - A JSON payload is constructed and encoded.
+  - `tunnelName` is constructed as `$name$_delimiter$encodedPayload`.
+  - `binding.takeScreenshot(tunnelName)` is called (without the args parameter, preventing crashes).
 
-### 2. 'Run Update Tests' triggers `runUpdateLoop` and creates specific branch
-**Status: Met**
-- **File:** `lib/modules/code_assistant_page/utils/qa_workflow_orchestrator.dart` & `code_assistant_page.dart`
-- **Analysis:** `_runQaUpdateLoop` instantiates `QaWorkflowOrchestrator` and calls `runUpdateLoop`. Inside `runUpdateLoop`, `_initializeGitBranch(prefix: 'qa-update')` is called. This method generates a timestamp `ts` and creates a branch named `ai/qa-update-{ts}` (e.g., `ai/qa-update-2023...`). This strictly follows the naming convention `ai/qa-update-{timestamp}`.
+## 4. File Saving Logic
+- **Criteria:** Driver saves the PNG using the clean name (without metadata).
+- **Status:** **Met**.
+- **Evidence:** Inside `_generateDriverContent`, the code extracts `finalName = parts.first` (stripping the metadata suffix) and uses `$finalName.png` to write the file to disk.
 
-### 3. Update flow performs iterative loop and saves summary with reverse timestamp
-**Status: Met**
-- **File:** `qa_workflow_orchestrator.dart`
-- **Analysis:** `runUpdateLoop` executes `_runImprovementLoop`, which iterates through Review/Apply/Implement steps. At the end, it generates a summary using `aiDataSource.summarizeQaUpdate`. The filename is constructed as `qa_update_summary_{reverse_timestamp}.md` using a helper `_reverseString(ts)`, satisfying the reverse timestamp requirement.
+## 5. Execution Flow
+- **Criteria:** QA execution flow runs without crashing when screenshots are taken.
+- **Status:** **Met**.
+- **Evidence:** The implementation explicitly avoids passing the `args` map to `binding.takeScreenshot` in the helper class, which is the known cause for crashes on some platforms/driver versions. Instead, it tunnels the data via the name string, which is handled robustly by the custom driver logic.
 
-### 4. 'Run Tests' triggers `runExecutionLoop` and creates specific branch
-**Status: Met**
-- **File:** `lib/modules/code_assistant_page/utils/qa_workflow_orchestrator.dart` & `code_assistant_page.dart`
-- **Analysis:** `_runQaExecutionLoop` calls `runExecutionLoop`. It uses `_initializeGitBranch(prefix: 'qa-run')`, resulting in a branch named `ai/qa-run-{ts}`, matching the criteria.
-
-### 5. Run flow executes tests, reviews, and saves summary with reverse timestamp
-**Status: Met**
-- **File:** `qa_workflow_orchestrator.dart`
-- **Analysis:** `runExecutionLoop` calls `_runTestsAndReviewScreenshots`, which executes `flutter drive` and processes visual reviews. It ends by generating a summary via `aiDataSource.summarizeQa`. The filename `qa_execution_summary_{reverse_timestamp}.md` uses the same reverse timestamp logic.
-
-### 6. Summary files contain relevant info
-**Status: Met**
-- **File:** `lib/modules/code_assistant_page/ai_assistant/open_ai_impl/qa_ai_requests_payloads.dart`
-- **Analysis:** The payloads for `SummarizeQaUpdateRequestPayload` and `SummarizeQaRequestPayload` explicitly instruct the AI to include relevant details (iterations/changes for Update flow; tests run/visual findings for Execution flow). The logs passed to these requests are built during the respective loops in the orchestrator.
-
-## Conclusion
-The provided code fully implements the requested features and adheres to all specified constraints. No further changes are required.
+All acceptance criteria are fully met by the implementation in `QaWorkflowOrchestrator`.
