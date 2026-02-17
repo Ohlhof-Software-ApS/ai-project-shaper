@@ -1,4 +1,4 @@
-//beginning of new file. file name: /Users/frankohlhof/Development/internal/ai_project_shaper/lib/modules/code_assistant_page/ai_assistant/gemini_data_source_impl/gemini_payloads.dart
+
 
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/screenshot_review_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/simple_text_result.dart';
@@ -220,7 +220,7 @@ Additional Directives:
     );
   }
 
-  static (String, List<JsonPropery>) summarizeQa(String additionalIns) {
+  static (String, List<JsonPropery>) summarizeQa(String additionalIns, {String? desiredFileName}) {
     final instr =
         '''You are a QA Manager. You are given a raw execution log of a QA session, including test output, screenshot review scores, and potential failures.
         Task: Summarize the QA session into a professional Markdown report.
@@ -231,7 +231,26 @@ Additional Directives:
         - Critical defects found.
         - Recommendations.
         
-        The output file must be named qa_report_{yyyyMMddhhmmss}.md (you generate the timestamp).
+        The output file must be named ${desiredFileName ?? 'qa_report_{yyyyMMddhhmmss}.md'}.
+        ''';
+    return (
+      _addAdditional(instr, additionalIns),
+      SimpleTextResult.payloadProperties(),
+    );
+  }
+
+  static (String, List<JsonPropery>) summarizeQaUpdate(String additionalIns, {String? desiredFileName}) {
+    final instr =
+        '''You are a QA Lead. You are given a log of a QA Test Update Session. This log contains details about iterations where existing tests were reviewed, tasks were generated, and code was updated or implemented.
+        
+        Task: Summarize the work done in this update session into a Markdown report.
+        
+        The report should include:
+        - Summary of the iterations performed.
+        - Key changes made to the tests (which files were touched, what kind of tests were added).
+        - Any outstanding issues or notes for the next run.
+        
+        The output file must be named ${desiredFileName ?? 'qa_update_report_{yyyyMMddhhmmss}.md'}.
         ''';
     return (
       _addAdditional(instr, additionalIns),

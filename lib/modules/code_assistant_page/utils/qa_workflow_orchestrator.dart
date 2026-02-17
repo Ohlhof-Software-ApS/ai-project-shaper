@@ -5,7 +5,6 @@ import 'dart:io';
 import 'package:ai_project_shaper/constants.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_data_source.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_plan_result.dart';
-import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_update_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistable_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistant_file_helper.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/screenshot_review_result.dart';
@@ -18,8 +17,7 @@ import 'package:ai_project_shaper/modules/code_assistant_page/utils/task_applica
 import 'package:ai_project_shaper/modules/git/git_client.dart';
 import 'package:ai_project_shaper/modules/git/git_workflow_context.dart';
 
-/// Orchestrates the QA flow: Review Tests -> Implement Tests -> Run Tests (with Visual Checks) -> Summarize.
-/// Now includes iterative improvement loops and git integration.
+/// Orchestrates the QA flow separated into Update Loop and Execution Loop.
 class QaWorkflowOrchestrator {
   final AiCodeJobManager manager;
   final AiDataSource aiDataSource;
@@ -31,46 +29,111 @@ class QaWorkflowOrchestrator {
 
   QaWorkflowOrchestrator({required this.manager, required this.aiDataSource, required this.rootPath});
 
-  Future<void> runQaFlow(GenerationJob parentJob) async {
+  // --- QA Update Loop ---
+  Future<void> runUpdateLoop(GenerationJob parentJob) async {
     // 0. Git Initialization
-    final branchInfo = await _initializeGitBranch();
+    final branchInfo = await _initializeGitBranch(prefix: 'qa-update');
     final qaBranch = branchInfo.workingBranch;
     final integrationBranch = branchInfo.integrationBranch;
 
     if (qaBranch == null) {
-      print('Failed to initialize QA branch. Aborting QA flow.');
+      print('Failed to initialize QA Update branch. Aborting.');
       return;
     }
 
+    final updateLog = StringBuffer();
+    updateLog.writeln('# QA Update Session Log');
+    updateLog.writeln('Date: ${DateTime.now()}');
+
     try {
       // 1. Improvement Loop: Review -> Apply -> Implement -> Commit
-      await _runImprovementLoop(parentJob, qaBranch);
+      await _runImprovementLoop(parentJob, qaBranch, updateLog);
 
-      // 2. Setup Driver: Ensure the special integration driver exists
-      final sessionTimestamp = PersistantFileHelper.timestampYYYYMMddHHmmsss(DateTime.now());
-      await _ensureTestDriverExists(parentJob, sessionTimestamp);
+      // 2. Summarize Phase
+      final ts = PersistantFileHelper.timestampYYYYMMddHHmmsss(DateTime.now());
+      final reverseTimestamp = _reverseString(ts);
+      final summaryFileName = 'qa_update_summary_$reverseTimestamp.md';
 
-      // 3. Execution Phase: Run tests and intercept screenshots
-      final log = await _runTestsAndReviewScreenshots(parentJob, sessionTimestamp);
+      final summaryJob = manager.startJob(
+        type: JobType.generic,
+        prompt: 'Summarize QA Update Session',
+        generator: (_) async {
+          return aiDataSource.summarizeQaUpdate(updateLog.toString(), desiredFileName: summaryFileName);
+        },
+        basePathSnapshot: rootPath,
+        titleSuffix: 'qa update report',
+        parentId: parentJob.id,
+        groupId: parentJob.id,
+      );
+      await _waitForCompletion(summaryJob);
 
-      // 4. Summarize Phase
-      await _summarizeResults(parentJob, log);
-
-      // 5. Final Commit & Merge
-      await _gitCommit(qaBranch, 'QA: Summary');
+      // 3. Final Commit & Merge
+      await _gitCommit(qaBranch, 'QA: Update Summary');
       if (integrationBranch != null) {
         await _mergeBack(qaBranch, integrationBranch);
       }
     } catch (e) {
-      print('QA Flow Error: $e');
-      // Optionally attempt to return to integration branch if something fails hard
+      print('QA Update Flow Error: $e');
+      // Attempt to return to integration branch if something fails hard
       if (integrationBranch != null) {
         await _git.run(['checkout', integrationBranch], workingDirectory: rootPath);
       }
     }
   }
 
-  Future<GitBranchInfo> _initializeGitBranch() async {
+  // --- QA Execution Loop ---
+  Future<void> runExecutionLoop(GenerationJob parentJob) async {
+    // 0. Git Initialization
+    final branchInfo = await _initializeGitBranch(prefix: 'qa-run');
+    final qaBranch = branchInfo.workingBranch;
+    final integrationBranch = branchInfo.integrationBranch;
+
+    if (qaBranch == null) {
+      print('Failed to initialize QA Execution branch. Aborting.');
+      return;
+    }
+
+    try {
+      // 1. Setup Driver: Ensure the special integration driver exists
+      final sessionTimestamp = PersistantFileHelper.timestampYYYYMMddHHmmsss(DateTime.now());
+      await _ensureTestDriverExists(parentJob, sessionTimestamp);
+
+      // 2. Execution Phase: Run tests and intercept screenshots
+      final log = await _runTestsAndReviewScreenshots(parentJob, sessionTimestamp);
+
+      // 3. Summarize Phase
+      final ts = PersistantFileHelper.timestampYYYYMMddHHmmsss(DateTime.now());
+      final reverseTimestamp = _reverseString(ts);
+      final summaryFileName = 'qa_execution_summary_$reverseTimestamp.md';
+
+      final summaryJob = manager.startJob(
+        type: JobType.generic,
+        prompt: 'Summarize QA Execution Session',
+        generator: (_) async {
+          // Reuse summarizeQa for execution summary, but pass filename constraint
+          return aiDataSource.summarizeQa(log, desiredFileName: summaryFileName);
+        },
+        basePathSnapshot: rootPath,
+        titleSuffix: 'qa exec report',
+        parentId: parentJob.id,
+        groupId: parentJob.id,
+      );
+      await _waitForCompletion(summaryJob);
+
+      // 4. Final Commit & Merge
+      await _gitCommit(qaBranch, 'QA: Execution Summary');
+      if (integrationBranch != null) {
+        await _mergeBack(qaBranch, integrationBranch);
+      }
+    } catch (e) {
+      print('QA Execution Flow Error: $e');
+      if (integrationBranch != null) {
+        await _git.run(['checkout', integrationBranch], workingDirectory: rootPath);
+      }
+    }
+  }
+
+  Future<GitBranchInfo> _initializeGitBranch({required String prefix}) async {
     // Detect current branch as base or use configured integration branch
     String base = 'dev'; // Default to dev
     final currentBranchRes =
@@ -86,7 +149,7 @@ class QaWorkflowOrchestrator {
 
     // Create unique QA branch name
     final ts = PersistantFileHelper.timestampYYYYMMddHHmmsss(DateTime.now());
-    final qaBranch = 'ai/qa-$ts';
+    final qaBranch = 'ai/$prefix-$ts';
 
     // Checkout base first (to be sure)
     await _git.run(['checkout', base], workingDirectory: rootPath);
@@ -104,7 +167,7 @@ class QaWorkflowOrchestrator {
     return GitBranchInfo(workingBranch: qaBranch, integrationBranch: base);
   }
 
-  Future<void> _runImprovementLoop(GenerationJob parentJob, String branchName) async {
+  Future<void> _runImprovementLoop(GenerationJob parentJob, String branchName, StringBuffer log) async {
     const maxIterations = 10;
     await ProjectConfigProvider.setCurrentForRoot(rootPath);
     final qaInstructions = ProjectConfigProvider.currentQaInstructions.join('\n');
@@ -137,8 +200,11 @@ class QaWorkflowOrchestrator {
       final plan = reviewJob.result as CodePlanResult;
       if (plan.tasks.isEmpty) {
         print('QA Review passed with no tasks. Tests are ready.');
+        log.writeln('Iteration $i: Review passed. No further tasks.');
         break;
       }
+
+      log.writeln('Iteration $i: ${plan.tasks.length} tasks identified.');
 
       // Apply Tasks Job
       final applyJob = manager.startJob(
@@ -180,6 +246,7 @@ class QaWorkflowOrchestrator {
 
       // Commit this iteration
       await _gitCommit(branchName, 'QA: Implemented tests');
+      log.writeln('Iteration $i: Implementation completed.');
     }
   }
 
@@ -233,7 +300,9 @@ class QaWorkflowOrchestrator {
         final integrationDir = Directory('$rootPath/integration_test');
         if (!await integrationDir.exists()) {
           return SimpleTextResult(
-              fileName: 'qa_error.md', content: 'No integration_test folder found.', commitMessage: 'qa error');
+              fileName: 'qa_error.md',
+              content: 'No integration_test folder found.',
+              commitMessage: 'qa error');
         }
 
         final testFiles = await integrationDir.list().where((e) => e.path.endsWith('_test.dart')).toList();
@@ -267,10 +336,8 @@ class QaWorkflowOrchestrator {
           );
 
           // Listen to stdout for AI_SHAPER_SCREENSHOT
-          final stdoutSub = process.stdout
-              .transform(utf8.decoder)
-              .transform(const LineSplitter())
-              .listen((line) async {
+          final stdoutSub =
+              process.stdout.transform(utf8.decoder).transform(const LineSplitter()).listen((line) async {
             print('[QA-Driver] $line'); // Echo to console
             logBuffer.writeln(line);
 
@@ -290,8 +357,7 @@ class QaWorkflowOrchestrator {
                   final b64 = base64Encode(bytes);
 
                   // Track the review future
-                  pendingReviews
-                      .add(_processScreenshotReview(parentJob, b64, args, relativePath, logBuffer));
+                  pendingReviews.add(_processScreenshotReview(parentJob, b64, args, relativePath, logBuffer));
                 } else {
                   logBuffer.writeln('Error: Screenshot file not found at $fullPath');
                 }
@@ -368,26 +434,15 @@ class QaWorkflowOrchestrator {
     }
   }
 
-  Future<void> _summarizeResults(GenerationJob parentJob, String log) async {
-    final summaryJob = manager.startJob(
-      type: JobType.generic,
-      prompt: 'Summarize QA Session',
-      generator: (_) async {
-        return aiDataSource.summarizeQa(log);
-      },
-      basePathSnapshot: rootPath,
-      titleSuffix: 'qa report',
-      parentId: parentJob.id,
-      groupId: parentJob.id,
-    );
-    await _waitForCompletion(summaryJob);
-  }
-
   Future<void> _waitForCompletion(GenerationJob job) async {
     while (
         job.status == JobStatus.queued || job.status == JobStatus.running || job.status == JobStatus.saving) {
       await Future.delayed(const Duration(milliseconds: 200));
     }
+  }
+
+  String _reverseString(String input) {
+    return input.split('').reversed.join('');
   }
 
   String _generateDriverContent(String sessionTimestamp) {

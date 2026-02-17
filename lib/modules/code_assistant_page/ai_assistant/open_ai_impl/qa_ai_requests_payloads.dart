@@ -1,4 +1,3 @@
-//beginning of new file. file name: /Users/frankohlhof/Development/internal/ai_project_shaper/lib/modules/code_assistant_page/ai_assistant/open_ai_impl/qa_ai_requests_payloads.dart
 
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_plan_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_update_result.dart';
@@ -76,7 +75,7 @@ class ReviewScreenshotRequestPayload extends OpenAiRequestPayload {
 }
 
 class SummarizeQaRequestPayload extends OpenAiRequestPayload {
-  SummarizeQaRequestPayload({required super.input, super.additionalInstructions, super.images})
+  SummarizeQaRequestPayload({required super.input, super.additionalInstructions, super.images, String? desiredFileName})
       : super(
           instructions:
               '''You are a QA Manager. You are given a raw execution log of a QA session, including test output, screenshot review scores, and potential failures.
@@ -88,10 +87,31 @@ class SummarizeQaRequestPayload extends OpenAiRequestPayload {
         - Critical defects found.
         - Recommendations.
         
-        The output file must be named qa_report_{yyyyMMddhhmmss}.md (you generate the timestamp).
+        The output file must be named ${desiredFileName ?? 'qa_report_{yyyyMMddhhmmss}.md'}.
         ''',
           outputName: 'qa_summary',
           outputObjectDescription: 'Summary report of QA session',
+          properties: SimpleTextResult.payloadProperties(),
+        );
+}
+
+class SummarizeQaUpdateRequestPayload extends OpenAiRequestPayload {
+  SummarizeQaUpdateRequestPayload({required super.input, super.additionalInstructions, super.images, String? desiredFileName})
+      : super(
+          instructions:
+              '''You are a QA Lead. You are given a log of a QA Test Update Session. This log contains details about iterations where existing tests were reviewed, tasks were generated, and code was updated or implemented.
+        
+        Task: Summarize the work done in this update session into a Markdown report.
+        
+        The report should include:
+        - Summary of the iterations performed.
+        - Key changes made to the tests (which files were touched, what kind of tests were added).
+        - Any outstanding issues or notes for the next run.
+        
+        The output file must be named ${desiredFileName ?? 'qa_update_report_{yyyyMMddhhmmss}.md'}.
+        ''',
+          outputName: 'qa_update_summary',
+          outputObjectDescription: 'Summary report of QA update session',
           properties: SimpleTextResult.payloadProperties(),
         );
 }

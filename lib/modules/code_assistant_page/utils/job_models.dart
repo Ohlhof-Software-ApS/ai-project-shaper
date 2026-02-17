@@ -1,5 +1,3 @@
-//beginning of new file. file name: /Users/frankohlhof/Development/internal/ai_project_shaper/lib/modules/code_assistant_page/utils/job_models.dart
-
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistable_result.dart';
 import 'package:flutter/material.dart';
 
@@ -29,7 +27,9 @@ enum JobType {
   gitSummary,
   generic,
   visualReview,
-  qaFlow, // NEW: Full QA end-to-end flow
+  qaFlow, // Deprecated/Legacy, kept if needed or removed if unused. Refactored into update/run.
+  qaUpdate,
+  qaRun,
 }
 
 /// Status of a job in the job manager.
@@ -135,6 +135,10 @@ extension JobTypeX on JobType {
         return 'Visual Review';
       case JobType.qaFlow:
         return 'QA Flow';
+      case JobType.qaUpdate:
+        return 'Run Update Tests';
+      case JobType.qaRun:
+        return 'Run Tests';
     }
   }
 
@@ -184,6 +188,10 @@ extension JobTypeX on JobType {
         return Icons.visibility;
       case JobType.qaFlow:
         return Icons.fact_check;
+      case JobType.qaUpdate:
+        return Icons.update;
+      case JobType.qaRun:
+        return Icons.play_arrow;
     }
   }
 }
