@@ -1,4 +1,4 @@
-//beginning of new file. file name: /Users/frankohlhof/Development/internal/ai_project_shaper/lib/modules/code_assistant_page/ai_assistant/black_forest_impl/black_forest_ds_impl.dart
+
 
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_data_source.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/artwork_description_result.dart';
@@ -158,6 +158,8 @@ class BlackForestDatasourceImpl extends AiDataSource {
       throw UnimplementedError();
 
   @override
-  Future<SimpleTextResult> summarizeQa(String executionLog) => throw UnimplementedError();
+  Future<SimpleTextResult> summarizeQa(String executionLog, {String? desiredFileName}) => throw UnimplementedError();
+
+  @override
+  Future<SimpleTextResult> summarizeQaUpdate(String updateLog, {String? desiredFileName}) => throw UnimplementedError();
 }
-//TODO Implement `summarizeQaUpdate` in `BlackForestDatasourceImpl` (throw UnimplementedError).

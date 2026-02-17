@@ -1,5 +1,3 @@
-//beginning of new file. file name: /Users/frankohlhof/Development/internal/ai_project_shaper/lib/modules/code_assistant_page/ai_assistant/ai_data_source/ai_data_source.dart
-
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/artwork_description_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/artwork_prompt_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_evaluation_result.dart';
@@ -75,6 +73,6 @@ abstract class AiDataSource {
   Future<CodePlanResult> reviewTests(String input, String qaInstructions, {List<ContextImage>? contextImages});
   Future<CodeUpdateResult> implementTests(String input, {List<ContextImage>? contextImages});
   Future<ScreenshotReviewResult> reviewScreenshot(String base64Image, String contextArgs);
-  Future<SimpleTextResult> summarizeQa(String executionLog);
+  Future<SimpleTextResult> summarizeQa(String executionLog, {String? desiredFileName});
+  Future<SimpleTextResult> summarizeQaUpdate(String updateLog, {String? desiredFileName});
 }
-//TODO Add `Future<SimpleTextResult> summarizeQaUpdate(String updateLog, {String? desiredFileName})` to the `AiDataSource` abstract class. Update `summarizeQa` signature to also accept optional `desiredFileName`.

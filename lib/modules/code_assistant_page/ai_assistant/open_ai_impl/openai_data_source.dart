@@ -1,4 +1,3 @@
-//beginning of new file. file name: /Users/frankohlhof/Development/internal/ai_project_shaper/lib/modules/code_assistant_page/ai_assistant/open_ai_impl/openai_data_source.dart
 
 import 'dart:convert';
 
@@ -417,9 +416,19 @@ class OpenAiDataSource implements AiDataSource {
   }
 
   @override
-  Future<SimpleTextResult> summarizeQa(String executionLog) async {
+  Future<SimpleTextResult> summarizeQa(String executionLog, {String? desiredFileName}) async {
     final payload = SummarizeQaRequestPayload(
-        input: executionLog, additionalInstructions: _addIns);
+        input: executionLog, additionalInstructions: _addIns, desiredFileName: desiredFileName);
+    final resp = await _post(payload);
+    final jsonOut = _extractFirstJson(resp);
+    if (jsonOut == null) throw UnexpectedResponseException(200, 'Structured JSON not found in response.');
+    return SimpleTextResult.fromJson(jsonOut);
+  }
+
+  @override
+  Future<SimpleTextResult> summarizeQaUpdate(String updateLog, {String? desiredFileName}) async {
+    final payload = SummarizeQaUpdateRequestPayload(
+        input: updateLog, additionalInstructions: _addIns, desiredFileName: desiredFileName);
     final resp = await _post(payload);
     final jsonOut = _extractFirstJson(resp);
     if (jsonOut == null) throw UnexpectedResponseException(200, 'Structured JSON not found in response.');
@@ -512,4 +521,3 @@ class OpenAiDataSource implements AiDataSource {
     }
   }
 }
-//TODO Implement `summarizeQaUpdate` in `OpenAiDataSource` using the new payload. Update `summarizeQa` implementation to pass the `desiredFileName` into the prompt construction logic so the AI uses it for the `fileName` JSON property.

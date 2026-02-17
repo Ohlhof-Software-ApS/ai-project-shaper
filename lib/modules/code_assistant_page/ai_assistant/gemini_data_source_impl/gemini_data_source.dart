@@ -1,4 +1,3 @@
-//beginning of new file. file name: /Users/frankohlhof/Development/internal/ai_project_shaper/lib/modules/code_assistant_page/ai_assistant/gemini_data_source_impl/gemini_data_source.dart
 
 import 'dart:convert';
 
@@ -251,11 +250,25 @@ class GeminiDataSource extends AiDataSource {
   }
 
   @override
-  Future<SimpleTextResult> summarizeQa(String executionLog) async {
-    final (instr, props) = GeminiPayloads.summarizeQa(_addIns);
+  Future<SimpleTextResult> summarizeQa(String executionLog, {String? desiredFileName}) async {
+    final (instr, props) = GeminiPayloads.summarizeQa(_addIns, desiredFileName: desiredFileName);
     // Log text might be long, but usually fits context window
     final payload = GeminiRequestPayload(
         instructions: instr, inputText: executionLog, properties: props);
+    final resp = await _client.generateContent(model: _model, payload: payload.toJson());
+    final jsonOut = GeminiApiClient.extractFirstJson(resp);
+    if (jsonOut == null) {
+      throw UnexpectedResponseException(200, 'Structured JSON not found in Gemini response.');
+    }
+    return SimpleTextResult.fromJson(jsonOut);
+  }
+
+  @override
+  Future<SimpleTextResult> summarizeQaUpdate(String updateLog, {String? desiredFileName}) async {
+    final (instr, props) = GeminiPayloads.summarizeQaUpdate(_addIns, desiredFileName: desiredFileName);
+    // Log text might be long, but usually fits context window
+    final payload = GeminiRequestPayload(
+        instructions: instr, inputText: updateLog, properties: props);
     final resp = await _client.generateContent(model: _model, payload: payload.toJson());
     final jsonOut = GeminiApiClient.extractFirstJson(resp);
     if (jsonOut == null) {
@@ -556,4 +569,3 @@ class GeminiDataSource extends AiDataSource {
     return SimpleTextResult.fromJson(jsonOut);
   }
 }
-//TODO Implement `summarizeQaUpdate` in `GeminiDataSource` calling the payload builder. Update `summarizeQa` implementation to pass `desiredFileName`.

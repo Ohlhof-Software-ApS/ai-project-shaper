@@ -263,7 +263,9 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
         type != JobType.update &&
         type != JobType.evaluate &&
         type != JobType.plan &&
-        type != JobType.qaFlow) {
+        type != JobType.qaFlow &&
+        type != JobType.qaUpdate &&
+        type != JobType.qaRun) {
       return _jobManager.startJob(
         type: type,
         prompt: prompt,
@@ -337,7 +339,9 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
           throw StateError(
               'visualReview is scheduled by the orchestrator and requires an explicit generator.');
         case JobType.qaFlow:
-          // QA Flow is special, it starts a job that is then orchestrated
+        case JobType.qaUpdate:
+        case JobType.qaRun:
+          // QA flows are special, they start a job that is then orchestrated
           // We use a dummy generator here, the real work happens in the UI callback or side effect
           generator = (_) async => SimpleTextResult(
               fileName: 'qa_started.md', content: 'QA Flow Started', commitMessage: 'Qa Flow started');
@@ -582,13 +586,22 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
 
   String _slugFromText(String text) => PersistantFileHelper.toSnakeSlug(text);
 
-  Future<void> _runQaFlow() async {
-    final qaJob = _startJob(JobType.qaFlow, 'Starting full QA flow...');
+  Future<void> _runQaUpdateLoop() async {
+    final qaJob = _startJob(JobType.qaUpdate, 'Starting QA update loop...');
     final orch = QaWorkflowOrchestrator(
         manager: _jobManager,
         aiDataSource: AiSourceFactory.preferred(),
         rootPath: currentGlobalEditorRootPath);
-    await orch.runQaFlow(qaJob);
+    await orch.runUpdateLoop(qaJob);
+  }
+
+  Future<void> _runQaExecutionLoop() async {
+    final qaJob = _startJob(JobType.qaRun, 'Starting QA execution loop...');
+    final orch = QaWorkflowOrchestrator(
+        manager: _jobManager,
+        aiDataSource: AiSourceFactory.preferred(),
+        rootPath: currentGlobalEditorRootPath);
+    await orch.runExecutionLoop(qaJob);
   }
 
   @override
@@ -1191,14 +1204,34 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                       backgroundColor: Theme.of(context).colorScheme.secondaryContainer,
                                       foregroundColor: Theme.of(context).colorScheme.onSecondaryContainer,
                                     ),
-                                    onPressed: _runQaFlow,
+                                    onPressed: _runQaUpdateLoop,
                                     child: Row(
                                       children: [
-                                        const Icon(Icons.fact_check),
+                                        const Icon(Icons.update),
                                         SizedBox(
                                           width: 8,
                                         ),
-                                        Text('QA Loop')
+                                        Text('Run Update Tests')
+                                      ],
+                                    ),
+                                  ),
+                                  SizedBox(
+                                    height: 8,
+                                  ),
+                                  ElevatedButton(
+                                    style: ElevatedButton.styleFrom(
+                                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                                      backgroundColor: Theme.of(context).colorScheme.primaryContainer,
+                                      foregroundColor: Theme.of(context).colorScheme.onPrimaryContainer,
+                                    ),
+                                    onPressed: _runQaExecutionLoop,
+                                    child: Row(
+                                      children: [
+                                        const Icon(Icons.play_arrow),
+                                        SizedBox(
+                                          width: 8,
+                                        ),
+                                        Text('Run Tests')
                                       ],
                                     ),
                                   ),
@@ -1417,8 +1450,7 @@ class _PlanStatusBanner extends StatelessWidget {
                 ),
               ),
               TextButton.icon(
-                onPressed: () => _showCriteriaEditor(context, planJob!),
-                icon: const Icon(Icons.edit_note),
+                onPressed: () => _showCriteriaEditor(context, planJob!),.icon: const Icon(Icons.edit_note),
                 label: const Text('View/Edit Criteria'),
               ),
             ],
@@ -1495,4 +1527,3 @@ class _PlanStatusBanner extends StatelessWidget {
     }
   }
 }
-//TODO Update `AiCodeAssistantPage`: 1. Remove the old 'QA Loop' button. 2. Add two new buttons in the UI: 'Run Update Tests' (calling `_startJob` with `JobType.qaUpdate`) and 'Run Tests' (calling `_startJob` with `JobType.qaRun`). 3. Update `_startJob` to handle these new types by creating a dummy initial job and then delegating to `QaWorkflowOrchestrator.runUpdateLoop` or `runExecutionLoop` respectively.
