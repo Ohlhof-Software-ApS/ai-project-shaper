@@ -794,15 +794,24 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                       if (_grantProjectAccess) {
                                         ScaffoldMessenger.of(context).showSnackBar(
                                           const SnackBar(
-                                              content: Text('Generating project snapshot...'),
+                                              content: Text('Generating project snapshots...'),
                                               duration: Duration(seconds: 1)),
                                         );
                                         try {
                                           final snap = await ProjectSnapshotBuilder
                                               .buildWholeCoreProjectFolderSnapshot(
                                                   rootPath: currentGlobalEditorRootPath);
+                                          
+                                          final tests = await ProjectSnapshotBuilder
+                                              .buildTestFolderSnapshot(
+                                                  rootPath: currentGlobalEditorRootPath);
+                                          
+                                          final assets = await ProjectSnapshotBuilder
+                                              .buildAssetListSnapshot(
+                                                  rootPath: currentGlobalEditorRootPath);
+
                                           prompt =
-                                              'These are all the project\'s code files in a single string. Use it for additional context to answer the question : $prompt\n\n$snap';
+                                              'These are all the project\'s code files, tests, and assets list in a single string. Use it for additional context to answer the question: $prompt\n\n$snap\n\n// TESTS SNAPSHOT\n$tests\n\n// ASSETS LIST\n$assets';
                                         } catch (e) {
                                           if (mounted) {
                                             ScaffoldMessenger.of(context).showSnackBar(
@@ -1488,4 +1497,3 @@ class _PlanStatusBanner extends StatelessWidget {
     }
   }
 }
-//TODO Update the "Ask Generic Assistant" button callback. When `_grantProjectAccess` is true, generate snapshots for: 1) Core project (`ProjectSnapshotBuilder.buildWholeCoreProjectFolderSnapshot`), 2) Tests (`ProjectSnapshotBuilder.buildTestFolderSnapshot`), and 3) Assets (`ProjectSnapshotBuilder.buildAssetListSnapshot`). Combine all three into the prompt text sent to the AI.

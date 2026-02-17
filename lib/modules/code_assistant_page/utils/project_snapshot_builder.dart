@@ -1,5 +1,3 @@
-//PLAN update snapshot builder to also contain the functionality to build a test/integration_test folders snapshot, currently done in _buildTestFolderSnapshot to have both in a unified way and make both available everywhere. Then add a snapshot of the test folders to the Ask Generic Assistant button/function's final prompt on the Code Assistant Page when _grantProjectAccess is toggled so both snapshot's are added. The same should be true for an existing asset list, so likewise add the asset list screenshot for that call as well (adding all three snapshots in total, together with the prompt of course)
-
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -130,5 +128,40 @@ class ProjectSnapshotBuilder {
 
     return buffer.toString();
   }
+
+  /// Scans `test` and `integration_test` folders for .dart files and creates a snapshot.
+  static Future<String> buildTestFolderSnapshot({String? rootPath}) async {
+    final base = (rootPath ?? currentGlobalEditorRootPath).replaceAll('\\', '/');
+    final buffer = StringBuffer();
+
+    for (final folder in ['test', 'integration_test']) {
+      final dir = Directory('$base/$folder');
+      if (!await dir.exists()) continue;
+
+      // Simple recursive walk via Directory.list(recursive: true)
+      try {
+        await for (final entity in dir.list(recursive: true, followLinks: false)) {
+          if (entity is File) {
+            final path = entity.path;
+            if (!path.toLowerCase().endsWith('.dart')) continue;
+            if (DevPathFilter.shouldExcludePath(path, isDirectory: false)) continue;
+
+            try {
+              final content = await entity.readAsString();
+              final cleaned = FilePathCommentLineCleaner.removeLinesWithFilePathComments(content, path);
+              buffer.writeln('//beginning of new file. file name: $path');
+              buffer.writeln();
+              buffer.writeln(cleaned);
+              buffer.writeln();
+            } catch (_) {
+              // Ignore read errors
+            }
+          }
+        }
+      } catch (_) {
+        // Ignore directory listing errors
+      }
+    }
+    return buffer.toString();
+  }
 }
-//TODO Implement `buildTestFolderSnapshot` in `ProjectSnapshotBuilder`. It should scan `test` and `integration_test` folders for `.dart` files, read their content, clean file path comments using `FilePathCommentLineCleaner`, and append them to a buffer with the file name header. It should take an optional `rootPath` argument defaulting to `currentGlobalEditorRootPath`. Also remove the `//PLAN` comment.

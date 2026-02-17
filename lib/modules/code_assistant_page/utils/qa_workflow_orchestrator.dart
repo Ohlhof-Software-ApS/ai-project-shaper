@@ -110,7 +110,7 @@ class QaWorkflowOrchestrator {
       // Snapshot
       final projectSnapshot =
           await ProjectSnapshotBuilder.buildWholeCoreProjectFolderSnapshot(rootPath: rootPath);
-      final testSnapshot = await _buildTestFolderSnapshot(rootPath);
+      final testSnapshot = await ProjectSnapshotBuilder.buildTestFolderSnapshot(rootPath: rootPath);
       final fullContext = '$projectSnapshot\n\n// TESTS SNAPSHOT\n$testSnapshot';
 
       // Review Job
@@ -161,7 +161,7 @@ class QaWorkflowOrchestrator {
       await _gitCommit(branchName, 'QA: Applied tasks');
 
       // Implement Job
-      final updatedTestSnapshot = await _buildTestFolderSnapshot(rootPath);
+      final updatedTestSnapshot = await ProjectSnapshotBuilder.buildTestFolderSnapshot(rootPath: rootPath);
       final implJob = manager.startJob(
         type: JobType.update,
         prompt: 'Implement QA updates (Iter $i).',
@@ -333,25 +333,6 @@ class QaWorkflowOrchestrator {
     await _waitForCompletion(summaryJob);
   }
 
-  Future<String> _buildTestFolderSnapshot(String root) async {
-    final buffer = StringBuffer();
-    for (final folder in ['test', 'integration_test']) {
-      final dir = Directory('$root/$folder');
-      if (!await dir.exists()) continue;
-      await for (final entity in dir.list(recursive: true)) {
-        if (entity is File && entity.path.endsWith('.dart')) {
-          try {
-            final content = await entity.readAsString();
-            buffer.writeln('//beginning of new file. file name: ${entity.path}');
-            buffer.writeln(content);
-            buffer.writeln();
-          } catch (_) {}
-        }
-      }
-    }
-    return buffer.toString();
-  }
-
   Future<void> _waitForCompletion(GenerationJob job) async {
     while (
         job.status == JobStatus.queued || job.status == JobStatus.running || job.status == JobStatus.saving) {
@@ -401,4 +382,3 @@ Future<void> main() async {
 ''';
   }
 }
-//TODO Replace the local `_buildTestFolderSnapshot` method with `ProjectSnapshotBuilder.buildTestFolderSnapshot` in `QaWorkflowOrchestrator`. Update `_runImprovementLoop` to use the new static method. Ensure imports are updated.
