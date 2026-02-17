@@ -1,19 +1,29 @@
-### QA Workflow Orchestrator Update
+# QA Workflow Orchestrator Review
 
-I have updated the `QaWorkflowOrchestrator` to strictly follow the new requirements.
+I have reviewed the `QaWorkflowOrchestrator` implementation in `lib/modules/code_assistant_page/utils/qa_workflow_orchestrator.dart` against the provided acceptance criteria.
 
-#### 1. Device Configuration
-- Introduced a specific constant `kTargetDeviceId` set to `4BD2E989-D9C7-4A9A-9121-0FCAC4221077` (from the provided iPhone 16 Plus string).
-- Introduced `kTargetDeviceName` for display purposes.
-- Updated the `flutter drive` command execution to include `-d $kTargetDeviceId`.
+## Acceptance Criteria Status
 
-#### 2. Job-Based Execution
-- **Driver Setup**: The `_ensureTestDriverExists` method now executes inside a `JobType.taskApply` job. This ensures the setup step is visible in the UI job list with a status indicator.
-- **Test Execution**: The `_runTestsAndReviewScreenshots` method logic has been moved into a `JobType.generic` job titled "Run Integration Tests...".
-  - The `flutter drive` process runs within this job's generator.
-  - The job remains in the "Running" state while tests execute.
-  - The resulting logs are persisted as a markdown file upon completion.
-  - Screenshot review jobs spawned during execution are correctly linked to the main QA flow group.
+1.  **Integration tests MUST explicitly run on device ID `4BD2E989-D9C7-4A9A-9121-0FCAC4221077`**
+    *   **Status: Met.**
+    *   **Reasoning:** The `QaWorkflowOrchestrator` defines `static const String kTargetDeviceId = '4BD2E989-D9C7-4A9A-9121-0FCAC4221077';` and passes this ID to the `flutter drive` command arguments (`-d`, `kTargetDeviceId`) within the `_runTestsAndReviewScreenshots` method.
 
-#### 3. Flow Adjustments
-- The orchestration now awaits these new jobs properly using `_waitForCompletion`, ensuring the sequence (Setup -> Execute -> Summarize) is maintained while providing full visibility in the UI.
+2.  **A specific job named 'Setup QA Test Driver' (or similar) MUST appear in the job list**
+    *   **Status: Met.**
+    *   **Reasoning:** The method `_ensureTestDriverExists` creates a visible job using `manager.startJob` with the prompt `'Setup AI Shaper Test Driver'`, which effectively replaces any silent execution.
+
+3.  **A specific job named 'Run Integration Tests on [Device Name]' MUST appear in the job list**
+    *   **Status: Met.**
+    *   **Reasoning:** The method `_runTestsAndReviewScreenshots` starts a generic job with the prompt `'Run Integration Tests on $kTargetDeviceName'`. Since the generator runs the `flutter drive` process asynchronously while the job is active, the job will show as 'Running' during the test execution.
+
+4.  **The execution job result MUST contain the full test log in a markdown file**
+    *   **Status: Met.**
+    *   **Reasoning:** The execution job captures both standard output and error output into a `logBuffer` and returns a `SimpleTextResult` with `fileName: 'qa_execution_log.md'` containing the complete stringified log.
+
+5.  **Visual screenshot review jobs MUST still appear and function correctly**
+    *   **Status: Met.**
+    *   **Reasoning:** The stdout listener in `_runTestsAndReviewScreenshots` detects `AI_SHAPER_SCREENSHOT` tokens and calls `_processScreenshotReview`, which spawns new jobs via `manager.startJob` with `JobType.visualReview`. These are added to the job manager dynamically during the parent execution.
+
+6.  **The flow MUST NOT proceed to summarization until the test execution job completes successfully**
+    *   **Status: Met.**
+    *   **Reasoning:** In `runQaFlow`, the code awaits `_runTestsAndReviewScreenshots` (which in turn awaits the completion of the execution job via `_waitForCompletion`) before calling `_summarizeResults`.
