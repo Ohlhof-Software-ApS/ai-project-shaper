@@ -1,3 +1,4 @@
+//PLAN update the qa orchestrated flow: Make sure all integration tests are executed on the following device : iPhone 16 Plus (mobile) • 4BD2E989-D9C7-4A9A-9121-0FCAC4221077 • ios            • com.apple.CoreSimulator.SimRuntime.iOS-18-4 (simulator). Make it a clear variable to easiliy update the used device manually later on. The last tests revealed neither _ensureTestDriverExists nor _runTestsAndReviewScreenshots add proper jobs to the job list (and being displayed in the ui job viewer list). Make both functions execute their functionality as jobs so users can see where in the flow we are right now and what's being executed and being able to view a jobs result when it's done. When proper Job results are missing, add new types end to end.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
