@@ -1,3 +1,4 @@
+//PLAN Create a second button on the CodeAssistantPage right Below 'QA Loop' saying 'Run Tests'. Rename 'QA Loop to 'Run Update Tests'. Split the current orchestrated qa flow into two parts. The loop that reviews and updates the tests goes to the 'Run Update Tests' and the rest (assuring driver is there and running the actual tests and doing the screen shot listening + checks of the images) goes into the new 'Run Tests' implement the change end to end from the UI, over to job manager to this orchestrator class. Both flows need to have their own summary job + summary output. The summary output md files should include the reverse timestamp in their filename to make the files distinguishable. Content of the summary reports should fit the newly split purpose and scope of each flow.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -233,7 +234,9 @@ class QaWorkflowOrchestrator {
         final integrationDir = Directory('$rootPath/integration_test');
         if (!await integrationDir.exists()) {
           return SimpleTextResult(
-              fileName: 'qa_error.md', content: 'No integration_test folder found.', commitMessage: 'qa error');
+              fileName: 'qa_error.md',
+              content: 'No integration_test folder found.',
+              commitMessage: 'qa error');
         }
 
         final testFiles = await integrationDir.list().where((e) => e.path.endsWith('_test.dart')).toList();
@@ -267,10 +270,8 @@ class QaWorkflowOrchestrator {
           );
 
           // Listen to stdout for AI_SHAPER_SCREENSHOT
-          final stdoutSub = process.stdout
-              .transform(utf8.decoder)
-              .transform(const LineSplitter())
-              .listen((line) async {
+          final stdoutSub =
+              process.stdout.transform(utf8.decoder).transform(const LineSplitter()).listen((line) async {
             print('[QA-Driver] $line'); // Echo to console
             logBuffer.writeln(line);
 
@@ -290,8 +291,7 @@ class QaWorkflowOrchestrator {
                   final b64 = base64Encode(bytes);
 
                   // Track the review future
-                  pendingReviews
-                      .add(_processScreenshotReview(parentJob, b64, args, relativePath, logBuffer));
+                  pendingReviews.add(_processScreenshotReview(parentJob, b64, args, relativePath, logBuffer));
                 } else {
                   logBuffer.writeln('Error: Screenshot file not found at $fullPath');
                 }
