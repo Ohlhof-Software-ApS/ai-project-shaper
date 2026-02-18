@@ -36,7 +36,7 @@ Future<void> main() async {
       // --- DECODER LOGIC END ---
 
       // 1. Save image to disk using the clean name
-      final dirName = 'qa_202602180911389';
+      final dirName = 'qa_202602180912085';
       final dir = Directory('/Users/frankohlhof/Development/internal/ai_project_shaper/screenshots/$dirName');
       if (!await dir.exists()) {
         await dir.create(recursive: true);
