@@ -154,6 +154,24 @@ class PersistantFileHelper {
       return sanitizeRelativePath('$kPlanningMetaDir/$baseName');
     }
 
+    // Check for explicit test/integration_test folder paths to prevent lib/ prefixing
+    // If the path looks like it belongs to test or integration_test, strip possible leading prefixes like lib/ or src/
+    if (normRel.contains('/test/') || normRel.contains('/integration_test/') || normRel.startsWith('test/') || normRel.startsWith('integration_test/')) {
+       // Look for the index of test/ or integration_test/
+       int testIdx = normRel.indexOf('/test/');
+       if (testIdx != -1) {
+         return sanitizeRelativePath(normRel.substring(testIdx + 1));
+       }
+       int integIdx = normRel.indexOf('/integration_test/');
+       if (integIdx != -1) {
+         return sanitizeRelativePath(normRel.substring(integIdx + 1));
+       }
+       // If it starts with them, it's fine
+       if (normRel.startsWith('test/') || normRel.startsWith('integration_test/')) {
+         return sanitizeRelativePath(normRel);
+       }
+    }
+
     // Early-accept if it already starts with an existing top-level folder.
     final projectKind = _detectProjectKind(root);
     final existingTop = _existingTopLevelDirs(root);
@@ -330,6 +348,8 @@ class PersistantFileHelper {
       'assets',
       'web',
       'test',
+      'integration_test',
+      'test_driver',
       'android',
       'ios',
       'macos',
@@ -483,7 +503,7 @@ class PersistantFileHelper {
     // Collapse multiple underscores
     s = s.replaceAll(RegExp(r'_+'), '_');
     // Trim leading/trailing underscores
-    s = s.replaceAll(RegExp(r'^_+'), '').replaceAll(RegExp(r'_+$'), '');
+    s = s.replaceAll(RegExp(r'^_+'), '').replaceAll(RegExp(r'_+\u0024'), '');
     if (s.isEmpty) return 'no_specific_style';
     return s;
   }

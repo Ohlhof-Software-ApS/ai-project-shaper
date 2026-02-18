@@ -2,6 +2,7 @@
 
 import 'dart:convert';
 
+import 'package:ai_project_shaper/constants.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistable_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/open_ai_json_property.dart';
 
@@ -14,6 +15,7 @@ class ImageRatingResult extends PersistableResult {
     required this.rating,
     required this.explanation,
     required this.improvementsTips,
+    required super.commitMessage,
   });
 
   static List<JsonPropery> payloadProperties() => [
@@ -23,10 +25,12 @@ class ImageRatingResult extends PersistableResult {
       ];
 
   factory ImageRatingResult.fromJson(Map<String, dynamic> json) {
+    final cm = (json['commit_message'] ?? kEmptyCm).toString();
     return ImageRatingResult(
       rating: (json['rating'] is num) ? (json['rating'] as num).toDouble() : 0.0,
       explanation: (json['explanation'] ?? '').toString(),
       improvementsTips: (json['improvements_tips'] ?? '').toString(),
+      commitMessage: cm,
     );
   }
 

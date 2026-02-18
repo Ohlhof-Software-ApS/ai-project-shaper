@@ -13,4 +13,9 @@ class EditorFileBrowserImpl implements EditorFileBrowser {
     final nodes = await _fs.listDirectory(path);
     return nodes;
   }
+
+  @override
+  Future<FsNode?> getNode(String path) {
+    return _fs.getNode(path);
+  }
 }

@@ -5,6 +5,7 @@ import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_da
 import 'thumb.dart' as thumb;
 import 'more_thumb.dart' as more_thumb;
 import 'working_preview.dart';
+import '../utils/global_job_starter.dart';
 
 class JobTile extends StatelessWidget {
   const JobTile(
@@ -18,6 +19,10 @@ class JobTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
+
+    // Handle waiting state styling
+    final isWaiting = job.status == JobStatus.waiting;
+    final tileColor = isWaiting ? Colors.amber.withOpacity(0.15) : null;
 
     Widget leadingIconFor(JobStatus s) {
       switch (s) {
@@ -33,6 +38,8 @@ class JobTile extends StatelessWidget {
           return Icon(Icons.error_outline, color: colorScheme.error);
         case JobStatus.cancelled:
           return const Icon(Icons.cancel);
+        case JobStatus.waiting:
+          return const Icon(Icons.pending_actions, color: Colors.amber);
       }
     }
 
@@ -78,7 +85,10 @@ class JobTile extends StatelessWidget {
     chipTexts.add(job.type.label.toLowerCase());
 
     final tile = ListTile(
-      onTap: onOpenResults,
+      tileColor: tileColor,
+      onTap: isWaiting
+          ? () => GlobalJobStarter.instance.executePendingUI(job.id, context)
+          : onOpenResults,
       contentPadding: EdgeInsets.only(
         left: isChild ? 20 : 8,
         right: 8,

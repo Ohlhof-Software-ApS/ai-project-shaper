@@ -4,8 +4,9 @@ import 'dart:io';
 import 'package:ai_project_shaper/constants.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_plan_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistable_result.dart';
-import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/gemini_data_source_impl/gemini_data_source.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/services/code_file_import_service.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/utils/project_snapshot_builder.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/widgets/visual_review_dialog.dart';
 import 'package:ai_project_shaper/modules/editor_browser/data/utils/marker_comment_cleaner.dart';
 import 'package:ai_project_shaper/modules/editor_browser/presentation/widgets/editor_file_picker_button.dart';
 import 'package:ai_project_shaper/modules/git/git_client.dart';
@@ -18,7 +19,6 @@ import 'widgets/growing_multiline_field.dart';
 import 'widgets/job_list.dart';
 import 'utils/job_manager.dart';
 import 'utils/job_models.dart';
-import 'utils/file_path_comment_line_cleaner.dart';
 import 'widgets/artwork_context_button.dart';
 import 'data/artwork_presets.dart';
 import 'models/image_context_settings.dart';
@@ -31,7 +31,6 @@ import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_da
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/image_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/image_rating_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_data_source.dart';
-import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/openai_data_source.dart';
 import 'package:ai_project_shaper/random_widgets/project_modal_button/project_picker_model_button.dart';
 import 'widgets/job_result_viewer.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/black_forest_impl/black_forest_ds_impl.dart';
@@ -41,7 +40,9 @@ import 'ai_assistant/ai_data_source/ai_output_results/persistant_file_helper.dar
 import 'widgets/assets_image_viewer_page.dart';
 import 'utils/project_config.dart';
 import 'ai_assistant/ai_source_factory.dart';
-
+import 'package:ai_project_shaper/modules/code_assistant_page/models/context_image.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/widgets/context_images_selector.dart';
+import 'utils/qa_workflow_orchestrator.dart'; // Import QA orchestrator
 
 /// Page: prompt input + multiple generation buttons; supports parallel jobs with a job list.
 class AiCodeAssistantPage extends StatefulWidget {
@@ -61,92 +62,107 @@ class AiCodeAssistantPage extends StatefulWidget {
     this.onGenerateGeneric = _genericGenerator,
   });
 
-  final Future<CodeResult> Function(String prompt) onGenerateUi;
-  final Future<CodeResult> Function(String prompt) onGenerateFunctionality;
-  final Future<CodeUpdateResult> Function(String prompt) onGenerateRefactoring;
-  final Future<CodeUpdateResult> Function(String prompt) onGenerateUpdatedCode;
-  final Future<CodeUpdateResult> Function(String prompt) onGenerateAllInOne;
-  final Future<CodeUpdateResult> Function(String prompt) onGenerateAllInOneGame;
-  final Future<CodeUpdateResult> Function(String prompt) onGenerateAllInOneWeb;
-  final Future<CodeEvaluationResult> Function(String prompt) onGenerateCodeEvaluation;
+  final Future<CodeResult> Function(String prompt, List<ContextImage>? contextImages) onGenerateUi;
+  final Future<CodeResult> Function(String prompt, List<ContextImage>? contextImages) onGenerateFunctionality;
+  final Future<CodeUpdateResult> Function(String prompt, List<ContextImage>? contextImages)
+      onGenerateRefactoring;
+  final Future<CodeUpdateResult> Function(String prompt, List<ContextImage>? contextImages)
+      onGenerateUpdatedCode;
+  final Future<CodeUpdateResult> Function(String prompt, List<ContextImage>? contextImages)
+      onGenerateAllInOne;
+  final Future<CodeUpdateResult> Function(String prompt, List<ContextImage>? contextImages)
+      onGenerateAllInOneGame;
+  final Future<CodeUpdateResult> Function(String prompt, List<ContextImage>? contextImages)
+      onGenerateAllInOneWeb;
+  final Future<CodeEvaluationResult> Function(String prompt, List<ContextImage>? contextImages)
+      onGenerateCodeEvaluation;
 
   // New: image generation
-  final Future<ImageResult> Function(String prompt) onCreateImage;
+  final Future<ImageResult> Function(String prompt, List<ContextImage>? contextImages) onCreateImage;
   // New: image rating
-  final Future<ImageRatingResult> Function(String imageBase64, String requirements) onRateImage;
+  final Future<ImageRatingResult> Function(
+      String imageBase64, String requirements, List<ContextImage>? contextImages) onRateImage;
   // New: generic prompt
-  final Future<SimpleTextResult> Function(String prompt) onGenerateGeneric;
+  final Future<SimpleTextResult> Function(String prompt, List<ContextImage>? contextImages) onGenerateGeneric;
 
-  static Future<CodeResult> _uiGenerator(String prompt) async {
+  static Future<CodeResult> _uiGenerator(String prompt, List<ContextImage>? contextImages) async {
     final AiDataSource ds = AiSourceFactory.preferred();
-    final result = await ds.codeUi(prompt);
+    final result = await ds.codeUi(prompt, contextImages: contextImages);
     return result;
   }
 
-  static Future<CodeResult> _functionalityGenerator(String prompt) async {
+  static Future<CodeResult> _functionalityGenerator(String prompt, List<ContextImage>? contextImages) async {
     final AiDataSource ds = AiSourceFactory.preferred();
-    final result = await ds.codeFunctionality(prompt);
+    final result = await ds.codeFunctionality(prompt, contextImages: contextImages);
     return result;
   }
 
-  static Future<CodeUpdateResult> _refactoringGenerator(String prompt) async {
+  static Future<CodeUpdateResult> _refactoringGenerator(
+      String prompt, List<ContextImage>? contextImages) async {
     final AiDataSource ds = AiSourceFactory.preferred();
-    final result = await ds.askForRefactoring(prompt);
+    final result = await ds.askForRefactoring(prompt, contextImages: contextImages);
     return result;
   }
 
-  static Future<CodeUpdateResult> _updateCodeGenerator(String prompt) async {
+  static Future<CodeUpdateResult> _updateCodeGenerator(
+      String prompt, List<ContextImage>? contextImages) async {
     // Honor the global provider selection
     final AiDataSource ds = AiSourceFactory.preferred();
-    final result = await ds.continueCode(prompt);
+    final result = await ds.continueCode(prompt, contextImages: contextImages);
     return result;
   }
 
-  static Future<CodeUpdateResult> _allInOneCodeGenerator(String prompt) async {
+  static Future<CodeUpdateResult> _allInOneCodeGenerator(
+      String prompt, List<ContextImage>? contextImages) async {
     final AiDataSource ds = AiSourceFactory.preferred();
-    final result = await ds.codeAllInOne(prompt);
+    final result = await ds.codeAllInOne(prompt, contextImages: contextImages);
     return result;
   }
 
-  static Future<CodeUpdateResult> _allInOneGameCodeGenerator(String prompt) async {
+  static Future<CodeUpdateResult> _allInOneGameCodeGenerator(
+      String prompt, List<ContextImage>? contextImages) async {
     final AiDataSource ds = AiSourceFactory.preferred();
-    final result = await ds.codeAllInOneGame(prompt);
+    final result = await ds.codeAllInOneGame(prompt, contextImages: contextImages);
     return result;
   }
 
-  static Future<CodeUpdateResult> _allInOneWebCodeGenerator(String prompt) async {
+  static Future<CodeUpdateResult> _allInOneWebCodeGenerator(
+      String prompt, List<ContextImage>? contextImages) async {
     final AiDataSource ds = AiSourceFactory.preferred();
-    final result = await ds.codeAllInOneWeb(prompt);
+    final result = await ds.codeAllInOneWeb(prompt, contextImages: contextImages);
     return result;
   }
 
-  static Future<CodeEvaluationResult> _codeEvaluationGenerator(String prompt) async {
+  static Future<CodeEvaluationResult> _codeEvaluationGenerator(
+      String prompt, List<ContextImage>? contextImages) async {
     final AiDataSource ds = AiSourceFactory.preferred();
-    final result = await ds.evaluateCode(prompt);
+    final result = await ds.evaluateCode(prompt, contextImages: contextImages);
     return result;
   }
 
-  static Future<ImageResult> _createImageGenerator(String prompt) async {
-    final AiDataSource ds = AiSourceFactory.preferred();
+  static Future<ImageResult> _createImageGenerator(String prompt, List<ContextImage>? contextImages) async {
+    final AiDataSource ds = AiSourceFactory.preferredImageGenerator();
     try {
-      return await ds.createImage(prompt);
+      return await ds.createImage(prompt, contextImages: contextImages);
     } catch (e) {
       // Fallback to Black Forest if the preferred provider fails or isn't configured for images
       print('Preferred provider image gen failed: $e. Falling back to Black Forest.');
       final bfDs = BlackForestDatasourceImpl();
-      return await bfDs.createImage(prompt);
+      return await bfDs.createImage(prompt, contextImages: contextImages);
     }
   }
 
-  static Future<ImageRatingResult> _rateImageGenerator(String imageBase64, String requirements) async {
+  static Future<ImageRatingResult> _rateImageGenerator(
+      String imageBase64, String requirements, List<ContextImage>? contextImages) async {
     final AiDataSource ds = AiSourceFactory.preferred();
-    final result = await ds.rateImage(imageBase64: imageBase64, requirements: requirements);
+    final result = await ds.rateImage(
+        imageBase64: imageBase64, requirements: requirements, contextImages: contextImages);
     return result;
   }
 
-  static Future<SimpleTextResult> _genericGenerator(String prompt) async {
+  static Future<SimpleTextResult> _genericGenerator(String prompt, List<ContextImage>? contextImages) async {
     final AiDataSource ds = AiSourceFactory.preferred();
-    final result = await ds.genericPrompt(prompt);
+    final result = await ds.genericPrompt(prompt, contextImages: contextImages);
     return result;
   }
 
@@ -165,17 +181,21 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
 
   bool _cleanupBusy = false;
   bool _alwaysAutoRun = true;
+  bool _visualReviewEnabled = true;
+  bool _grantProjectAccess = false;
 
   // Artwork pipeline controls
   int _imagesPerScene = 3;
   int _numberOfScenes = 20;
 
+  // Global context images
+  List<ContextImage> _contextImages = [];
+
   @override
   void initState() {
     super.initState();
     _jobManager = AiCodeJobManager();
-    GlobalJobStarter.instance
-        .attach(_jobManager); // allow starting jobs from deeper UI like result viewer/editor
+    GlobalJobStarter.instance.attach(_jobManager);
   }
 
   @override
@@ -187,17 +207,69 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
     super.dispose();
   }
 
+  void _addContextImages(List<String> paths) async {
+    for (var p in paths) {
+      if (_contextImages.length >= 10) break;
+
+      try {
+        final file = File(p);
+        if (await file.exists()) {
+          // Only derive mime type and create object; loading base64 is deferred to usage.
+          final id = DateTime.now().microsecondsSinceEpoch.toString();
+          String mime = 'image/png';
+          final lower = p.toLowerCase();
+          if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) mime = 'image/jpeg';
+          if (lower.endsWith('.webp')) mime = 'image/webp';
+
+          setState(() {
+            _contextImages.add(ContextImage(
+              id: id,
+              path: p,
+              base64: null,
+              mimeType: mime,
+            ));
+          });
+        }
+      } catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Failed to check image $p: $e')));
+        }
+      }
+    }
+  }
+
+  void _removeContextImage(int index) {
+    setState(() {
+      _contextImages.removeAt(index);
+    });
+  }
+
+  void _clearContextImages() {
+    setState(() {
+      _contextImages.clear();
+    });
+  }
+
   GenerationJob _startJob(
     JobType type,
     String prompt, {
     Future<PersistableResult> Function(String)? overrideGenerator,
     String? titleSuffix,
   }) {
-    if (prompt.trim().isEmpty && type != JobType.update && type != JobType.evaluate && type != JobType.plan) {
+    // Capture context images state at job start time
+    final currentContext = List<ContextImage>.from(_contextImages);
+
+    if (prompt.trim().isEmpty &&
+        type != JobType.update &&
+        type != JobType.evaluate &&
+        type != JobType.plan &&
+        type != JobType.qaFlow &&
+        type != JobType.qaUpdate &&
+        type != JobType.qaRun) {
       return _jobManager.startJob(
         type: type,
         prompt: prompt,
-        generator: (_) async => SimpleTextResult(fileName: 'noop.md', content: ''),
+        generator: (_) async => SimpleTextResult(fileName: 'noop.md', content: '', commitMessage: 'noop.md'),
         basePathSnapshot: currentGlobalEditorRootPath,
       );
     }
@@ -216,34 +288,34 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
     } else {
       switch (type) {
         case JobType.ui:
-          generator = (p) => widget.onGenerateUi(p);
+          generator = (p) => widget.onGenerateUi(p, currentContext);
           break;
         case JobType.functionality:
-          generator = (p) => widget.onGenerateFunctionality(p);
+          generator = (p) => widget.onGenerateFunctionality(p, currentContext);
           break;
         case JobType.refactor:
-          generator = (p) => widget.onGenerateRefactoring(p);
+          generator = (p) => widget.onGenerateRefactoring(p, currentContext);
           break;
         case JobType.update:
-          generator = (p) => widget.onGenerateUpdatedCode(p);
+          generator = (p) => widget.onGenerateUpdatedCode(p, currentContext);
           break;
         case JobType.allInOne:
-          generator = (p) => widget.onGenerateAllInOne(p);
+          generator = (p) => widget.onGenerateAllInOne(p, currentContext);
           break;
         case JobType.allInOneGame:
-          generator = (p) => widget.onGenerateAllInOneGame(p);
+          generator = (p) => widget.onGenerateAllInOneGame(p, currentContext);
           break;
         case JobType.allInOneWeb:
-          generator = (p) => widget.onGenerateAllInOneWeb(p);
+          generator = (p) => widget.onGenerateAllInOneWeb(p, currentContext);
           break;
         case JobType.evaluate:
-          generator = (p) => widget.onGenerateCodeEvaluation(p);
+          generator = (p) => widget.onGenerateCodeEvaluation(p, currentContext);
           break;
         case JobType.imageCreate:
-          generator = (p) => widget.onCreateImage(p);
+          generator = (p) => widget.onCreateImage(p, currentContext);
           break;
         case JobType.generic:
-          generator = (p) => widget.onGenerateGeneric(p);
+          generator = (p) => widget.onGenerateGeneric(p, currentContext);
           break;
         case JobType.imageRate:
           throw StateError('imageRate requires generator override with selected image.');
@@ -263,6 +335,17 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
           throw StateError('ImageBatch should be started with explicit generator to write a summary.');
         case JobType.gitSummary:
           throw StateError('gitSummary is scheduled by the orchestrator and requires an explicit generator.');
+        case JobType.visualReview:
+          throw StateError(
+              'visualReview is scheduled by the orchestrator and requires an explicit generator.');
+        case JobType.qaFlow:
+        case JobType.qaUpdate:
+        case JobType.qaRun:
+          // QA flows are special, they start a job that is then orchestrated
+          // We use a dummy generator here, the real work happens in the UI callback or side effect
+          generator = (_) async => SimpleTextResult(
+              fileName: 'qa_started.md', content: 'QA Flow Started', commitMessage: 'Qa Flow started');
+          break;
       }
     }
 
@@ -328,6 +411,9 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
     final styleFolderName = _selectedArtworkContext.isNeutral ? 'generic' : _selectedArtworkContext.name;
     final titleSuffix = _selectedArtworkContext.isNeutral ? null : _selectedArtworkContext.name;
 
+    // Capture context images for the pipeline run
+    final currentContext = List<ContextImage>.from(_contextImages);
+
     // 1) Create parent job summarizing the run
     final summary = StringBuffer()
       ..writeln('# Artwork Pipeline Run')
@@ -339,8 +425,10 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
     final parentJob = _jobManager.startJob(
       type: JobType.artworkPipeline,
       prompt: promptInput,
-      generator: (_) async =>
-          SimpleTextResult(fileName: 'artwork_pipeline_summary.md', content: summary.toString()),
+      generator: (_) async => SimpleTextResult(
+          fileName: 'artwork_pipeline_summary.md',
+          content: summary.toString(),
+          commitMessage: 'added artwork summary pipeline files'),
       basePathSnapshot: currentGlobalEditorRootPath,
       titleSuffix: titleSuffix,
     );
@@ -355,7 +443,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
         prompt: 'Imagine artwork for scene $i',
         generator: (_) async {
           final ds = AiSourceFactory.preferred();
-          final imagineRes = await ds.imagineArtwork(input: promptInput);
+          final imagineRes = await ds.imagineArtwork(input: promptInput, contextImages: currentContext);
 
           // Once imagine is done, spawn prompt crafting as a child job
 
@@ -365,7 +453,9 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
               type: JobType.imageCreate,
               prompt: imagineRes.description,
               generator: (p) async {
-                final res = await ds.createImage(p);
+                // Use preferred image generator for image creation jobs
+                final dsImage = AiSourceFactory.preferredImageGenerator();
+                final res = await dsImage.createImage(p, contextImages: currentContext);
                 res.styleFolderName = styleFolderName;
                 res.baseFileName = fileName;
                 res.batchIndex = batchIndex;
@@ -496,6 +586,24 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
 
   String _slugFromText(String text) => PersistantFileHelper.toSnakeSlug(text);
 
+  Future<void> _runQaUpdateLoop() async {
+    final qaJob = _startJob(JobType.qaUpdate, 'Starting QA update loop...');
+    final orch = QaWorkflowOrchestrator(
+        manager: _jobManager,
+        aiDataSource: AiSourceFactory.preferred(),
+        rootPath: currentGlobalEditorRootPath);
+    await orch.runUpdateLoop(qaJob);
+  }
+
+  Future<void> _runQaExecutionLoop() async {
+    final qaJob = _startJob(JobType.qaRun, 'Starting QA execution loop...');
+    final orch = QaWorkflowOrchestrator(
+        manager: _jobManager,
+        aiDataSource: AiSourceFactory.preferred(),
+        rootPath: currentGlobalEditorRootPath);
+    await orch.runExecutionLoop(qaJob);
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -620,7 +728,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
           children: [
             // Top card with a minimum height, remains usable even when job list grows.
             Expanded(
-              flex: 2,
+              flex: 5,
               child: Card(
                 elevation: 2,
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
@@ -645,18 +753,81 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                 maxHeight: 380,
                               ),
                             ),
+                            // Context Images Selector (for all supported providers)
+                            ValueListenableBuilder<AiProvider>(
+                              valueListenable: AiSourceFactory.providerNotifier,
+                              builder: (context, provider, _) {
+                                // Condition removed to allow for all providers (e.g. OpenAI)
+                                return Padding(
+                                  padding: const EdgeInsets.symmetric(vertical: 8.0),
+                                  child: ContextImagesSelector(
+                                    images: _contextImages,
+                                    onAddImages: _addContextImages,
+                                    onRemoveImage: _removeContextImage,
+                                    onClearAll: _clearContextImages,
+                                    onDescriptionChanged: (index, val) {
+                                      setState(() {
+                                        _contextImages[index].description = val;
+                                      });
+                                    },
+                                  ),
+                                );
+                              },
+                            ),
                             Expanded(
                               flex: 1,
                               child: Column(
                                 children: [
                                   const SizedBox(height: 8),
+                                  Row(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      Checkbox(
+                                          value: _grantProjectAccess,
+                                          onChanged: (v) => setState(() => _grantProjectAccess = v ?? false)),
+                                      Flexible(
+                                          child: const Text('Grant access to project',
+                                              overflow: TextOverflow.ellipsis)),
+                                    ],
+                                  ),
                                   _actionButton(
                                     icon: Icons.assistant,
                                     label: 'Ask Generic Assistant',
-                                    onPressed: () => _startJob(
-                                      JobType.generic,
-                                      _controller.text.trim(),
-                                    ),
+                                    onPressed: () async {
+                                      var prompt = _controller.text.trim();
+                                      if (_grantProjectAccess) {
+                                        ScaffoldMessenger.of(context).showSnackBar(
+                                          const SnackBar(
+                                              content: Text('Generating project snapshots...'),
+                                              duration: Duration(seconds: 1)),
+                                        );
+                                        try {
+                                          final snap = await ProjectSnapshotBuilder
+                                              .buildWholeCoreProjectFolderSnapshot(
+                                                  rootPath: currentGlobalEditorRootPath);
+
+                                          final tests = await ProjectSnapshotBuilder.buildTestFolderSnapshot(
+                                              rootPath: currentGlobalEditorRootPath);
+
+                                          final assets = await ProjectSnapshotBuilder.buildAssetListSnapshot(
+                                              rootPath: currentGlobalEditorRootPath);
+
+                                          prompt =
+                                              'These are all the project\'s code files, tests, and assets list in a single string. Use it for additional context to answer the question: $prompt\n\n$snap\n\n// TESTS SNAPSHOT\n$tests\n\n// ASSETS LIST\n$assets';
+                                        } catch (e) {
+                                          if (mounted) {
+                                            ScaffoldMessenger.of(context).showSnackBar(
+                                              SnackBar(content: Text('Failed to generate snapshot: $e')),
+                                            );
+                                          }
+                                          return;
+                                        }
+                                      }
+                                      _startJob(
+                                        JobType.generic,
+                                        prompt,
+                                      );
+                                    },
                                     isBusy: false,
                                   ),
                                 ],
@@ -673,110 +844,110 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                           children: [
                             Expanded(
                               child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
-                                  Row(
-                                    children: [
-                                      Expanded(
-                                        child: EditorFilePickerButton(
-                                          label: 'Plan implementation',
-                                          iconData: Icons.rule_folder_outlined,
-                                          onFilesPicked: (List<String> filePaths) async {
-                                            final result =
-                                                await CodeFileImportService.buildPromptFromPickedFiles(
-                                              context: context,
-                                              initialFilePaths: filePaths,
+                                  EditorFilePickerButton(
+                                    label: 'Plan implementation',
+                                    iconData: Icons.rule_folder_outlined,
+                                    onFilesPicked: (List<String> filePaths) async {
+                                      final result = await CodeFileImportService.buildPromptFromPickedFiles(
+                                        context: context,
+                                        initialFilePaths: filePaths,
+                                      );
+
+                                      // No dialog prompts anymore; generate branch name automatically
+                                      final branch = _sanitizeAiBranchName(null);
+
+                                      final git = const GitClient();
+                                      String? baseBranch;
+                                      String? baseCommit;
+                                      try {
+                                        final b = await git.run(['rev-parse', '--abbrev-ref', 'HEAD'],
+                                            workingDirectory: currentGlobalEditorRootPath);
+                                        if (b.isSuccess) baseBranch = b.stdout.trim();
+                                        final c = await git.run(['rev-parse', 'HEAD'],
+                                            workingDirectory: currentGlobalEditorRootPath);
+                                        if (c.isSuccess) baseCommit = c.stdout.trim();
+                                      } catch (_) {}
+
+                                      String? integrationBranch;
+                                      if ((baseBranch ?? '').isNotEmpty) {
+                                        try {
+                                          if (baseBranch == 'dev') {
+                                            integrationBranch = 'dev';
+                                          } else {
+                                            // New safe reset logic for dev branch
+                                            await _handleDevBranchLogic(git, baseBranch!);
+                                            integrationBranch = 'dev';
+                                          }
+                                        } catch (_) {}
+                                      }
+
+                                      try {
+                                        final co = await git.run(['checkout', '-b', branch],
+                                            workingDirectory: currentGlobalEditorRootPath);
+                                        if (co.isSuccess) {
+                                          GitWorkflowContext.instance.setAllForRoot(
+                                            currentGlobalEditorRootPath,
+                                            workingBranch: branch,
+                                            baseBranch: baseBranch ?? '',
+                                            baseCommit: baseCommit ?? '',
+                                            integrationBranch: integrationBranch,
+                                          );
+                                        } else {
+                                          // Store base info if available; working branch unknown
+                                          if ((baseBranch ?? '').isNotEmpty &&
+                                              (baseCommit ?? '').isNotEmpty) {
+                                            GitWorkflowContext.instance.setPlanBaseForRoot(
+                                              currentGlobalEditorRootPath,
+                                              baseBranch: baseBranch!,
+                                              baseCommit: baseCommit!,
                                             );
+                                          }
+                                        }
+                                      } catch (_) {
+                                        // proceed without git context
+                                        if ((baseBranch ?? '').isNotEmpty && (baseCommit ?? '').isNotEmpty) {
+                                          GitWorkflowContext.instance.setPlanBaseForRoot(
+                                            currentGlobalEditorRootPath,
+                                            baseBranch: baseBranch!,
+                                            baseCommit: baseCommit!,
+                                          );
+                                        }
+                                      }
 
-                                            // Prompt for branch name (always create ai/ branch)
-                                            final requested = await _promptBranchName();
-                                            final branch = _sanitizeAiBranchName(requested);
+                                      // Ensure additional instructions provider is set
+                                      await ProjectConfigProvider.setCurrentForRoot(
+                                          currentGlobalEditorRootPath);
 
-                                            final git = const GitClient();
-                                            String? baseBranch;
-                                            String? baseCommit;
-                                            try {
-                                              final b = await git.run(['rev-parse', '--abbrev-ref', 'HEAD'],
-                                                  workingDirectory: currentGlobalEditorRootPath);
-                                              if (b.isSuccess) baseBranch = b.stdout.trim();
-                                              final c = await git.run(['rev-parse', 'HEAD'],
-                                                  workingDirectory: currentGlobalEditorRootPath);
-                                              if (c.isSuccess) baseCommit = c.stdout.trim();
-                                            } catch (_) {}
+                                      final currentContext = List<ContextImage>.from(_contextImages);
 
-                                            String? integrationBranch;
-                                            if ((baseBranch ?? '').isNotEmpty) {
-                                              try {
-                                                if (baseBranch == 'dev') {
-                                                  integrationBranch = 'dev';
-                                                } else {
-                                                  // New safe reset logic for dev branch
-                                                  await _handleDevBranchLogic(git, baseBranch!);
-                                                  integrationBranch = 'dev';
-                                                }
-                                              } catch (_) {}
-                                            }
+                                      final job = _startJob(
+                                        JobType.plan,
+                                        result.prompt,
+                                        overrideGenerator: (p) async {
+                                          final AiDataSource ds = AiSourceFactory.preferred();
+                                          return ds.planImplementation(p, contextImages: currentContext);
+                                        },
+                                      );
 
-                                            try {
-                                              final co = await git.run(['checkout', '-b', branch],
-                                                  workingDirectory: currentGlobalEditorRootPath);
-                                              if (co.isSuccess) {
-                                                GitWorkflowContext.instance.setAllForRoot(
-                                                  currentGlobalEditorRootPath,
-                                                  workingBranch: branch,
-                                                  baseBranch: baseBranch ?? '',
-                                                  baseCommit: baseCommit ?? '',
-                                                  integrationBranch: integrationBranch,
-                                                );
-                                              } else {
-                                                // Store base info if available; working branch unknown
-                                                if ((baseBranch ?? '').isNotEmpty &&
-                                                    (baseCommit ?? '').isNotEmpty) {
-                                                  GitWorkflowContext.instance.setPlanBaseForRoot(
-                                                    currentGlobalEditorRootPath,
-                                                    baseBranch: baseBranch!,
-                                                    baseCommit: baseCommit!,
-                                                  );
-                                                }
-                                              }
-                                            } catch (_) {
-                                              // proceed without git context
-                                              if ((baseBranch ?? '').isNotEmpty &&
-                                                  (baseCommit ?? '').isNotEmpty) {
-                                                GitWorkflowContext.instance.setPlanBaseForRoot(
-                                                  currentGlobalEditorRootPath,
-                                                  baseBranch: baseBranch!,
-                                                  baseCommit: baseCommit!,
-                                                );
-                                              }
-                                            }
+                                      await _awaitJob(job);
+                                      if (!mounted) return;
 
-                                            // Ensure additional instructions provider is set
-                                            await ProjectConfigProvider.setCurrentForRoot(
-                                                currentGlobalEditorRootPath);
-
-                                            final job = _startJob(
-                                              JobType.plan,
-                                              result.prompt,
-                                              overrideGenerator: (p) async {
-                                                final AiDataSource ds = AiSourceFactory.preferred();
-                                                return ds.planImplementation(p);
-                                              },
-                                            );
-
-                                            await _awaitJob(job);
-                                            if (!mounted) return;
-
-                                            if (job.status == JobStatus.success &&
-                                                job.result is CodePlanResult &&
-                                                _alwaysAutoRun) {
-                                              // Register auto-resume for this plan group implicitly via runPlanWorkflowAuto
-                                              await GlobalJobStarter.instance
-                                                  .runPlanWorkflowAuto(job, maxIterations: 10);
-                                            }
-                                          },
-                                        ),
-                                      ),
-                                    ],
+                                      if (job.status == JobStatus.success &&
+                                          job.result is CodePlanResult &&
+                                          _alwaysAutoRun) {
+                                        // Register auto-resume for this plan group implicitly via runPlanWorkflowAuto
+                                        // Pass callback for visual review if enabled (this handles the job/ui registration internally)
+                                        await GlobalJobStarter.instance.runPlanWorkflowAuto(
+                                          job,
+                                          maxIterations: 10,
+                                          globalContextImages: _contextImages,
+                                          onVisualReview: _onVisualReviewRequest,
+                                          isVisualReviewEnabled: () => _visualReviewEnabled,
+                                        );
+                                      }
+                                    },
                                   ),
                                   Align(
                                     alignment: Alignment.centerLeft,
@@ -791,11 +962,54 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                       ],
                                     ),
                                   ),
+                                  Align(
+                                    alignment: Alignment.centerLeft,
+                                    child: Row(
+                                      children: [
+                                        Checkbox(
+                                          value: _visualReviewEnabled,
+                                          onChanged: (v) => setState(
+                                              () => _visualReviewEnabled = v ?? _visualReviewEnabled),
+                                        ),
+                                        const Text('visual review'),
+                                      ],
+                                    ),
+                                  ),
                                   const SizedBox(height: 8),
                                   Align(
                                     alignment: Alignment.centerLeft,
                                     child: Text('Artwork Pipeline',
                                         style: Theme.of(context).textTheme.titleSmall),
+                                  ),
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                          child: Text('Image Gen AI',
+                                              style: Theme.of(context).textTheme.bodySmall)),
+                                      ValueListenableBuilder<AiProvider>(
+                                        valueListenable: AiSourceFactory.imageProviderNotifier,
+                                        builder: (context, provider, _) {
+                                          return DropdownButton<AiProvider>(
+                                            value: provider,
+                                            isDense: true,
+                                            items: AiProvider.values.map((p) {
+                                              final label = AiSourceFactory.providerLabel(p);
+                                              final avail = AiSourceFactory.isAvailable(p);
+                                              return DropdownMenuItem<AiProvider>(
+                                                value: p,
+                                                enabled: avail,
+                                                child: Text(avail ? label : '$label (N/A)'),
+                                              );
+                                            }).toList(),
+                                            onChanged: (val) {
+                                              if (val != null) {
+                                                AiSourceFactory.setImagePreferredProvider(val);
+                                              }
+                                            },
+                                          );
+                                        },
+                                      ),
+                                    ],
                                   ),
                                   const SizedBox(height: 8),
                                   Row(
@@ -816,8 +1030,11 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                   Row(
                                     children: [
                                       Expanded(
-                                          child:
-                                              Text('Scenes', style: Theme.of(context).textTheme.bodySmall)),
+                                        child: Text(
+                                          'Scenes',
+                                          style: Theme.of(context).textTheme.bodySmall,
+                                        ),
+                                      ),
                                       DropdownButton<int>(
                                         value: _numberOfScenes,
                                         items: List.generate(100, (i) => i + 1)
@@ -876,6 +1093,8 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                           ? null
                                           : _selectedArtworkContext.name;
 
+                                      final currentContext = List<ContextImage>.from(_contextImages);
+
                                       if (items.length <= 1) {
                                         // Single-image flow (existing behavior)
                                         final prompt = PromptBuilder.composeImagePrompt(
@@ -888,7 +1107,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                           raw,
                                           titleSuffix: styleTitleSuffix,
                                           overrideGenerator: (p) async {
-                                            final res = await widget.onCreateImage(p);
+                                            final res = await widget.onCreateImage(p, currentContext);
                                             res.styleFolderName = styleFolderName;
                                             // Optionally set a base name from prompt first words
                                             final base = _slugFromText(_firstWords(raw, 6));
@@ -928,7 +1147,9 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                         type: JobType.imageBatch,
                                         prompt: raw,
                                         generator: (_) async => SimpleTextResult(
-                                            fileName: 'batch_summary.md', content: summary.toString()),
+                                            fileName: 'batch_summary.md',
+                                            content: summary.toString(),
+                                            commitMessage: 'added image batch files'),
                                         basePathSnapshot: currentGlobalEditorRootPath,
                                         titleSuffix: styleTitleSuffix,
                                       );
@@ -944,7 +1165,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                             type: JobType.imageCreate,
                                             prompt: composed,
                                             generator: (p) async {
-                                              final res = await widget.onCreateImage(p);
+                                              final res = await widget.onCreateImage(p, currentContext);
                                               res.styleFolderName = styleFolderName;
                                               // Base file name preference: explicit name else slug of first words of prompt
                                               final baseName = (it.name ?? '').trim().isNotEmpty
@@ -974,134 +1195,51 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                     },
                                     isBusy: false,
                                   ),
+                                  SizedBox(
+                                    height: 8,
+                                  ),
+                                  ElevatedButton(
+                                    style: ElevatedButton.styleFrom(
+                                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                                      backgroundColor: Theme.of(context).colorScheme.secondaryContainer,
+                                      foregroundColor: Theme.of(context).colorScheme.onSecondaryContainer,
+                                    ),
+                                    onPressed: _runQaUpdateLoop,
+                                    child: Row(
+                                      children: [
+                                        const Icon(Icons.update),
+                                        SizedBox(
+                                          width: 8,
+                                        ),
+                                        Text('Run Update Tests')
+                                      ],
+                                    ),
+                                  ),
+                                  SizedBox(
+                                    height: 8,
+                                  ),
+                                  ElevatedButton(
+                                    style: ElevatedButton.styleFrom(
+                                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                                      backgroundColor: Theme.of(context).colorScheme.primaryContainer,
+                                      foregroundColor: Theme.of(context).colorScheme.onPrimaryContainer,
+                                    ),
+                                    onPressed: _runQaExecutionLoop,
+                                    child: Row(
+                                      children: [
+                                        const Icon(Icons.play_arrow),
+                                        SizedBox(
+                                          width: 8,
+                                        ),
+                                        Text('Run Tests')
+                                      ],
+                                    ),
+                                  ),
                                 ],
                               ),
                             ),
                             SizedBox(
                               width: 50,
-                            ),
-                            Expanded(
-                              child: Column(
-                                children: [
-                                  const SizedBox(height: 16),
-                                  _actionButton(
-                                    icon: Icons.sports_esports,
-                                    label: 'Generate All in One - Game',
-                                    onPressed: () => _startJob(
-                                      JobType.allInOneGame,
-                                      _controller.text.trim(),
-                                    ),
-                                    isBusy: false,
-                                  ),
-                                  const SizedBox(height: 8),
-                                  _actionButton(
-                                    icon: Icons.language,
-                                    label: 'Generate All in One - Web',
-                                    onPressed: () => _startJob(
-                                      JobType.allInOneWeb,
-                                      _controller.text.trim(),
-                                    ),
-                                    isBusy: false,
-                                  ),
-                                  const SizedBox(height: 8),
-                                  EditorFilePickerButton(
-                                    onFilesPicked: (List<String> filePaths) async {
-                                      final result = await CodeFileImportService.buildPromptFromPickedFiles(
-                                        context: context,
-                                        initialFilePaths: filePaths,
-                                      );
-                                      if (!mounted) return;
-                                      _startJob(JobType.update, result.prompt);
-                                    },
-                                  ),
-                                  const SizedBox(height: 8),
-                                  EditorFilePickerButton(
-                                    label: 'Pick image to rate',
-                                    iconData: Icons.image_search,
-                                    onFilesPicked: (List<String> filePaths) async {
-                                      final String? imagePath = filePaths.firstWhere(
-                                        (p) {
-                                          final l = p.toLowerCase();
-                                          return l.endsWith('.png') ||
-                                              l.endsWith('.jpg') ||
-                                              l.endsWith('.jpeg') ||
-                                              l.endsWith('.webp');
-                                        },
-                                        orElse: () => '',
-                                      );
-
-                                      if (imagePath == null || imagePath.isEmpty) {
-                                        ScaffoldMessenger.of(context).showSnackBar(
-                                          const SnackBar(
-                                              content: Text(
-                                                  'Please pick an image file (.png, .jpg, .jpeg, .webp)')),
-                                        );
-                                        return;
-                                      }
-
-                                      try {
-                                        final bytes = await File(imagePath).readAsBytes();
-                                        final b64 = base64Encode(bytes);
-                                        final requirements = PromptBuilder.composeImageRequirementsForRating(
-                                          _controller.text.trim(),
-                                          _selectedArtworkContext,
-                                        );
-
-                                        final titleSuffix = _selectedArtworkContext.isNeutral
-                                            ? null
-                                            : _selectedArtworkContext.name;
-
-                                        _startJob(
-                                          JobType.imageRate,
-                                          requirements,
-                                          titleSuffix: titleSuffix,
-                                          overrideGenerator: (p) => widget.onRateImage(b64, p),
-                                        );
-                                      } catch (e) {
-                                        ScaffoldMessenger.of(context).showSnackBar(
-                                          SnackBar(content: Text('Failed to read image: $e')),
-                                        );
-                                      }
-                                    },
-                                  ),
-                                  const SizedBox(height: 8),
-                                  EditorFilePickerButton(
-                                    label: 'Pick files to evaluate',
-                                    iconData: Icons.fact_check_outlined,
-                                    onFilesPicked: (List<String> filePaths) async {
-                                      final result = await CodeFileImportService.buildPromptFromPickedFiles(
-                                        context: context,
-                                        initialFilePaths: filePaths,
-                                      );
-                                      _startJob(JobType.evaluate, result.prompt);
-                                    },
-                                  ),
-                                  const SizedBox(height: 8),
-                                  EditorFilePickerButton(
-                                    label: 'Finetune image (mask)',
-                                    iconData: Icons.brush_outlined,
-                                    onFilesPicked: (List<String> filePaths) async {
-                                      final String? imagePath = filePaths.firstWhere(
-                                        (p) {
-                                          final l = p.toLowerCase();
-                                          return l.endsWith('.png') ||
-                                              l.endsWith('.jpg') ||
-                                              l.endsWith('.jpeg');
-                                        },
-                                        orElse: () => '',
-                                      );
-                                      if (imagePath == null || imagePath.isEmpty) {
-                                        ScaffoldMessenger.of(context).showSnackBar(
-                                          const SnackBar(content: Text('Please pick a .png or .jpg image')),
-                                        );
-                                        return;
-                                      }
-
-                                      await _openMaskEditorForFile(imagePath);
-                                    },
-                                  ),
-                                ],
-                              ),
                             ),
                           ],
                         ),
@@ -1111,12 +1249,27 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                 ),
               ),
             ),
-            const SizedBox(height: 16),
+
+            const SizedBox(height: 0),
+            _PlanStatusBanner(
+              jobManager: _jobManager,
+              onEditStart: () {
+                if (!_visualReviewEnabled) {
+                  setState(() => _visualReviewEnabled = true);
+                }
+              },
+            ),
             Expanded(flex: 3, child: JobList(manager: _jobManager)),
           ],
         ),
       ),
     );
+  }
+
+  // This callback is used by WorkflowOrchestrator internally now, but kept for type signature compatibility
+  Future<List<ContextImage>?> _onVisualReviewRequest(List<ContextImage> currentImages) async {
+    if (!mounted) return null;
+    return VisualReviewDialog.show(context, initialImages: currentImages);
   }
 
   Future<void> _handleDevBranchLogic(GitClient git, String baseBranch) async {
@@ -1185,34 +1338,11 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
       // Force delete 'dev' if it exists (ignore failure if it doesn't)
       await git.run(['branch', '-D', 'dev'], workingDirectory: currentGlobalEditorRootPath);
       // Create fresh 'dev' from current state
-      final createDev =
-          await git.run(['branch', 'dev'], workingDirectory: currentGlobalEditorRootPath);
+      final createDev = await git.run(['branch', 'dev'], workingDirectory: currentGlobalEditorRootPath);
       if (!createDev.isSuccess) {
         throw Exception('Failed to create dev branch: ${createDev.stderr}');
       }
     }
-  }
-
-  Future<String?> _promptBranchName() async {
-    final ctrl = TextEditingController();
-    return showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Create and switch to ai/ branch'),
-        content: TextField(
-          controller: ctrl,
-          decoration: const InputDecoration(
-            labelText: 'Branch name (suffix after ai/',
-            hintText: 'e.g. feature-x',
-            border: OutlineInputBorder(),
-          ),
-          autofocus: true,
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.of(ctx).pop(ctrl.text.trim()), child: const Text('Create')),
-        ],
-      ),
-    );
   }
 
   String _timestampYmdHms(DateTime dt) {
@@ -1258,5 +1388,143 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
         ),
       ),
     );
+  }
+}
+
+/// Banner widget to show current plan status and allow editing Acceptance Criteria.
+class _PlanStatusBanner extends StatelessWidget {
+  final AiCodeJobManager jobManager;
+  final VoidCallback? onEditStart;
+
+  const _PlanStatusBanner({required this.jobManager, this.onEditStart});
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: jobManager,
+      builder: (context, _) {
+        // Find the most recent successful plan job
+        // We look for a Plan job that is either running or successful, but preferably successful to show criteria.
+        // Actually, if an orchestration is running, we want the plan job that started it.
+        GenerationJob? planJob;
+        try {
+          planJob = jobManager.jobs.firstWhere(
+            (j) => j.type == JobType.plan && j.status == JobStatus.success && j.result is CodePlanResult,
+          );
+        } catch (_) {}
+
+        if (planJob == null) return const SizedBox.shrink();
+
+        final planResult = planJob.result as CodePlanResult;
+        final promptPreview =
+            planJob.prompt.length > 50 ? '${planJob.prompt.substring(0, 50)}...' : planJob.prompt;
+
+        return Container(
+          margin: const EdgeInsets.only(bottom: 0),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          decoration: BoxDecoration(
+            color: Theme.of(context).colorScheme.primaryContainer.withOpacity(0.4),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: Theme.of(context).colorScheme.primary.withOpacity(0.3)),
+          ),
+          child: Row(
+            children: [
+              const Icon(Icons.rule_folder_outlined, size: 24),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Current Plan: $promptPreview',
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      '${planResult.tasks.length} tasks defined • ${planResult.acceptanceCriteria.length} acceptance criteria',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ],
+                ),
+              ),
+              TextButton.icon(
+                onPressed: () => _showCriteriaEditor(context, planJob!),
+                icon: const Icon(Icons.edit_note),
+                label: const Text('View/Edit Criteria'),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Future<void> _showCriteriaEditor(BuildContext context, GenerationJob planJob) async {
+    onEditStart?.call();
+
+    final planResult = planJob.result as CodePlanResult;
+    final initialText = planResult.acceptanceCriteria.join('\n');
+    final controller = TextEditingController(text: initialText);
+
+    final newCriteriaText = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Edit Acceptance Criteria'),
+        content: SizedBox(
+          width: 900,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text('Update the criteria used for review in the automated loop.'),
+              const SizedBox(height: 12),
+              TextField(
+                controller: controller,
+                maxLines: 15,
+                decoration: const InputDecoration(
+                  border: OutlineInputBorder(),
+                  hintText: 'Enter one criterion per line...',
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.of(ctx).pop(controller.text),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+
+    if (newCriteriaText != null && newCriteriaText != initialText) {
+      final newCriteria =
+          newCriteriaText.split('\n').map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
+
+      final newResult = CodePlanResult(
+        result: planResult.result,
+        fileNameToAddTheTaskTo: planResult.fileNameToAddTheTaskTo,
+        tasks: planResult.tasks,
+        acceptanceCriteria: newCriteria,
+        commitMessage: planResult.commitMessage,
+      );
+
+      // Update the job in manager
+      // Accessing manager from closure captured in build
+      // We need to find the job again or assume ID is stable
+      // Ideally we'd call a method on the manager passed in.
+      // Since we have `jobManager` as a field in this widget:
+      jobManager.updateJobResult(planJob.id, newResult);
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Acceptance criteria updated.')),
+      );
+    }
   }
 }

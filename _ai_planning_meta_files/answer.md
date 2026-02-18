@@ -1,22 +1,28 @@
-To achieve this high-level "AI CMO" orchestration, you need to shift your system from a purely *reactive* execution model (doing exactly what is asked) to a *proactive* interpretive model (doing what is needed based on inferred intent). 
+# QA Execution Summary
 
-### Strategic Approach
+**Report ID:** 503219081206202
+**Execution Status:** ⚠️ ABORTED (No Tests Found)
 
-1.  **The Assumption Layer (The CMO):** You need a distinct agent step that creates a "Context Object." Instead of a simple text prompt, this agent must output a structured object containing `{"facts": "...", "assumptions": "...", "strategy": "..."}`. The prompt for this agent must explicitly forbid asking clarifying questions and reward creative inference based on web search data.
+## 1. Overview
+The automated QA session was initiated, but the test runner failed to locate any valid integration tests. Consequently, no test cases were executed, and the session terminated immediately.
 
-2.  **The Translation Layer (Strategy to Spec):** Your strategy document is likely too abstract for code generation. You need an intermediate step that converts "we need a premium feel" into "use serif fonts, lots of whitespace, and a gold/black color palette." This ensures your existing coding agents receive concrete instructions.
+*   **Total Tests Found:** 0
+*   **Total Tests Executed:** 0
 
-3.  **The Multimodal Review Loop:** Your current review checks if code runs. The new review needs to check if the code "feels" right. You must implement a step that renders the code (using a headless browser like Puppeteer or Selenium), takes a screenshot, and feeds that image to a Vision-capable model (like GPT-4o or Claude 3.5 Sonnet) alongside the *original* user input. This closes the loop by checking if the visual result satisfies the vague original intent.
+## 2. Visual Review Findings
+No visual regression tests were performed as the suite did not run. 
 
-### Implementation Requests
+*   **Screenshots Reviewed:** 0
+*   **Visual Pass Rate:** N/A
 
-Here are three detailed, single-line implementation requests to feed into your system to build these capabilities:
+## 3. Critical Defects
+While no application defects were found (due to lack of execution), the following infrastructure defect is critical:
 
-```text
-```
+*   **Severity:** High
+*   **Issue:** Test Discovery Failure.
+*   **Description:** The system returned "No integration tests found," indicating a misconfiguration in the test runner or missing test files in the target directory.
 
-```text
-```
-
-```text
-```
+## 4. Recommendations
+1.  **Verify File Locations:** Ensure integration test files are committed to the repository in the expected directory structure.
+2.  **Check Configuration Patterns:** Review the test runner configuration to ensure the file glob patterns (e.g., `*.test.js`, `*.spec.ts`) match the actual file naming conventions.
+3.  **Investigate Build Steps:** Confirm that previous build steps did not clean or remove test directories prior to execution.

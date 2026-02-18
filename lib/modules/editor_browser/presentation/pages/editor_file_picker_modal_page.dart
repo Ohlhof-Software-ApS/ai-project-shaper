@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'dart:io';
 
 import '../../domain/entities/fs_node.dart';
+import '../../domain/usecases/get_fs_node_usecase.dart';
 import '../../domain/usecases/list_directory_children_usecase.dart';
 import '../../data/datasources/file_system_data_source.dart';
 import '../../data/repositories/editor_file_browser_impl.dart';
@@ -40,11 +41,16 @@ class _EditorFilePickerModalPageState extends State<EditorFilePickerModalPage> {
     // Wire up dependencies for this module (Presentation -> UseCase -> Repo -> DataSource)
     final dataSource = const FileSystemDataSourceIo();
     final repo = EditorFileBrowserImpl(dataSource);
-    final useCase = ListDirectoryChildrenUseCase(repo);
+    final listUseCase = ListDirectoryChildrenUseCase(repo);
+    final nodeUseCase = GetFsNodeUseCase(repo);
 
     assert(widget.selectedProjectRoot != '', 'kEditorRootPath must be provided via import.');
 
-    _bloc = EditorBrowserBloc(rootPath: widget.selectedProjectRoot, listChildren: useCase);
+    _bloc = EditorBrowserBloc(
+      rootPath: widget.selectedProjectRoot,
+      listChildren: listUseCase,
+      getNode: nodeUseCase,
+    );
     // Kick off initial load of root directory
     _bloc.init();
   }

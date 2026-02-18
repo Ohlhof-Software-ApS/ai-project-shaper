@@ -1,3 +1,4 @@
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_data_source.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/base_request_payload.dart';
 
 /// Image generation payload that targets the images/generations endpoint.
@@ -9,11 +10,13 @@ class ImageRequestPayload implements BaseRequestPayload {
   final String prompt;
   final String background;
   final int n;
+  final ImageGenerationAspectRatio aspectRatio;
 
   ImageRequestPayload({
     required this.prompt,
     this.background = 'auto',
     this.n = 1,
+    required this.aspectRatio,
   });
 
   @override
@@ -22,11 +25,22 @@ class ImageRequestPayload implements BaseRequestPayload {
   @override
   Map<String, dynamic> toJson() {
     return {
-      'model': 'gpt-image-1',
+      'model': 'gpt-image-1.5',
       'prompt': prompt,
       'n': n,
-      'size': '1024x1024',
-      'background': background,
+      'size': aspectRatioToString(aspectRatio),
+      'background': 'transparent',
     };
+  }
+
+  String aspectRatioToString(ImageGenerationAspectRatio aspectRatio) {
+    switch (aspectRatio) {
+      case ImageGenerationAspectRatio.square:
+        return '1024x1024';
+      case ImageGenerationAspectRatio.landscape:
+        return '1536x1024';
+      case ImageGenerationAspectRatio.portrait:
+        return '1024x1536';
+    }
   }
 }

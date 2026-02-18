@@ -2,7 +2,11 @@ String currentGlobalEditorRootPath = '/Users/frankohlhof/Development/internal/ai
 
 const String kAiProjectsFolderPath = '/Users/frankohlhof/Development/ai_projects';
 
+const String kScreenshotFolderPath = '/Users/frankohlhof/Development/screenshots';
+
 const kUnknown = 'unknown';
+
+const kEmptyCm = 'empty commit message';
 
 const kOpenAiApiKey = String.fromEnvironment('OPEN_AI_KEY', defaultValue: kUnknown);
 const kGeminiApiKey = String.fromEnvironment('GEMINI_API_KEY', defaultValue: kUnknown);

@@ -1,3 +1,4 @@
+import 'package:ai_project_shaper/constants.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistable_result.dart';
 
 /// Result of crafting a Black Forest artwork prompt.
@@ -6,12 +7,16 @@ class ArtworkPromptResult extends PersistableResult {
   final String name;
   final String bfPrompt;
 
-  ArtworkPromptResult({required this.name, required this.bfPrompt});
+  ArtworkPromptResult({required this.name, required this.bfPrompt, required super.commitMessage});
 
-  factory ArtworkPromptResult.fromJson(Map<String, dynamic> json) => ArtworkPromptResult(
-        name: (json['name'] ?? '').toString(),
-        bfPrompt: (json['bfPrompt'] ?? '').toString(),
-      );
+  factory ArtworkPromptResult.fromJson(Map<String, dynamic> json) {
+    final cm = (json['commit_message'] ?? kEmptyCm).toString();
+    return ArtworkPromptResult(
+      name: (json['name'] ?? '').toString(),
+      bfPrompt: (json['bfPrompt'] ?? '').toString(),
+      commitMessage: cm,
+    );
+  }
 
   Map<String, dynamic> toJson() => {
         'name': name,

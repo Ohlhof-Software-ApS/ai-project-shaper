@@ -1,13 +1,15 @@
+//beginning of new file. file name: /Users/frankohlhof/Development/internal/ai_project_shaper/lib/modules/code_assistant_page/utils/global_job_starter.dart
+
 import 'dart:async';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/image_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistable_result.dart';
-import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/black_forest_impl/black_forest_ds_impl.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/models/context_image.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/job_manager.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/job_models.dart';
 import 'package:ai_project_shaper/constants.dart';
+import 'package:flutter/widgets.dart';
 import 'image_finetune_mode.dart';
 import 'workflow_orchestrator.dart';
-import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/openai_data_source.dart';
 import 'project_config.dart';
 import '../ai_assistant/ai_source_factory.dart';
 
@@ -23,6 +25,9 @@ class GlobalJobStarter {
 
   // Per-plan-group auto-resume registry. Only groups registered here will auto-resume.
   final Set<String> _autoResumeGroups = <String>{};
+
+  // Registry for pending UI actions that need to be triggered by user interaction (e.g., waiting jobs).
+  final Map<String, Function(BuildContext)> _pendingUiActions = {};
 
   void attach(AiCodeJobManager manager) {
     _manager = manager;
@@ -43,6 +48,19 @@ class GlobalJobStarter {
       _autoResumeGroups.add(groupId);
     } else {
       _autoResumeGroups.remove(groupId);
+    }
+  }
+
+  /// Registers a UI action for a job that is in waiting status.
+  void registerPendingUI(String jobId, Function(BuildContext) action) {
+    _pendingUiActions[jobId] = action;
+  }
+
+  /// Executes and removes a pending UI action if available.
+  void executePendingUI(String jobId, BuildContext context) {
+    final action = _pendingUiActions.remove(jobId);
+    if (action != null) {
+      action(context);
     }
   }
 
@@ -114,7 +132,13 @@ class GlobalJobStarter {
 
   /// Runs an automated plan workflow cycle for a given plan job.
   /// Delegates to WorkflowOrchestrator to manage apply -> update -> review loops.
-  Future<void> runPlanWorkflowAuto(GenerationJob planJob, {int maxIterations = 3}) async {
+  Future<void> runPlanWorkflowAuto(
+    GenerationJob planJob, {
+    int maxIterations = 3,
+    List<ContextImage>? globalContextImages,
+    Future<List<ContextImage>?> Function(List<ContextImage>)? onVisualReview,
+    bool Function()? isVisualReviewEnabled,
+  }) async {
     final m = _manager;
     if (m == null) return;
 
@@ -126,7 +150,13 @@ class GlobalJobStarter {
 
     final ds = AiSourceFactory.preferred();
     final orchestrator = WorkflowOrchestrator(manager: m, aiDataSource: ds);
-    await orchestrator.runAutoPlanCycle(planJob: planJob, maxIterations: maxIterations);
+    await orchestrator.runAutoPlanCycle(
+      planJob: planJob,
+      maxIterations: maxIterations,
+      globalContextImages: globalContextImages,
+      onVisualReview: onVisualReview,
+      isVisualReviewEnabled: isVisualReviewEnabled,
+    );
   }
 
   /// Watches [job] until it completes. If it succeeds and looks like part of a plan group,

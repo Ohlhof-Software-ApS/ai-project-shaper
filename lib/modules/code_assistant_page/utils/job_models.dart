@@ -15,21 +15,21 @@ enum JobType {
   allInOneWeb,
   evaluate,
   plan,
-  review, // NEW
-  taskApply, // NEW: applying TODO tasks into files
+  review,
+  taskApply,
   imageCreate,
   imageRate,
   imageFinetune,
-  // NEW: artwork pipeline and prompt crafting
   artworkPipeline,
   artworkPrompt,
-  // NEW: imagination step before prompt crafting
   artworkImagine,
-  // NEW: parent grouping for batches of imageCreate jobs
   imageBatch,
-  // NEW: Git summary job
   gitSummary,
-  generic, // NEW: Generic assistant
+  generic,
+  visualReview,
+  qaFlow, // Deprecated/Legacy, kept if needed or removed if unused. Refactored into update/run.
+  qaUpdate,
+  qaRun,
 }
 
 /// Status of a job in the job manager.
@@ -40,6 +40,7 @@ enum JobStatus {
   success,
   error,
   cancelled,
+  waiting,
 }
 
 /// Immutable snapshot for display + mutable fields updated by the manager.
@@ -130,6 +131,14 @@ extension JobTypeX on JobType {
         return 'Git Summary';
       case JobType.generic:
         return 'Generic Assistant';
+      case JobType.visualReview:
+        return 'Visual Review';
+      case JobType.qaFlow:
+        return 'QA Flow';
+      case JobType.qaUpdate:
+        return 'Run Update Tests';
+      case JobType.qaRun:
+        return 'Run Tests';
     }
   }
 
@@ -175,6 +184,14 @@ extension JobTypeX on JobType {
         return Icons.history;
       case JobType.generic:
         return Icons.assistant;
+      case JobType.visualReview:
+        return Icons.visibility;
+      case JobType.qaFlow:
+        return Icons.fact_check;
+      case JobType.qaUpdate:
+        return Icons.update;
+      case JobType.qaRun:
+        return Icons.play_arrow;
     }
   }
 }

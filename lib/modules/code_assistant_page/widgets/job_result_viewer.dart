@@ -24,6 +24,8 @@ import 'package:ai_project_shaper/modules/code_assistant_page/utils/task_applica
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/simple_text_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/openai_data_source.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_source_factory.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/utils/image_processing_helper.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_update_result.dart';
 
 class JobResultViewer extends StatefulWidget {
   const JobResultViewer({
@@ -89,12 +91,16 @@ class _JobResultViewerState extends State<JobResultViewer> {
   ScrollController? _leftListController;
   bool _disposeLeftCtrl = false;
 
+  // NEW: Assets list controller (left pane, Assets section)
+  late final ScrollController _assetsListController;
+
   final Map<String, double> _scrollOffsets = <String, double>{};
 
   bool _isImageMode = false;
   List<Uint8List> _images = const [];
   List<String>? _savedFilePaths;
 
+  // Plan/Eval metadata
   List<String> _planTasks = const [];
   List<String> _planFileNames = const [];
   List<String> _planAcceptanceCriteria = const [];
@@ -106,6 +112,15 @@ class _JobResultViewerState extends State<JobResultViewer> {
   bool _autoLoopRunning = false;
   String? _autoLoopStatus;
 
+  // NEW: Asset prompts state
+  List<String> _assetNames = const [];
+  List<String> _assetPrompts = const [];
+  int _selectedAssetIndex = 0;
+  bool _isAssetPromptMode = false;
+
+  // Gate: only show assets UI for CodeUpdateResult
+  bool _isCodeUpdateResult = false;
+
   @override
   void initState() {
     super.initState();
@@ -116,6 +131,8 @@ class _JobResultViewerState extends State<JobResultViewer> {
 
     _leftListController = widget.leftListScrollController ?? ScrollController();
     _disposeLeftCtrl = widget.leftListScrollController == null;
+
+    _assetsListController = ScrollController();
 
     final provided = widget.allJobs;
     if (provided != null && provided.isNotEmpty) {
@@ -141,6 +158,7 @@ class _JobResultViewerState extends State<JobResultViewer> {
     if (_disposeLeftCtrl) {
       _leftListController?.dispose();
     }
+    _assetsListController.dispose();
     super.dispose();
   }
 
@@ -162,6 +180,13 @@ class _JobResultViewerState extends State<JobResultViewer> {
 
     _scrollOffsets.clear();
 
+    // Reset asset state for any new job
+    _assetNames = const [];
+    _assetPrompts = const [];
+    _selectedAssetIndex = 0;
+    _isAssetPromptMode = false;
+    _isCodeUpdateResult = false;
+
     if (res is ImageResult) {
       _isImageMode = true;
       _images = List<Uint8List>.from(res.images);
@@ -180,10 +205,20 @@ class _JobResultViewerState extends State<JobResultViewer> {
 
       if (res is CodePlanResult) {
         _planTasks = List<String>.from(res.tasks);
-        _planFileNames = List<String>.from(res.fileNames);
+        _planFileNames = List<String>.from(res.fileNameToAddTheTaskTo);
         _planAcceptanceCriteria = List<String>.from(res.acceptanceCriteria);
       } else if (res is CodeEvaluationResult) {
         _evaluationTasks = List<String>.from(res.tasks);
+      }
+
+      // If result is CodeUpdateResult, capture assets arrays and set gate flag
+      if (res is CodeUpdateResult) {
+        _isCodeUpdateResult = true;
+        _assetNames = List<String>.from(res.imageAssetNames);
+        _assetPrompts = List<String>.from(res.imagePrompts);
+        if (_assetNames.isNotEmpty) {
+          _selectedAssetIndex = 0;
+        }
       }
     } else {
       _isImageMode = false;
@@ -253,13 +288,18 @@ class _JobResultViewerState extends State<JobResultViewer> {
                 icon: const Icon(Icons.chevron_right),
               ),
             const SizedBox(width: 8),
-            if (!_isImageMode)
+            if (!_isImageMode && !_isAssetPromptMode)
               IconButton(
                 tooltip: 'Copy current to clipboard',
                 onPressed: _orderedKeys.isEmpty ? null : _copyCurrent,
                 icon: const Icon(Icons.copy_all),
               ),
             if (_isImageMode) ...[
+              IconButton(
+                tooltip: 'Remove background (auto)',
+                onPressed: _orderedKeys.isEmpty ? null : _removeBackgroundForSelected,
+                icon: const Icon(Icons.auto_fix_high),
+              ),
               IconButton(
                 tooltip: 'Save As...',
                 onPressed: _orderedKeys.isEmpty ? null : _saveAsSelectedImage,
@@ -275,30 +315,33 @@ class _JobResultViewerState extends State<JobResultViewer> {
           ],
         ],
       ),
-      body: _orderedKeys.isEmpty && !_hasProposedTasks() && !isPlanJob
-          ? const Center(child: Text('No result files to display'))
-          : Row(
-              children: [
-                _SideFileList(
-                  title: _isImageMode ? 'Images' : 'Files',
-                  fileNames: _orderedKeys,
-                  selectedIndex: _selectedIndex,
-                  onSelected: _setIndex,
-                  controller: _leftListController!,
-                ),
-                const VerticalDivider(width: 1),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Expanded(child: _buildViewer()),
-                      if (isPlanJob) _buildPlanWorkflowPanel(),
-                      if (_hasProposedTasks()) _buildProposedTasksPanel(),
-                    ],
-                  ),
-                ),
-              ],
-            ),
+      body: _buildBody(isPlanJob),
+    );
+  }
+
+  Widget _buildBody(bool isPlanJob) {
+    final hasFilesOrImages = _orderedKeys.isNotEmpty || _isImageMode;
+    final hasAssets = _assetNames.isNotEmpty;
+
+    if (!hasFilesOrImages && !hasAssets && !_hasProposedTasks() && !isPlanJob) {
+      return const Center(child: Text('No result files to display'));
+    }
+
+    return Row(
+      children: [
+        _buildLeftPane(context),
+        const VerticalDivider(width: 1),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(child: _buildViewer()),
+              if (isPlanJob) _buildPlanWorkflowPanel(),
+              if (_hasProposedTasks()) _buildProposedTasksPanel(),
+            ],
+          ),
+        ),
+      ],
     );
   }
 
@@ -339,11 +382,40 @@ class _JobResultViewerState extends State<JobResultViewer> {
   }
 
   void _setIndex(int idx) {
-    _saveCurrentScrollOffset();
-    setState(() => _selectedIndex = idx.clamp(0, _orderedKeys.length - 1));
-    if (_orderedKeys.isNotEmpty) {
-      _restoreScrollOffsetFor(_orderedKeys[_selectedIndex]);
-    }
+    setState(() {
+      _selectedIndex = idx.clamp(0, _orderedKeys.length - 1);
+      _isAssetPromptMode = false; // Switch back to file content mode
+    });
+    // Reset viewer scroll to top for newly selected file
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final ctrl = _activeViewerControllerForCurrent();
+      if (ctrl.hasClients) {
+        try {
+          ctrl.jumpTo(0);
+        } catch (_) {}
+      }
+    });
+  }
+
+  // NEW: Select asset prompt
+  void _setAssetIndex(int idx) {
+    setState(() {
+      if (_assetNames.isEmpty) {
+        _selectedAssetIndex = 0;
+      } else {
+        _selectedAssetIndex = idx.clamp(0, _assetNames.length - 1);
+      }
+      _isAssetPromptMode = true;
+    });
+    // Reset viewer scroll to top for prompt view
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final ctrl = _viewerScrollController;
+      if (ctrl != null && ctrl.hasClients) {
+        try {
+          ctrl.jumpTo(0);
+        } catch (_) {}
+      }
+    });
   }
 
   Future<void> _copyCurrent() async {
@@ -375,6 +447,41 @@ class _JobResultViewerState extends State<JobResultViewer> {
         fullscreenDialog: true,
       ),
     );
+  }
+
+  Future<void> _removeBackgroundForSelected() async {
+    if (!_isImageMode || _orderedKeys.isEmpty) return;
+
+    final bytes = _images[_selectedIndex];
+    _showSnack('Removing background...');
+
+    try {
+      final newBytes = await compute(ImageProcessingHelper.removeSolidBackground, bytes);
+
+      // Determine save path
+      String savePath;
+      if (_savedFilePaths != null && _savedFilePaths!.length > _selectedIndex) {
+        final original = _savedFilePaths![_selectedIndex];
+        final dir = File(original).parent.path;
+        final name = File(original).uri.pathSegments.last;
+        final base = name.lastIndexOf('.') != -1 ? name.substring(0, name.lastIndexOf('.')) : name;
+        savePath = '$dir/${base}_transparent.png';
+      } else {
+        // fallback to assets/saved if not yet saved on disk
+        final name = _orderedKeys[_selectedIndex];
+        final base = name.lastIndexOf('.') != -1 ? name.substring(0, name.lastIndexOf('.')) : name;
+        final safeBase = PersistantFileHelper.sanitizeFileName(base);
+        final outDir = Directory('${_currentJob.basePathSnapshot}/assets/saved');
+        await outDir.create(recursive: true);
+        savePath = '${outDir.path}/${safeBase}_transparent.png';
+      }
+
+      final f = File(savePath);
+      await f.writeAsBytes(newBytes);
+      _showSnack('Saved background-removed image to ${f.path}');
+    } catch (e) {
+      _showSnack('Failed to remove background: $e');
+    }
   }
 
   Future<void> _saveAsSelectedImage() async {
@@ -511,6 +618,65 @@ class _JobResultViewerState extends State<JobResultViewer> {
                       fit: BoxFit.contain,
                     ),
                   ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+
+    // NEW: Asset prompt viewer mode
+    if (_isAssetPromptMode) {
+      final hasAssets = _assetNames.isNotEmpty;
+      final int safeIndex = hasAssets ? (_selectedAssetIndex.clamp(0, _assetNames.length - 1) as int) : 0;
+      final name = hasAssets ? _assetNames[safeIndex] : '';
+      String prompt = '';
+      if (hasAssets) {
+        if (safeIndex < _assetPrompts.length) {
+          prompt = _assetPrompts[safeIndex];
+        } else {
+          prompt = '';
+        }
+      }
+
+      final thumbVisibility = _thumbVisibleForPlatform(context);
+      final viewCtrl = _viewerScrollController!;
+
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            color: Theme.of(context).colorScheme.surfaceVariant.withOpacity(0.6),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+            child: Row(
+              children: [
+                const Icon(Icons.insert_photo_outlined, size: 18),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    name,
+                    style: Theme.of(context).textTheme.titleSmall,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: Scrollbar(
+              controller: viewCtrl,
+              thumbVisibility: thumbVisibility,
+              child: SingleChildScrollView(
+                controller: viewCtrl,
+                primary: false,
+                padding: const EdgeInsets.all(16),
+                child: SelectableText(
+                  (prompt.trim().isEmpty) ? 'No prompt provided for this asset.' : prompt,
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                        fontFamily: 'monospace',
+                        height: 1.35,
+                      ),
                 ),
               ),
             ),
@@ -699,9 +865,7 @@ class _JobResultViewerState extends State<JobResultViewer> {
           rootPath: root,
         );
         return SimpleTextResult(
-          fileName: 'applied_tasks_plan.md',
-          content: report.toMarkdown(),
-        );
+            fileName: 'applied_tasks_plan.md', content: report.toMarkdown(), commitMessage: prompt);
       },
       titleSuffix: 'apply manual',
       parentId: _currentJob.id,
@@ -1023,6 +1187,127 @@ class _JobResultViewerState extends State<JobResultViewer> {
     if (idx == -1) return '';
     return name.substring(idx).toLowerCase();
   }
+
+  // LEFT PANE
+  Widget _buildLeftPane(BuildContext context) {
+    final color = Theme.of(context).colorScheme.surfaceVariant;
+
+    // Gate: For non-CodeUpdateResult jobs, render files list only.
+    if (!_isCodeUpdateResult) {
+      return Container(
+        width: 260,
+        color: color.withOpacity(0.35),
+        child: _SideFileList(
+          title: _isImageMode ? 'Images' : 'Files',
+          fileNames: _orderedKeys,
+          selectedIndex: _selectedIndex,
+          onSelected: _setIndex,
+          controller: _leftListController!,
+        ),
+      );
+    }
+
+    if (_assetNames.isEmpty) {
+      // Files list + small Assets(0) footer
+      return Container(
+        width: 260,
+        color: color.withOpacity(0.35),
+        child: Column(
+          // crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(
+              child: _SideFileList(
+                title: _isImageMode ? 'Images' : 'Files',
+                fileNames: _orderedKeys,
+                selectedIndex: _selectedIndex,
+                onSelected: _setIndex,
+                controller: _leftListController!,
+              ),
+            ),
+            const Divider(height: 1),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              child: Row(
+                children: [
+                  Text('Assets (0)', style: Theme.of(context).textTheme.titleSmall),
+                  const SizedBox(width: 8),
+                  // const Expanded(child: Text('no images required', overflow: TextOverflow.ellipsis)),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    // Files + Assets as 50/50
+    return Container(
+      width: 260,
+      color: color.withOpacity(0.35),
+      child: Column(
+        children: [
+          // Files section
+          Expanded(
+            child: _SideFileList(
+              title: _isImageMode ? 'Images' : 'Files',
+              fileNames: _orderedKeys,
+              selectedIndex: _selectedIndex,
+              onSelected: _setIndex,
+              controller: _leftListController!,
+            ),
+          ),
+          const Divider(height: 1),
+          // Assets section
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                  alignment: Alignment.centerLeft,
+                  child:
+                      Text('Assets (${_assetNames.length})', style: Theme.of(context).textTheme.titleSmall),
+                ),
+                const Divider(height: 1),
+                Expanded(
+                  child: Scrollbar(
+                    controller: _assetsListController,
+                    thumbVisibility: _thumbVisibleForPlatform(context),
+                    child: ListView.builder(
+                      controller: _assetsListController,
+                      itemCount: _assetNames.length,
+                      itemBuilder: (context, i) {
+                        final name = _assetNames[i];
+                        final selected = i == _selectedAssetIndex && _isAssetPromptMode;
+                        return Material(
+                          color: selected
+                              ? Theme.of(context).colorScheme.primary.withOpacity(0.12)
+                              : Colors.transparent,
+                          child: ListTile(
+                            dense: true,
+                            contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                            title: Text(
+                              name,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                              ),
+                            ),
+                            onTap: () => _setAssetIndex(i),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _SideFileList extends StatelessWidget {
@@ -1040,12 +1325,6 @@ class _SideFileList extends StatelessWidget {
   final ValueChanged<int> onSelected;
   final ScrollController controller;
 
-  bool _thumbVisibleForPlatform(BuildContext context) {
-    if (kIsWeb) return true;
-    final p = Theme.of(context).platform;
-    return p == TargetPlatform.macOS || p == TargetPlatform.windows || p == TargetPlatform.linux;
-  }
-
   @override
   Widget build(BuildContext context) {
     final color = Theme.of(context).colorScheme.surfaceVariant;
@@ -1062,38 +1341,33 @@ class _SideFileList extends StatelessWidget {
           ),
           const Divider(height: 1),
           Expanded(
-            child: Scrollbar(
+            child: ListView.builder(
               controller: controller,
-              thumbVisibility: _thumbVisibleForPlatform(context),
-              child: ListView.builder(
-                controller: controller,
-                itemCount: fileNames.length,
-                itemBuilder: (context, i) {
-                  final name = fileNames[i];
-                  final selected = i == selectedIndex;
-                  return Material(
-                    color: selected
-                        ? Theme.of(context).colorScheme.primary.withOpacity(0.12)
-                        : Colors.transparent,
-                    child: ListTile(
-                      dense: true,
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 6,
-                      ),
-                      title: Text(
-                        name,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-                        ),
-                      ),
-                      onTap: () => onSelected(i),
+              itemCount: fileNames.length,
+              itemBuilder: (context, i) {
+                final name = fileNames[i];
+                final selected = i == selectedIndex;
+                return Material(
+                  color:
+                      selected ? Theme.of(context).colorScheme.primary.withOpacity(0.12) : Colors.transparent,
+                  child: ListTile(
+                    dense: true,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 6,
                     ),
-                  );
-                },
-              ),
+                    title: Text(
+                      name,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                      ),
+                    ),
+                    onTap: () => onSelected(i),
+                  ),
+                );
+              },
             ),
           ),
         ],
@@ -1125,39 +1399,3 @@ class _NotFoundResult {
 }
 
 enum _NotFoundAction { createNew, pickExisting }
-
-//PLAN add a button to job result viewer and asset viewer when viewing an image. The button should remove the background in case it's high contrast e.g. pink with a function like below. It should only focus on colored backgrounds designed to made transparent (typically something like white, pink, green). The edited image should be saved under the current filename / path put with suffix _transparent. E.g. viewedimage.png becomes viewedimage_transparent.png
-/*
-import 'dart:typed_data';
-import 'package:image/image.dart' as img;
-
-/// Removes a solid high-contrast background (default is white) from image bytes.
-Uint8List removeSolidBackground(Uint8List imageBytes) {
-  // 1. Decode the image
-  img.Image? decodedImage = img.decodeImage(imageBytes);
-  if (decodedImage == null) return imageBytes; // Return original if decoding fails
-
-  // 2. Define your "Background" criteria
-  // For solid white, we check if R, G, and B are all above a high threshold (e.g., 240)
-  const int threshold = 240; 
-
-  // 3. Iterate over every pixel
-  for (var y = 0; y < decodedImage.height; y++) {
-    for (var x = 0; x < decodedImage.width; x++) {
-      img.Pixel pixel = decodedImage.getPixel(x, y);
-
-      // Check if the pixel is "white enough"
-      // Note: The library handles channel access (r, g, b, a)
-      if (pixel.r > threshold && pixel.g > threshold && pixel.b > threshold) {
-        // 4. Set alpha to 0 (fully transparent)
-        // We keep the original RGB values but set 'a' (alpha) to 0
-        decodedImage.setPixelRgba(x, y, 0, 0, 0, 0);
-      }
-    }
-  }
-
-  // 5. Encode back to PNG (which supports transparency)
-  // Gemini returns JPEG by default; we must return PNG bytes here
-  return Uint8List.fromList(img.encodePng(decodedImage));
-}
-*/

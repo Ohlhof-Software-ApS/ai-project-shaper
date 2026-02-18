@@ -1,28 +1,10 @@
 # Applied tasks report
 
-- Applied tasks: 8
-- Created files: 6
-  - lib/modules/git/domain/git_models.dart
-  - lib/modules/git/data/git_service.dart
-  - lib/modules/git/ui/git_tool_page.dart
-  - lib/modules/git/ui/widgets/commit_list_view.dart
-  - lib/modules/git/ui/widgets/branch_list_view.dart
-  - lib/modules/git/ui/widgets/diff_view.dart
+- Applied tasks: 3
+- Created files: 0
 
 ## Details by file
-- lib/modules/code_assistant_page/code_assistant_page.dart
-  - Modify `lib/modules/code_assistant_page/code_assistant_page.dart`: In the `_AiCodeAssistantPageState` class, update the `EditorFilePickerButton`'s `onFilesPicked` callback for the 'Plan implementation' section. Insert logic to detect the primary branch (main/master). Run `git rev-list --count main..dev`. If count > 0, show a `showDialog` (barrierDismissible: false) with options to Merge, Delete, or Cancel. Implement the merge logic (checkout main, merge dev) inside the dialog callback.
-- lib/modules/git/domain/git_models.dart
-  - Modify `lib/modules/code_assistant_page/code_assistant_page.dart`: Add an `IconButton` in the `AppBar` actions list (e.g., `Icons.git_branch` or `Icons.source`) that navigates to `GitToolPage`.
-- lib/modules/git/data/git_service.dart
-  - Create `lib/modules/git/domain/git_models.dart`: Define data classes `GitCommit` (hash, author, date, message, parents), `GitBranch` (name, isCurrent, isRemote), and `GitFileDiff` (filePath, diffContent).
-- lib/modules/git/ui/git_tool_page.dart
-  - Create `lib/modules/git/data/git_service.dart`: Implement `GitService` class using `GitClient`. Add methods: `getBranches()` (parses `git branch -a`), `getCommitHistory()` (parses `git log` with custom format), `getGraphRaw()` (returns `git log --graph` string), `getDiff(String commitHash)` (returns `git show` output parsed into files), `createBranch(String name, String startPoint)`, `checkout(String branch)`.
-- lib/modules/git/ui/widgets/commit_list_view.dart
-  - Create `lib/modules/git/ui/git_tool_page.dart`: Implement a `StatefulWidget` scaffold. Use a split-view layout (or tabs on smaller screens). Left: Branch List. Center: Commit History. Right: Diff View. Initialize `GitService` and load data on `initState`.
-- lib/modules/git/ui/widgets/branch_list_view.dart
-  - Create `lib/modules/git/ui/widgets/branch_list_view.dart`: A widget displaying a list of branches. Highlight the current branch. Add tap handlers to checkout branches.
-- lib/modules/git/ui/widgets/diff_view.dart
-  - Create `lib/modules/git/ui/widgets/commit_list_view.dart`: A widget displaying the list of `GitCommit` objects. Highlight the selected commit. Include a toggle or view to show the raw ASCII graph from `git log --graph`.
-- lib/main.dart
-  - Create `lib/modules/git/ui/widgets/diff_view.dart`: A widget that takes a `GitCommit` (or diff data). Displays a list of changed files. Clicking a file shows the text diff in a scrollable area.
+- lib/modules/code_assistant_page/utils/qa_workflow_orchestrator.dart
+  - Update `_ensureTestDriverExists` method to generate and save two files instead of one: 1) `test_driver/ai_shaper_driver.dart` and 2) `integration_test/helper/visual_check.dart`. Use `CodeUpdateResult` to return multiple files in the job generator. Ensure the job title reflects this infrastructure setup.
+  - Implement `_generateVisualCheckContent` method that returns the source code for the `VisualCheck` class. This class must encode `reviewInstruction` into a JSON string and append it to the screenshot name with the `___META___` delimiter.
+  - Update `_generateDriverContent` method to produce the new driver logic. The driver must: 1) Check for `___META___` in the incoming `name` parameter. 2) Split the string to get the clean filename and the JSON metadata. 3) Decode the JSON and merge it into `finalArgs`. 4) Use `finalName` for file saving. 5) Include `finalArgs` (containing the review instructions) in the `AI_SHAPER_SCREENSHOT` print payload.

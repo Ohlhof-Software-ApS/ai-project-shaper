@@ -1,8 +1,11 @@
+//beginning of new file. file name: /Users/frankohlhof/Development/internal/ai_project_shaper/lib/modules/code_assistant_page/ai_assistant/open_ai_impl/open_ai_request_payload.dart
+
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/open_ai_json_property.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/base_request_payload.dart';
 
 export 'coding_ai_requests_payloads.dart';
 export 'legacy_ai_requests_payloads.dart';
+export 'qa_ai_requests_payloads.dart';
 
 abstract class OpenAiRequestPayload implements BaseRequestPayload {
   final String instructions;
@@ -10,6 +13,7 @@ abstract class OpenAiRequestPayload implements BaseRequestPayload {
   final String outputName;
   final String outputObjectDescription;
   final List<JsonPropery> properties;
+  final List<Map<String, dynamic>>? images;
 
   /// Optional endpoint override. If empty, caller may use default responses endpoint.
   @override
@@ -26,10 +30,24 @@ abstract class OpenAiRequestPayload implements BaseRequestPayload {
       required this.outputObjectDescription,
       required this.properties,
       this.endpointUrl = '',
-      this.additionalInstructions = ''});
+      this.additionalInstructions = '',
+      this.images});
 
   @override
   Map<String, dynamic> toJson() {
+    final List<Map<String, dynamic>> content = [];
+
+    // Append text input
+    content.add({
+      'type': 'input_text',
+      'text': input,
+    });
+
+    // Append images if present
+    if (images != null && images!.isNotEmpty) {
+      content.addAll(images!);
+    }
+
     Map<String, dynamic> output = {
       'model': 'gpt-5-2025-08-07',
       'instructions':
@@ -38,12 +56,7 @@ abstract class OpenAiRequestPayload implements BaseRequestPayload {
       'input': [
         {
           'role': 'user',
-          'content': [
-            {
-              'type': 'input_text',
-              'text': input,
-            },
-          ],
+          'content': content,
         },
       ],
       'text': {

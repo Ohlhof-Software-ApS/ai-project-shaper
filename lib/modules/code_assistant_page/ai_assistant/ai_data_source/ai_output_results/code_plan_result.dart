@@ -1,23 +1,25 @@
+import 'package:ai_project_shaper/constants.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistable_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/open_ai_json_property.dart';
 
 class CodePlanResult extends PersistableResult {
   final String result;
-  final List<String> fileNames;
+  final List<String> fileNameToAddTheTaskTo;
   final List<String> tasks;
   final List<String> acceptanceCriteria;
 
   CodePlanResult({
     required this.result,
-    required this.fileNames,
+    required this.fileNameToAddTheTaskTo,
     required this.tasks,
     required this.acceptanceCriteria,
-    String? commitMessage,
-  }) : super(commitMessage: commitMessage);
+    required super.commitMessage,
+  });
 
   static List<JsonPropery> payloadProperties({bool includeAcceptanceCritera = true}) => [
         StringPropery('result', maxLength: 99999),
-        ArrayPropery('fileNames', itemsType: JsonPropertyType.string, maxItems: 99, itemsMaxLength: 3000),
+        ArrayPropery('fileNameToAddTheTaskTo',
+            itemsType: JsonPropertyType.string, maxItems: 99, itemsMaxLength: 3000),
         ArrayPropery('tasks', itemsType: JsonPropertyType.string, maxItems: 99, itemsMaxLength: 30000),
         if (includeAcceptanceCritera)
           ArrayPropery('acceptanceCriteria',
@@ -25,20 +27,21 @@ class CodePlanResult extends PersistableResult {
       ];
 
   factory CodePlanResult.fromJson(Map<String, dynamic> json) {
-    final cm = (json['commit_message'] ?? '').toString();
+    final cm = (json['commit_message'] ?? kEmptyCm).toString();
     return CodePlanResult(
-      fileNames: (json['fileNames'] as List?)?.map((e) => e.toString()).toList() ?? const [],
+      fileNameToAddTheTaskTo:
+          (json['fileNameToAddTheTaskTo'] as List?)?.map((e) => e.toString()).toList() ?? const [],
       tasks: (json['tasks'] as List?)?.map((e) => e.toString()).toList() ?? const [],
       acceptanceCriteria:
           (json['acceptanceCriteria'] as List?)?.map((e) => e.toString()).toList() ?? const [],
       result: json['result'],
-      commitMessage: cm.isEmpty ? null : cm,
+      commitMessage: cm,
     );
   }
 
   Map<String, dynamic> toJson() => {
         'result': result,
-        'fileNames': fileNames,
+        'fileNameToAddTheTaskTo': fileNameToAddTheTaskTo,
         'tasks': tasks,
         'acceptanceCriteria': acceptanceCriteria,
       };
@@ -47,8 +50,8 @@ class CodePlanResult extends PersistableResult {
   Map<String, String> filesToPersist() {
     return {
       'result.md': result,
-      'fileNames.md': '-${fileNames.join('\n')}',
-      'acceptanceCriteria.md': '-${acceptanceCriteria.join('\n-')}',
+      'fileNameToAddTheTaskTo.md': fileNameToAddTheTaskTo.join('\n'),
+      'acceptanceCriteria.md': acceptanceCriteria.join('\n-'),
       'tasks.md': tasks.join('\n\n'),
     };
   }

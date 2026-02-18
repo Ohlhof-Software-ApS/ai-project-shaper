@@ -48,3 +48,5 @@ app.*.map.json
 secrets.env
 
 /assets/generated/
+
+.fvm/
