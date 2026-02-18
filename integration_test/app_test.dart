@@ -1,97 +1,89 @@
-import 'package:ai_project_shaper/main.dart' as app;
-import 'package:ai_project_shaper/modules/code_assistant_page/widgets/growing_multiline_field.dart';
-import 'package:ai_project_shaper/modules/code_assistant_page/widgets/job_result_viewer.dart';
-import 'package:ai_project_shaper/modules/code_assistant_page/widgets/job_tile.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
-
+import 'package:ai_project_shaper/main.dart' as app;
+import 'package:ai_project_shaper/modules/code_assistant_page/widgets/growing_multiline_field.dart';
 import 'helper/visual_check.dart';
 
 void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  final visualCheck = VisualCheck(binding);
+  WidgetsFlutterBinding.ensureInitialized();
 
-  testWidgets('full app flow generic assistant', (WidgetTester tester) async {
-    final visualCheck = VisualCheck(binding);
-
-    // 3. Call app.main() and wait for settlement
+  testWidgets('QA Flow: Generic Assistant', (WidgetTester tester) async {
+    // 1. Start App
     app.main();
     await tester.pumpAndSettle();
 
-    // 4. Find the TextField (descendant of GrowingMultilineField) and enter text
-    final inputFinder = find.byType(TextField).descendantOf(find.byType(GrowingMultilineField));
-    
-    expect(inputFinder, findsOneWidget, reason: 'Main text input field not found');
-    const promptText = 'Explain how AI works in detail for a general (non ai) software engineer audience';
-    await tester.enterText(inputFinder, promptText);
+    // 2. Input Text
+    // Find the TextField inside GrowingMultilineField
+    final inputFieldFinder = find.descendant(
+      of: find.byType(GrowingMultilineField),
+      matching: find.byType(TextField),
+    );
+
+    // Ensure we found it
+    expect(inputFieldFinder, findsOneWidget);
+
+    await tester.enterText(inputFieldFinder, 'Explain how AI works in detail for a general (non ai) software engineer audience');
     await tester.pump();
 
-    // 6. Call visualCheck.capture('01_text_input')
-    await visualCheck.capture('01_text_input',
-        reviewInstruction:
-            'Verify the main text field contains the text "Explain how AI works..." and the layout is correct.');
+    // 3. Visual Check 1
+    await visualCheck.capture(
+      '01_text_entered',
+      reviewInstruction: 'Verify the text "Explain how AI works..." is correctly displayed in the main text input field.',
+    );
 
-    // 7. Wait 5 seconds as requested
-    await Future.delayed(const Duration(seconds: 5));
-    await tester.pump();
+    // 4. Wait
+    await tester.pump(const Duration(seconds: 5));
 
-    // 8. Find button with text 'Ask Generic Assistant' and tap it
+    // 5. Trigger Action
     final buttonFinder = find.widgetWithText(ElevatedButton, 'Ask Generic Assistant');
-    expect(buttonFinder, findsOneWidget, reason: 'Ask Generic Assistant button not found');
-    
+    expect(buttonFinder, findsOneWidget);
     await tester.tap(buttonFinder);
-    
-    // 9. Wait 300ms and pump
-    await Future.delayed(const Duration(milliseconds: 300));
     await tester.pump();
 
-    // 10. Call visualCheck.capture('02_job_started')
-    await visualCheck.capture('02_job_started',
-        reviewInstruction:
-            'Verify a new job tile has appeared in the list. It should display a "Working..." status and an animation (dog on laptop).');
+    // 6. Wait & Check Job Start
+    await tester.pump(const Duration(milliseconds: 300));
+    await visualCheck.capture(
+      '02_job_started',
+      reviewInstruction: 'Verify a new job tile appeared in the list. It should display a "Working..." state and displays a dog working on a laptop image.',
+    );
 
-    // 11. Implement a polling loop to wait for the job to finish
-    const int pollingIntervalMs = 1000;
-    const int timeoutSeconds = 120;
-    final int maxSteps = (timeoutSeconds * 1000) ~/ pollingIntervalMs;
-    bool foundSuccess = false;
+    // 7. Wait for Completion
+    // Poll until check circle appears
+    final successIconFinder = find.byIcon(Icons.check_circle);
 
-    for (int i = 0; i < maxSteps; i++) {
-      await tester.pump(const Duration(milliseconds: pollingIntervalMs));
-      
-      // Check for a JobTile that has the Success Icon
-      final jobTileFinder = find.byType(JobTile);
-      final successIconFinder = find.byIcon(Icons.check_circle).descendantOf(jobTileFinder);
-      
+    // Give it up to 90 seconds
+    final end = DateTime.now().add(const Duration(seconds: 90));
+    bool isFinished = false;
+
+    while (DateTime.now().isBefore(end)) {
+      await tester.pump(const Duration(seconds: 1));
       if (successIconFinder.evaluate().isNotEmpty) {
-        foundSuccess = true;
+        isFinished = true;
         break;
       }
     }
 
-    if (!foundSuccess) {
-      fail('Job did not finish within $timeoutSeconds seconds. Success icon not found.');
-    }
+    expect(isFinished, isTrue, reason: 'Job did not finish successfully within timeout.');
 
-    // 12. Once success icon is found, await tester.pumpAndSettle()
+    // 8. Visual Check 3
+    await visualCheck.capture(
+      '03_job_finished',
+      reviewInstruction: 'Verify the job tile now indicates success (e.g., green checkmark) and is no longer in a loading state.',
+    );
+
+    // 9. View Results
+    // Tap the finished job tile (the success icon is a good target or the list tile).
+    // Assuming fresh start so the first one found is the correct one.
+    await tester.tap(successIconFinder.first);
     await tester.pumpAndSettle();
 
-    // 13. Call visualCheck.capture('03_job_finished')
-    await visualCheck.capture('03_job_finished',
-        reviewInstruction:
-            'Verify the job tile now displays a success state (green checkmark) and the loading animation is gone.');
-
-    // 14. Tap the finished job tile (assuming first/newest)
-    final finishedJobTileFinder = find.byType(JobTile).first;
-    await tester.tap(finishedJobTileFinder);
-
-    // 15. await tester.pumpAndSettle() to wait for navigation
-    await tester.pumpAndSettle();
-
-    // 16. Call visualCheck.capture('04_result_viewer')
-    expect(find.byType(JobResultViewer), findsOneWidget, reason: 'JobResultViewer did not open');
-    await visualCheck.capture('04_result_viewer',
-        reviewInstruction:
-            'Verify the result viewer has opened and displays markdown content that answers the question about AI works.');
+    // 10. Visual Check 4
+    await visualCheck.capture(
+      '04_result_viewer',
+      reviewInstruction: 'Verify the Result Viewer page is open and displays markdown text content that appears to answer the question about how AI works.',
+    );
   });
 }

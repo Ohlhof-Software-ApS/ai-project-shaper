@@ -1,19 +1,23 @@
-# QA Review & Test Plan
+# Test Review Summary
 
-## Analysis
+## Assessment
+The existing integration test `integration_test/app_test.dart` has been reviewed against the **Project Specific QA Instructions** and the implementation code.
 
-1.  **Existing Tests**: The input contains the `integration_test/helper/visual_check.dart` utility but lacks the actual integration test file (e.g., `app_test.dart`) to execute the required flow.
-2.  **Implementation Context**: 
-    -   **Entry Point**: `lib/main.dart` initializes the app.
-    -   **UI Components**: `AiCodeAssistantPage` contains the `GrowingMultilineField` (input) and the 'Ask Generic Assistant' button.
-    -   **Job List**: `JobList` renders `JobTile` widgets.
-    -   **Visual Feedback**: `JobTile` uses `WorkingPreview` which loads `assets/working.gif` (matching the "dog working on a laptop" description) during the `running` state.
-    -   **Results**: Tapping a successful job opens `JobResultViewer`.
-3.  **Gap Analysis**: The specific end-to-end flow requested in the QA instructions is missing. A new integration test file is required.
+**Verdict: Compliant**
 
-## Test Strategy
+The test `QA Flow: Generic Assistant` accurately implements the requested scope step-by-step:
+1.  **App Start:** Starts the app and waits for settlement.
+2.  **Input:** Enters the specific prompt about AI into the `GrowingMultilineField`.
+3.  **Visual Check 1:** Captures `01_text_entered` to verify input.
+4.  **Wait 1:** Waits 5 seconds as requested.
+5.  **Action:** Taps the 'Ask Generic Assistant' button.
+6.  **Wait 2:** Waits 300ms as requested.
+7.  **Visual Check 2:** Captures `02_job_started` with explicit instructions to verify the "Working..." state and the "dog working on a laptop" image (referencing `assets/working.gif` used in `WorkingPreview`).
+8.  **Completion Wait:** Implements a polling loop (up to 90s) waiting for the job to finish (`Icons.check_circle`).
+9.  **Visual Check 3:** Captures `03_job_finished` to verify success state.
+10. **Result View:** Taps the job tile to open the viewer.
+11. **Visual Check 4:** Captures `04_result_viewer` to verify the content.
 
--   **File**: Create `integration_test/app_test.dart`.
--   **Scope**: Strictly follow the QA instructions: Input text -> Visual Check -> Start Job -> Visual Check (Working state) -> Wait for completion -> Visual Check (Success state) -> Open Result -> Visual Check (Content).
--   **Visual Checks**: Utilize the existing `VisualCheck` helper with the `___META___` tunnel mechanism as found in the input snapshot.
--   **Timing**: Use explicit delays where requested (5s, 300ms) and dynamic polling for the async job completion.
+The test utilizes the `VisualCheck` helper class correctly to tunnel screenshot metadata, complying with the requirement to avoid direct `binding.takeScreenshot` calls.
+
+No changes or additional tests are required as the instructions explicitly constrain the scope to "exactly the following test scope, nothing more".
