@@ -205,3 +205,4 @@ class JobTile extends StatelessWidget {
     return '$h:$m:$s';
   }
 }
+//TODO Update `JobTile` to detect if `job.result` is `ScreenshotReviewResult` and `originalImageBase64` is not null. If so, render a `Thumb` widget using the decoded bytes, similar to how `ImageResult` is handled.

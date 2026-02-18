@@ -1,10 +1,18 @@
 # Applied tasks report
 
-- Applied tasks: 3
+- Applied tasks: 6
 - Created files: 0
 
 ## Details by file
-- lib/modules/code_assistant_page/utils/qa_workflow_orchestrator.dart
-  - Update `_ensureTestDriverExists` method to generate and save two files instead of one: 1) `test_driver/ai_shaper_driver.dart` and 2) `integration_test/helper/visual_check.dart`. Use `CodeUpdateResult` to return multiple files in the job generator. Ensure the job title reflects this infrastructure setup.
-  - Implement `_generateVisualCheckContent` method that returns the source code for the `VisualCheck` class. This class must encode `reviewInstruction` into a JSON string and append it to the screenshot name with the `___META___` delimiter.
-  - Update `_generateDriverContent` method to produce the new driver logic. The driver must: 1) Check for `___META___` in the incoming `name` parameter. 2) Split the string to get the clean filename and the JSON metadata. 3) Decode the JSON and merge it into `finalArgs`. 4) Use `finalName` for file saving. 5) Include `finalArgs` (containing the review instructions) in the `AI_SHAPER_SCREENSHOT` print payload.
+- lib/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/screenshot_review_result.dart
+  - Add `String? originalImageBase64` field to `ScreenshotReviewResult`. Update constructor to accept it. Implement `copyWith` method. Update `filesToPersist` to return `{'screenshot.png': originalImageBase64}` if it is not null. Override `saveToDisk` to iterate through files; if the key is `screenshot.png`, decode base64 and write as bytes, otherwise use default string writing behavior via `PersistantFileHelper`.
+- lib/modules/code_assistant_page/ai_assistant/gemini_data_source_impl/gemini_data_source.dart
+  - In `reviewScreenshot`, capture the `base64Image` input. After parsing the `ScreenshotReviewResult` from the API response, use `copyWith` to attach `base64Image` to the result before returning it.
+- lib/modules/code_assistant_page/ai_assistant/open_ai_impl/openai_data_source.dart
+  - In `reviewScreenshot`, capture the `base64Image` input. After parsing the `ScreenshotReviewResult` from the API response, use `copyWith` to attach `base64Image` to the result before returning it.
+- lib/modules/code_assistant_page/ai_assistant/black_forest_impl/black_forest_ds_impl.dart
+  - Update the `reviewScreenshot` override signature to match the interface, even if it remains unimplemented (or just ensure it compiles with the changes).
+- lib/modules/code_assistant_page/widgets/job_tile.dart
+  - Update `JobTile` to detect if `job.result` is `ScreenshotReviewResult` and `originalImageBase64` is not null. If so, render a `Thumb` widget using the decoded bytes, similar to how `ImageResult` is handled.
+- lib/modules/code_assistant_page/widgets/job_result_viewer.dart
+  - In `_buildViewer`, modify the rendering logic. Check if the current file name ends with `.png`, `.jpg`, or `.jpeg`. If it does, treat the `content` (which comes from `filesToPersist`) as a base64 string. Decode it to `Uint8List` and render it using `Image.memory` centered in an `InteractiveViewer`, similar to the `_isImageMode` view but for a single file in the list.

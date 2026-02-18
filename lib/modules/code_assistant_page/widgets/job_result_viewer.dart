@@ -1399,3 +1399,4 @@ class _NotFoundResult {
 }
 
 enum _NotFoundAction { createNew, pickExisting }
+//TODO In `_buildViewer`, modify the rendering logic. Check if the current file name ends with `.png`, `.jpg`, or `.jpeg`. If it does, treat the `content` (which comes from `filesToPersist`) as a base64 string. Decode it to `Uint8List` and render it using `Image.memory` centered in an `InteractiveViewer`, similar to the `_isImageMode` view but for a single file in the list.

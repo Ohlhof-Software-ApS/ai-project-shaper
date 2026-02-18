@@ -58,3 +58,4 @@ class ScreenshotReviewResult extends PersistableResult {
     };
   }
 }
+//TODO Add `String? originalImageBase64` field to `ScreenshotReviewResult`. Update constructor to accept it. Implement `copyWith` method. Update `filesToPersist` to return `{'screenshot.png': originalImageBase64}` if it is not null. Override `saveToDisk` to iterate through files; if the key is `screenshot.png`, decode base64 and write as bytes, otherwise use default string writing behavior via `PersistantFileHelper`.

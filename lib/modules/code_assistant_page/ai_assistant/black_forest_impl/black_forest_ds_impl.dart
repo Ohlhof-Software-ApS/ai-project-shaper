@@ -163,3 +163,4 @@ class BlackForestDatasourceImpl extends AiDataSource {
   @override
   Future<SimpleTextResult> summarizeQaUpdate(String updateLog, {String? desiredFileName}) => throw UnimplementedError();
 }
+//TODO Update the `reviewScreenshot` override signature to match the interface, even if it remains unimplemented (or just ensure it compiles with the changes).
