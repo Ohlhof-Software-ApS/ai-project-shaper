@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import 'dart:convert';
 
 import '../utils/job_models.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/image_result.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/screenshot_review_result.dart';
 import 'thumb.dart' as thumb;
 import 'more_thumb.dart' as more_thumb;
 import 'working_preview.dart';
@@ -50,25 +52,62 @@ class JobTile extends StatelessWidget {
     );
 
     Widget? previewRow;
-    if (job.status == JobStatus.success && job.result is ImageResult) {
-      final imgs = (job.result as ImageResult).images;
-      if (imgs.isNotEmpty) {
-        const maxPreview = 3;
-        final count = imgs.length;
-        final toShow = count > maxPreview ? maxPreview : count;
-        final remain = count - toShow;
-        previewRow = Padding(
-          padding: const EdgeInsets.only(top: 6),
-          child: Row(
-            children: [
-              for (int i = 0; i < toShow; i++) ...[
-                thumb.Thumb(img: imgs[i]),
-                if (i != toShow - 1 || remain > 0) const SizedBox(width: 6),
+    if (job.status == JobStatus.success) {
+      if (job.result is ImageResult) {
+        final imgs = (job.result as ImageResult).images;
+        if (imgs.isNotEmpty) {
+          const maxPreview = 3;
+          final count = imgs.length;
+          final toShow = count > maxPreview ? maxPreview : count;
+          final remain = count - toShow;
+          previewRow = Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Row(
+              children: [
+                for (int i = 0; i < toShow; i++) ...[
+                  thumb.Thumb(img: imgs[i]),
+                  if (i != toShow - 1 || remain > 0) const SizedBox(width: 6),
+                ],
+                if (remain > 0) more_thumb.MoreThumb(count: remain),
               ],
-              if (remain > 0) more_thumb.MoreThumb(count: remain),
-            ],
-          ),
-        );
+            ),
+          );
+        }
+      } else if (job.result is ScreenshotReviewResult) {
+        final res = job.result as ScreenshotReviewResult;
+        if (res.originalImageBase64 != null) {
+          try {
+            final bytes = base64Decode(res.originalImageBase64!);
+            previewRow = Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Row(
+                children: [
+                  thumb.Thumb(img: bytes),
+                  const SizedBox(width: 8),
+                  // Also show pass/fail badge
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: res.passed ? Colors.green.withOpacity(0.2) : Colors.red.withOpacity(0.2),
+                      borderRadius: BorderRadius.circular(4),
+                      border: Border.all(color: res.passed ? Colors.green : Colors.red),
+                    ),
+                    child: Text(
+                      res.passed ? 'PASS' : 'FAIL',
+                      style: TextStyle(
+                        fontSize: 10, 
+                        fontWeight: FontWeight.bold,
+                        color: res.passed ? Colors.green[800] : Colors.red[800],
+                      ),
+                    ),
+                  )
+                ],
+              ),
+            );
+          } catch (_) {
+            // ignore decode error
+          }
+        }
       }
     }
 
@@ -205,4 +244,3 @@ class JobTile extends StatelessWidget {
     return '$h:$m:$s';
   }
 }
-//TODO Update `JobTile` to detect if `job.result` is `ScreenshotReviewResult` and `originalImageBase64` is not null. If so, render a `Thumb` widget using the decoded bytes, similar to how `ImageResult` is handled.
