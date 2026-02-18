@@ -1,1 +1,1 @@
-No integration_test folder found.
+No integration tests found.
