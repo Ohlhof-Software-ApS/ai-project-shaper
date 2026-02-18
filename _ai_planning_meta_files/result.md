@@ -1,23 +1,16 @@
-# Test Review Summary
+## Plan for Visual Review Enhancements
 
-## Assessment
-The existing integration test `integration_test/app_test.dart` has been reviewed against the **Project Specific QA Instructions** and the implementation code.
+I have investigated the requirements to add a preview image for `visualReview` jobs in the job list and to display the screenshot in the result viewer.
 
-**Verdict: Compliant**
+### Findings & Design
+1.  **Job Tile Preview**: `JobTile` currently supports previews for `ImageResult`. I will extend this to support `ScreenshotReviewResult`. This result type will need to carry the original image data (base64) which was used for the review.
+2.  **Screenshot in Result**: `ScreenshotReviewResult` currently only holds the text summary and score. I will add an `originalImageBase64` field to it. The `AiDataSource` implementations (`GeminiDataSource`, `OpenAiDataSource`) will be updated to inject the input image into the result object upon successful generation.
+3.  **Persistence**: `ScreenshotReviewResult` needs to save this image properly. I will include the image in `filesToPersist` (as a base64 string) so the `JobResultViewer` can access it easily via the file list. To ensure correct disk saving (as a binary `.png` rather than a base64 text file), I will override `saveToDisk` in `ScreenshotReviewResult` to handle the `.png` file specially.
+4.  **Viewer**: `JobResultViewer` will be updated to detect image files (like `.png`) in the file list and render them using `Image.memory` (decoding the base64 content) instead of showing text.
 
-The test `QA Flow: Generic Assistant` accurately implements the requested scope step-by-step:
-1.  **App Start:** Starts the app and waits for settlement.
-2.  **Input:** Enters the specific prompt about AI into the `GrowingMultilineField`.
-3.  **Visual Check 1:** Captures `01_text_entered` to verify input.
-4.  **Wait 1:** Waits 5 seconds as requested.
-5.  **Action:** Taps the 'Ask Generic Assistant' button.
-6.  **Wait 2:** Waits 300ms as requested.
-7.  **Visual Check 2:** Captures `02_job_started` with explicit instructions to verify the "Working..." state and the "dog working on a laptop" image (referencing `assets/working.gif` used in `WorkingPreview`).
-8.  **Completion Wait:** Implements a polling loop (up to 90s) waiting for the job to finish (`Icons.check_circle`).
-9.  **Visual Check 3:** Captures `03_job_finished` to verify success state.
-10. **Result View:** Taps the job tile to open the viewer.
-11. **Visual Check 4:** Captures `04_result_viewer` to verify the content.
-
-The test utilizes the `VisualCheck` helper class correctly to tunnel screenshot metadata, complying with the requirement to avoid direct `binding.takeScreenshot` calls.
-
-No changes or additional tests are required as the instructions explicitly constrain the scope to "exactly the following test scope, nothing more".
+### Implementation Steps
+1.  **Modify `ScreenshotReviewResult`**: Add `originalImageBase64` field, `copyWith` method, and update `filesToPersist` to include `screenshot.png`. Override `saveToDisk` to write the image as binary.
+2.  **Update Data Sources**: In `GeminiDataSource` and `OpenAiDataSource`, update `reviewScreenshot` to populate the `originalImageBase64` field in the returned result.
+3.  **Update `JobTile`**: Add logic to check for `ScreenshotReviewResult` and display a thumbnail if the image data is present.
+4.  **Update `JobResultViewer`**: Add logic in `_buildViewer` to check for image extensions and render the image from the base64 string content.
+5.  **Fix `BlackForestDatasourceImpl`**: Ensure it has the correct method signature for `reviewScreenshot` (even if unimplemented) to match the interface changes.
