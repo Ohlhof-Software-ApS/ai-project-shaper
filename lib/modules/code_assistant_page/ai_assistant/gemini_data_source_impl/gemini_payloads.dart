@@ -279,4 +279,3 @@ Additional Directives:
     return '$base\n\n$a';
   }
 }
-//TODO Add `summarizeQaUpdate` static method to `GeminiPayloads`. It should return instructions and properties for summarizing the update loop. Update `summarizeQa` payload builder to accept `desiredFileName` and inject it into the instructions ('The output file must be named {desiredFileName}').
