@@ -1,35 +1,28 @@
 # QA Execution Summary
 
-**Session ID:** 281119081206202
-**Date:** November 28, 2019
+**Report ID:** 503219081206202
+**Execution Status:** ⚠️ ABORTED (No Tests Found)
 
 ## 1. Overview
+The automated QA session was initiated, but the test runner failed to locate any valid integration tests. Consequently, no test cases were executed, and the session terminated immediately.
 
-The QA automation session was initiated but failed to execute any scenarios. The test runner was unable to locate integration test files within the configured directories.
+*   **Total Tests Found:** 0
+*   **Total Tests Executed:** 0
 
-*   **Total Tests Run:** 0
-*   **Pass:** 0
-*   **Fail:** 0
-*   **Execution Status:** **ABORTED** (Configuration/Discovery Error)
-
-## 2. Visual Review Summary
-
-No visual regression assets were generated as the test execution phase did not start.
+## 2. Visual Review Findings
+No visual regression tests were performed as the suite did not run. 
 
 *   **Screenshots Reviewed:** 0
-*   **Visual Defect Rate:** N/A
+*   **Visual Pass Rate:** N/A
 
 ## 3. Critical Defects
+While no application defects were found (due to lack of execution), the following infrastructure defect is critical:
 
-A blocking infrastructure issue was identified:
-
-*   **Defect:** Test Discovery Failure.
-*   **Error Log:** "No integration tests found."
-*   **Severity:** Critical (Blocker)
-*   **Impact:** Inability to validate application stability or functionality.
+*   **Severity:** High
+*   **Issue:** Test Discovery Failure.
+*   **Description:** The system returned "No integration tests found," indicating a misconfiguration in the test runner or missing test files in the target directory.
 
 ## 4. Recommendations
-
-1.  **Verify Configuration:** Check the test runner configuration (e.g., `jest.config.js`, `cypress.json`, etc.) to ensure the `testMatch` or `testDir` patterns match the current project structure.
-2.  **Check File Paths:** Confirm that integration test files exist in the expected directories and have the correct file extensions.
-3.  **Rerun:** Trigger a full QA suite execution immediately after resolving the file discovery issue.
+1.  **Verify File Locations:** Ensure integration test files are committed to the repository in the expected directory structure.
+2.  **Check Configuration Patterns:** Review the test runner configuration to ensure the file glob patterns (e.g., `*.test.js`, `*.spec.ts`) match the actual file naming conventions.
+3.  **Investigate Build Steps:** Confirm that previous build steps did not clean or remove test directories prior to execution.
