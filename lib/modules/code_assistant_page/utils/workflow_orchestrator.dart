@@ -582,3 +582,4 @@ class WorkflowOrchestrator {
     }
   }
 }
+//TODO Update the git merge logic in `runAutoPlanCycle` to use `merge --squash` instead of `--no-ff`. Execute `git commit -m ...` immediately after a successful squash merge. Use `git branch -D` to delete the working branch after the commit, as squash merges leave the branch unmerged in git's view.
