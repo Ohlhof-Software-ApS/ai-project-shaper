@@ -279,7 +279,7 @@ class QaWorkflowOrchestrator {
     
     if (mergeRes.isSuccess) {
       // Create the commit for the squashed changes
-      final commitRes = await _git.run(['commit', '-m', 'Merge QA branch $sourceBranch'], workingDirectory: rootPath);
+      final commitRes = await _git.run(['commit', '-m', 'Merge (squash) $sourceBranch into $targetBranch'], workingDirectory: rootPath);
       
       if (commitRes.isSuccess) {
         // Cleanup source branch using -D (force delete) because squash merge leaves it technically unmerged
@@ -572,4 +572,3 @@ class VisualCheck {
 ''';
   }
 }
-//TODO In `_mergeBack`, change the commit message arguments from `['commit', '-m', 'Merge QA branch $sourceBranch']` to `['commit', '-m', 'Merge (squash) $sourceBranch into $targetBranch']` to strictly follow the squash merge naming convention.

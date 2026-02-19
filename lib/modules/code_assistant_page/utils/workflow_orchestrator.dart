@@ -9,7 +9,6 @@ import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_da
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistable_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/simple_text_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_source_factory.dart';
-import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/openai_data_source.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/models/context_image.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/global_job_starter.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/job_manager.dart';
@@ -295,7 +294,7 @@ class WorkflowOrchestrator {
           if (merge.isSuccess) {
             // Commit the squash
             final commit = await git.run(
-              ['commit', '-m', 'Merge branch \'$workingBranch\' into $integrationBranch'], 
+              ['commit', '-m', 'Merge (squash) $workingBranch into $integrationBranch'], 
               workingDirectory: root
             );
             if (commit.isSuccess) {
@@ -590,4 +589,3 @@ class WorkflowOrchestrator {
     }
   }
 }
-//TODO In `runAutoPlanCycle`, inside the final merge block, change the commit message arguments from `['commit', '-m', 'Merge branch \'$workingBranch\' into $integrationBranch']` to `['commit', '-m', 'Merge (squash) $workingBranch into $integrationBranch']` to strictly follow the squash merge naming convention.

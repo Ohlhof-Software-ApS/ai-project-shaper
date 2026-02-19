@@ -587,6 +587,27 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
   String _slugFromText(String text) => PersistantFileHelper.toSnakeSlug(text);
 
   Future<void> _runQaUpdateLoop() async {
+    final git = const GitClient();
+    try {
+      final b = await git.run(['rev-parse', '--abbrev-ref', 'HEAD'], workingDirectory: currentGlobalEditorRootPath);
+      if (b.isSuccess) {
+        final currentBranch = b.stdout.trim();
+        if (currentBranch.isNotEmpty && currentBranch != 'dev') {
+           // If we are not on dev, try to sync dev to current and checkout dev so QA loop starts fresh on dev.
+           try {
+             await _handleDevBranchLogic(git, currentBranch);
+             await git.run(['checkout', 'dev'], workingDirectory: currentGlobalEditorRootPath);
+           } catch (e) {
+             if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('QA aborted: $e')));
+             return;
+           }
+        }
+      }
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error checking git: $e')));
+      return;
+    }
+
     final qaJob = _startJob(JobType.qaUpdate, 'Starting QA update loop...');
     final orch = QaWorkflowOrchestrator(
         manager: _jobManager,
@@ -596,6 +617,26 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
   }
 
   Future<void> _runQaExecutionLoop() async {
+    final git = const GitClient();
+    try {
+      final b = await git.run(['rev-parse', '--abbrev-ref', 'HEAD'], workingDirectory: currentGlobalEditorRootPath);
+      if (b.isSuccess) {
+        final currentBranch = b.stdout.trim();
+        if (currentBranch.isNotEmpty && currentBranch != 'dev') {
+           try {
+             await _handleDevBranchLogic(git, currentBranch);
+             await git.run(['checkout', 'dev'], workingDirectory: currentGlobalEditorRootPath);
+           } catch (e) {
+             if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('QA aborted: $e')));
+             return;
+           }
+        }
+      }
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error checking git: $e')));
+      return;
+    }
+
     final qaJob = _startJob(JobType.qaRun, 'Starting QA execution loop...');
     final orch = QaWorkflowOrchestrator(
         manager: _jobManager,
