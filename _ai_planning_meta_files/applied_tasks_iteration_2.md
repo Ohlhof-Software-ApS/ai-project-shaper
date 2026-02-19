@@ -1,10 +1,10 @@
 # Applied tasks report
 
-- Applied tasks: 3
+- Applied tasks: 2
 - Created files: 0
 
 ## Details by file
+- lib/modules/code_assistant_page/utils/workflow_orchestrator.dart
+  - In `runAutoPlanCycle`, inside the final merge block, change the commit message arguments from `['commit', '-m', 'Merge branch \'$workingBranch\' into $integrationBranch']` to `['commit', '-m', 'Merge (squash) $workingBranch into $integrationBranch']` to strictly follow the squash merge naming convention.
 - lib/modules/code_assistant_page/utils/qa_workflow_orchestrator.dart
-  - In `_runImprovementLoop`, add a `_gitCommit` call with the message "QA: Applied tasks" immediately after the Apply Tasks job (`applyJob`) completes successfully.
-  - In `_runImprovementLoop`, update the existing `_gitCommit` call after the Implementation job (`implJob`) to use the message "QA: Implemented tests" instead of "AI QA: Iteration $i implementation".
-  - In `runQaFlow`, update the final `_gitCommit` call after `_summarizeResults` to use the message "QA: Summary" instead of "AI QA: Final Report & Execution".
+  - In `_mergeBack`, change the commit message arguments from `['commit', '-m', 'Merge QA branch $sourceBranch']` to `['commit', '-m', 'Merge (squash) $sourceBranch into $targetBranch']` to strictly follow the squash merge naming convention.
