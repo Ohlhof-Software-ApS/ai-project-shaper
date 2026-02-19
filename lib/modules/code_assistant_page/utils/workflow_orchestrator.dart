@@ -1,5 +1,3 @@
-//beginning of new file. file name: /Users/frankohlhof/Development/internal/ai_project_shaper/lib/modules/code_assistant_page/utils/workflow_orchestrator.dart
-
 import 'dart:async';
 import 'dart:io';
 
@@ -287,16 +285,26 @@ class WorkflowOrchestrator {
       try {
         final co = await git.run(['checkout', integrationBranch], workingDirectory: root);
         if (co.isSuccess) {
+          // SQUASH MERGE
           final merge = await git.run([
             'merge',
-            '--no-ff',
-            '-m',
-            'Merge branch \'$workingBranch\' into $integrationBranch',
+            '--squash',
             workingBranch
           ], workingDirectory: root);
+          
           if (merge.isSuccess) {
-            await git.run(['branch', '-d', workingBranch], workingDirectory: root);
-            GitWorkflowContext.instance.setBranchForRoot(root, integrationBranch);
+            // Commit the squash
+            final commit = await git.run(
+              ['commit', '-m', 'Merge branch \'$workingBranch\' into $integrationBranch'], 
+              workingDirectory: root
+            );
+            if (commit.isSuccess) {
+               // Clean up working branch (force delete needed after squash)
+               await git.run(['branch', '-D', workingBranch], workingDirectory: root);
+               GitWorkflowContext.instance.setBranchForRoot(root, integrationBranch);
+            } else {
+               print('Commit failed during auto-merge: ${commit.stderr}');
+            }
           } else {
             await git.run(['merge', '--abort'], workingDirectory: root);
             await git.run(['checkout', workingBranch], workingDirectory: root);
@@ -582,4 +590,3 @@ class WorkflowOrchestrator {
     }
   }
 }
-//TODO Update the git merge logic in `runAutoPlanCycle` to use `merge --squash` instead of `--no-ff`. Execute `git commit -m ...` immediately after a successful squash merge. Use `git branch -D` to delete the working branch after the commit, as squash merges leave the branch unmerged in git's view.
