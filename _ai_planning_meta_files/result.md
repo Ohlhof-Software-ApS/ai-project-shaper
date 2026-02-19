@@ -1,16 +1,22 @@
-I have planned the updates for `qa_workflow_orchestrator.dart` and `workflow_orchestrator.dart` to implement squash merging for all flows and enforce stricter branching logic for QA workflows.
+## Git Workflow Capability Review
 
-### Plan
+### 1. Single Squash Commit
+**Met:** The logic in `WorkflowOrchestrator` and `QaWorkflowOrchestrator` explicitly performs a `git merge --squash` followed by a `git commit`. This ensures that all changes from the temporary flow are compressed into a single commit on the integration branch.
 
-1.  **WorkflowOrchestrator (Plan Implementation)**:
-    *   Modify the auto-merge logic at the end of `runAutoPlanCycle`.
-    *   Replace `git merge --no-ff` with `git merge --squash`.
-    *   Add an explicit `git commit` step after the squash merge.
-    *   Update branch deletion to use `-D` (force delete) since squash merges do not mark the source branch as merged in the git history graph.
+### 2. Merge Process
+**Met:** Both orchestrators use the command `['merge', '--squash', ...]` followed by a check for success and then `['commit', ...]`. This satisfies the squash merge requirement.
 
-2.  **QaWorkflowOrchestrator (QA Flows)**:
-    *   **Branching (`_initializeGitBranch`)**: Update logic to prioritize `dev` as the base/integration branch. It will check if `dev` exists and use it; otherwise, it falls back to the current branch. This aligns with the requirement to "ensure they are currently on the dev branch".
-    *   **Merging (`_mergeBack`)**: Replace `git merge --no-ff` with `git merge --squash` followed by `git commit`.
-    *   **Cleanup**: Use `git branch -D` for deleting the temporary QA branch after the squash merge.
+### 3. Commit Message
+**Partially Met (Fix Required):** 
+- `WorkflowOrchestrator` currently uses `'Merge branch '$workingBranch' into $integrationBranch'`.
+- `QaWorkflowOrchestrator` uses `'Merge QA branch $sourceBranch'`.
+- **Action:** Both must be updated to the format `'Merge (squash) $branch into $target'` to fully meet the acceptance criteria.
 
-This ensures a clean history on `dev` (one commit per feature/QA session) and consistent behavior across all AI workflows.
+### 4. Delete Temporary Branch
+**Met:** Both orchestrators execute `git branch -D ...` immediately after a successful commit of the squash merge. This ensures the temporary branch is cleaned up.
+
+### 5. QA Workflows Base Branch
+**Met:** `QaWorkflowOrchestrator._initializeGitBranch` implements logic to check for the existence of `dev`. If it exists, it sets it as the base and performs `git checkout dev` before creating the new QA branch. This aligns with the requirement to prefer `dev` as the starting point.
+
+### Conclusion
+The codebase is very close to full compliance. The only necessary changes are adjusting the commit message strings in the two orchestrator files to match the specific format requested.
