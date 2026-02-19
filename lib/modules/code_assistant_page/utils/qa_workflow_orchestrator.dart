@@ -1,4 +1,3 @@
-//PLAN add a little preview image to the job tile in the job list for all visualReview jobs (especially the screenshot visual review, who are guaranteed to have an image) and also change the corresponding result viewer's view to include the screenshot.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -136,25 +135,37 @@ class QaWorkflowOrchestrator {
   }
 
   Future<GitBranchInfo> _initializeGitBranch({required String prefix}) async {
-    // Detect current branch as base or use configured integration branch
-    String base = 'dev'; // Default to dev
-    final currentBranchRes =
-        await _git.run(['rev-parse', '--abbrev-ref', 'HEAD'], workingDirectory: rootPath);
-    if (currentBranchRes.isSuccess) {
-      final current = currentBranchRes.stdout.trim();
-      if (current != 'HEAD') base = current;
-    }
+    String base = 'dev'; // Default target base
 
-    // Try to respect existing context if any
-    final ctxIntegration = GitWorkflowContext.instance.getIntegrationBranchForRoot(rootPath);
-    if (ctxIntegration != null) base = ctxIntegration;
+    // 1. Check if 'dev' exists locally
+    final devCheck = await _git.run(['branch', '--list', 'dev'], workingDirectory: rootPath);
+    final devExists = devCheck.isSuccess && devCheck.stdout.trim().isNotEmpty;
+
+    if (!devExists) {
+      // Fallback: Detect current branch as base or use configured integration branch
+      final currentBranchRes =
+          await _git.run(['rev-parse', '--abbrev-ref', 'HEAD'], workingDirectory: rootPath);
+      if (currentBranchRes.isSuccess) {
+        final current = currentBranchRes.stdout.trim();
+        if (current != 'HEAD') base = current;
+      }
+
+      // Try to respect existing context if any
+      final ctxIntegration = GitWorkflowContext.instance.getIntegrationBranchForRoot(rootPath);
+      if (ctxIntegration != null) base = ctxIntegration;
+    }
 
     // Create unique QA branch name
     final ts = PersistantFileHelper.timestampYYYYMMddHHmmsss(DateTime.now());
     final qaBranch = 'ai/$prefix-$ts';
 
-    // Checkout base first (to be sure)
-    await _git.run(['checkout', base], workingDirectory: rootPath);
+    // Checkout base first (to ensure we branch off correct point)
+    final checkoutBase = await _git.run(['checkout', base], workingDirectory: rootPath);
+    if (!checkoutBase.isSuccess) {
+      print('Failed to checkout base branch $base: ${checkoutBase.stderr}');
+      return GitBranchInfo();
+    }
+
     // Create and checkout new branch
     final createRes = await _git.run(['checkout', '-b', qaBranch], workingDirectory: rootPath);
 
@@ -260,15 +271,25 @@ class QaWorkflowOrchestrator {
   Future<void> _mergeBack(String sourceBranch, String targetBranch) async {
     // Checkout target
     await _git.run(['checkout', targetBranch], workingDirectory: rootPath);
-    // Merge source
-    final mergeRes = await _git.run(['merge', '--no-ff', '-m', 'Merge QA branch $sourceBranch', sourceBranch],
+    
+    // Squash Merge source
+    // --squash stages changes but does NOT create a commit yet
+    final mergeRes = await _git.run(['merge', '--squash', sourceBranch],
         workingDirectory: rootPath);
+    
     if (mergeRes.isSuccess) {
-      // Cleanup source branch
-      await _git.run(['branch', '-d', sourceBranch], workingDirectory: rootPath);
-      GitWorkflowContext.instance.setBranchForRoot(rootPath, targetBranch);
+      // Create the commit for the squashed changes
+      final commitRes = await _git.run(['commit', '-m', 'Merge (squash) $sourceBranch into $targetBranch'], workingDirectory: rootPath);
+      
+      if (commitRes.isSuccess) {
+        // Cleanup source branch using -D (force delete) because squash merge leaves it technically unmerged
+        await _git.run(['branch', '-D', sourceBranch], workingDirectory: rootPath);
+        GitWorkflowContext.instance.setBranchForRoot(rootPath, targetBranch);
+      } else {
+        print('Commit failed after squash merge: ${commitRes.stderr}');
+      }
     } else {
-      print('Merge failed: ${mergeRes.stderr}');
+      print('Squash merge failed: ${mergeRes.stderr}');
       await _git.run(['merge', '--abort'], workingDirectory: rootPath);
       await _git.run(['checkout', sourceBranch], workingDirectory: rootPath);
     }
