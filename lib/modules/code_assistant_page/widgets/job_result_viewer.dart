@@ -690,9 +690,60 @@ class _JobResultViewerState extends State<JobResultViewer> {
     final ext = _extensionOf(fileName);
     final isMarkdown = ext == '.md' || ext == '.markdown' || ext == '.mdown';
     final isDart = ext == '.dart';
+    final isImage = ext == '.png' || ext == '.jpg' || ext == '.jpeg';
 
     final thumbVisibility = _thumbVisibleForPlatform(context);
     final viewCtrl = _activeViewerControllerForCurrent();
+
+    // Handle inline images in file list (e.g. from screenshot review result)
+    if (isImage) {
+      Uint8List? bytes;
+      try {
+        bytes = base64Decode(content);
+      } catch (_) {
+        // failed to decode
+      }
+
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            color: Theme.of(context).colorScheme.surfaceVariant.withOpacity(0.6),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+            child: Row(
+              children: [
+                const Icon(Icons.image, size: 18),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    fileName,
+                    style: Theme.of(context).textTheme.titleSmall,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: Container(
+              color: Theme.of(context).colorScheme.surface,
+              child: bytes == null
+                  ? const Center(child: Text('Invalid image data'))
+                  : InteractiveViewer(
+                      minScale: 0.25,
+                      maxScale: 8,
+                      child: Center(
+                        child: Image.memory(
+                          bytes,
+                          fit: BoxFit.contain,
+                        ),
+                      ),
+                    ),
+            ),
+          ),
+        ],
+      );
+    }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,

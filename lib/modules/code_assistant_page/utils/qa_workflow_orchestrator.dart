@@ -1,3 +1,4 @@
+//PLAN add a little preview image to the job tile in the job list for all visualReview jobs (especially the screenshot visual review, who are guaranteed to have an image) and also change the corresponding result viewer's view to include the screenshot.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -348,21 +349,19 @@ class QaWorkflowOrchestrator {
               final jsonPart = line.substring(line.indexOf('AI_SHAPER_SCREENSHOT:') + 21);
               try {
                 final data = jsonDecode(jsonPart);
-                final relativePath = data['path'];
-                final args = data['args'];
+                final path = data['path'].toString();
+                final args = data['args'].toString();
 
-                // Determine full path. The driver writes relative to project root.
-                final fullPath = '$rootPath/$relativePath';
-                final file = File(fullPath);
+                final file = File(path);
 
-                if (await file.exists()) {
-                  final bytes = await file.readAsBytes();
+                if (file.existsSync()) {
+                  final bytes = file.readAsBytesSync();
                   final b64 = base64Encode(bytes);
 
                   // Track the review future
-                  pendingReviews.add(_processScreenshotReview(parentJob, b64, args, relativePath, logBuffer));
+                  pendingReviews.add(_processScreenshotReview(parentJob, b64, args, path, logBuffer));
                 } else {
-                  logBuffer.writeln('Error: Screenshot file not found at $fullPath');
+                  logBuffer.writeln('Error: Screenshot file not found at $path');
                 }
               } catch (e) {
                 logBuffer.writeln('Error parsing screenshot msg: $e');
@@ -376,12 +375,14 @@ class QaWorkflowOrchestrator {
           });
 
           final exitCode = await process.exitCode;
+          await Future.delayed(Duration(seconds: 1));
           logBuffer.writeln('Test $testName finished with exit code $exitCode\n');
 
           await stdoutSub.cancel();
           await stderrSub.cancel();
         }
 
+        print('after for tests block');
         // Ensure all screenshot reviews are finished before finalizing the log
         if (pendingReviews.isNotEmpty) {
           logBuffer.writeln('Waiting for ${pendingReviews.length} screenshot reviews to complete...');

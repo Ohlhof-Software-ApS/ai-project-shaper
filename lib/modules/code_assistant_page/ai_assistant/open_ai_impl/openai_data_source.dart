@@ -1,4 +1,3 @@
-
 import 'dart:convert';
 
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_data_source.dart';
@@ -412,7 +411,9 @@ class OpenAiDataSource implements AiDataSource {
     final resp = await _post(payload);
     final jsonOut = _extractFirstJson(resp);
     if (jsonOut == null) throw UnexpectedResponseException(200, 'Structured JSON not found in response.');
-    return ScreenshotReviewResult.fromJson(jsonOut);
+    
+    final result = ScreenshotReviewResult.fromJson(jsonOut);
+    return result.copyWith(originalImageBase64: base64Image);
   }
 
   @override
