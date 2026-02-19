@@ -1,6 +1,0 @@
-lib/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/screenshot_review_result.dart
-lib/modules/code_assistant_page/ai_assistant/gemini_data_source_impl/gemini_data_source.dart
-lib/modules/code_assistant_page/ai_assistant/open_ai_impl/openai_data_source.dart
-lib/modules/code_assistant_page/ai_assistant/black_forest_impl/black_forest_ds_impl.dart
-lib/modules/code_assistant_page/widgets/job_tile.dart
-lib/modules/code_assistant_page/widgets/job_result_viewer.dart
