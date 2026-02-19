@@ -1,4 +1,3 @@
-//PLAN add a little preview image to the job tile in the job list for all visualReview jobs (especially the screenshot visual review, who are guaranteed to have an image) and also change the corresponding result viewer's view to include the screenshot.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
