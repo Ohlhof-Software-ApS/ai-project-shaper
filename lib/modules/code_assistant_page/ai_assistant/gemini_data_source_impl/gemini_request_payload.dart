@@ -21,12 +21,16 @@ class GeminiRequestPayload implements BaseRequestPayload {
   /// Each part must already be shaped as the Gemini "part" map.
   final List<Map<String, dynamic>> extraParts;
 
+  /// Optional tools configuration, e.g. for Google Search.
+  final List<Map<String, dynamic>>? tools;
+
   GeminiRequestPayload({
     required this.instructions,
     required this.inputText,
     required this.properties,
     this.additionalInstructions = '',
     List<Map<String, dynamic>>? extraParts,
+    this.tools,
   }) : extraParts = extraParts ?? const [];
 
   @override
@@ -45,7 +49,7 @@ class GeminiRequestPayload implements BaseRequestPayload {
       {'text': inputText}
     ];
 
-    return {
+    final payload = <String, dynamic>{
       'system_instruction': {
         'parts': [
           {'text': mergedInstruction}
@@ -61,6 +65,12 @@ class GeminiRequestPayload implements BaseRequestPayload {
         'responseJsonSchema': _buildResponseSchema(properties),
       },
     };
+
+    if (tools != null && tools!.isNotEmpty) {
+      payload['tools'] = tools;
+    }
+
+    return payload;
   }
 
   Map<String, dynamic> _buildResponseSchema(List<JsonPropery> props) {

@@ -67,7 +67,7 @@ abstract class AiDataSource {
       {required String input, String? context, List<ContextImage>? contextImages});
 
   /// Generic prompt response.
-  Future<SimpleTextResult> genericPrompt(String prompt, {List<ContextImage>? contextImages});
+  Future<SimpleTextResult> genericPrompt(String prompt, {List<ContextImage>? contextImages, bool useGoogleSearch = false});
 
   // QA Flow methods
   Future<CodePlanResult> reviewTests(String input, String qaInstructions, {List<ContextImage>? contextImages});

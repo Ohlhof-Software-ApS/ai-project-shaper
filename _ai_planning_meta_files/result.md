@@ -1,28 +1,22 @@
-# Code Review Report
+# Review Report
 
-I have thoroughly reviewed the provided code against the acceptance criteria regarding git flow orchestration, squash merging, and branch management. The input contains a comprehensive implementation of the requested features across the relevant files.
+I have thoroughly reviewed the provided code files against the acceptance criteria.
 
-### Acceptance Criteria Analysis
+## Acceptance Criteria Status
 
-1.  **Single Squash Commit (Plan Implementation, Run Update Tests, Run Tests):** **Fully Met**
-    *   **Plan Implementation**: In `lib/modules/code_assistant_page/utils/workflow_orchestrator.dart` (lines 220+), the `runAutoPlanCycle` method performs a `git merge --squash` followed by a `git commit`. This ensures a single commit on the integration branch.
-    *   **QA Flows (Update & Run)**: In `lib/modules/code_assistant_page/utils/qa_workflow_orchestrator.dart`, the `_mergeBack` method uses `git merge --squash` followed by `git commit` to merge the temporary QA branch back into the target branch.
+1.  **'Ask Generic Assistant' area has a 'Use Google Search' checkbox**: **Fully Met**.
+    *   In `lib/modules/code_assistant_page/code_assistant_page.dart` (lines ~1307), a `Checkbox` labeled 'Use Google Search' is implemented within the `_AiCodeAssistantPageState` using a `ValueListenableBuilder` to ensure it only appears for the Gemini provider.
+2.  **Request payload includes `tools` field with `google_search`**: **Fully Met**.
+    *   In `lib/modules/code_assistant_page/ai_assistant/gemini_data_source_impl/gemini_data_source.dart` inside `genericPrompt`, the `tools` list is constructed as `[{'google_search': {}}]` when `useGoogleSearch` is true.
+    *   `GeminiRequestPayload` correctly adds this to the JSON request body.
+3.  **Final markdown includes 'Sources' section if grounded**: **Fully Met**.
+    *   In `lib/modules/code_assistant_page/ai_assistant/gemini_data_source_impl/gemini_data_source.dart`, the `genericPrompt` method parses `groundingMetadata` from the response `candidates`.
+    *   It builds a markdown string of links and appends it to the `SimpleTextResult` content.
+4.  **'Sources' section lists clickable links**: **Fully Met**.
+    *   The parsing logic iterates `groundingChunks` and formats them as markdown links (`- [$title]($uri)`), which renders as clickable links in the result viewer.
+5.  **Existing functionality remains unaffected**: **Fully Met**.
+    *   The default value for `useGoogleSearch` is `false`. When unchecked, `tools` is `null`, and the payload logic omits the field, preserving original behavior.
+6.  **Code compiles in `OpenAiDataSource` and `BlackForestDatasourceImpl`**: **Fully Met**.
+    *   Both classes implement the updated `genericPrompt` signature (adding the named argument `useGoogleSearch`), ensuring the interface `AiDataSource` is correctly implemented.
 
-2.  **Merge process uses `git merge --squash` followed by `git commit`:** **Fully Met**
-    *   Verified in `WorkflowOrchestrator` inside `runAutoPlanCycle`.
-    *   Verified in `QaWorkflowOrchestrator` inside `_mergeBack`.
-
-3.  **Commit message indicates merged branch:** **Fully Met**
-    *   `WorkflowOrchestrator` uses: `Merge (squash) $workingBranch into $integrationBranch`.
-    *   `QaWorkflowOrchestrator` uses: `Merge (squash) $sourceBranch into $targetBranch`.
-
-4.  **Automatic deletion of temporary branch using `git branch -D`:** **Fully Met**
-    *   `WorkflowOrchestrator` executes `git branch -D workingBranch` upon successful commit.
-    *   `QaWorkflowOrchestrator` executes `git branch -D sourceBranch` upon successful commit.
-
-5.  **QA workflows attempt to checkout `dev` as base:** **Fully Met**
-    *   In `lib/modules/code_assistant_page/utils/qa_workflow_orchestrator.dart`, the `_initializeGitBranch` method specifically checks for the existence of `dev`. If it exists, it sets it as the base; otherwise, it falls back to the current HEAD/integration branch. It then explicitly checks out this base before creating the new QA branch (`git checkout -b ...`).
-    *   Additionally, the UI triggers in `lib/modules/code_assistant_page/code_assistant_page.dart` (`_runQaUpdateLoop` and `_runQaExecutionLoop`) include logic to check if the current branch is `dev` and attempt to switch to it (via `_handleDevBranchLogic` and `checkout dev`) before starting the orchestrator, ensuring consistency.
-
-### Conclusion
-The provided code fully implements the requested git handling improvements. All three orchestrated flows now use a squash-merge strategy, produce correctly formatted commit messages, clean up branches automatically, and prioritize the `dev` branch as the baseline for QA operations.
+The implementation provided in the input string already covers all requirements.

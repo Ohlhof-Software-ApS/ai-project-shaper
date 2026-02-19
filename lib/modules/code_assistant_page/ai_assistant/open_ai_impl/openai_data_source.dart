@@ -367,7 +367,7 @@ class OpenAiDataSource implements AiDataSource {
   }
 
   @override
-  Future<SimpleTextResult> genericPrompt(String prompt, {List<ContextImage>? contextImages}) async {
+  Future<SimpleTextResult> genericPrompt(String prompt, {List<ContextImage>? contextImages, bool useGoogleSearch = false}) async {
     final parts = await _loadContextImagesAsOpenAiParts(contextImages);
     final payload =
         GenericPromptRequestPayload(input: prompt, additionalInstructions: _addIns, images: parts);

@@ -183,6 +183,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
   bool _alwaysAutoRun = true;
   bool _visualReviewEnabled = true;
   bool _grantProjectAccess = false;
+  bool _useGoogleSearch = false;
 
   // Artwork pipeline controls
   int _imagesPerScene = 3;
@@ -829,6 +830,25 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                       Flexible(
                                           child: const Text('Grant access to project',
                                               overflow: TextOverflow.ellipsis)),
+                                      // Google Search toggle (Gemini only for now)
+                                      ValueListenableBuilder<AiProvider>(
+                                        valueListenable: AiSourceFactory.providerNotifier,
+                                        builder: (context, provider, _) {
+                                          if (provider != AiProvider.gemini) return const SizedBox.shrink();
+                                          return Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              const SizedBox(width: 16),
+                                              Checkbox(
+                                                value: _useGoogleSearch,
+                                                onChanged: (v) =>
+                                                    setState(() => _useGoogleSearch = v ?? false),
+                                              ),
+                                              const Text('Use Google Search'),
+                                            ],
+                                          );
+                                        },
+                                      ),
                                     ],
                                   ),
                                   _actionButton(
@@ -864,9 +884,17 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                           return;
                                         }
                                       }
+
+                                      final currentContext = List<ContextImage>.from(_contextImages);
+
                                       _startJob(
                                         JobType.generic,
                                         prompt,
+                                        overrideGenerator: (p) async {
+                                          final ds = AiSourceFactory.preferred();
+                                          return ds.genericPrompt(p,
+                                              contextImages: currentContext, useGoogleSearch: _useGoogleSearch);
+                                        },
                                       );
                                     },
                                     isBusy: false,
