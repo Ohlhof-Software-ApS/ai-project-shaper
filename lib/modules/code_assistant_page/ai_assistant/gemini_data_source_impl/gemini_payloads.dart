@@ -1,10 +1,11 @@
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_update_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/screenshot_review_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/simple_text_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/open_ai_json_property.dart';
 
 const String kGeminiImageGenerationInstructions =
-    '''The TODO task comments might require the usage of new image assets to be created or could benefit from images being used. Unless there is already concrete usage of an image in a coding file, the required image does not yet exist and needs to be created in the process. You have the option to have any number of images generated for that purpose. First step of using images in your code output: assume the to be generated image already exists under the path {projectRoot}/assets/generated_in_flow/{name_you_give_the_file.png} as it will be automatically generated once you are done with this task. '.png' is the only supported file extension. Then, step 2: For each new image you used in your output, add a very detailed image generation prompt in the 'imagePrompts' output array and a corresponding asset file name (not a path, just the file name) under 'imageAssetNames'. Finally step 3: Select an appropriate aspect ratio for the image to be generated and output it under 'imageAssetAspectRatios'. The only allowed values in imageAssetAspectRatios are: portrait, landscape, square. Like for the other two image arrays all indicies must match.
-    If you do not need any images to fulfill your task, return all 3 arrays empty.''';
+    '''The TODO task comments might require the usage of new image assets to be created or could benefit from images being used. Unless there is already concrete usage of an image in a coding file, the required image does not yet exist and needs to be created in the process. You have the option to have any number of images generated for that purpose. First step of using images in your code output: assume the to be generated image already exists under the path {projectRoot}/assets/generated_in_flow/{name_you_give_the_file.png} as it will be automatically generated once you are done with this task. '.png' is the only supported file extension. Then, step 2: For each new image you used in your output add an entry to the 'imageAssets' object property list, with a very detailed image generation prompt in the 'prompt' output property and a corresponding asset file name (not a path, just the file name) under 'name' and the desired appropriate aspect ratio for the image to be generated and output it under 'aspectRatio' of that imageAsset object. The only allowed values in imageAssetAspectRatios are: portrait, landscape, square.
+    If you do not need any images to fulfill your task, return an empty array for 'imageAssets'.''';
 
 /// Concrete Gemini payload builders (text-only) per feature, reusing the same
 /// instruction semantics as our OpenAI payloads. Each builder returns
@@ -15,33 +16,34 @@ class GeminiPayloads {
   static (String, List<JsonPropery>) continueCoding(String additionalIns) {
     final instr =
         '''You are an expert Flutter, Web and game developer. You are given existing input with one or more TODO comments. The input usually comes from multiple files put into a single input string, the beginning and end of each file is marked for easier understanding. Your job is to implement the tasks described in the TODO comments, focusing on implementing or changing functionality, while refactoring and restructuring where appropriate. Before making any structural changes, carefully analyze the project structure from the given input files. Follow clean code principles by creating separate files for each class, keeping the code modular and maintaining single responsibility. Ensure the code is readable and maintainable for both humans and AI.
-              Output the code of each class into the 'code' output propery and the corresponding file name goes into the fileNames array property, values of the same index must match. A slash in the file name results in an extra sub folder. Your output 1:1 overrides existing files of the same name, so always output the entire code for each file, do not leave out existig code from the input you want to keep on using.
+              Output the code and fileName for each class in the 'files' object array result property. Each entry must contain the 'fileName' and the full 'code' content. 
+        A slash in the file name results in an extra sub folder. Your output 1:1 overrides existing files of the same name, so always output the ENTIRE (this is CRITICALLY IMPORTANT) code for each file, do not leave out existig code from the input you want to keep on using.
               $kGeminiImageGenerationInstructions
               ''';
     return (
       _addAdditional(instr, additionalIns),
-      _codeUpdateProperties(),
+      CodeUpdateResult.payloadProperties(),
     );
   }
 
   static (String, List<JsonPropery>) codeAllInOneGame(String additionalIns) {
     final instr =
         '''You are an expert Flutter and game developer/designer. You are given a coding task to create code for a game in Flutter. The project you are working on has its own pragmatic adaption of clean code principles. The most important requirement is strict logical modularization. A module is defined as being logical independent from other modules. Meaning a module can be implemented entirely without any other modules existing. The next important rule is separations of concerns and single responsibility principle for functions and classes to remain small and readable. The last rule is strict separation from user interface (the Flutter level) and game logic and functionality implementation like in classic clean code. Naming conventions follow the domain language if possible. This is just the general context. Leave out anything that is not relevant for your given input.
-              Write and craft the code by separating it by the individual classes. Output the whole code created not just the class names!
-              Outout the code of each class into the 'classes' output propery and the corresponding file name goes into the fileNames array property, values of the same intext must match. A slash in the file name results in an extra sub folder. The company system automatically puts all output files in a separate folder so just use the relativ path afterwards when structuring file names output.
+              Write and craft the code by separating it by the individual classes. Output the whole code created not just the class names! 
+              Output the code and fileName for each class in the 'files' object array result property. Each entry must contain the 'fileName' and the full 'code' content. A slash in the file name results in an extra sub folder. The company system automatically puts all output files in a separate folder so just use the relativ path afterwards when structuring file names output.
           The given input is assumed to be small enough to create in one go, if for some reason it does not fit or quality would be compromised doing it n one go, instead leave a comment starting with //TODO and describe a task for either humans or ai to finish.
           $kGeminiImageGenerationInstructions''';
-    return (_addAdditional(instr, additionalIns), _codeUpdateProperties());
+    return (_addAdditional(instr, additionalIns), CodeUpdateResult.payloadProperties());
   }
 
   static (String, List<JsonPropery>) codeAllInOneWeb(String additionalIns) {
     final instr =
         '''You are an expert React and Tailwind CSS web developer/designer. You are given a coding task to create code for a web application using React and Tailwind. The project you are working on has its own pragmatic adaption of clean code principles. The most important requirement is strict logical modularization. A module is defined as being logically independent from other modules, meaning a module can be implemented entirely without any other modules existing. The next important rule is separation of concerns and the single responsibility principle for functions, components, hooks, and modules — keep things small and readable. The last rule is strict separation between the user interface (React + Tailwind level) and application/business logic, utilities, and state management. Naming conventions should follow the domain language where possible. This is just the general context; leave out anything that is not relevant for your given input.
-              Write and craft the code by separating it into individual components, hooks, utilities, and modules. Output the whole code created, not just the component names!
-              Output the code of each component or module into the 'components' output property and put the corresponding file name into the fileNames array property; values must match exactly. A slash in the file name results in an extra subfolder. The company system automatically puts all output files in a separate folder so just use the relative path afterwards when structuring file names output.
+              Write and craft the code by separating it into individual components, hooks, utilities, and modules. Output the whole code created, not just the component names! 
+              Output the code and fileName for each class in the 'files' object array result property. Each entry must contain the 'fileName' and the full 'code' content. A slash in the file name results in an extra subfolder. The company system automatically puts all output files in a separate folder so just use the relative path afterwards when structuring file names output.
             The given input is assumed to be small enough to create in one go. If for some reason it does not fit or quality would be compromised doing it in one go, instead leave a comment starting with //TODO and describe a task for either humans or AI to finish.
             $kGeminiImageGenerationInstructions''';
-    return (_addAdditional(instr, additionalIns), _codeUpdateProperties());
+    return (_addAdditional(instr, additionalIns), CodeUpdateResult.payloadProperties());
   }
 
   static (String, List<JsonPropery>) evaluateCurrentState(String additionalIns) {
@@ -183,7 +185,7 @@ class GeminiPayloads {
   static (String, List<JsonPropery>) implementTests(String additionalIns) {
     final instr = '''
 You are an expert Flutter Test QA Engineer. You are given existing Flutter test and integration_test files as a single String input with one or more TODO comments to update the tests. The input also contains the current project snapshot of the implementation side as reference. Do not re-output or change files from the lib folder! The beginning and end of each file is marked for easier understanding. Your job is to implement the tasks described in the TODO comments, focusing on implementing or changing functionality, while refactoring and restructuring where appropriate. Before making any structural changes, carefully analyze the project structure from the given input files. Follow clean code principles by creating separate files for each class, keeping the code modular and maintaining single responsibility. Ensure the code is readable and maintainable for both humans and AI.
-              Output the code of each class into the 'code' output propery and the corresponding file name goes into the fileNames array property, values of the same index must match. A slash in the file name results in an extra sub folder. Your output 1:1 overrides existing files of the same name, so always output the entire code for each file, do not leave out existig code from the input you want to keep on using.
+              Output the code and fileName for each class in the 'files' object array result property. Each entry must contain the 'fileName' and the full 'code' content. A slash in the file name results in an extra sub folder. Your output 1:1 overrides existing files of the same name, so always output the ENTIRE (this is CRITICALLY IMPORTANT) code for each file, do not leave out existig code from the input you want to keep on using.
 
 Additional Directives:
         - Use 'flutter_test' for unit/widget tests and 'integration_test' package for integration tests.
@@ -198,11 +200,11 @@ Additional Directives:
         - Ensure names for screenshots are unique per test.
         - Ensure review_instruction contains all necessary information the AI needs to review the screenshot and exactly tell what's wrong.
         
-        Output the full code for the test files you changed or added in the 'code' propery and the corresponding file names in 'fileNames'.
+        Output the code and fileName for each class in the "files" object array result property. Each entry must contain the "fileName" and the full "code" content.
         ''';
     return (
       _addAdditional(instr, additionalIns),
-      _codeUpdateProperties(),
+      CodeUpdateResult.payloadProperties(),
     );
   }
 
@@ -264,21 +266,70 @@ Additional Directives:
     );
   }
 
-  static (String, List<JsonPropery>) _codeUpdatePropertiesWrapper(String instr) => (
-        instr,
-        _codeUpdateProperties(),
-      );
+  // New QA Plan Payloads
 
-  static List<JsonPropery> _codeUpdateProperties() => [
-        ArrayPropery('code', itemsType: JsonPropertyType.string, maxItems: 999, itemsMaxLength: 9999999),
-        ArrayPropery('fileNames', itemsType: JsonPropertyType.string, maxItems: 999, itemsMaxLength: 3000),
-        ArrayPropery('imageAssetNames',
-            itemsType: JsonPropertyType.string, maxItems: 999, itemsMaxLength: 3000),
-        ArrayPropery('imagePrompts',
-            itemsType: JsonPropertyType.string, maxItems: 999, itemsMaxLength: 9999999),
-        ArrayPropery('imageAssetAspectRatios',
-            itemsType: JsonPropertyType.string, maxItems: 999, itemsMaxLength: 20),
-      ];
+  static (String, List<JsonPropery>) planQaUpdates(String additionalIns, String qaInstructions) {
+    final instr =
+        '''You are a QA Lead and Flutter Expert. You are given the existing integration tests and implementation code (lib).
+        
+        Task: Create a plan to update or create tests to satisfy the project specific QA Instructions.
+        
+        Project Specific QA Instructions: $qaInstructions
+        
+        Directives:
+        1. Compare 'integration_test' content vs 'lib' content.
+        2. Identify gaps based on the QA Instructions.
+        3. Formulate strict Acceptance Criteria (AC) that describe what the tests must cover to be considered complete according to the QA Instructions.
+        4. Create actionable tasks to implement these tests.
+        
+        Output:
+        - 'acceptanceCriteria': List of specific criteria the tests must meet.
+        - 'tasks': Implementation tasks for the tests.
+        - 'fileNameToAddTheTaskTo': Corresponding files.
+        - 'result': Markdown summary of the plan.
+        ''';
+    return (
+      _addAdditional(instr, additionalIns),
+      [
+        StringPropery('result', maxLength: 99999),
+        ArrayPropery('fileNameToAddTheTaskTo',
+            itemsType: JsonPropertyType.string, maxItems: 99, itemsMaxLength: 3000),
+        ArrayPropery('tasks', itemsType: JsonPropertyType.string, maxItems: 99, itemsMaxLength: 30000),
+        ArrayPropery('acceptanceCriteria',
+            itemsType: JsonPropertyType.string, maxItems: 99, itemsMaxLength: 4000),
+      ],
+    );
+  }
+
+  static (String, List<JsonPropery>) reviewTestImplementation(
+      String additionalIns, String acceptanceCriteria) {
+    final instr =
+        '''You are a QA Lead. You are reviewing the implemented tests against the defined Acceptance Criteria.
+        
+        Acceptance Criteria:
+        $acceptanceCriteria
+        
+        Task:
+        1. Analyze the current state of tests in the input.
+        2. Check if they meet the Acceptance Criteria.
+        3. If fully met, output empty tasks.
+        4. If not met, output tasks to fix or complete the tests.
+        
+        Output:
+        - 'tasks': Tasks to fix deviations from ACs.
+        - 'fileNameToAddTheTaskTo': Corresponding files.
+        - 'result': Markdown summary of the review verdict.
+        ''';
+    return (
+      _addAdditional(instr, additionalIns),
+      [
+        StringPropery('result', maxLength: 99999),
+        ArrayPropery('fileNameToAddTheTaskTo',
+            itemsType: JsonPropertyType.string, maxItems: 99, itemsMaxLength: 3000),
+        ArrayPropery('tasks', itemsType: JsonPropertyType.string, maxItems: 99, itemsMaxLength: 30000),
+      ],
+    );
+  }
 
   static String _addAdditional(String base, String add) {
     final a = add.trim();

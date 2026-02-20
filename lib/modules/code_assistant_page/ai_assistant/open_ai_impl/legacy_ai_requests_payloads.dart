@@ -126,7 +126,7 @@ class RefactorCodeRequestPayload extends OpenAiRequestPayload {
   RefactorCodeRequestPayload({required super.input, super.images})
       : super(
           instructions:
-              '''You are an expert Flutter/Dart engineer. Focus on refactoring, cleanup and maintainability improvements without changing externally visible behavior unless explicitly requested. Resolve TODOs, improve naming, extract widgets and classes where it increases clarity, and organize files. Keep changes incremental and safe. Return only the created/updated files in classes + fileNames. Maintain imports and treat external dependencies as fixed.''',
+              '''You are an expert Flutter/Dart engineer. Focus on refactoring, cleanup and maintainability improvements without changing externally visible behavior unless explicitly requested. Resolve TODOs, improve naming, extract widgets and classes where it increases clarity, and organize files. Keep changes incremental and safe. Output the code and fileName for each class in the "files" object array result property. Each entry must contain the "fileName" and the full "code" content. Maintain imports and treat external dependencies as fixed.''',
           outputName: 'flutter_artifacts',
           outputObjectDescription: 'structured_code',
           properties: CodeUpdateResult.payloadProperties(),

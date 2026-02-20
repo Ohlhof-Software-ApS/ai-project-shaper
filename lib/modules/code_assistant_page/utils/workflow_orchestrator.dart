@@ -1,5 +1,3 @@
-//beginning of new file. file name: /Users/frankohlhof/Development/internal/ai_project_shaper/lib/modules/code_assistant_page/utils/workflow_orchestrator.dart
-
 import 'dart:async';
 import 'dart:io';
 
@@ -11,7 +9,6 @@ import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_da
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistable_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/simple_text_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_source_factory.dart';
-import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/openai_data_source.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/models/context_image.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/global_job_starter.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/job_manager.dart';
@@ -122,7 +119,8 @@ class WorkflowOrchestrator {
         // --- NEW: Inspect for requested images and handle them sequentially ---
         if (updateJob.result is CodeUpdateResult) {
           final res = updateJob.result as CodeUpdateResult;
-          if (res.imageAssetNames.isNotEmpty) {
+          // Updated to use the new imageAssets object array
+          if (res.imageAssets.isNotEmpty) {
             final generatedImagePaths = await _handleImageGenerations(
               result: res,
               root: root,
@@ -287,16 +285,26 @@ class WorkflowOrchestrator {
       try {
         final co = await git.run(['checkout', integrationBranch], workingDirectory: root);
         if (co.isSuccess) {
+          // SQUASH MERGE
           final merge = await git.run([
             'merge',
-            '--no-ff',
-            '-m',
-            'Merge branch \'$workingBranch\' into $integrationBranch',
+            '--squash',
             workingBranch
           ], workingDirectory: root);
+          
           if (merge.isSuccess) {
-            await git.run(['branch', '-d', workingBranch], workingDirectory: root);
-            GitWorkflowContext.instance.setBranchForRoot(root, integrationBranch);
+            // Commit the squash
+            final commit = await git.run(
+              ['commit', '-m', 'Merge (squash) $workingBranch into $integrationBranch'], 
+              workingDirectory: root
+            );
+            if (commit.isSuccess) {
+               // Clean up working branch (force delete needed after squash)
+               await git.run(['branch', '-D', workingBranch], workingDirectory: root);
+               GitWorkflowContext.instance.setBranchForRoot(root, integrationBranch);
+            } else {
+               print('Commit failed during auto-merge: ${commit.stderr}');
+            }
           } else {
             await git.run(['merge', '--abort'], workingDirectory: root);
             await git.run(['checkout', workingBranch], workingDirectory: root);
@@ -340,16 +348,15 @@ class WorkflowOrchestrator {
   }) async {
     final successfulPaths = <String>[];
 
-    for (int i = 0; i < result.imageAssetNames.length; i++) {
-      final assetName = result.imageAssetNames[i];
+    for (final asset in result.imageAssets) {
+      final assetName = asset.name;
       if (assetName.trim().isEmpty) continue;
 
-      // Use corresponding prompt or fallback to filename if missing
-      final prompt = (i < result.imagePrompts.length) ? result.imagePrompts[i] : assetName;
+      // Use prompt from the asset object, fallback to name if empty (though payload enforces prompt)
+      final prompt = asset.prompt.trim().isNotEmpty ? asset.prompt : assetName;
 
-      // Parse aspect ratio if available
-      final ratioStr =
-          (i < result.imageAssetAspectRatios.length) ? result.imageAssetAspectRatios[i] : 'square';
+      // Parse aspect ratio from the asset object
+      final ratioStr = asset.aspectRatio;
       final ratio = _parseAspectRatio(ratioStr);
 
       int attempt = 0;

@@ -67,7 +67,7 @@ abstract class AiDataSource {
       {required String input, String? context, List<ContextImage>? contextImages});
 
   /// Generic prompt response.
-  Future<SimpleTextResult> genericPrompt(String prompt, {List<ContextImage>? contextImages});
+  Future<SimpleTextResult> genericPrompt(String prompt, {List<ContextImage>? contextImages, bool useGoogleSearch = false});
 
   // QA Flow methods
   Future<CodePlanResult> reviewTests(String input, String qaInstructions, {List<ContextImage>? contextImages});
@@ -75,4 +75,8 @@ abstract class AiDataSource {
   Future<ScreenshotReviewResult> reviewScreenshot(String base64Image, String contextArgs);
   Future<SimpleTextResult> summarizeQa(String executionLog, {String? desiredFileName});
   Future<SimpleTextResult> summarizeQaUpdate(String updateLog, {String? desiredFileName});
+
+  // New QA Plan Flow
+  Future<CodePlanResult> planQaUpdates(String input, String qaInstructions, {List<ContextImage>? contextImages});
+  Future<CodePlanResult> reviewTestImplementation(String input, String acceptanceCriteria, {List<ContextImage>? contextImages});
 }

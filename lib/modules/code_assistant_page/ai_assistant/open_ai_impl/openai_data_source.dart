@@ -1,4 +1,3 @@
-
 import 'dart:convert';
 
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_data_source.dart';
@@ -368,7 +367,8 @@ class OpenAiDataSource implements AiDataSource {
   }
 
   @override
-  Future<SimpleTextResult> genericPrompt(String prompt, {List<ContextImage>? contextImages}) async {
+  Future<SimpleTextResult> genericPrompt(String prompt,
+      {List<ContextImage>? contextImages, bool useGoogleSearch = false}) async {
     final parts = await _loadContextImagesAsOpenAiParts(contextImages);
     final payload =
         GenericPromptRequestPayload(input: prompt, additionalInstructions: _addIns, images: parts);
@@ -381,7 +381,8 @@ class OpenAiDataSource implements AiDataSource {
   // ---------- QA Flow ----------
 
   @override
-  Future<CodePlanResult> reviewTests(String input, String qaInstructions, {List<ContextImage>? contextImages}) async {
+  Future<CodePlanResult> reviewTests(String input, String qaInstructions,
+      {List<ContextImage>? contextImages}) async {
     final parts = await _loadContextImagesAsOpenAiParts(contextImages);
     final payload = ReviewTestsRequestPayload(
         input: input, qaInstructions: qaInstructions, additionalInstructions: _addIns, images: parts);
@@ -391,8 +392,8 @@ class OpenAiDataSource implements AiDataSource {
   @override
   Future<CodeUpdateResult> implementTests(String input, {List<ContextImage>? contextImages}) async {
     final parts = await _loadContextImagesAsOpenAiParts(contextImages);
-    final payload = ImplementTestsRequestPayload(
-        input: input, additionalInstructions: _addIns, images: parts);
+    final payload =
+        ImplementTestsRequestPayload(input: input, additionalInstructions: _addIns, images: parts);
     return _executePayload<CodeUpdateResult>(payload, CodeUpdateResult.fromJson);
   }
 
@@ -401,18 +402,22 @@ class OpenAiDataSource implements AiDataSource {
     // We treat the screenshot as part of the context images, but the payload requires base64 directly.
     // RateImageRequestPayload handles 'input_image' type.
     final payload = ReviewScreenshotRequestPayload(
-        input: 'Review attached screenshot.', 
-        contextArgs: contextArgs, 
+        input: 'Review attached screenshot.',
+        contextArgs: contextArgs,
         additionalInstructions: _addIns,
-        images: [{
-          'type': 'input_image',
-          'image_url': _asDataUrl(base64Image, 'image/png'),
-        }]);
-    
+        images: [
+          {
+            'type': 'input_image',
+            'image_url': _asDataUrl(base64Image, 'image/png'),
+          }
+        ]);
+
     final resp = await _post(payload);
     final jsonOut = _extractFirstJson(resp);
     if (jsonOut == null) throw UnexpectedResponseException(200, 'Structured JSON not found in response.');
-    return ScreenshotReviewResult.fromJson(jsonOut);
+
+    final result = ScreenshotReviewResult.fromJson(jsonOut);
+    return result.copyWith(originalImageBase64: base64Image);
   }
 
   @override
@@ -433,6 +438,22 @@ class OpenAiDataSource implements AiDataSource {
     final jsonOut = _extractFirstJson(resp);
     if (jsonOut == null) throw UnexpectedResponseException(200, 'Structured JSON not found in response.');
     return SimpleTextResult.fromJson(jsonOut);
+  }
+
+  @override
+  Future<CodePlanResult> planQaUpdates(String input, String qaInstructions, {List<ContextImage>? contextImages}) async {
+    final parts = await _loadContextImagesAsOpenAiParts(contextImages);
+    final payload = PlanQaUpdatesRequestPayload(
+        input: input, qaInstructions: qaInstructions, additionalInstructions: _addIns, images: parts);
+    return _executePayload<CodePlanResult>(payload, CodePlanResult.fromJson);
+  }
+
+  @override
+  Future<CodePlanResult> reviewTestImplementation(String input, String acceptanceCriteria, {List<ContextImage>? contextImages}) async {
+    final parts = await _loadContextImagesAsOpenAiParts(contextImages);
+    final payload = ReviewTestImplementationRequestPayload(
+        input: input, acceptanceCriteria: acceptanceCriteria, additionalInstructions: _addIns, images: parts);
+    return _executePayload<CodePlanResult>(payload, CodePlanResult.fromJson);
   }
 
   String _mergeImagineInput({required String input, String? context}) {

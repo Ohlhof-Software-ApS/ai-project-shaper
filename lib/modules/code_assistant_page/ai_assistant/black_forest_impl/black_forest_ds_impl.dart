@@ -1,5 +1,3 @@
-
-
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_data_source.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/artwork_description_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/artwork_prompt_result.dart';
@@ -142,7 +140,7 @@ class BlackForestDatasourceImpl extends AiDataSource {
       throw UnimplementedError();
 
   @override
-  Future<SimpleTextResult> genericPrompt(String prompt, {List<ContextImage>? contextImages}) =>
+  Future<SimpleTextResult> genericPrompt(String prompt, {List<ContextImage>? contextImages, bool useGoogleSearch = false}) =>
       throw UnimplementedError();
 
   @override
@@ -162,4 +160,10 @@ class BlackForestDatasourceImpl extends AiDataSource {
 
   @override
   Future<SimpleTextResult> summarizeQaUpdate(String updateLog, {String? desiredFileName}) => throw UnimplementedError();
+
+  @override
+  Future<CodePlanResult> planQaUpdates(String input, String qaInstructions, {List<ContextImage>? contextImages}) => throw UnimplementedError();
+
+  @override
+  Future<CodePlanResult> reviewTestImplementation(String input, String acceptanceCriteria, {List<ContextImage>? contextImages}) => throw UnimplementedError();
 }

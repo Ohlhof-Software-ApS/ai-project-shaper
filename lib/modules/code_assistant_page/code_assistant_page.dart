@@ -183,6 +183,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
   bool _alwaysAutoRun = true;
   bool _visualReviewEnabled = true;
   bool _grantProjectAccess = false;
+  bool _useGoogleSearch = false;
 
   // Artwork pipeline controls
   int _imagesPerScene = 3;
@@ -587,6 +588,27 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
   String _slugFromText(String text) => PersistantFileHelper.toSnakeSlug(text);
 
   Future<void> _runQaUpdateLoop() async {
+    final git = const GitClient();
+    try {
+      final b = await git.run(['rev-parse', '--abbrev-ref', 'HEAD'], workingDirectory: currentGlobalEditorRootPath);
+      if (b.isSuccess) {
+        final currentBranch = b.stdout.trim();
+        if (currentBranch.isNotEmpty && currentBranch != 'dev') {
+           // If we are not on dev, try to sync dev to current and checkout dev so QA loop starts fresh on dev.
+           try {
+             await _handleDevBranchLogic(git, currentBranch);
+             await git.run(['checkout', 'dev'], workingDirectory: currentGlobalEditorRootPath);
+           } catch (e) {
+             if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('QA aborted: $e')));
+             return;
+           }
+        }
+      }
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error checking git: $e')));
+      return;
+    }
+
     final qaJob = _startJob(JobType.qaUpdate, 'Starting QA update loop...');
     final orch = QaWorkflowOrchestrator(
         manager: _jobManager,
@@ -596,12 +618,140 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
   }
 
   Future<void> _runQaExecutionLoop() async {
+    final git = const GitClient();
+    try {
+      final b = await git.run(['rev-parse', '--abbrev-ref', 'HEAD'], workingDirectory: currentGlobalEditorRootPath);
+      if (b.isSuccess) {
+        final currentBranch = b.stdout.trim();
+        if (currentBranch.isNotEmpty && currentBranch != 'dev') {
+           try {
+             await _handleDevBranchLogic(git, currentBranch);
+             await git.run(['checkout', 'dev'], workingDirectory: currentGlobalEditorRootPath);
+           } catch (e) {
+             if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('QA aborted: $e')));
+             return;
+           }
+        }
+      }
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error checking git: $e')));
+      return;
+    }
+
     final qaJob = _startJob(JobType.qaRun, 'Starting QA execution loop...');
     final orch = QaWorkflowOrchestrator(
         manager: _jobManager,
         aiDataSource: AiSourceFactory.preferred(),
         rootPath: currentGlobalEditorRootPath);
     await orch.runExecutionLoop(qaJob);
+  }
+
+  Future<void> _planFromPrompt() async {
+    final promptRaw = _controller.text.trim();
+    if (promptRaw.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Please enter a plan prompt.')),
+      );
+      return;
+    }
+
+    // Normalize to single line
+    final prompt = promptRaw.replaceAll('\n', ' ').trim();
+    final fullInputPrompt = '//PLAN $prompt';
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Generating project snapshots...'), duration: Duration(seconds: 1)),
+    );
+
+    try {
+      final snap = await ProjectSnapshotBuilder.buildWholeCoreProjectFolderSnapshot(
+          rootPath: currentGlobalEditorRootPath);
+
+      final assets = await ProjectSnapshotBuilder.buildAssetListSnapshot(
+          rootPath: currentGlobalEditorRootPath);
+
+      final fullContext = '$fullInputPrompt\n\n$snap\n\n// ASSETS LIST\n$assets';
+
+      // Setup Git context similar to file picker flow
+      final branch = _sanitizeAiBranchName('plan-${_firstWords(prompt, 3).replaceAll(' ', '-')}');
+      final git = const GitClient();
+      String? baseBranch;
+      String? baseCommit;
+      String? integrationBranch;
+
+      try {
+        final b = await git.run(['rev-parse', '--abbrev-ref', 'HEAD'], workingDirectory: currentGlobalEditorRootPath);
+        if (b.isSuccess) baseBranch = b.stdout.trim();
+        final c = await git.run(['rev-parse', 'HEAD'], workingDirectory: currentGlobalEditorRootPath);
+        if (c.isSuccess) baseCommit = c.stdout.trim();
+        
+        if ((baseBranch ?? '').isNotEmpty) {
+           if (baseBranch == 'dev') {
+             integrationBranch = 'dev';
+           } else {
+             await _handleDevBranchLogic(git, baseBranch!);
+             integrationBranch = 'dev';
+           }
+        }
+
+        final co = await git.run(['checkout', '-b', branch], workingDirectory: currentGlobalEditorRootPath);
+        if (co.isSuccess) {
+          GitWorkflowContext.instance.setAllForRoot(
+            currentGlobalEditorRootPath,
+            workingBranch: branch,
+            baseBranch: baseBranch ?? '',
+            baseCommit: baseCommit ?? '',
+            integrationBranch: integrationBranch,
+          );
+        } else {
+           if ((baseBranch ?? '').isNotEmpty && (baseCommit ?? '').isNotEmpty) {
+             GitWorkflowContext.instance.setPlanBaseForRoot(
+               currentGlobalEditorRootPath,
+               baseBranch: baseBranch!,
+               baseCommit: baseCommit!,
+             );
+           }
+        }
+      } catch (_) {}
+
+      // Ensure config
+      await ProjectConfigProvider.setCurrentForRoot(currentGlobalEditorRootPath);
+
+      final currentContext = List<ContextImage>.from(_contextImages);
+
+      final job = _startJob(
+        JobType.plan,
+        fullInputPrompt,
+        overrideGenerator: (_) async {
+          final AiDataSource ds = AiSourceFactory.preferred();
+          // Use fullContext instead of just the prompt string 'p' so the AI sees the code.
+          return ds.planImplementation(fullContext, contextImages: currentContext);
+        },
+      );
+
+      // Wait for job
+      await _awaitJob(job);
+      if (!mounted) return;
+
+      if (job.status == JobStatus.success &&
+          job.result is CodePlanResult &&
+          _alwaysAutoRun) {
+        await GlobalJobStarter.instance.runPlanWorkflowAuto(
+          job,
+          maxIterations: 10,
+          globalContextImages: _contextImages,
+          onVisualReview: _onVisualReviewRequest,
+          isVisualReviewEnabled: () => _visualReviewEnabled,
+        );
+      }
+
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Failed to start plan: $e')),
+        );
+      }
+    }
   }
 
   @override
@@ -788,47 +938,89 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                       Flexible(
                                           child: const Text('Grant access to project',
                                               overflow: TextOverflow.ellipsis)),
+                                      // Google Search toggle (Gemini only for now)
+                                      ValueListenableBuilder<AiProvider>(
+                                        valueListenable: AiSourceFactory.providerNotifier,
+                                        builder: (context, provider, _) {
+                                          if (provider != AiProvider.gemini) return const SizedBox.shrink();
+                                          return Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              const SizedBox(width: 16),
+                                              Checkbox(
+                                                value: _useGoogleSearch,
+                                                onChanged: (v) =>
+                                                    setState(() => _useGoogleSearch = v ?? false),
+                                              ),
+                                              const Text('Use Google Search'),
+                                            ],
+                                          );
+                                        },
+                                      ),
                                     ],
                                   ),
-                                  _actionButton(
-                                    icon: Icons.assistant,
-                                    label: 'Ask Generic Assistant',
-                                    onPressed: () async {
-                                      var prompt = _controller.text.trim();
-                                      if (_grantProjectAccess) {
-                                        ScaffoldMessenger.of(context).showSnackBar(
-                                          const SnackBar(
-                                              content: Text('Generating project snapshots...'),
-                                              duration: Duration(seconds: 1)),
-                                        );
-                                        try {
-                                          final snap = await ProjectSnapshotBuilder
-                                              .buildWholeCoreProjectFolderSnapshot(
-                                                  rootPath: currentGlobalEditorRootPath);
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: _actionButton(
+                                          icon: Icons.assistant,
+                                          label: 'Ask Generic Assistant',
+                                          onPressed: () async {
+                                            var prompt = _controller.text.trim();
+                                            if (_grantProjectAccess) {
+                                              ScaffoldMessenger.of(context).showSnackBar(
+                                                const SnackBar(
+                                                    content: Text('Generating project snapshots...'),
+                                                    duration: Duration(seconds: 1)),
+                                              );
+                                              try {
+                                                final snap = await ProjectSnapshotBuilder
+                                                    .buildWholeCoreProjectFolderSnapshot(
+                                                        rootPath: currentGlobalEditorRootPath);
 
-                                          final tests = await ProjectSnapshotBuilder.buildTestFolderSnapshot(
-                                              rootPath: currentGlobalEditorRootPath);
+                                                final tests = await ProjectSnapshotBuilder.buildTestFolderSnapshot(
+                                                    rootPath: currentGlobalEditorRootPath);
 
-                                          final assets = await ProjectSnapshotBuilder.buildAssetListSnapshot(
-                                              rootPath: currentGlobalEditorRootPath);
+                                                final assets = await ProjectSnapshotBuilder.buildAssetListSnapshot(
+                                                    rootPath: currentGlobalEditorRootPath);
 
-                                          prompt =
-                                              'These are all the project\'s code files, tests, and assets list in a single string. Use it for additional context to answer the question: $prompt\n\n$snap\n\n// TESTS SNAPSHOT\n$tests\n\n// ASSETS LIST\n$assets';
-                                        } catch (e) {
-                                          if (mounted) {
-                                            ScaffoldMessenger.of(context).showSnackBar(
-                                              SnackBar(content: Text('Failed to generate snapshot: $e')),
+                                                prompt =
+                                                    'These are all the project\'s code files, tests, and assets list in a single string. Use it for additional context to answer the question: $prompt\n\n$snap\n\n// TESTS SNAPSHOT\n$tests\n\n// ASSETS LIST\n$assets';
+                                              } catch (e) {
+                                                if (mounted) {
+                                                  ScaffoldMessenger.of(context).showSnackBar(
+                                                    SnackBar(content: Text('Failed to generate snapshot: $e')),
+                                                  );
+                                                }
+                                                return;
+                                              }
+                                            }
+
+                                            final currentContext = List<ContextImage>.from(_contextImages);
+
+                                            _startJob(
+                                              JobType.generic,
+                                              prompt,
+                                              overrideGenerator: (p) async {
+                                                final ds = AiSourceFactory.preferred();
+                                                return ds.genericPrompt(p,
+                                                    contextImages: currentContext, useGoogleSearch: _useGoogleSearch);
+                                              },
                                             );
-                                          }
-                                          return;
-                                        }
-                                      }
-                                      _startJob(
-                                        JobType.generic,
-                                        prompt,
-                                      );
-                                    },
-                                    isBusy: false,
+                                          },
+                                          isBusy: false,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Expanded(
+                                        child: _actionButton(
+                                          icon: Icons.lightbulb_outline,
+                                          label: 'Plan implementation from prompt',
+                                          onPressed: _planFromPrompt,
+                                          isBusy: false,
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ],
                               ),
