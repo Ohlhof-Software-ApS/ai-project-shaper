@@ -104,31 +104,3 @@ class ReviewImplementationRequestPayload extends OpenAiRequestPayload {
           ),
         );
 }
-
-class RefactorCodeRequestPayload extends OpenAiRequestPayload {
-  RefactorCodeRequestPayload({required super.input, super.images})
-      : super(
-          instructions:
-              '''You are an expert Flutter/Dart engineer. Focus on refactoring, cleanup and maintainability improvements without changing externally visible behavior unless explicitly requested. Resolve TODOs, improve naming, extract widgets and classes where it increases clarity, and organize files. Keep changes incremental and safe.
-              Output the code and fileName for each class in the 'files' object array result property. Each entry must contain the 'fileName' and the full 'code' content. Maintain imports and treat external dependencies as fixed.
-              $kImageGenerationInstructions''',
-          outputName: 'flutter_artifacts',
-          outputObjectDescription: 'structured_code',
-          properties: CodeUpdateResult.payloadProperties(),
-        );
-}
-
-class CodeAllInOneRequestPayload extends OpenAiRequestPayload {
-  CodeAllInOneRequestPayload({required super.input, super.images})
-      : super(
-          instructions:
-              '''You are an expert Flutter and Dart developer. You are given a description of a desired module/page/widget or similar, could be basically anything in Dart/Flutter to be coded. The output must follow clean code, clean architecture and domain driven design guidelines to be understandable and well structured for both humans and ai to work on it. The project you are working on distinguishes between three layers structured as folders inside a modules folder. presentation layer containing BlOC state management classes and all Flutter level UI widgets and pure UI logic. The domain layer contains all data entities and the business logic definitions and explicit use cases exposed to the UI. Use cases are classes BlOC classes depend on and are the only way to interact with the implemented business logic. Use cases generally just forward the call and inputs to the business logic class which is named accordingly to the domain and it's responsibility for example a bank class could deal with currency exchanges or investment use cases in a finance domain etc. Last is the data layer. Here we implement the logic for the previously defined abstract business logic class as well as defining and implementing so called data sources which ultimately contain concrete logic. The business logic implementation only orchestrates various functionality from the data sources into the needed logic to meet the domain/business requirements but does not implement functionality it self. Functionality, external dependencies belong in data layer. This is just the general context. Leave out anything that is not relevant for your given input.
-              Output the code and fileName for each class in the 'files' object array result property. Each entry must contain the 'fileName' and the full 'code' content.
-          The given input is assumed to be small enough to create in one go, if for some reason it does not fit or quality would be compromised doing it n one go, instead leave a comment starting with //TODO and describe a task for either human or ai to finish.
-          $kImageGenerationInstructions
-          ''',
-          outputName: 'flutter_artifacts',
-          outputObjectDescription: 'structured_code',
-          properties: CodeUpdateResult.payloadProperties(),
-        );
-}
