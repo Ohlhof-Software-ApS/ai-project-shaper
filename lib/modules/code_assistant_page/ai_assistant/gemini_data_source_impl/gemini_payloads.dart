@@ -264,6 +264,70 @@ Additional Directives:
     );
   }
 
+  // New QA Plan Payloads
+
+  static (String, List<JsonPropery>) planQaUpdates(String additionalIns, String qaInstructions) {
+    final instr =
+        '''You are a QA Lead and Flutter Expert. You are given the existing integration tests and implementation code (lib).
+        
+        Task: Create a plan to update or create tests to satisfy the project specific QA Instructions.
+        
+        Project Specific QA Instructions: $qaInstructions
+        
+        Directives:
+        1. Compare 'integration_test' content vs 'lib' content.
+        2. Identify gaps based on the QA Instructions.
+        3. Formulate strict Acceptance Criteria (AC) that describe what the tests must cover to be considered complete according to the QA Instructions.
+        4. Create actionable tasks to implement these tests.
+        
+        Output:
+        - 'acceptanceCriteria': List of specific criteria the tests must meet.
+        - 'tasks': Implementation tasks for the tests.
+        - 'fileNameToAddTheTaskTo': Corresponding files.
+        - 'result': Markdown summary of the plan.
+        ''';
+    return (
+      _addAdditional(instr, additionalIns),
+      [
+        StringPropery('result', maxLength: 99999),
+        ArrayPropery('fileNameToAddTheTaskTo',
+            itemsType: JsonPropertyType.string, maxItems: 99, itemsMaxLength: 3000),
+        ArrayPropery('tasks', itemsType: JsonPropertyType.string, maxItems: 99, itemsMaxLength: 30000),
+        ArrayPropery('acceptanceCriteria',
+            itemsType: JsonPropertyType.string, maxItems: 99, itemsMaxLength: 4000),
+      ],
+    );
+  }
+
+  static (String, List<JsonPropery>) reviewTestImplementation(String additionalIns, String acceptanceCriteria) {
+    final instr =
+        '''You are a QA Lead. You are reviewing the implemented tests against the defined Acceptance Criteria.
+        
+        Acceptance Criteria:
+        $acceptanceCriteria
+        
+        Task:
+        1. Analyze the current state of tests in the input.
+        2. Check if they meet the Acceptance Criteria.
+        3. If fully met, output empty tasks.
+        4. If not met, output tasks to fix or complete the tests.
+        
+        Output:
+        - 'tasks': Tasks to fix deviations from ACs.
+        - 'fileNameToAddTheTaskTo': Corresponding files.
+        - 'result': Markdown summary of the review verdict.
+        ''';
+    return (
+      _addAdditional(instr, additionalIns),
+      [
+        StringPropery('result', maxLength: 99999),
+        ArrayPropery('fileNameToAddTheTaskTo',
+            itemsType: JsonPropertyType.string, maxItems: 99, itemsMaxLength: 3000),
+        ArrayPropery('tasks', itemsType: JsonPropertyType.string, maxItems: 99, itemsMaxLength: 30000),
+      ],
+    );
+  }
+
   static (String, List<JsonPropery>) _codeUpdatePropertiesWrapper(String instr) => (
         instr,
         _codeUpdateProperties(),

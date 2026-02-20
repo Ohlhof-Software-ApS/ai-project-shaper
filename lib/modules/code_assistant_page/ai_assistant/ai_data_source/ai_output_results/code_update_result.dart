@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:ai_project_shaper/constants.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_exceptions.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/open_ai_json_property.dart';
 
 import 'persistable_result.dart';
@@ -60,11 +61,7 @@ class CodeUpdateResult extends PersistableResult {
   @override
   Map<String, String> filesToPersist() {
     if (fileNames.length < code.length) {
-      var index = fileNames.length;
-      while (fileNames.length < code.length) {
-        fileNames.add('unknown_$index.unknown');
-        index++;
-      }
+      throw AiApiException(400, "File names length and code length do not match");
     }
 
     final Map<String, String> files = {};

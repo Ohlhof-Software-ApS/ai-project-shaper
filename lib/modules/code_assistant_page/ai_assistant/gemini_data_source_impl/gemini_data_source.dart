@@ -277,6 +277,33 @@ class GeminiDataSource extends AiDataSource {
     return SimpleTextResult.fromJson(jsonOut);
   }
 
+  @override
+  Future<CodePlanResult> planQaUpdates(String input, String qaInstructions, {List<ContextImage>? contextImages}) async {
+    final (instr, props) = GeminiPayloads.planQaUpdates(_addIns, qaInstructions);
+    final extraParts = await _buildContextParts(contextImages);
+    final payload = GeminiRequestPayload(
+        instructions: instr, inputText: input, properties: props, extraParts: extraParts);
+    final resp = await _client.generateContent(model: _model, payload: payload.toJson());
+    final jsonOut = GeminiApiClient.extractFirstJson(resp);
+    if (jsonOut == null) {
+      throw UnexpectedResponseException(200, 'Structured JSON not found in Gemini response.');
+    }
+    return CodePlanResult.fromJson(jsonOut);
+  }
+
+  @override
+  Future<CodePlanResult> reviewTestImplementation(String input, String acceptanceCriteria, {List<ContextImage>? contextImages}) async {
+    final (instr, props) = GeminiPayloads.reviewTestImplementation(_addIns, acceptanceCriteria);
+    final extraParts = await _buildContextParts(contextImages);
+    final payload = GeminiRequestPayload(
+        instructions: instr, inputText: input, properties: props, extraParts: extraParts);
+    final resp = await _client.generateContent(model: _model, payload: payload.toJson());
+    final jsonOut = GeminiApiClient.extractFirstJson(resp);
+    if (jsonOut == null) {
+      throw UnexpectedResponseException(200, 'Structured JSON not found in Gemini response.');
+    }
+    return CodePlanResult.fromJson(jsonOut);
+  }
 
   // ---------- Product ideation ----------
   @override

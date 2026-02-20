@@ -75,4 +75,8 @@ abstract class AiDataSource {
   Future<ScreenshotReviewResult> reviewScreenshot(String base64Image, String contextArgs);
   Future<SimpleTextResult> summarizeQa(String executionLog, {String? desiredFileName});
   Future<SimpleTextResult> summarizeQaUpdate(String updateLog, {String? desiredFileName});
+
+  // New QA Plan Flow
+  Future<CodePlanResult> planQaUpdates(String input, String qaInstructions, {List<ContextImage>? contextImages});
+  Future<CodePlanResult> reviewTestImplementation(String input, String acceptanceCriteria, {List<ContextImage>? contextImages});
 }

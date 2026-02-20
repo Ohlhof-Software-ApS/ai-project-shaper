@@ -1,4 +1,3 @@
-
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_plan_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_update_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/screenshot_review_result.dart';
@@ -113,5 +112,59 @@ class SummarizeQaUpdateRequestPayload extends OpenAiRequestPayload {
           outputName: 'qa_update_summary',
           outputObjectDescription: 'Summary report of QA update session',
           properties: SimpleTextResult.payloadProperties(),
+        );
+}
+
+class PlanQaUpdatesRequestPayload extends OpenAiRequestPayload {
+  PlanQaUpdatesRequestPayload({required super.input, required String qaInstructions, super.additionalInstructions, super.images})
+      : super(
+          instructions:
+              '''You are a QA Lead and Flutter Expert. You are given the existing integration tests and implementation code (lib).
+        
+        Task: Create a plan to update or create tests to satisfy the project specific QA Instructions.
+        
+        Project Specific QA Instructions: $qaInstructions
+        
+        Directives:
+        1. Compare 'integration_test' content vs 'lib' content.
+        2. Identify gaps based on the QA Instructions.
+        3. Formulate strict Acceptance Criteria (AC) that describe what the tests must cover to be considered complete according to the QA Instructions.
+        4. Create actionable tasks to implement these tests.
+        
+        Output:
+        - 'acceptanceCriteria': List of specific criteria the tests must meet.
+        - 'tasks': Implementation tasks for the tests.
+        - 'fileNameToAddTheTaskTo': Corresponding files.
+        - 'result': Markdown summary of the plan.
+        ''',
+          outputName: 'qa_update_plan',
+          outputObjectDescription: 'Plan for QA updates with ACs',
+          properties: CodePlanResult.payloadProperties(),
+        );
+}
+
+class ReviewTestImplementationRequestPayload extends OpenAiRequestPayload {
+  ReviewTestImplementationRequestPayload({required super.input, required String acceptanceCriteria, super.additionalInstructions, super.images})
+      : super(
+          instructions:
+              '''You are a QA Lead. You are reviewing the implemented tests against the defined Acceptance Criteria.
+        
+        Acceptance Criteria:
+        $acceptanceCriteria
+        
+        Task:
+        1. Analyze the current state of tests in the input.
+        2. Check if they meet the Acceptance Criteria.
+        3. If fully met, output empty tasks.
+        4. If not met, output tasks to fix or complete the tests.
+        
+        Output:
+        - 'tasks': Tasks to fix deviations from ACs.
+        - 'fileNameToAddTheTaskTo': Corresponding files.
+        - 'result': Markdown summary of the review verdict.
+        ''',
+          outputName: 'qa_test_review',
+          outputObjectDescription: 'Review of test implementation vs ACs',
+          properties: CodePlanResult.payloadProperties(includeAcceptanceCritera: false),
         );
 }

@@ -185,18 +185,50 @@ class QaWorkflowOrchestrator {
     await ProjectConfigProvider.setCurrentForRoot(rootPath);
     final qaInstructions = ProjectConfigProvider.currentQaInstructions.join('\n');
 
-    for (int i = 1; i <= maxIterations; i++) {
-      // Snapshot
-      final projectSnapshot =
-          await ProjectSnapshotBuilder.buildWholeCoreProjectFolderSnapshot(rootPath: rootPath);
-      final testSnapshot = await ProjectSnapshotBuilder.buildTestFolderSnapshot(rootPath: rootPath);
-      final fullContext = '$projectSnapshot\n\n// TESTS SNAPSHOT\n$testSnapshot';
+    // --- PHASE 1: Plan QA Updates (Iter 0) ---
+    final projectSnapshot = await ProjectSnapshotBuilder.buildWholeCoreProjectFolderSnapshot(rootPath: rootPath);
+    final testSnapshot = await ProjectSnapshotBuilder.buildTestFolderSnapshot(rootPath: rootPath);
+    final fullContext = '$projectSnapshot\n\n// TESTS SNAPSHOT\n$testSnapshot';
 
-      // Review Job
+    final planJob = manager.startJob(
+      type: JobType.plan,
+      prompt: 'Plan QA updates based on QA instructions.',
+      generator: (_) => aiDataSource.planQaUpdates(fullContext, qaInstructions),
+      basePathSnapshot: rootPath,
+      titleSuffix: 'qa plan',
+      parentId: parentJob.id,
+      groupId: parentJob.id,
+      iteration: 0,
+    );
+    await _waitForCompletion(planJob);
+
+    if (planJob.status != JobStatus.success || planJob.result is! CodePlanResult) {
+      print('QA Planning job failed or invalid result. Stopping loop.');
+      return;
+    }
+
+    final plan = planJob.result as CodePlanResult;
+    final acceptanceCriteria = plan.acceptanceCriteria.join('\n');
+    log.writeln('QA Plan generated. ACs defined. Initial tasks: ${plan.tasks.length}');
+
+    // Initial Tasks from Plan
+    if (plan.tasks.isNotEmpty) {
+      await _applyAndImplement(parentJob, branchName, log, plan.tasks, plan.fileNameToAddTheTaskTo, 0);
+    } else {
+      log.writeln('QA Plan found no initial tasks required.');
+    }
+
+    // --- PHASE 2: Review & Refine Loop (Iter 1..N) ---
+    for (int i = 1; i <= maxIterations; i++) {
+      // Re-snapshot tests as they might have changed
+      final currentTestSnapshot = await ProjectSnapshotBuilder.buildTestFolderSnapshot(rootPath: rootPath);
+      final reviewContext = '$projectSnapshot\n\n// CURRENT TESTS SNAPSHOT\n$currentTestSnapshot';
+
+      // Review Job against ACs
       final reviewJob = manager.startJob(
         type: JobType.review,
-        prompt: 'Review tests (Iter $i) against QA instructions.',
-        generator: (_) => aiDataSource.reviewTests(fullContext, qaInstructions),
+        prompt: 'Review test implementation against Acceptance Criteria (Iter $i).',
+        generator: (_) => aiDataSource.reviewTestImplementation(reviewContext, acceptanceCriteria),
         basePathSnapshot: rootPath,
         titleSuffix: 'qa review $i',
         parentId: parentJob.id,
@@ -210,57 +242,62 @@ class QaWorkflowOrchestrator {
         break;
       }
 
-      final plan = reviewJob.result as CodePlanResult;
-      if (plan.tasks.isEmpty) {
-        print('QA Review passed with no tasks. Tests are ready.');
-        log.writeln('Iteration $i: Review passed. No further tasks.');
+      final reviewResult = reviewJob.result as CodePlanResult;
+      if (reviewResult.tasks.isEmpty) {
+        print('QA Review passed with no tasks. Tests satisfy ACs.');
+        log.writeln('Iteration $i: Review passed. ACs satisfied.');
         break;
       }
 
-      log.writeln('Iteration $i: ${plan.tasks.length} tasks identified.');
+      log.writeln('Iteration $i: ${reviewResult.tasks.length} tasks identified to fix deviations.');
 
+      await _applyAndImplement(parentJob, branchName, log, reviewResult.tasks, reviewResult.fileNameToAddTheTaskTo, i);
+    }
+  }
+
+  Future<void> _applyAndImplement(GenerationJob parentJob, String branchName, StringBuffer log, List<String> tasks, List<String> fileNames, int iter) async {
       // Apply Tasks Job
       final applyJob = manager.startJob(
         type: JobType.taskApply,
-        prompt: 'Apply ${plan.tasks.length} QA tasks.',
+        prompt: 'Apply ${tasks.length} QA tasks (Iter $iter).',
         generator: (_) async {
           final report = await TaskApplicator.apply(
-              tasks: plan.tasks, fileNames: plan.fileNameToAddTheTaskTo, rootPath: rootPath);
+              tasks: tasks, fileNames: fileNames, rootPath: rootPath);
           return SimpleTextResult(
-              fileName: 'qa_applied_tasks_$i.md',
+              fileName: 'qa_applied_tasks_$iter.md',
               content: report.toMarkdown(),
-              commitMessage: 'applied qa tasks');
+              commitMessage: 'applied qa tasks iter $iter');
         },
         basePathSnapshot: rootPath,
-        titleSuffix: 'qa apply $i',
+        titleSuffix: 'qa apply $iter',
         parentId: parentJob.id,
         groupId: parentJob.id,
-        iteration: i,
+        iteration: iter,
       );
       await _waitForCompletion(applyJob);
 
       // Commit after applying tasks
-      await _gitCommit(branchName, 'QA: Applied tasks');
+      await _gitCommit(branchName, 'QA: Applied tasks (Iter $iter)');
 
       // Implement Job
+      final projectSnapshot = await ProjectSnapshotBuilder.buildWholeCoreProjectFolderSnapshot(rootPath: rootPath);
       final updatedTestSnapshot = await ProjectSnapshotBuilder.buildTestFolderSnapshot(rootPath: rootPath);
       final implJob = manager.startJob(
         type: JobType.update,
-        prompt: 'Implement QA updates (Iter $i).',
+        prompt: 'Implement QA updates (Iter $iter).',
         generator: (p) => aiDataSource
             .implementTests('All test files:\n$updatedTestSnapshot\n\nReference Code:\n$projectSnapshot'),
         basePathSnapshot: rootPath,
-        titleSuffix: 'qa implement $i',
+        titleSuffix: 'qa implement $iter',
         parentId: parentJob.id,
         groupId: parentJob.id,
-        iteration: i,
+        iteration: iter,
       );
       await _waitForCompletion(implJob);
 
       // Commit this iteration
-      await _gitCommit(branchName, 'QA: Implemented tests');
-      log.writeln('Iteration $i: Implementation completed.');
-    }
+      await _gitCommit(branchName, 'QA: Implemented tests (Iter $iter)');
+      log.writeln('Iteration $iter: Implementation completed.');
   }
 
   Future<void> _gitCommit(String branch, String message) async {
@@ -512,7 +549,7 @@ Future<void> main() async {
       // --- DECODER LOGIC END ---
 
       // 1. Save image to disk using the clean name
-      final dirName = 'qa_$sessionTimestamp';
+      final dirName = 'qa_\$sessionTimestamp';
       final dir = Directory('$rootPath/screenshots/\$dirName');
       if (!await dir.exists()) {
         await dir.create(recursive: true);

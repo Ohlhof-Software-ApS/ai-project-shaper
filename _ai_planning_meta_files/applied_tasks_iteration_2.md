@@ -4,7 +4,7 @@
 - Created files: 0
 
 ## Details by file
-- lib/modules/code_assistant_page/utils/workflow_orchestrator.dart
-  - In `runAutoPlanCycle`, inside the final merge block, change the commit message arguments from `['commit', '-m', 'Merge branch \'$workingBranch\' into $integrationBranch']` to `['commit', '-m', 'Merge (squash) $workingBranch into $integrationBranch']` to strictly follow the squash merge naming convention.
-- lib/modules/code_assistant_page/utils/qa_workflow_orchestrator.dart
-  - In `_mergeBack`, change the commit message arguments from `['commit', '-m', 'Merge QA branch $sourceBranch']` to `['commit', '-m', 'Merge (squash) $sourceBranch into $targetBranch']` to strictly follow the squash merge naming convention.
+- lib/modules/code_assistant_page/ai_assistant/open_ai_impl/openai_data_source.dart
+  - In `_planFromPrompt`, modify the `overrideGenerator` closure passed to `_startJob` to ignore the input argument (which is just the display prompt) and instead use the `fullContext` variable (which contains the project snapshot) when calling `ds.planImplementation`. This ensures the AI actually receives the code context.
+- lib/main.dart
+  - Remove the `//PLAN` comments and the `//TODO` refactoring comment from the top of the file.
