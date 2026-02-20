@@ -28,7 +28,7 @@ import 'package:ai_project_shaper/modules/code_assistant_page/models/context_ima
 import 'dart:io';
 
 class GeminiDataSource extends AiDataSource {
-  GeminiDataSource({required this.apiKey, String model = 'gemini-3-pro-preview'}) // Updated model default
+  GeminiDataSource({required this.apiKey, String model = 'gemini-3.1-pro-preview'}) // Updated model default
       : _client = GeminiApiClient(apiKey: apiKey),
         _model = model;
 
@@ -202,7 +202,8 @@ class GeminiDataSource extends AiDataSource {
   // ---------- QA Flow ----------
 
   @override
-  Future<CodePlanResult> reviewTests(String input, String qaInstructions, {List<ContextImage>? contextImages}) async {
+  Future<CodePlanResult> reviewTests(String input, String qaInstructions,
+      {List<ContextImage>? contextImages}) async {
     final (instr, props) = GeminiPayloads.reviewTests(_addIns, qaInstructions);
     final extraParts = await _buildContextParts(contextImages);
     final payload = GeminiRequestPayload(
@@ -239,7 +240,7 @@ class GeminiDataSource extends AiDataSource {
         inputText: 'Review the attached screenshot.',
         properties: props,
         extraParts: [imagePart]);
-    
+
     final resp = await _client.generateContent(model: _model, payload: payload.toJson());
     final jsonOut = GeminiApiClient.extractFirstJson(resp);
     if (jsonOut == null) {
@@ -253,8 +254,7 @@ class GeminiDataSource extends AiDataSource {
   Future<SimpleTextResult> summarizeQa(String executionLog, {String? desiredFileName}) async {
     final (instr, props) = GeminiPayloads.summarizeQa(_addIns, desiredFileName: desiredFileName);
     // Log text might be long, but usually fits context window
-    final payload = GeminiRequestPayload(
-        instructions: instr, inputText: executionLog, properties: props);
+    final payload = GeminiRequestPayload(instructions: instr, inputText: executionLog, properties: props);
     final resp = await _client.generateContent(model: _model, payload: payload.toJson());
     final jsonOut = GeminiApiClient.extractFirstJson(resp);
     if (jsonOut == null) {
@@ -267,8 +267,7 @@ class GeminiDataSource extends AiDataSource {
   Future<SimpleTextResult> summarizeQaUpdate(String updateLog, {String? desiredFileName}) async {
     final (instr, props) = GeminiPayloads.summarizeQaUpdate(_addIns, desiredFileName: desiredFileName);
     // Log text might be long, but usually fits context window
-    final payload = GeminiRequestPayload(
-        instructions: instr, inputText: updateLog, properties: props);
+    final payload = GeminiRequestPayload(instructions: instr, inputText: updateLog, properties: props);
     final resp = await _client.generateContent(model: _model, payload: payload.toJson());
     final jsonOut = GeminiApiClient.extractFirstJson(resp);
     if (jsonOut == null) {
@@ -278,7 +277,8 @@ class GeminiDataSource extends AiDataSource {
   }
 
   @override
-  Future<CodePlanResult> planQaUpdates(String input, String qaInstructions, {List<ContextImage>? contextImages}) async {
+  Future<CodePlanResult> planQaUpdates(String input, String qaInstructions,
+      {List<ContextImage>? contextImages}) async {
     final (instr, props) = GeminiPayloads.planQaUpdates(_addIns, qaInstructions);
     final extraParts = await _buildContextParts(contextImages);
     final payload = GeminiRequestPayload(
@@ -292,7 +292,8 @@ class GeminiDataSource extends AiDataSource {
   }
 
   @override
-  Future<CodePlanResult> reviewTestImplementation(String input, String acceptanceCriteria, {List<ContextImage>? contextImages}) async {
+  Future<CodePlanResult> reviewTestImplementation(String input, String acceptanceCriteria,
+      {List<ContextImage>? contextImages}) async {
     final (instr, props) = GeminiPayloads.reviewTestImplementation(_addIns, acceptanceCriteria);
     final extraParts = await _buildContextParts(contextImages);
     final payload = GeminiRequestPayload(
@@ -583,17 +584,22 @@ class GeminiDataSource extends AiDataSource {
   }
 
   @override
-  Future<SimpleTextResult> genericPrompt(String prompt, {List<ContextImage>? contextImages, bool useGoogleSearch = false}) async {
+  Future<SimpleTextResult> genericPrompt(String prompt,
+      {List<ContextImage>? contextImages, bool useGoogleSearch = false}) async {
     final (instr, props) = GeminiPayloads.genericPrompt(_addIns);
     final extraParts = await _buildContextParts(contextImages);
-    
-    final List<Map<String, dynamic>>? tools = useGoogleSearch ? [{'google_search': {}}] : null;
+
+    final List<Map<String, dynamic>>? tools = useGoogleSearch
+        ? [
+            {'google_search': {}}
+          ]
+        : null;
 
     final payload = GeminiRequestPayload(
         instructions: instr, inputText: prompt, properties: props, extraParts: extraParts, tools: tools);
-        
+
     final resp = await _client.generateContent(model: _model, payload: payload.toJson());
-    
+
     String sourcesText = '';
     // Parse grounding metadata for sources
     final candidates = resp['candidates'] as List?;
@@ -603,21 +609,21 @@ class GeminiDataSource extends AiDataSource {
       if (metadata != null && metadata is Map<String, dynamic>) {
         final chunks = metadata['groundingChunks'] as List?;
         if (chunks != null && chunks.isNotEmpty) {
-           final sb = StringBuffer();
-           sb.writeln('\n\n## Sources');
-           bool hasSources = false;
-           for (var c in chunks) {
-             if (c is Map && c['web'] != null) {
-               final web = c['web'];
-               final title = web['title']?.toString() ?? 'Source';
-               final uri = web['uri']?.toString() ?? '#';
-               sb.writeln('- [$title]($uri)');
-               hasSources = true;
-             }
-           }
-           if (hasSources) {
-             sourcesText = sb.toString();
-           }
+          final sb = StringBuffer();
+          sb.writeln('\n\n## Sources');
+          bool hasSources = false;
+          for (var c in chunks) {
+            if (c is Map && c['web'] != null) {
+              final web = c['web'];
+              final title = web['title']?.toString() ?? 'Source';
+              final uri = web['uri']?.toString() ?? '#';
+              sb.writeln('- [$title]($uri)');
+              hasSources = true;
+            }
+          }
+          if (hasSources) {
+            sourcesText = sb.toString();
+          }
         }
       }
     }
@@ -626,8 +632,11 @@ class GeminiDataSource extends AiDataSource {
     if (jsonOut == null) {
       throw UnexpectedResponseException(200, 'Structured JSON not found in Gemini response.');
     }
-    
+
     final baseResult = SimpleTextResult.fromJson(jsonOut);
-    return SimpleTextResult(fileName: baseResult.fileName, content: baseResult.content + sourcesText, commitMessage: baseResult.commitMessage);
+    return SimpleTextResult(
+        fileName: baseResult.fileName,
+        content: baseResult.content + sourcesText,
+        commitMessage: baseResult.commitMessage);
   }
 }
