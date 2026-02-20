@@ -119,7 +119,8 @@ class WorkflowOrchestrator {
         // --- NEW: Inspect for requested images and handle them sequentially ---
         if (updateJob.result is CodeUpdateResult) {
           final res = updateJob.result as CodeUpdateResult;
-          if (res.imageAssetNames.isNotEmpty) {
+          // Updated to use the new imageAssets object array
+          if (res.imageAssets.isNotEmpty) {
             final generatedImagePaths = await _handleImageGenerations(
               result: res,
               root: root,
@@ -347,16 +348,15 @@ class WorkflowOrchestrator {
   }) async {
     final successfulPaths = <String>[];
 
-    for (int i = 0; i < result.imageAssetNames.length; i++) {
-      final assetName = result.imageAssetNames[i];
+    for (final asset in result.imageAssets) {
+      final assetName = asset.name;
       if (assetName.trim().isEmpty) continue;
 
-      // Use corresponding prompt or fallback to filename if missing
-      final prompt = (i < result.imagePrompts.length) ? result.imagePrompts[i] : assetName;
+      // Use prompt from the asset object, fallback to name if empty (though payload enforces prompt)
+      final prompt = asset.prompt.trim().isNotEmpty ? asset.prompt : assetName;
 
-      // Parse aspect ratio if available
-      final ratioStr =
-          (i < result.imageAssetAspectRatios.length) ? result.imageAssetAspectRatios[i] : 'square';
+      // Parse aspect ratio from the asset object
+      final ratioStr = asset.aspectRatio;
       final ratio = _parseAspectRatio(ratioStr);
 
       int attempt = 0;

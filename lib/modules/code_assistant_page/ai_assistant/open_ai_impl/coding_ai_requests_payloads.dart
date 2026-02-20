@@ -4,15 +4,14 @@ import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_da
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/open_ai_request_payload.dart';
 
 const String kImageGenerationInstructions =
-    '''The TODO task comments might require the usage of new image assets to be created or could benefit from images being used. Unless there is already concrete usage of an image in a coding file, the required image does not yet exist and needs to be created in the process. You have the option to have any number of images generated for that purpose. First step of using images in your code output: assume the to be generated image already exists under the path {projectRoot}/assets/generated_in_flow/{name_you_give_the_file.png} as it will be automatically generated once you are done with this task. '.png' is the only supported file extension. Then, step 2: For each new image you used in your output, add a very detailed image generation prompt in the 'imagePrompts' output array and a corresponding asset file name (not a path, just the file name) under 'imageAssetNames'. Finally step 3: Select an appropriate aspect ratio for the image to be generated and output it under 'imageAssetAspectRatios'. The only allowed values in imageAssetAspectRatios are: portrait, landscape, square. Like for the other two image arrays all indicies must match.
-    If you do not need any images to fulfill your task, return all 3 arrays empty.''';
+    '''The TODO task comments might require the usage of new image assets to be created or could benefit from images being used. Unless there is already concrete usage of an image in a coding file, the required image does not yet exist and needs to be created in the process. You have the option to have any number of images generated for that purpose. First step of using images in your code output: assume the to be generated image already exists under the path {projectRoot}/assets/generated_in_flow/{name_you_give_the_file.png} as it will be automatically generated once you are done with this task. '.png' is the only supported file extension. Then, step 2: For each new image you used in your output add an entry to the 'imageAssets' object property list, with a very detailed image generation prompt in the 'prompt' output property and a corresponding asset file name (not a path, just the file name) under 'name' and the desired appropriate aspect ratio for the image to be generated and output it under 'aspectRatio' of that imageAsset object. The only allowed values in imageAssetAspectRatios are: portrait, landscape, square.\n    If you do not need any images to fulfill your task, return an empty array for 'imageAssets'.''';
 
 class ContinueCodingRequestPayload extends OpenAiRequestPayload {
   ContinueCodingRequestPayload({required super.input, super.additionalInstructions, super.images})
       : super(
           instructions:
               '''You are an expert Flutter, Web and game developer. You are given existing input with one or more TODO comments. The input usually comes from multiple files put into a single input string, the beginning and end of each file is marked for easier understanding. Your job is to implement the tasks described in the TODO comments, focusing on implementing or changing functionality, while refactoring and restructuring where appropriate. Before making any structural changes, carefully analyze the project structure from the given input files. Follow clean code principles by creating separate files for each class, keeping the code modular and maintaining single responsibility. Ensure the code is readable and maintainable for both humans and AI.
-              Output the code of each class into the 'code' output propery and the corresponding file name goes into the fileNames array property, values of the same index must match. A slash in the file name results in an extra sub folder. Your output 1:1 overrides existing files of the same name, so always output the entire code for each file, do not leave out existig code from the input you want to keep on using.
+              Output the code and fileName for each class in the 'files' object array result property. Each entry must contain the 'fileName' and the full 'code' content. A slash in the file name results in an extra sub folder. Your output 1:1 overrides existing files of the same name, so always output the ENTIRE (this is CRITICALLY IMPORTANT) code for each file, do not leave out existig code from the input you want to keep on using.
               $kImageGenerationInstructions
              ''',
           outputName: 'flutter_artifacts',
@@ -27,7 +26,7 @@ class CodeAllInOneGameRequestPayload extends OpenAiRequestPayload {
           instructions:
               '''You are an expert Flutter and game developer/designer. You are given a coding task to create code for a game in Flutter. The project you are working on has its own pragmatic adaption of clean code principles. The most important requirement is strict logical modularization. A module is defined as being logical independent from other modules. Meaning a module can be implemented entirely without any other modules existing. The next important rule is separations of concerns and single responsibility principle for functions and classes to remain small and readable. The last rule is strict separation from user interface (the Flutter level) and game logic and functionality implementation like in classic clean code. Naming conventions follow the domain language if possible. This is just the general context. Leave out anything that is not relevant for your given input.
               Write and craft the code by separating it by the individual classes. Output the whole code created not just the class names!
-              Outout the code of each class into the 'classes' output propery and the corresponding file name goes into the fileNames array property, values of the same intext must match. A slash in the file name results in an extra sub folder. The company system automatically puts all output files in a separate folder so just use the relativ path afterwards when structuring file names output.
+              Output the code and fileName for each class in the 'files' object array result property. Each entry must contain the 'fileName' and the full 'code' content. A slash in the file name results in an extra sub folder. The company system automatically puts all output files in a separate folder so just use the relativ path afterwards when structuring file names output.
           The given input is assumed to be small enough to create in one go, if for some reason it does not fit or quality would be compromised doing it n one go, instead leave a comment starting with //TODO and describe a task for either humans or ai to finish.
           $kImageGenerationInstructions
           ''',
@@ -43,7 +42,7 @@ class CodeAllInOneWebRequestPayload extends OpenAiRequestPayload {
           instructions:
               '''You are an expert React and Tailwind CSS web developer/designer. You are given a coding task to create code for a web application using React and Tailwind. The project you are working on has its own pragmatic adaption of clean code principles. The most important requirement is strict logical modularization. A module is defined as being logically independent from other modules, meaning a module can be implemented entirely without any other modules existing. The next important rule is separation of concerns and the single responsibility principle for functions, components, hooks, and modules — keep things small and readable. The last rule is strict separation between the user interface (React + Tailwind level) and application/business logic, utilities, and state management. Naming conventions should follow the domain language where possible. This is just the general context; leave out anything that is not relevant for your given input.
               Write and craft the code by separating it into individual components, hooks, utilities, and modules. Output the whole code created, not just the component names!
-              Output the code of each component or module into the 'components' output property and put the corresponding file name into the fileNames array property; values must match exactly. A slash in the file name results in an extra subfolder. The company system automatically puts all output files in a separate folder so just use the relative path afterwards when structuring file names output. 
+              Output the code and fileName for each class in the 'files' object array result property. Each entry must contain the 'fileName' and the full 'code' content. A slash in the file name results in an extra subfolder. The company system automatically puts all output files in a separate folder so just use the relative path afterwards when structuring file names output. 
             The given input is assumed to be small enough to create in one go. If for some reason it does not fit or quality would be compromised doing it in one go, instead leave a comment starting with //TODO and describe a task for either humans or AI to finish.
             $kImageGenerationInstructions
             ''',
@@ -103,5 +102,33 @@ class ReviewImplementationRequestPayload extends OpenAiRequestPayload {
           properties: CodePlanResult.payloadProperties(
             includeAcceptanceCritera: false,
           ),
+        );
+}
+
+class RefactorCodeRequestPayload extends OpenAiRequestPayload {
+  RefactorCodeRequestPayload({required super.input, super.images})
+      : super(
+          instructions:
+              '''You are an expert Flutter/Dart engineer. Focus on refactoring, cleanup and maintainability improvements without changing externally visible behavior unless explicitly requested. Resolve TODOs, improve naming, extract widgets and classes where it increases clarity, and organize files. Keep changes incremental and safe.
+              Output the code and fileName for each class in the 'files' object array result property. Each entry must contain the 'fileName' and the full 'code' content. Maintain imports and treat external dependencies as fixed.
+              $kImageGenerationInstructions''',
+          outputName: 'flutter_artifacts',
+          outputObjectDescription: 'structured_code',
+          properties: CodeUpdateResult.payloadProperties(),
+        );
+}
+
+class CodeAllInOneRequestPayload extends OpenAiRequestPayload {
+  CodeAllInOneRequestPayload({required super.input, super.images})
+      : super(
+          instructions:
+              '''You are an expert Flutter and Dart developer. You are given a description of a desired module/page/widget or similar, could be basically anything in Dart/Flutter to be coded. The output must follow clean code, clean architecture and domain driven design guidelines to be understandable and well structured for both humans and ai to work on it. The project you are working on distinguishes between three layers structured as folders inside a modules folder. presentation layer containing BlOC state management classes and all Flutter level UI widgets and pure UI logic. The domain layer contains all data entities and the business logic definitions and explicit use cases exposed to the UI. Use cases are classes BlOC classes depend on and are the only way to interact with the implemented business logic. Use cases generally just forward the call and inputs to the business logic class which is named accordingly to the domain and it's responsibility for example a bank class could deal with currency exchanges or investment use cases in a finance domain etc. Last is the data layer. Here we implement the logic for the previously defined abstract business logic class as well as defining and implementing so called data sources which ultimately contain concrete logic. The business logic implementation only orchestrates various functionality from the data sources into the needed logic to meet the domain/business requirements but does not implement functionality it self. Functionality, external dependencies belong in data layer. This is just the general context. Leave out anything that is not relevant for your given input.
+              Output the code and fileName for each class in the 'files' object array result property. Each entry must contain the 'fileName' and the full 'code' content.
+          The given input is assumed to be small enough to create in one go, if for some reason it does not fit or quality would be compromised doing it n one go, instead leave a comment starting with //TODO and describe a task for either human or ai to finish.
+          $kImageGenerationInstructions
+          ''',
+          outputName: 'flutter_artifacts',
+          outputObjectDescription: 'structured_code',
+          properties: CodeUpdateResult.payloadProperties(),
         );
 }

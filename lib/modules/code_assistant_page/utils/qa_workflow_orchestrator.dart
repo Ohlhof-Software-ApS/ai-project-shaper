@@ -341,8 +341,10 @@ class QaWorkflowOrchestrator {
         final visualCheckContent = _generateVisualCheckContent();
 
         return CodeUpdateResult(
-          code: [driverContent, visualCheckContent],
-          fileNames: ['test_driver/ai_shaper_driver.dart', 'integration_test/helper/visual_check.dart'],
+          files: [
+            GeneratedCodeFile(fileName: 'test_driver/ai_shaper_driver.dart', code: driverContent),
+            GeneratedCodeFile(fileName: 'integration_test/helper/visual_check.dart', code: visualCheckContent),
+          ],
           commitMessage: 'Setup test driver and visual check helper',
         );
       },

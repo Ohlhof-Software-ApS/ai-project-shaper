@@ -55,13 +55,6 @@ class CodeUpdateResult extends PersistableResult {
   final List<GeneratedCodeFile> files;
   final List<GeneratedImageAsset> imageAssets;
 
-  // Backward compatibility getters if needed by other parts of the app
-  // List<String> get code => files.map((f) => f.code).toList();
-  // List<String> get fileNames => files.map((f) => f.fileName).toList();
-  // List<String> get imageAssetNames => imageAssets.map((a) => a.name).toList();
-  // List<String> get imagePrompts => imageAssets.map((a) => a.prompt).toList();
-  // List<String> get imageAssetAspectRatios => imageAssets.map((a) => a.aspectRatio).toList();
-
   CodeUpdateResult({
     required this.files,
     required super.commitMessage,

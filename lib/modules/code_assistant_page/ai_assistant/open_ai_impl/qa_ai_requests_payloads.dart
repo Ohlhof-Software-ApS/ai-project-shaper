@@ -42,7 +42,7 @@ class ImplementTestsRequestPayload extends OpenAiRequestPayload {
         - Do NOT write print statements for screenshots manually. The test driver will handle the actual file saving and logging based on the takeScreenshot call.
         - Ensure names for screenshots are unique per test.
         
-        Output the full code for the test files.
+        Output the full code for the test files. Output the code and fileName for each class in the 'files' object array result property. Each entry must contain the 'fileName' and the full 'code' content.
         $kImageGenerationInstructions
         ''',
           outputName: 'test_implementation',

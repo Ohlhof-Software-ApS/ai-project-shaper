@@ -29,8 +29,8 @@ class GeminiPayloads {
   static (String, List<JsonPropery>) codeAllInOneGame(String additionalIns) {
     final instr =
         '''You are an expert Flutter and game developer/designer. You are given a coding task to create code for a game in Flutter. The project you are working on has its own pragmatic adaption of clean code principles. The most important requirement is strict logical modularization. A module is defined as being logical independent from other modules. Meaning a module can be implemented entirely without any other modules existing. The next important rule is separations of concerns and single responsibility principle for functions and classes to remain small and readable. The last rule is strict separation from user interface (the Flutter level) and game logic and functionality implementation like in classic clean code. Naming conventions follow the domain language if possible. This is just the general context. Leave out anything that is not relevant for your given input.
-              Write and craft the code by separating it by the individual classes. Output the whole code created not just the class names!
-              Outout the code of each class into the 'classes' output propery and the corresponding file name goes into the fileNames array property, values of the same intext must match. A slash in the file name results in an extra sub folder. The company system automatically puts all output files in a separate folder so just use the relativ path afterwards when structuring file names output.
+              Write and craft the code by separating it by the individual classes. Output the whole code created not just the class names! 
+              Output the code and fileName for each class in the 'files' object array result property. Each entry must contain the 'fileName' and the full 'code' content. A slash in the file name results in an extra sub folder. The company system automatically puts all output files in a separate folder so just use the relativ path afterwards when structuring file names output.
           The given input is assumed to be small enough to create in one go, if for some reason it does not fit or quality would be compromised doing it n one go, instead leave a comment starting with //TODO and describe a task for either humans or ai to finish.
           $kGeminiImageGenerationInstructions''';
     return (_addAdditional(instr, additionalIns), CodeUpdateResult.payloadProperties());
@@ -39,8 +39,8 @@ class GeminiPayloads {
   static (String, List<JsonPropery>) codeAllInOneWeb(String additionalIns) {
     final instr =
         '''You are an expert React and Tailwind CSS web developer/designer. You are given a coding task to create code for a web application using React and Tailwind. The project you are working on has its own pragmatic adaption of clean code principles. The most important requirement is strict logical modularization. A module is defined as being logically independent from other modules, meaning a module can be implemented entirely without any other modules existing. The next important rule is separation of concerns and the single responsibility principle for functions, components, hooks, and modules — keep things small and readable. The last rule is strict separation between the user interface (React + Tailwind level) and application/business logic, utilities, and state management. Naming conventions should follow the domain language where possible. This is just the general context; leave out anything that is not relevant for your given input.
-              Write and craft the code by separating it into individual components, hooks, utilities, and modules. Output the whole code created, not just the component names!
-              Output the code of each component or module into the 'components' output property and put the corresponding file name into the fileNames array property; values must match exactly. A slash in the file name results in an extra subfolder. The company system automatically puts all output files in a separate folder so just use the relative path afterwards when structuring file names output.
+              Write and craft the code by separating it into individual components, hooks, utilities, and modules. Output the whole code created, not just the component names! 
+              Output the code and fileName for each class in the 'files' object array result property. Each entry must contain the 'fileName' and the full 'code' content. A slash in the file name results in an extra subfolder. The company system automatically puts all output files in a separate folder so just use the relative path afterwards when structuring file names output.
             The given input is assumed to be small enough to create in one go. If for some reason it does not fit or quality would be compromised doing it in one go, instead leave a comment starting with //TODO and describe a task for either humans or AI to finish.
             $kGeminiImageGenerationInstructions''';
     return (_addAdditional(instr, additionalIns), CodeUpdateResult.payloadProperties());
@@ -200,7 +200,7 @@ Additional Directives:
         - Ensure names for screenshots are unique per test.
         - Ensure review_instruction contains all necessary information the AI needs to review the screenshot and exactly tell what's wrong.
         
-        Output the full code for the test files you changed or added in the 'code' propery and the corresponding file names in 'fileNames'.
+        Output the code and fileName for each class in the "files" object array result property. Each entry must contain the "fileName" and the full "code" content.
         ''';
     return (
       _addAdditional(instr, additionalIns),

@@ -215,8 +215,8 @@ class _JobResultViewerState extends State<JobResultViewer> {
       // If result is CodeUpdateResult, capture assets arrays and set gate flag
       if (res is CodeUpdateResult) {
         _isCodeUpdateResult = true;
-        _assetNames = List<String>.from(res.imageAssetNames);
-        _assetPrompts = List<String>.from(res.imagePrompts);
+        _assetNames = res.imageAssets.map((a) => a.name).toList();
+        _assetPrompts = res.imageAssets.map((a) => a.prompt).toList();
         if (_assetNames.isNotEmpty) {
           _selectedAssetIndex = 0;
         }
@@ -811,7 +811,7 @@ class _JobResultViewerState extends State<JobResultViewer> {
           )
         else
           const SizedBox.shrink(),
-      ],
+      ],কেও
     );
   }
 
