@@ -1,10 +1,11 @@
-When a user opens the JobResultViewer for a successful 'Ask Generic Assistant' job, a 'Respond to Result' button must be clearly visible.
--Clicking the 'Respond to Result' button must close the JobResultViewer and set a conversation active on the main page, displaying a removable UI element showing the conversation ID and turn count.
--If a conversation is active and the AI Provider is set to OpenAI, the 'Ask Generic Assistant' button must be disabled or explicitly warn the user that conversation context is unavailable for this provider.
--Executing an 'Ask Generic Assistant' prompt while a conversation is active must successfully append the new user prompt and the subsequent AI response to the existing conversation history.
--The conversation history passed to the Gemini API must accurately represent previous chat turns, but any bulky project snapshots from previous prompts must be replaced with a placeholder note to conserve context window tokens.
--For the OpenAI provider, the project snapshot must be securely concatenated to the prompt string entirely within the `OpenAiDataSource` implementation, keeping snapshot logic out of shared payload builders.
--Conversation metadata and generic assistant output files must be persistently saved within the `_ai_planning_meta_files/conversation_{conversation_id}` directory, with markdown outputs uniquely named using message IDs.
--All successful AI jobs that return a `PersistableResult` subclass must include a `_raw.json` file in the JobResultViewer, containing the unparsed JSON response direct from the server.
--Unsuccessful API requests (throwing HTTP exceptions) must generate a `FailedJobResult` if the server returned a raw string body.
--Failed jobs containing a `FailedJobResult` must be clickable in the JobList, opening the JobResultViewer to display the generated `error.md` and `_raw.json` files.
+A new Conversation model exists with persistent storage in _ai_planning_meta_files/conversation_{conversationId}, including an index file and per-entry files containing timestamp, label, content, and raw JSON for each prompt/answer.
+-Ask Generic Assistant starts a new conversation with a unique ID, stores the original prompt, and appends AI answers with timestamps/labels in chronological order.
+-JobResultViewer shows a Respond button only for Generic Assistant results; clicking adds the conversation reference to a UI list near Context Images, displaying id + prompt/answer counts with a removable ‘x’.
+-If OpenAI is selected, the Respond button shows an unavailable banner and does not add the conversation to the context list.
+-Gemini generic prompts include conversation history as a JSON list of objects (timestamp + label + content) in the request payload; OpenAI does not receive conversation history.
+-Project snapshot injection is refactored: Gemini receives snapshot as its own context part (not concatenated into prompt), and it is included only once per conversation with a follow-up note on later prompts; OpenAI keeps snapshot concatenation but only inside its data source.
+-Generic Assistant output files are named answer_{conversationId}_{answerId}.md and stored inside the conversation folder under _ai_planning_meta_files, not as a generic answer.md.
+-All PersistableResult types support an optional rawJson field and persist a _raw.json file when present.
+-Failed API requests generate a FailedJobResult with _raw.json and are persisted; failed jobs become clickable in the UI and open in JobResultViewer.
+-JobResultViewer lists _raw.json in its file list for any job that provides it, and renders it as plain text/JSON content.
+-JobList allows opening results for error-status jobs when a PersistableResult exists (including FailedJobResult).

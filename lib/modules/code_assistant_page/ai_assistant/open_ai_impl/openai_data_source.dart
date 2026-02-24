@@ -544,4 +544,3 @@ class OpenAiDataSource implements AiDataSource {
     }
   }
 }
-//TODO In `OpenAiDataSource.genericPrompt`, handle the `projectSnapshot` parameter securely by concatenating it directly to the end of the `prompt` string before passing it to the payload. Ignore the `conversationHistory` parameter.

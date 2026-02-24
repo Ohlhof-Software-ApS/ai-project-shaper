@@ -23,4 +23,3 @@ class UnexpectedResponseException extends AiApiException {
   UnexpectedResponseException(int statusCode, String message)
       : super(statusCode, message);
 }
-//TODO Modify `AiApiException` and its subclasses (`UnauthorizedException`, `RateLimitException`, `BadRequestException`, `UnexpectedResponseException`) to include an optional `String? rawResponse` parameter. Ensure HTTP clients pass `res.body` into these exceptions when throwing.
