@@ -1,5 +1,5 @@
 # Job Failed
 
-**Error:** AiApiException(503): This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.
+**Error:** AiApiException(499): The operation was cancelled.
 
-**Status Code:** 503
+**Status Code:** 499
