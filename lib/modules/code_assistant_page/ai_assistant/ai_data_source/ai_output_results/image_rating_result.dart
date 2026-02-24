@@ -20,8 +20,8 @@ class ImageRatingResult extends PersistableResult {
 
   static List<JsonPropery> payloadProperties() => [
         NumberPropery('rating', minimum: 0, maximum: 1),
-        StringPropery('explanation', maxLength: 12000),
-        StringPropery('improvements_tips', maxLength: 12000),
+        StringPropery('explanation'),
+        StringPropery('improvements_tips'),
       ];
 
   factory ImageRatingResult.fromJson(Map<String, dynamic> json) {

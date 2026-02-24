@@ -79,7 +79,7 @@ class GeminiRequestPayload implements BaseRequestPayload {
       schemaProps[p.name] = p.toJson(compatibilityMode: true);
     }
     // Always request commit message like in OpenAI payloads
-    schemaProps['commit_message'] = StringPropery('commit_message', maxLength: 1000).toJson();
+    schemaProps['commit_message'] = StringPropery('commit_message').toJson();
 
     final result = {
       'type': 'object',

@@ -14,8 +14,8 @@ class CreateBfArtworkPromptRequestPayload extends OpenAiRequestPayload {
           outputName: 'bf_artwork_prompt',
           outputObjectDescription: 'Black Forest prompt with name',
           properties: [
-            StringPropery('name', maxLength: 200),
-            StringPropery('bfPrompt', maxLength: 400),
+            StringPropery('name'),
+            StringPropery('bfPrompt'),
           ],
         );
 

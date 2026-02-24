@@ -313,9 +313,9 @@ class GeminiDataSource extends AiDataSource {
         'You are a precise advisor. Rate clarity/readiness of the project description and provide concise feedback and questions. Keep outputs actionable and within limits.';
     final props = <JsonPropery>[
       NumberPropery('score', minimum: 0.0, maximum: 10.0),
-      StringPropery('reasoning', maxLength: 1250),
-      ArrayPropery('feedback', itemsType: JsonPropertyType.string, maxItems: 5),
-      ArrayPropery('questions', itemsType: JsonPropertyType.string, maxItems: 3),
+      StringPropery('reasoning'),
+      ArrayPropery('feedback', itemsType: JsonPropertyType.string),
+      ArrayPropery('questions', itemsType: JsonPropertyType.string),
     ];
     final extraParts = await _buildContextParts(contextImages);
     final payload = GeminiRequestPayload(
@@ -356,7 +356,7 @@ class GeminiDataSource extends AiDataSource {
     final instr =
         'Act as a creative product researcher. List inspiring, diverse app/product examples or patterns. Keep each item specific and concise.';
     final props = <JsonPropery>[
-      ArrayPropery('ideas', itemsType: JsonPropertyType.string, maxItems: 10, itemsMaxLength: 300),
+      ArrayPropery('ideas', itemsType: JsonPropertyType.string, itemsMaxLength: 300),
     ];
     final extraParts = await _buildContextParts(contextImages);
     final payload = GeminiRequestPayload(

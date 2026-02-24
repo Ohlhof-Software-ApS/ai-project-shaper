@@ -66,21 +66,20 @@ class CodeUpdateResult extends PersistableResult {
         ArrayPropery(
           'files',
           itemsType: JsonPropertyType.object,
-          maxItems: 999,
           objectProperties: {
-            'fileName': StringPropery('fileName', maxLength: 3000),
-            'code': StringPropery('code', maxLength: 9999999),
+            'fileName': StringPropery('fileName'),
+            'code': StringPropery('code'),
           },
           requiredItemProperties: ['fileName', 'code'],
         ),
         ArrayPropery(
           'imageAssets',
           itemsType: JsonPropertyType.object,
-          maxItems: 999,
+
           objectProperties: {
-            'name': StringPropery('name', maxLength: 3000),
-            'prompt': StringPropery('prompt', maxLength: 9999999),
-            'aspectRatio': StringPropery('aspectRatio', maxLength: 20),
+            'name': StringPropery('name'),
+            'prompt': StringPropery('prompt'),
+            'aspectRatio': StringPropery('aspectRatio'),
           },
           // aspectRatio can be optional, defaulting to square in factory
           requiredItemProperties: ['name', 'prompt', 'aspectRatio'],

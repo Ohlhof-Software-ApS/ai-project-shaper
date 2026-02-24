@@ -26,7 +26,7 @@ class ScreenshotReviewResult extends PersistableResult {
         NumberPropery('score', minimum: 0, maximum: 100),
         // Use 0/1 integer for safer boolean mapping in schema
         NumberPropery('passed_int', minimum: 0, maximum: 1),
-        StringPropery('summary', maxLength: 10000),
+        StringPropery('summary'),
       ];
 
   factory ScreenshotReviewResult.fromJson(Map<String, dynamic> json) {
@@ -105,11 +105,11 @@ class ScreenshotReviewResult extends PersistableResult {
             final bytes = base64Decode(entry.value);
             final relPath = PersistantFileHelper.ensureProjectRelative(entry.key, projectRoot: basePath);
             final safeRel = PersistantFileHelper.sanitizeRelativePath(relPath);
-            
+
             final file = File('${outDir.path}/$safeRel').absolute;
             if (file.path.startsWith(outDir.absolute.path)) {
-                await file.parent.create(recursive: true);
-                await file.writeAsBytes(bytes);
+              await file.parent.create(recursive: true);
+              await file.writeAsBytes(bytes);
             }
           } catch (e) {
             print('Failed to save screenshot binary: $e');
@@ -125,14 +125,14 @@ class ScreenshotReviewResult extends PersistableResult {
       } else {
         // Legacy mode
         if (entry.key == 'screenshot.png') {
-           try {
+          try {
             final bytes = base64Decode(entry.value);
             final file = File('${outDir.path}/${entry.key}');
             await file.parent.create(recursive: true);
             await file.writeAsBytes(bytes);
-           } catch (_) {}
+          } catch (_) {}
         } else {
-           await PersistantFileHelper.writeFile(outDir, entry.key, entry.value);
+          await PersistantFileHelper.writeFile(outDir, entry.key, entry.value);
         }
       }
     }

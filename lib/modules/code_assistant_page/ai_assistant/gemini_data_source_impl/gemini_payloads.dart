@@ -17,7 +17,7 @@ class GeminiPayloads {
     final instr =
         '''You are an expert Flutter, Web and game developer. You are given existing input with one or more TODO comments. The input usually comes from multiple files put into a single input string, the beginning and end of each file is marked for easier understanding. Your job is to implement the tasks described in the TODO comments, focusing on implementing or changing functionality, while refactoring and restructuring where appropriate. Before making any structural changes, carefully analyze the project structure from the given input files. Follow clean code principles by creating separate files for each class, keeping the code modular and maintaining single responsibility. Ensure the code is readable and maintainable for both humans and AI.
               Output the code and fileName for each class in the 'files' object array result property. Each entry must contain the 'fileName' and the full 'code' content. 
-        A slash in the file name results in an extra sub folder. Your output 1:1 overrides existing files of the same name, so always output the ENTIRE (this is CRITICALLY IMPORTANT) code for each file, do not leave out existig code from the input you want to keep on using.
+        A slash in the file name results in an extra sub folder. Your output 1:1 overrides existing files of the same name, so always output the ENTIRE (this is CRITICALLY IMPORTANT) code for the files you change. ONLY output the code for files that you have explicitly modified or created. Do NOT output any files that remain unchanged.
               $kGeminiImageGenerationInstructions
               ''';
     return (
@@ -54,9 +54,9 @@ class GeminiPayloads {
     return (
       _addAdditional(instr, additionalIns),
       [
-        StringPropery('result', maxLength: 99999),
-        ArrayPropery('requirements', itemsType: JsonPropertyType.string, maxItems: 99),
-        ArrayPropery('tasks', itemsType: JsonPropertyType.string, maxItems: 99, itemsMaxLength: 3000),
+        StringPropery('result'),
+        ArrayPropery('requirements', itemsType: JsonPropertyType.string),
+        ArrayPropery('tasks', itemsType: JsonPropertyType.string, itemsMaxLength: 3000),
       ],
     );
   }
@@ -77,12 +77,10 @@ class GeminiPayloads {
     return (
       _addAdditional(instr, additionalIns),
       [
-        StringPropery('result', maxLength: 99999),
-        ArrayPropery('fileNameToAddTheTaskTo',
-            itemsType: JsonPropertyType.string, maxItems: 99, itemsMaxLength: 3000),
-        ArrayPropery('tasks', itemsType: JsonPropertyType.string, maxItems: 99, itemsMaxLength: 30000),
-        ArrayPropery('acceptanceCriteria',
-            itemsType: JsonPropertyType.string, maxItems: 99, itemsMaxLength: 4000),
+        StringPropery('result'),
+        ArrayPropery('fileNameToAddTheTaskTo', itemsType: JsonPropertyType.string, itemsMaxLength: 3000),
+        ArrayPropery('tasks', itemsType: JsonPropertyType.string, itemsMaxLength: 30000),
+        ArrayPropery('acceptanceCriteria', itemsType: JsonPropertyType.string, itemsMaxLength: 4000),
       ],
     );
   }
@@ -101,10 +99,9 @@ class GeminiPayloads {
     return (
       _addAdditional(instr, additionalIns),
       [
-        StringPropery('result', maxLength: 99999),
-        ArrayPropery('fileNameToAddTheTaskTo',
-            itemsType: JsonPropertyType.string, maxItems: 99, itemsMaxLength: 3000),
-        ArrayPropery('tasks', itemsType: JsonPropertyType.string, maxItems: 99, itemsMaxLength: 30000),
+        StringPropery('result'),
+        ArrayPropery('fileNameToAddTheTaskTo', itemsType: JsonPropertyType.string, itemsMaxLength: 3000),
+        ArrayPropery('tasks', itemsType: JsonPropertyType.string, itemsMaxLength: 30000),
       ],
     );
   }
@@ -115,8 +112,8 @@ class GeminiPayloads {
     return (
       _addAdditional(instr, additionalIns),
       [
-        StringPropery('code', maxLength: 9999999),
-        StringPropery('reprompt', maxLength: 5000),
+        StringPropery('code'),
+        StringPropery('reprompt'),
       ],
     );
   }
@@ -127,8 +124,8 @@ class GeminiPayloads {
     return (
       _addAdditional(instr, additionalIns),
       [
-        StringPropery('code', maxLength: 9999999),
-        StringPropery('reprompt', maxLength: 5000),
+        StringPropery('code'),
+        StringPropery('reprompt'),
       ],
     );
   }
@@ -138,7 +135,7 @@ class GeminiPayloads {
         'Imagine a vivid character or scene description from the user input. Return a single rich markdown-friendly paragraph in the field description.';
     return (
       instr,
-      [StringPropery('description', maxLength: 16000)],
+      [StringPropery('description')],
     );
   }
 
@@ -174,10 +171,9 @@ class GeminiPayloads {
     return (
       _addAdditional(instr, additionalIns),
       [
-        StringPropery('result', maxLength: 99999),
-        ArrayPropery('fileNameToAddTheTaskTo',
-            itemsType: JsonPropertyType.string, maxItems: 99, itemsMaxLength: 3000),
-        ArrayPropery('tasks', itemsType: JsonPropertyType.string, maxItems: 99, itemsMaxLength: 30000),
+        StringPropery('result'),
+        ArrayPropery('fileNameToAddTheTaskTo', itemsType: JsonPropertyType.string, itemsMaxLength: 3000),
+        ArrayPropery('tasks', itemsType: JsonPropertyType.string, itemsMaxLength: 30000),
       ],
     );
   }
@@ -185,7 +181,7 @@ class GeminiPayloads {
   static (String, List<JsonPropery>) implementTests(String additionalIns) {
     final instr = '''
 You are an expert Flutter Test QA Engineer. You are given existing Flutter test and integration_test files as a single String input with one or more TODO comments to update the tests. The input also contains the current project snapshot of the implementation side as reference. Do not re-output or change files from the lib folder! The beginning and end of each file is marked for easier understanding. Your job is to implement the tasks described in the TODO comments, focusing on implementing or changing functionality, while refactoring and restructuring where appropriate. Before making any structural changes, carefully analyze the project structure from the given input files. Follow clean code principles by creating separate files for each class, keeping the code modular and maintaining single responsibility. Ensure the code is readable and maintainable for both humans and AI.
-              Output the code and fileName for each class in the 'files' object array result property. Each entry must contain the 'fileName' and the full 'code' content. A slash in the file name results in an extra sub folder. Your output 1:1 overrides existing files of the same name, so always output the ENTIRE (this is CRITICALLY IMPORTANT) code for each file, do not leave out existig code from the input you want to keep on using.
+              Output the code and fileName for each class in the 'files' object array result property. Each entry must contain the 'fileName' and the full 'code' content. A slash in the file name results in an extra sub folder. Your output 1:1 overrides existing files of the same name, so always output the ENTIRE (this is CRITICALLY IMPORTANT) code for the files you change. ONLY output the code for files that you have explicitly modified or created. Do NOT output any files that remain unchanged.
 
 Additional Directives:
         - Use 'flutter_test' for unit/widget tests and 'integration_test' package for integration tests.
@@ -291,12 +287,10 @@ Additional Directives:
     return (
       _addAdditional(instr, additionalIns),
       [
-        StringPropery('result', maxLength: 99999),
-        ArrayPropery('fileNameToAddTheTaskTo',
-            itemsType: JsonPropertyType.string, maxItems: 99, itemsMaxLength: 3000),
-        ArrayPropery('tasks', itemsType: JsonPropertyType.string, maxItems: 99, itemsMaxLength: 30000),
-        ArrayPropery('acceptanceCriteria',
-            itemsType: JsonPropertyType.string, maxItems: 99, itemsMaxLength: 4000),
+        StringPropery('result'),
+        ArrayPropery('fileNameToAddTheTaskTo', itemsType: JsonPropertyType.string, itemsMaxLength: 3000),
+        ArrayPropery('tasks', itemsType: JsonPropertyType.string, itemsMaxLength: 30000),
+        ArrayPropery('acceptanceCriteria', itemsType: JsonPropertyType.string, itemsMaxLength: 4000),
       ],
     );
   }
@@ -323,10 +317,9 @@ Additional Directives:
     return (
       _addAdditional(instr, additionalIns),
       [
-        StringPropery('result', maxLength: 99999),
-        ArrayPropery('fileNameToAddTheTaskTo',
-            itemsType: JsonPropertyType.string, maxItems: 99, itemsMaxLength: 3000),
-        ArrayPropery('tasks', itemsType: JsonPropertyType.string, maxItems: 99, itemsMaxLength: 30000),
+        StringPropery('result'),
+        ArrayPropery('fileNameToAddTheTaskTo', itemsType: JsonPropertyType.string, itemsMaxLength: 3000),
+        ArrayPropery('tasks', itemsType: JsonPropertyType.string, itemsMaxLength: 30000),
       ],
     );
   }

@@ -17,9 +17,9 @@ class RateInputRequestPayload extends OpenAiRequestPayload {
           outputObjectDescription: 'provides structured rating and reasoning format',
           properties: [
             NumberPropery('score', minimum: 0.0, maximum: 10.0),
-            StringPropery('reasoning', maxLength: 1250),
-            ArrayPropery('feedback', itemsType: JsonPropertyType.string, maxItems: 5),
-            ArrayPropery('questions', itemsType: JsonPropertyType.string, maxItems: 3),
+            StringPropery('reasoning'),
+            ArrayPropery('feedback', itemsType: JsonPropertyType.string),
+            ArrayPropery('questions', itemsType: JsonPropertyType.string),
           ],
         );
 }
@@ -32,8 +32,8 @@ class CodeFrontendMockRequestPayload extends OpenAiRequestPayload {
           outputName: 'flutter_artifacts',
           outputObjectDescription: 'structured_code',
           properties: [
-            StringPropery('code', maxLength: 9999999),
-            StringPropery('assumptions', maxLength: 2000),
+            StringPropery('code'),
+            StringPropery('assumptions'),
           ],
         );
 }
@@ -46,8 +46,8 @@ class CodeUiInOneFileRequestPayload extends OpenAiRequestPayload {
           outputName: 'flutter_artifacts',
           outputObjectDescription: 'structured_code',
           properties: [
-            StringPropery('code', maxLength: 9999999),
-            StringPropery('reprompt', maxLength: 5000),
+            StringPropery('code'),
+            StringPropery('reprompt'),
           ],
         );
 }
@@ -60,8 +60,8 @@ class CodeFunctionalityInOneFileRequestPayload extends OpenAiRequestPayload {
           outputName: 'flutter_artifacts',
           outputObjectDescription: 'structured_code',
           properties: [
-            StringPropery('code', maxLength: 9999999),
-            StringPropery('reprompt', maxLength: 5000),
+            StringPropery('code'),
+            StringPropery('reprompt'),
           ],
         );
 }
@@ -74,10 +74,9 @@ class OptimizeFileGameOnlyRequestPayload extends OpenAiRequestPayload {
           outputName: 'flutter_artifacts',
           outputObjectDescription: 'structured_code',
           properties: [
-            StringPropery('code', maxLength: 9999999),
-            ArrayPropery('classes',
-                itemsType: JsonPropertyType.string, maxItems: 99, itemsMaxLength: 9999999),
-            ArrayPropery('fileNames', itemsType: JsonPropertyType.string, maxItems: 99, itemsMaxLength: 30)
+            StringPropery('code'),
+            ArrayPropery('classes', itemsType: JsonPropertyType.string, itemsMaxLength: 9999999),
+            ArrayPropery('fileNames', itemsType: JsonPropertyType.string, itemsMaxLength: 30)
             // StringPropery('reprompt', maxLength: 15000),
           ],
         );
@@ -103,7 +102,7 @@ class ImplementFunctionalityRequestPayload extends OpenAiRequestPayload {
               '''You are an expert Flutter and Dart developer. You are given an abstract class defining an interface. Your task is to create a concrete implementation based on comments in the code.''',
           outputName: 'flutter_artifacts',
           outputObjectDescription: 'structured_code',
-          properties: [StringPropery('implementation', maxLength: 9999999)],
+          properties: [StringPropery('implementation')],
         );
 }
 
@@ -144,21 +143,20 @@ class CreateSummaryRequestPayload extends OpenAiRequestPayload {
           outputObjectDescription:
               'Project summary with optimized prompt, markdown overview and structured modules',
           properties: [
-            StringPropery('optimizedDescription', maxLength: 4000),
-            StringPropery('markdownDescription', maxLength: 16000),
+            StringPropery('optimizedDescription'),
+            StringPropery('markdownDescription'),
             ArrayPropery(
               'modules',
               itemsType: JsonPropertyType.object,
-              maxItems: 10,
+
               objectProperties: {
-                'id': StringPropery('id', maxLength: 64),
-                'title': StringPropery('title', maxLength: 200),
-                'description': StringPropery('description', maxLength: 2000),
-                'priority': StringPropery('priority', maxLength: 30),
+                'id': StringPropery('id'),
+                'title': StringPropery('title'),
+                'description': StringPropery('description'),
+                'priority': StringPropery('priority'),
                 'acceptanceCriteria': ArrayPropery(
                   'acceptanceCriteria',
                   itemsType: JsonPropertyType.string,
-                  maxItems: 10,
                   itemsMaxLength: 300,
                 ),
               },
@@ -177,7 +175,7 @@ class SearchInspirationRequestPayload extends OpenAiRequestPayload {
           outputName: 'inspiration_list',
           outputObjectDescription: 'List of concise inspiration ideas based on the description',
           properties: [
-            ArrayPropery('ideas', itemsType: JsonPropertyType.string, maxItems: 10, itemsMaxLength: 300),
+            ArrayPropery('ideas', itemsType: JsonPropertyType.string, itemsMaxLength: 300),
           ],
         );
 }

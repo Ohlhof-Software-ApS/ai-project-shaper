@@ -22,7 +22,7 @@ abstract class OpenAiRequestPayload implements BaseRequestPayload {
 
   final String additionalInstructions;
 
-  final commitMessageProperty = StringPropery('commit_message', maxLength: 1000);
+  final commitMessageProperty = StringPropery('commit_message');
 
   OpenAiRequestPayload(
       {required this.instructions,

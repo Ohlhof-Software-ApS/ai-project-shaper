@@ -75,7 +75,6 @@ class ObjectPropery extends JsonPropery {
 
 class ArrayPropery extends JsonPropery {
   final JsonPropertyType itemsType;
-  final int maxItems;
 
   // Used when itemsType == string
   final int itemsMaxLength;
@@ -88,7 +87,6 @@ class ArrayPropery extends JsonPropery {
   ArrayPropery(
     String name, {
     required this.itemsType,
-    required this.maxItems,
     this.itemsMaxLength = 200,
     Map<String, JsonPropery>? objectProperties,
     this.requiredItemProperties,
@@ -113,11 +111,6 @@ class ArrayPropery extends JsonPropery {
       'type': type.name,
     };
 
-    // Gemini does not support maxItems on arrays
-    if (!compatibilityMode) {
-      result['maxItems'] = maxItems;
-    }
-
     // Build the items schema based on itemsType
     Map<String, dynamic> itemsSchema;
     switch (itemsType) {
@@ -125,10 +118,7 @@ class ArrayPropery extends JsonPropery {
         itemsSchema = {
           'type': JsonPropertyType.string.name,
         };
-        // Gemini does not support maxLength on strings
-        if (!compatibilityMode) {
-          itemsSchema['maxLength'] = itemsMaxLength;
-        }
+
         break;
 
       case JsonPropertyType.number:
@@ -165,20 +155,15 @@ class ArrayPropery extends JsonPropery {
 }
 
 class StringPropery extends JsonPropery {
-  final int maxLength;
-
-  StringPropery(String name, {required this.maxLength}) : super(name, JsonPropertyType.string);
+  StringPropery(
+    String name,
+  ) : super(name, JsonPropertyType.string);
 
   @override
   Map<String, dynamic> toJson({bool compatibilityMode = false}) {
     final result = <String, dynamic>{
       'type': type.name,
     };
-
-    // Gemini does not support maxLength
-    if (!compatibilityMode) {
-      result['maxLength'] = maxLength;
-    }
 
     return result;
   }

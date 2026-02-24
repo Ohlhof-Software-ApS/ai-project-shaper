@@ -10,7 +10,7 @@ class SimpleTextResult extends PersistableResult {
   SimpleTextResult({required this.fileName, required this.content, required super.commitMessage});
 
   static List<JsonPropery> payloadProperties() => [
-        StringPropery('content', maxLength: 999999),
+        StringPropery('content'),
       ];
 
   factory SimpleTextResult.fromJson(Map<String, dynamic> json) {

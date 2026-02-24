@@ -17,13 +17,11 @@ class CodePlanResult extends PersistableResult {
   });
 
   static List<JsonPropery> payloadProperties({bool includeAcceptanceCritera = true}) => [
-        StringPropery('result', maxLength: 99999),
-        ArrayPropery('fileNameToAddTheTaskTo',
-            itemsType: JsonPropertyType.string, maxItems: 99, itemsMaxLength: 3000),
-        ArrayPropery('tasks', itemsType: JsonPropertyType.string, maxItems: 99, itemsMaxLength: 30000),
+        StringPropery('result'),
+        ArrayPropery('fileNameToAddTheTaskTo', itemsType: JsonPropertyType.string, itemsMaxLength: 3000),
+        ArrayPropery('tasks', itemsType: JsonPropertyType.string, itemsMaxLength: 30000),
         if (includeAcceptanceCritera)
-          ArrayPropery('acceptanceCriteria',
-              itemsType: JsonPropertyType.string, maxItems: 99, itemsMaxLength: 4000),
+          ArrayPropery('acceptanceCriteria', itemsType: JsonPropertyType.string, itemsMaxLength: 4000),
       ];
 
   factory CodePlanResult.fromJson(Map<String, dynamic> json) {
