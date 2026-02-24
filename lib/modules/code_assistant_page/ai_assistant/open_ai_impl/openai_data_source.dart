@@ -546,3 +546,4 @@ class OpenAiDataSource implements AiDataSource {
     }
   }
 }
+//TODO Update `OpenAiDataSource.genericPrompt` to throw an `UnsupportedError` if `conversation` is not null. If `projectSnapshot` is provided, format it into the prompt string as it used to be. Update `_executePayload` to capture the HTTP response string and assign it to `rawJsonResponse` for all returned results.

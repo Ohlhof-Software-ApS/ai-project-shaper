@@ -1,1 +1,2 @@
 
+//TODO Create a `ConversationManager` singleton extending `ChangeNotifier`. It should hold an `activeConversation` and provide methods to `setActiveConversation(String id, String projectRoot)` which loads from disk, `clearActiveConversation()`, and `saveConversation(Conversation conv, String projectRoot)` which persists to `{projectRoot}/_ai_planning_meta_files/conversation_{id}/conversation.json`.

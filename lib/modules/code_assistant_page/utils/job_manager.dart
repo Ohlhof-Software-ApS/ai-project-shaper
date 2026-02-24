@@ -206,3 +206,4 @@ class AiCodeJobManager extends ChangeNotifier {
     notifyListeners();
   }
 }
+//TODO Update `AiCodeJobManager._run`. Add a `catch (e)` block that specifically checks for `AiApiException`. Create a `FailedJobResult`, assign the exception's `rawResponse` to it, set the job's result to this failed result, set status to `JobStatus.error`, and call `saveToDisk` on it to ensure persistence.

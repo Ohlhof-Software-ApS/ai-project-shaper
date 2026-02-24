@@ -641,3 +641,4 @@ class GeminiDataSource extends AiDataSource {
         commitMessage: baseResult.commitMessage);
   }
 }
+//TODO Update `GeminiDataSource.genericPrompt`. Map the `conversation` messages to Gemini's history format (using roles 'user' and 'model'). If `projectSnapshot` is provided, append it as an extra text part in `extraParts`. Capture the HTTP response, re-encode it as a string, and assign it to the `rawJsonResponse` property of the returned `SimpleTextResult`.

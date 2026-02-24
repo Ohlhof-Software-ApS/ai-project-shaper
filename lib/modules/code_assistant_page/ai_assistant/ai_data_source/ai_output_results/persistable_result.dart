@@ -59,3 +59,4 @@ abstract class PersistableResult {
     return outDir.path;
   }
 }
+//TODO Add `String? rawJsonResponse` to the abstract `PersistableResult`. Create a `getFilesToPersist()` method that calls the abstract `filesToPersist()`. If `rawJsonResponse` is not null, derive a unique filename (e.g., replace the extension of the first file with `_raw.json`) and add the raw JSON string to the map. Update `saveToDisk` to iterate over `getFilesToPersist()` instead of `filesToPersist()`.

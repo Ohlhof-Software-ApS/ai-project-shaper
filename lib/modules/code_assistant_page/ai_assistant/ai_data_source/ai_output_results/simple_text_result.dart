@@ -35,3 +35,4 @@ class SimpleTextResult extends PersistableResult {
     };
   }
 }
+//TODO Update `SimpleTextResult` to include an optional `conversationId` property. Ensure it's included in `toJson` and `fromJson`.

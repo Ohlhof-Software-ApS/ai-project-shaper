@@ -103,3 +103,4 @@ class ImageResult extends PersistableResult {
     return outDir.path;
   }
 }
+//TODO Update `ImageResult.saveToDisk` to check if `rawJsonResponse` is not null, and if so, write a `response_raw.json` file in the same output directory.

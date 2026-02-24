@@ -1451,3 +1451,4 @@ class _NotFoundResult {
 }
 
 enum _NotFoundAction { createNew, pickExisting }
+//TODO In `JobResultViewer`, add an `IconButton` (Icons.reply) to the AppBar actions if `_currentJob.type == JobType.generic` and `_currentJob.result` is a `SimpleTextResult` with a `conversationId`. On pressed, call `ConversationManager.instance.setActiveConversation` and pop the viewer.

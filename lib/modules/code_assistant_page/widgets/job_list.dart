@@ -94,3 +94,4 @@ class JobList extends StatelessWidget {
     );
   }
 }
+//TODO Update the `canOpen` logic in `JobList` to allow opening the `JobResultViewer` if `j.status == JobStatus.error` AND `j.result` is not null, enabling users to view failed jobs.

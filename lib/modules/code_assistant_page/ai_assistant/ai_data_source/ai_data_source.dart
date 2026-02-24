@@ -80,3 +80,4 @@ abstract class AiDataSource {
   Future<CodePlanResult> planQaUpdates(String input, String qaInstructions, {List<ContextImage>? contextImages});
   Future<CodePlanResult> reviewTestImplementation(String input, String acceptanceCriteria, {List<ContextImage>? contextImages});
 }
+//TODO Update `AiDataSource` interface for `genericPrompt` to accept `Conversation? conversation` and `String? projectSnapshot` as optional named parameters.

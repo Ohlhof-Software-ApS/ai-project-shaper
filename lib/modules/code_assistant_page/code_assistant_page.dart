@@ -1729,3 +1729,4 @@ class _PlanStatusBanner extends StatelessWidget {
     }
   }
 }
+//TODO In `AiCodeAssistantPage`, wrap the Generic Assistant area with a `ListenableBuilder` listening to `ConversationManager.instance`. Display an active conversation chip with message counts and a close button. If an active conversation exists and OpenAI is selected, show an orange warning banner. Update the 'Ask Generic Assistant' button logic: extract the project snapshot logic, pass the snapshot and active conversation to the generator, append a '[omitted]' note to the user prompt if snapshot was used, save the updated conversation via `ConversationManager`, and return a rebuilt `SimpleTextResult` with the new conversational file path and ID.
