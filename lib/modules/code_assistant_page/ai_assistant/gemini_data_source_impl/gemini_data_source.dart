@@ -41,8 +41,10 @@ class GeminiDataSource extends AiDataSource {
 
   /// Helper to convert context images into payload parts. Loads base64 from file if not already present.
   Future<List<Map<String, dynamic>>> _buildContextParts(List<ContextImage>? contextImages) async {
-    if (contextImages == null || contextImages.isEmpty) return const [];
-    final parts = <Map<String, dynamic>>[];
+    if (contextImages == null || contextImages.isEmpty) {
+      return List<Map<String, dynamic>>.empty(growable: true);
+    }
+    final parts = List<Map<String, dynamic>>.empty(growable: true);
 
     final limit = contextImages.length > 20 ? 20 : contextImages.length;
 

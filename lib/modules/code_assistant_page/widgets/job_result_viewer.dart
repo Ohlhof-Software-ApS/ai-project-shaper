@@ -269,7 +269,10 @@ class _JobResultViewerState extends State<JobResultViewer> {
                       ? 'Respond to result'
                       : 'Responding to a conversation is available only with Gemini',
                   onPressed: canRespond && widget.onRespondToResult != null
-                      ? () => widget.onRespondToResult!(_currentJob)
+                      ? () {
+                          widget.onRespondToResult!(_currentJob);
+                          Navigator.of(context).pop();
+                        }
                       : null,
                   icon: const Icon(Icons.reply),
                 ),
@@ -401,10 +404,7 @@ class _JobResultViewerState extends State<JobResultViewer> {
           Expanded(
             child: Text(
               'Respond to result is unavailable with the current provider. Switch to Gemini to continue this conversation.',
-              style: Theme.of(context)
-                  .textTheme
-                  .bodyMedium
-                  ?.copyWith(color: scheme.onErrorContainer),
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: scheme.onErrorContainer),
             ),
           ),
         ],
