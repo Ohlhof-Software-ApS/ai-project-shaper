@@ -30,11 +30,11 @@ class ImageResult extends PersistableResult {
   List<String>? savedFilePaths;
   String? savedDirPath;
 
-  ImageResult(this.images, {required super.commitMessage});
+  ImageResult(this.images, {required super.commitMessage, String? rawJson}) : super(rawJson: rawJson);
 
-  factory ImageResult.fromBase64List(List<String> b64) {
+  factory ImageResult.fromBase64List(List<String> b64, {String? rawJson}) {
     final bytes = b64.map((s) => base64Decode(s)).toList();
-    return ImageResult(bytes, commitMessage: kEmptyCm);
+    return ImageResult(bytes, commitMessage: kEmptyCm, rawJson: rawJson);
   }
 
   @override
@@ -103,4 +103,3 @@ class ImageResult extends PersistableResult {
     return outDir.path;
   }
 }
-//TODO Update `ImageResult.saveToDisk` to check if `rawJsonResponse` is not null, and if so, write a `response_raw.json` file in the same output directory.

@@ -1,3 +1,5 @@
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_exceptions.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/failed_job_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistable_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/image_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/models/context_image.dart';
@@ -28,6 +30,8 @@ class AiCodeJobManager extends ChangeNotifier {
     String? parentId,
     String? groupId,
     int? iteration,
+    String? conversationId,
+    String? conversationAnswerId,
   }) {
     final job = GenerationJob(
       id: DateTime.now().microsecondsSinceEpoch.toString(),
@@ -39,14 +43,12 @@ class AiCodeJobManager extends ChangeNotifier {
       parentId: parentId,
       groupId: groupId,
       iteration: iteration,
+      conversationId: conversationId,
+      conversationAnswerId: conversationAnswerId,
     );
     _jobs.insert(0, job); // newest first
     notifyListeners();
 
-    // unawaited(_run(job));
-    // In this updated manager for QA flow support, we start it inside the manager logic usually,
-    // but for simplicity and backwards compat we expose _run or caller calls run.
-    // Actually, original implementation called run here. Let's restore that pattern.
     _run(job);
     return job;
   }
@@ -63,6 +65,8 @@ class AiCodeJobManager extends ChangeNotifier {
       parentId: source.parentId,
       groupId: source.groupId,
       iteration: source.iteration,
+      conversationId: source.conversationId,
+      conversationAnswerId: source.conversationAnswerId,
     );
     _jobs.insert(0, newJob);
     notifyListeners();
@@ -175,6 +179,26 @@ class AiCodeJobManager extends ChangeNotifier {
         return;
       }
 
+      String? rawJson;
+      int? statusCode;
+      if (e is AiApiException) {
+        rawJson = e.rawResponse;
+        statusCode = e.statusCode;
+      }
+
+      final failedResult = FailedJobResult(
+        errorMessage: e.toString(),
+        statusCode: statusCode,
+        rawJson: rawJson,
+      );
+      job.result = failedResult;
+
+      try {
+        await failedResult.saveToDisk(basePath: job.basePathSnapshot);
+      } catch (_) {
+        // Avoid throwing on failed persistence paths.
+      }
+
       job.status = JobStatus.error;
       job.error = e.toString();
       notifyListeners();
@@ -206,4 +230,3 @@ class AiCodeJobManager extends ChangeNotifier {
     notifyListeners();
   }
 }
-//TODO Update `AiCodeJobManager._run`. Add a `catch (e)` block that specifically checks for `AiApiException`. Create a `FailedJobResult`, assign the exception's `rawResponse` to it, set the job's result to this failed result, set status to `JobStatus.error`, and call `saveToDisk` on it to ensure persistence.

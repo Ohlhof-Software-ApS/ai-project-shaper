@@ -15,6 +15,7 @@ import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/proje
 import 'package:ai_project_shaper/constants.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/simple_text_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/models/context_image.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/models/project_snapshot_context.dart';
 
 class BlackForestDatasourceImpl extends AiDataSource {
   @override
@@ -140,7 +141,11 @@ class BlackForestDatasourceImpl extends AiDataSource {
       throw UnimplementedError();
 
   @override
-  Future<SimpleTextResult> genericPrompt(String prompt, {List<ContextImage>? contextImages, bool useGoogleSearch = false}) =>
+  Future<SimpleTextResult> genericPrompt(String prompt,
+          {List<ContextImage>? contextImages,
+          bool useGoogleSearch = false,
+          String? conversationHistoryJson,
+          ProjectSnapshotContext? projectSnapshotContext}) =>
       throw UnimplementedError();
 
   @override

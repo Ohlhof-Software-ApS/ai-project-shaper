@@ -55,6 +55,8 @@ class GenerationJob {
     this.parentId,
     this.groupId,
     this.iteration,
+    this.conversationId,
+    this.conversationAnswerId,
   })  : createdAt = DateTime.now(),
         status = JobStatus.queued;
 
@@ -71,6 +73,10 @@ class GenerationJob {
   final String? parentId;
   final String? groupId;
   final int? iteration;
+
+  // Conversation metadata for generic assistant responses
+  final String? conversationId;
+  final String? conversationAnswerId;
 
   // The generator function captured at job creation time, enabling re-run.
   final JobGenerator generator;

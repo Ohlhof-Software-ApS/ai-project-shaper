@@ -7,18 +7,24 @@ class SimpleTextResult extends PersistableResult {
   final String fileName; // relative file name, e.g. applied_tasks.md
   final String content;
 
-  SimpleTextResult({required this.fileName, required this.content, required super.commitMessage});
+  SimpleTextResult({
+    required this.fileName,
+    required this.content,
+    required super.commitMessage,
+    String? rawJson,
+  }) : super(rawJson: rawJson);
 
   static List<JsonPropery> payloadProperties() => [
         StringPropery('content'),
       ];
 
-  factory SimpleTextResult.fromJson(Map<String, dynamic> json) {
+  factory SimpleTextResult.fromJson(Map<String, dynamic> json, {String? rawJson}) {
     final cm = (json['commit_message'] ?? kEmptyCm).toString();
     return SimpleTextResult(
       fileName: 'answer.md',
       content: (json['content'] ?? '').toString(),
       commitMessage: cm,
+      rawJson: rawJson,
     );
   }
 
@@ -35,4 +41,3 @@ class SimpleTextResult extends PersistableResult {
     };
   }
 }
-//TODO Update `SimpleTextResult` to include an optional `conversationId` property. Ensure it's included in `toJson` and `fromJson`.

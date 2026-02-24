@@ -11,6 +11,7 @@ import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/proje
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/project_brainstorming/summary.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/simple_text_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/models/context_image.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/models/project_snapshot_context.dart';
 
 /// Abstract AI data source interface used across the app.
 /// Methods now accept an optional list of [ContextImage]s for general context.
@@ -67,7 +68,15 @@ abstract class AiDataSource {
       {required String input, String? context, List<ContextImage>? contextImages});
 
   /// Generic prompt response.
-  Future<SimpleTextResult> genericPrompt(String prompt, {List<ContextImage>? contextImages, bool useGoogleSearch = false});
+  /// [conversationHistoryJson] is a JSON list of message objects.
+  /// [projectSnapshotContext] holds snapshot text or a note if already provided.
+  Future<SimpleTextResult> genericPrompt(
+    String prompt, {
+    List<ContextImage>? contextImages,
+    bool useGoogleSearch = false,
+    String? conversationHistoryJson,
+    ProjectSnapshotContext? projectSnapshotContext,
+  });
 
   // QA Flow methods
   Future<CodePlanResult> reviewTests(String input, String qaInstructions, {List<ContextImage>? contextImages});
@@ -78,6 +87,6 @@ abstract class AiDataSource {
 
   // New QA Plan Flow
   Future<CodePlanResult> planQaUpdates(String input, String qaInstructions, {List<ContextImage>? contextImages});
-  Future<CodePlanResult> reviewTestImplementation(String input, String acceptanceCriteria, {List<ContextImage>? contextImages});
+  Future<CodePlanResult> reviewTestImplementation(String input, String acceptanceCriteria,
+      {List<ContextImage>? contextImages});
 }
-//TODO Update `AiDataSource` interface for `genericPrompt` to accept `Conversation? conversation` and `String? projectSnapshot` as optional named parameters.

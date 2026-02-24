@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:ai_project_shaper/constants.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/models/project_snapshot_context.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/file_path_comment_line_cleaner.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/project_config.dart';
 import 'package:ai_project_shaper/modules/editor_browser/data/utils/path_filters.dart';
@@ -163,5 +164,17 @@ class ProjectSnapshotBuilder {
       }
     }
     return buffer.toString();
+  }
+
+  static Future<ProjectSnapshotContext> buildProjectSnapshotContext({required String rootPath}) async {
+    final coreSnapshot = await buildWholeCoreProjectFolderSnapshot(rootPath: rootPath);
+    final testsSnapshot = await buildTestFolderSnapshot(rootPath: rootPath);
+    final assetsSnapshot = await buildAssetListSnapshot(rootPath: rootPath);
+
+    return ProjectSnapshotContext(
+      coreSnapshot: coreSnapshot.trim().isEmpty ? null : coreSnapshot,
+      testsSnapshot: testsSnapshot.trim().isEmpty ? null : testsSnapshot,
+      assetsSnapshot: assetsSnapshot.trim().isEmpty ? null : assetsSnapshot,
+    );
   }
 }

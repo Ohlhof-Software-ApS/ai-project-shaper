@@ -1,5 +1,3 @@
-//beginning of new file. file name: lib/project_planning/image_rating/image_rating_result.dart
-
 import 'dart:convert';
 
 import 'package:ai_project_shaper/constants.dart';
@@ -16,7 +14,8 @@ class ImageRatingResult extends PersistableResult {
     required this.explanation,
     required this.improvementsTips,
     required super.commitMessage,
-  });
+    String? rawJson,
+  }) : super(rawJson: rawJson);
 
   static List<JsonPropery> payloadProperties() => [
         NumberPropery('rating', minimum: 0, maximum: 1),
@@ -24,13 +23,14 @@ class ImageRatingResult extends PersistableResult {
         StringPropery('improvements_tips'),
       ];
 
-  factory ImageRatingResult.fromJson(Map<String, dynamic> json) {
+  factory ImageRatingResult.fromJson(Map<String, dynamic> json, {String? rawJson}) {
     final cm = (json['commit_message'] ?? kEmptyCm).toString();
     return ImageRatingResult(
       rating: (json['rating'] is num) ? (json['rating'] as num).toDouble() : 0.0,
       explanation: (json['explanation'] ?? '').toString(),
       improvementsTips: (json['improvements_tips'] ?? '').toString(),
       commitMessage: cm,
+      rawJson: rawJson,
     );
   }
 

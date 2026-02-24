@@ -8,11 +8,21 @@ import 'persistant_file_helper.dart';
 /// which files should be written and with what contents.
 abstract class PersistableResult {
   final String commitMessage;
-  const PersistableResult({required this.commitMessage});
+  String? rawJson;
+
+  PersistableResult({required this.commitMessage, this.rawJson});
 
   /// Subclasses declare the files to write: key = relative or logical path
   /// (can include subfolders), value = contents.
   Map<String, String> filesToPersist();
+
+  Map<String, String> filesToPersistWithRaw() {
+    final map = Map<String, String>.from(filesToPersist());
+    if (rawJson != null && rawJson!.trim().isNotEmpty) {
+      map['_raw.json'] = rawJson!;
+    }
+    return map;
+  }
 
   /// Saves all files returned by [filesToPersist] into [basePath].
   ///
@@ -33,12 +43,15 @@ abstract class PersistableResult {
     bool treatBaseAsProjectRoot = true,
   }) async {
     final outDir = Directory(basePath);
-    final files = filesToPersist();
+    final files = filesToPersistWithRaw();
 
     for (final entry in files.entries) {
       if (treatBaseAsProjectRoot) {
+        final shouldBypassGate = entry.key == '_raw.json';
         // Optional extension gating via project config
-        final allowed = await ProjectConfigProvider.isAllowedExtension(basePath, entry.key);
+        final allowed = shouldBypassGate
+            ? true
+            : await ProjectConfigProvider.isAllowedExtension(basePath, entry.key);
         if (!allowed) {
           // skip writing this file
           continue;
@@ -59,4 +72,3 @@ abstract class PersistableResult {
     return outDir.path;
   }
 }
-//TODO Add `String? rawJsonResponse` to the abstract `PersistableResult`. Create a `getFilesToPersist()` method that calls the abstract `filesToPersist()`. If `rawJsonResponse` is not null, derive a unique filename (e.g., replace the extension of the first file with `_raw.json`) and add the raw JSON string to the map. Update `saveToDisk` to iterate over `getFilesToPersist()` instead of `filesToPersist()`.

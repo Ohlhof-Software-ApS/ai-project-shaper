@@ -1,8 +1,0 @@
-A new conversation model and manager handle the persistence of conversations to the `_ai_planning_meta_files/conversation_{id}/` directory.
--The 'Ask Generic Assistant' button uses the active conversation history when communicating with Gemini.
--If 'Grant project access' is selected during a multi-turn conversation, the project snapshot is provided directly to the API but replaced with an omission note in the stored conversation history to save tokens on subsequent turns.
--If an active conversation is present and the user selects the OpenAI provider, an orange warning banner is displayed above the Ask Generic Assistant button indicating that conversation history is unsupported.
--The Job Result Viewer displays a 'Respond' button (reply icon) in the AppBar for generic assistant results, which successfully restores the conversation state and navigates back to the main UI.
--All successful AI responses (from Gemini, OpenAI, and BlackForest) result in a `*_raw.json` file being created next to the standard output files, containing the complete and exact HTTP JSON response.
--When an API request fails (e.g., 400 Bad Request, 429 Rate Limit), the job enters an error state but still populates a `FailedJobResult` containing `error.txt` and `error_raw.json`.
--Failed jobs can be clicked in the Job List to open the Job Result Viewer, where the error message and the raw JSON response can be inspected natively.

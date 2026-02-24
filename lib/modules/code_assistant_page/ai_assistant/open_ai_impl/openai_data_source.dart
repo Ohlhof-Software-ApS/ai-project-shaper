@@ -10,17 +10,18 @@ import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_da
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_update_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/image_rating_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/image_result.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistable_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/screenshot_review_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/simple_text_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/base_request_payload.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/bf_artwork_prompt_request_payload.dart';
-import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/edit_image_request_payload.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/imagine_artwork_request_payload.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/open_ai_image_payload.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/open_ai_request_payload.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/rate_image_request_payload.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/project_brainstorming/rating.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/project_brainstorming/summary.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/models/project_snapshot_context.dart';
 import 'package:http/http.dart' as http;
 import 'package:http_parser/http_parser.dart';
 
@@ -103,12 +104,20 @@ class OpenAiDataSource implements AiDataSource {
     return 'data:$mime;base64,$trimmed';
   }
 
+  UnexpectedResponseException _jsonMissing(Map<String, dynamic> resp, {String? message}) {
+    return UnexpectedResponseException(
+      200,
+      message ?? 'Structured JSON not found in response.',
+      rawResponse: jsonEncode(resp),
+    );
+  }
+
   @override
   Future<Rating> rateInput(String input, {List<ContextImage>? contextImages}) async {
     final parts = await _loadContextImagesAsOpenAiParts(contextImages);
     final resp = await _post(RateInputRequestPayload(input: input, images: parts));
     final jsonOut = _extractFirstJson(resp);
-    if (jsonOut == null) throw UnexpectedResponseException(200, 'Structured JSON not found in response.');
+    if (jsonOut == null) throw _jsonMissing(resp);
     return Rating.fromJson(jsonOut);
   }
 
@@ -120,7 +129,7 @@ class OpenAiDataSource implements AiDataSource {
         input: _mergeSummaryInput(newPrompt: newPrompt, existingSummary: existingSummary), images: parts);
     final resp = await _post(payload);
     final jsonOut = _extractFirstJson(resp);
-    if (jsonOut == null) throw UnexpectedResponseException(200, 'Structured JSON not found in response.');
+    if (jsonOut == null) throw _jsonMissing(resp);
     return Summary.fromJson(jsonOut);
   }
 
@@ -129,7 +138,7 @@ class OpenAiDataSource implements AiDataSource {
     final parts = await _loadContextImagesAsOpenAiParts(contextImages);
     final resp = await _post(SearchInspirationRequestPayload(input: description, images: parts));
     final jsonOut = _extractFirstJson(resp);
-    if (jsonOut == null) throw UnexpectedResponseException(200, 'Structured JSON not found in response.');
+    if (jsonOut == null) throw _jsonMissing(resp);
     return (jsonOut['ideas'] as List?)?.map((e) => e.toString()).toList(growable: false) ?? const <String>[];
   }
 
@@ -231,12 +240,16 @@ class OpenAiDataSource implements AiDataSource {
         prompt: input,
         aspectRatio: aspectRatio,
       );
-      return _parseImageResponse(resp);
+      final result = _parseImageResponse(resp);
+      result.rawJson = jsonEncode(resp);
+      return result;
     } else {
       final payload =
           ImageRequestPayload(prompt: input, background: background, n: n, aspectRatio: aspectRatio);
       final resp = await _post(payload);
-      return _parseImageResponse(resp);
+      final result = _parseImageResponse(resp);
+      result.rawJson = jsonEncode(resp);
+      return result;
     }
   }
 
@@ -311,7 +324,7 @@ class OpenAiDataSource implements AiDataSource {
       if (item is Map && item['b64_json'] is String) b64s.add(item['b64_json'] as String);
     }
     if (b64s.isEmpty) throw UnexpectedResponseException(200, 'No b64_json images found in response');
-    return ImageResult.fromBase64List(b64s);
+    return ImageResult.fromBase64List(b64s, rawJson: jsonEncode(resp));
   }
 
   @override
@@ -323,8 +336,9 @@ class OpenAiDataSource implements AiDataSource {
         imageBase64: imageBase64, requirements: requirements, additionalContextImages: parts);
     final resp = await _post(payload);
     final jsonOut = _extractFirstJson(resp);
-    if (jsonOut == null) throw UnexpectedResponseException(200, 'Structured JSON not found in response.');
-    return ImageRatingResult.fromJson(jsonOut);
+    if (jsonOut == null) throw _jsonMissing(resp);
+    final result = ImageRatingResult.fromJson(jsonOut, rawJson: jsonEncode(resp));
+    return result;
   }
 
   @override
@@ -349,8 +363,10 @@ class OpenAiDataSource implements AiDataSource {
         input: input, artworkPresetInstructions: artworkPresetInstructions, images: parts);
     final resp = await _post(payload);
     final jsonOut = _extractFirstJson(resp);
-    if (jsonOut == null) throw UnexpectedResponseException(200, 'Structured JSON not found in response.');
-    return ArtworkPromptResult.fromJson(jsonOut);
+    if (jsonOut == null) throw _jsonMissing(resp);
+    final result = ArtworkPromptResult.fromJson(jsonOut);
+    result.rawJson = jsonEncode(resp);
+    return result;
   }
 
   @override
@@ -361,21 +377,37 @@ class OpenAiDataSource implements AiDataSource {
     final payload = ImagineArtworkRequestPayload(input: merged, images: parts);
     final resp = await _post(payload);
     final jsonOut = _extractFirstJson(resp);
-    if (jsonOut == null) throw UnexpectedResponseException(200, 'Structured JSON not found in response.');
+    if (jsonOut == null) throw _jsonMissing(resp);
 
-    return ArtworkDescriptionResult.fromJson(jsonOut);
+    final result = ArtworkDescriptionResult.fromJson(jsonOut);
+    result.rawJson = jsonEncode(resp);
+    return result;
   }
 
   @override
-  Future<SimpleTextResult> genericPrompt(String prompt,
-      {List<ContextImage>? contextImages, bool useGoogleSearch = false}) async {
+  Future<SimpleTextResult> genericPrompt(
+    String prompt, {
+    List<ContextImage>? contextImages,
+    bool useGoogleSearch = false,
+    String? conversationHistoryJson,
+    ProjectSnapshotContext? projectSnapshotContext,
+  }) async {
     final parts = await _loadContextImagesAsOpenAiParts(contextImages);
+    final mergedPrompt = _composePromptWithSnapshot(prompt, projectSnapshotContext);
     final payload =
-        GenericPromptRequestPayload(input: prompt, additionalInstructions: _addIns, images: parts);
+        GenericPromptRequestPayload(input: mergedPrompt, additionalInstructions: _addIns, images: parts);
     final resp = await _post(payload);
     final jsonOut = _extractFirstJson(resp);
-    if (jsonOut == null) throw UnexpectedResponseException(200, 'Structured JSON not found in response.');
-    return SimpleTextResult.fromJson(jsonOut);
+    if (jsonOut == null) throw _jsonMissing(resp);
+    return SimpleTextResult.fromJson(jsonOut, rawJson: jsonEncode(resp));
+  }
+
+  String _composePromptWithSnapshot(String prompt, ProjectSnapshotContext? snapshotContext) {
+    if (snapshotContext == null) return prompt;
+    final snapshotText = snapshotContext.toPromptText();
+    if (snapshotText.trim().isEmpty) return prompt;
+    return 'These are all the project\'s code files, tests, and assets list in a single string. '
+        'Use it for additional context to answer the question: $prompt\n\n$snapshotText';
   }
 
   // ---------- QA Flow ----------
@@ -414,10 +446,10 @@ class OpenAiDataSource implements AiDataSource {
 
     final resp = await _post(payload);
     final jsonOut = _extractFirstJson(resp);
-    if (jsonOut == null) throw UnexpectedResponseException(200, 'Structured JSON not found in response.');
+    if (jsonOut == null) throw _jsonMissing(resp);
 
-    final result = ScreenshotReviewResult.fromJson(jsonOut);
-    return result.copyWith(originalImageBase64: base64Image);
+    final result = ScreenshotReviewResult.fromJson(jsonOut, rawJson: jsonEncode(resp));
+    return result.copyWith(originalImageBase64: base64Image, rawJson: jsonEncode(resp));
   }
 
   @override
@@ -426,8 +458,8 @@ class OpenAiDataSource implements AiDataSource {
         input: executionLog, additionalInstructions: _addIns, desiredFileName: desiredFileName);
     final resp = await _post(payload);
     final jsonOut = _extractFirstJson(resp);
-    if (jsonOut == null) throw UnexpectedResponseException(200, 'Structured JSON not found in response.');
-    return SimpleTextResult.fromJson(jsonOut);
+    if (jsonOut == null) throw _jsonMissing(resp);
+    return SimpleTextResult.fromJson(jsonOut, rawJson: jsonEncode(resp));
   }
 
   @override
@@ -436,8 +468,8 @@ class OpenAiDataSource implements AiDataSource {
         input: updateLog, additionalInstructions: _addIns, desiredFileName: desiredFileName);
     final resp = await _post(payload);
     final jsonOut = _extractFirstJson(resp);
-    if (jsonOut == null) throw UnexpectedResponseException(200, 'Structured JSON not found in response.');
-    return SimpleTextResult.fromJson(jsonOut);
+    if (jsonOut == null) throw _jsonMissing(resp);
+    return SimpleTextResult.fromJson(jsonOut, rawJson: jsonEncode(resp));
   }
 
   @override
@@ -465,11 +497,15 @@ class OpenAiDataSource implements AiDataSource {
     return 'User input:\n$i\n\nContext/preset (optional):\n$c';
   }
 
-  Future<T> _executePayload<T>(OpenAiRequestPayload payload, T Function(Map<String, dynamic>) factory) async {
+  Future<T> _executePayload<T extends PersistableResult>(
+      OpenAiRequestPayload payload, T Function(Map<String, dynamic>, {String? rawJson}) factory) async {
     final resp = await _post(payload);
     final jsonOut = _extractFirstJson(resp);
-    if (jsonOut == null) throw UnexpectedResponseException(200, 'Structured JSON not found in response.');
-    return factory(jsonOut);
+    if (jsonOut == null) throw _jsonMissing(resp);
+    final raw = jsonEncode(resp);
+    final result = factory(jsonOut, rawJson: raw);
+    result.rawJson = raw;
+    return result;
   }
 
   // ---------- HTTP helpers ----------
@@ -486,17 +522,18 @@ class OpenAiDataSource implements AiDataSource {
 
     print('after post: res.body ${res.body}');
 
-    if (res.statusCode == 401) throw UnauthorizedException(_safeErrorMessage(res.body));
-    if (res.statusCode == 429) throw RateLimitException(_safeErrorMessage(res.body));
-    if (res.statusCode == 400) throw BadRequestException(_safeErrorMessage(res.body));
+    if (res.statusCode == 401)
+      throw UnauthorizedException(_safeErrorMessage(res.body), rawResponse: res.body);
+    if (res.statusCode == 429) throw RateLimitException(_safeErrorMessage(res.body), rawResponse: res.body);
+    if (res.statusCode == 400) throw BadRequestException(_safeErrorMessage(res.body), rawResponse: res.body);
     if (res.statusCode < 200 || res.statusCode >= 300) {
-      throw UnexpectedResponseException(res.statusCode, _safeErrorMessage(res.body));
+      throw UnexpectedResponseException(res.statusCode, _safeErrorMessage(res.body), rawResponse: res.body);
     }
 
     try {
       return jsonDecode(res.body) as Map<String, dynamic>;
     } catch (_) {
-      throw UnexpectedResponseException(res.statusCode, 'Invalid JSON response');
+      throw UnexpectedResponseException(res.statusCode, 'Invalid JSON response', rawResponse: res.body);
     }
   }
 
@@ -546,4 +583,3 @@ class OpenAiDataSource implements AiDataSource {
     }
   }
 }
-//TODO Update `OpenAiDataSource.genericPrompt` to throw an `UnsupportedError` if `conversation` is not null. If `projectSnapshot` is provided, format it into the prompt string as it used to be. Update `_executePayload` to capture the HTTP response string and assign it to `rawJsonResponse` for all returned results.

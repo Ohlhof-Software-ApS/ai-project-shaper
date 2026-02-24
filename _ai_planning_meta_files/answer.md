@@ -1,103 +1,162 @@
-The reason your `continueCode` and `codeAllInOne` functions are failing with timeouts (Gemini 499) and Internal Server Errors (OpenAI 500), while your planning functions succeed, comes down to a combination of **Massive Output Token Exhaustion** and **JSON Schema Strict Mode incompatibilities**.
+Based on current state-of-the-art AI coding tools (like Aider, Cursor, and RooCode), the most reliable format for an LLM to output partial code changes is the **Search/Replace Block** (sometimes called an EditBlock). 
 
-Here is a detailed breakdown of why this is happening and how to fix it.
+Standard unified diffs (GNU diffs) often fail because LLMs struggle with line numbers, math, and strict context lines. Outputting the whole file (your current approach) is reliable but wastes tokens and becomes incredibly slow on larger files.
 
-### Root Cause 1: The "Echo Codebase" Problem (Causes Gemini 499 & OpenAI 500)
+The Search/Replace approach asks the LLM to output pairs of `search` (the exact existing lines to replace) and `replace` (the new lines). It leverages the LLM's strength in text recitation while keeping outputs tiny.
 
-In your `WorkflowOrchestrator` and `AiCodeAssistantPage`, you are feeding the entire project codebase into the AI using `ProjectSnapshotBuilder`. 
+Here is how you can transform your project to use this approach:
 
-However, in your payloads (`ContinueCodingRequestPayload`, `gemini_payloads.dart`), your instruction says:
-> *"...always output the ENTIRE (this is CRITICALLY IMPORTANT) code for each file, do not leave out existig code from the input you want to keep on using."*
+### Step 1: Update your Data Models
+First, modify `GeneratedCodeFile` to hold a list of edits instead of the full code string, and introduce a `SearchReplaceBlock` model.
 
-Because the AI receives the *entire* project snapshot and doesn't have an explicit instruction to ignore unmodified files, it attempts to return the **entire project** back to you inside the JSON array. 
-
-Generating tens of thousands of lines of code inside a JSON string requires massive amounts of escaping (`\n`, `\"`), which easily exceeds the model's output token limits (usually 8k tokens). 
-* **Gemini** hits a backend deadline while trying to stream this massive output, resulting in a `499 Operation Cancelled` (timeout).
-* **OpenAI** runs out of memory or times out in its constrained decoding engine, throwing a `500 Internal Server Error`.
-
-### Root Cause 2: `maxLength: 9999999` in Strict JSON Schema (Causes OpenAI 500)
-
-In `open_ai_json_property.dart`, you define properties like `code` with `maxLength: 9999999`. 
-In your `OpenAiRequestPayload`, you use OpenAI's Structured Outputs by setting `'strict': true`. 
-
-OpenAI's Structured Outputs enforces schema by compiling it into a strict grammar engine. **Keywords like `maxLength`, `maxItems`, and `minLength` are officially NOT supported in strict mode.** Passing a `maxLength` of 10 million causes the backend grammar compiler to struggle or crash, resulting in a `500` error.
-
----
-
-### How to Fix It
-
-#### 1. Fix the System Instructions
-You must explicitly tell the AI to *only* return files it modified. 
-
-In **`lib/modules/code_assistant_page/ai_assistant/open_ai_impl/coding_ai_requests_payloads.dart`** and **`lib/modules/code_assistant_page/ai_assistant/gemini_data_source_impl/gemini_payloads.dart`**, update the instructions for your Continue/Update payloads.
-
-Change this part:
-```text
-Your output 1:1 overrides existing files of the same name, so always output the ENTIRE (this is CRITICALLY IMPORTANT) code for each file, do not leave out existig code from the input you want to keep on using.
-```
-To this:
-```text
-Your output 1:1 overrides existing files of the same name, so always output the ENTIRE (this is CRITICALLY IMPORTANT) code for the files you change. ONLY output the code for files that you have explicitly modified or created. Do NOT output any files that remain unchanged.
-```
-
-#### 2. Remove Unsupported Constraints in JSON Properties
-Update **`lib/modules/code_assistant_page/ai_assistant/open_ai_impl/open_ai_json_property.dart`** to completely omit `maxLength` and `maxItems`, as neither Gemini nor OpenAI's Strict Mode support them.
-
-**Update `NumberPropery`:**
 ```dart
-  @override
-  Map<String, dynamic> toJson({bool compatibilityMode = false}) {
-    final result = <String, dynamic>{'type': type.name};
-    // Remove minimum/maximum as strict mode does not support range bounds
-    return result;
+class SearchReplaceBlock {
+  final String search;
+  final String replace;
+
+  SearchReplaceBlock({required this.search, required this.replace});
+
+  factory SearchReplaceBlock.fromJson(Map<String, dynamic> json) {
+    return SearchReplaceBlock(
+      search: (json['search'] ?? '').toString(),
+      replace: (json['replace'] ?? '').toString(),
+    );
   }
-```
 
-**Update `StringPropery`:**
-```dart
-  @override
-  Map<String, dynamic> toJson({bool compatibilityMode = false}) {
-    final result = <String, dynamic>{'type': type.name};
-    // Remove maxLength injection completely. 
-    // Neither Gemini nor OpenAI Strict Mode support it.
-    return result;
-  }
-```
+  Map<String, dynamic> toJson() => {'search': search, 'replace': replace};
+}
 
-**Update `ArrayPropery`:**
-```dart
-  @override
-  Map<String, dynamic> toJson({bool compatibilityMode = false}) {
-    final result = <String, dynamic>{'type': type.name};
-    // Remove maxItems injection completely
+class GeneratedCodeFile {
+  final String fileName;
+  final List<SearchReplaceBlock> edits;
+  // For entirely new files, you might still want a full string, 
+  // but usually a single edit with search="" works too.
+  final bool isNewFile;
+
+  GeneratedCodeFile({required this.fileName, required this.edits, this.isNewFile = false});
+
+  factory GeneratedCodeFile.fromJson(Map<String, dynamic> json) {
+    final editsRaw = json['edits'] as List?;
+    final editsList = editsRaw?.map((e) => SearchReplaceBlock.fromJson(Map<String, dynamic>.from(e))).toList() ?? [];
     
-    Map<String, dynamic> itemsSchema;
-    switch (itemsType) {
-      case JsonPropertyType.string:
-        itemsSchema = {'type': JsonPropertyType.string.name};
-        // Remove itemsMaxLength
-        break;
-      case JsonPropertyType.number:
-        itemsSchema = {'type': JsonPropertyType.number.name};
-        break;
-      case JsonPropertyType.object:
-        final req = requiredItemProperties ?? objectProperties.keys.toList(growable: false);
-        itemsSchema = {
-          'type': JsonPropertyType.object.name,
-          'properties':
-              objectProperties.map((k, v) => MapEntry(k, v.toJson(compatibilityMode: compatibilityMode))),
-          'required': req,
-          'additionalProperties': false, // Add this directly for strict mode objects
-        };
-        break;
-      case JsonPropertyType.array:
-        itemsSchema = {'type': JsonPropertyType.array.name};
-        break;
+    return GeneratedCodeFile(
+      fileName: (json['fileName'] ?? '').toString(),
+      edits: editsList,
+      isNewFile: json['isNewFile'] == true,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'fileName': fileName,
+        'edits': edits.map((e) => e.toJson()).toList(),
+        'isNewFile': isNewFile,
+      };
+}
+```
+
+### Step 2: Update the JSON Schema (`payloadProperties`)
+Update `CodeUpdateResult.payloadProperties()` to enforce this nested array in the AI's output payload.
+
+```dart
+  static List<JsonPropery> payloadProperties() => [
+        ArrayPropery(
+          'files',
+          itemsType: JsonPropertyType.object,
+          objectProperties: {
+            'fileName': StringPropery('fileName'),
+            'isNewFile': StringPropery('isNewFile'), // Use boolean if your schema builder supports it
+            'edits': ArrayPropery(
+              'edits',
+              itemsType: JsonPropertyType.object,
+              objectProperties: {
+                'search': StringPropery('search'),
+                'replace': StringPropery('replace'),
+              },
+              requiredItemProperties: ['search', 'replace'],
+            ),
+          },
+          requiredItemProperties: ['fileName', 'edits'],
+        ),
+        // ... keep imageAssets property as is
+      ];
+```
+
+### Step 3: Update Prompt Instructions
+Update the system prompts (in `coding_ai_requests_payloads.dart` and `gemini_payloads.dart`) to explicitly instruct the AI on how to format the blocks. This is critical for reliability.
+
+**Replace your `"always output the ENTIRE code..."` instruction with:**
+
+> "Instead of outputting the entire file, you must return a list of precise Search/Replace blocks for each file you want to modify.
+> 
+> **RULES FOR SEARCH/REPLACE BLOCKS:**
+> 1. The `search` text MUST EXACTLY MATCH the existing code in the file, character for character, including all whitespace, indentation, and comments.
+> 2. Do not include line numbers in the `search` block.
+> 3. Provide enough context lines in the `search` block to uniquely identify the section of code. Usually 2-3 lines of context before and after the change is sufficient.
+> 4. The `replace` text contains the new code that will replace the `search` code.
+> 5. If creating a brand new file, set `isNewFile` to true, leave `search` empty, and put the full file content in `replace`."
+
+### Step 4: Create the Diff Applicator
+Currently, `saveToDisk` in `PersistableResult` relies on `filesToPersist()` returning the full file content. Since we now only have diffs, we need to read the existing file from disk, apply the search/replace strings, and write it back. 
+
+Override `saveToDisk` inside your `CodeUpdateResult` class:
+
+```dart
+  @override
+  Future<String> saveToDisk({
+    required String basePath,
+    bool treatBaseAsProjectRoot = true,
+  }) async {
+    final outDir = Directory(basePath);
+
+    for (var file in files) {
+      final rawPath = file.fileName.trim();
+      final relPath = treatBaseAsProjectRoot 
+          ? PersistantFileHelper.ensureProjectRelative(rawPath, projectRoot: basePath)
+          : PersistantFileHelper.ensureCorrectRelative(rawPath);
+          
+      final sanitizedPath = PersistantFileHelper.sanitizeRelativePath(relPath);
+      final targetFile = File('${outDir.path}/$sanitizedPath').absolute;
+
+      if (file.isNewFile || !await targetFile.exists()) {
+        // Handle new file creation (combine all replace blocks as the file content)
+        await targetFile.parent.create(recursive: true);
+        final newContent = file.edits.map((e) => e.replace).join('\n');
+        await targetFile.writeAsString(newContent);
+      } else {
+        // Apply edits to existing file
+        String currentContent = await targetFile.readAsString();
+        
+        for (var edit in file.edits) {
+          // Only apply if the search block is not empty
+          if (edit.search.trim().isNotEmpty) {
+            if (currentContent.contains(edit.search)) {
+               currentContent = currentContent.replaceFirst(edit.search, edit.replace);
+            } else {
+               print('⚠️ Failed to apply SEARCH block in ${file.fileName}. Could not find exact match.');
+               // Optional: implement fallback fuzzy matching or line-by-line comparison here if needed
+            }
+          }
+        }
+        await targetFile.writeAsString(currentContent);
+      }
     }
 
-    result['items'] = itemsSchema;
-    return result;
+    // Handle image assets as usual
+    if (imageAssets.isNotEmpty) {
+      final requests = imageAssets.map((a) => a.toJson()).toList();
+      await PersistantFileHelper.writeFile(
+        outDir,
+        'image_requests.json',
+        jsonEncode(requests),
+        projectRoot: basePath,
+      );
+    }
+
+    return outDir.path;
   }
 ```
 
-By making these two adjustments, you will drastically reduce the output token count (preventing the Gemini 499 timeouts) and provide a clean, compatible JSON Schema to OpenAI (preventing the 500 Internal Server Errors).
+### Why this is the best approach:
+1. **Extremely Low Token Output:** The LLM stops rewriting 800 lines of boilerplate to change 2 lines. This saves you money and significantly reduces latency.
+2. **High Reliability:** LLMs are excellent at extracting exact substrings from their context window. Using `String.contains()` and `replaceFirst` in Dart guarantees that if the LLM recites the context correctly, the patch applies flawlessly without the fragile line-number math required by standard Git diffs.
+3. **Easy Error Recovery:** If an edit fails to match, your system can easily detect `currentContent.contains(edit.search) == false` and inform the user or prompt the LLM to try again.

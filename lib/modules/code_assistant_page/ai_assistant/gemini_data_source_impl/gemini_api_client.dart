@@ -1,5 +1,3 @@
-//beginning of new file. file name: /Users/frankohlhof/Development/internal/ai_project_shaper/lib/modules/code_assistant_page/ai_assistant/gemini_data_source_impl/gemini_api_client.dart
-
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -56,17 +54,17 @@ class GeminiApiClient {
       throw AiApiException(503, 'Network error contacting Gemini: ${e.message}');
     }
 
-    if (res.statusCode == 401) throw UnauthorizedException(_safeError(res.body));
-    if (res.statusCode == 429) throw RateLimitException(_safeError(res.body));
-    if (res.statusCode == 400) throw BadRequestException(_safeError(res.body));
+    if (res.statusCode == 401) throw UnauthorizedException(_safeError(res.body), rawResponse: res.body);
+    if (res.statusCode == 429) throw RateLimitException(_safeError(res.body), rawResponse: res.body);
+    if (res.statusCode == 400) throw BadRequestException(_safeError(res.body), rawResponse: res.body);
     if (res.statusCode < 200 || res.statusCode >= 300) {
-      throw UnexpectedResponseException(res.statusCode, _safeError(res.body));
+      throw UnexpectedResponseException(res.statusCode, _safeError(res.body), rawResponse: res.body);
     }
 
     try {
       return jsonDecode(res.body) as Map<String, dynamic>;
     } catch (_) {
-      throw UnexpectedResponseException(res.statusCode, 'Invalid JSON response from Gemini');
+      throw UnexpectedResponseException(res.statusCode, 'Invalid JSON response from Gemini', rawResponse: res.body);
     }
   }
 

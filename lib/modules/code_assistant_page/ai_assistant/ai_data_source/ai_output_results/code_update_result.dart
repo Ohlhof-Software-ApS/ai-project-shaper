@@ -1,7 +1,6 @@
 import 'dart:convert';
 
 import 'package:ai_project_shaper/constants.dart';
-import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_exceptions.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/open_ai_json_property.dart';
 
 import 'persistable_result.dart';
@@ -59,7 +58,8 @@ class CodeUpdateResult extends PersistableResult {
     required this.files,
     required super.commitMessage,
     this.imageAssets = const [],
-  });
+    String? rawJson,
+  }) : super(rawJson: rawJson);
 
   /// Defines the JSON Schema for strict structured output.
   static List<JsonPropery> payloadProperties() => [
@@ -86,7 +86,7 @@ class CodeUpdateResult extends PersistableResult {
         ),
       ];
 
-  factory CodeUpdateResult.fromJson(Map<String, dynamic> json) {
+  factory CodeUpdateResult.fromJson(Map<String, dynamic> json, {String? rawJson}) {
     final cm = (json['commit_message'] ?? kEmptyCm).toString();
 
     final rawFiles = json['files'] as List?;
@@ -112,6 +112,7 @@ class CodeUpdateResult extends PersistableResult {
       files: filesList,
       imageAssets: assetsList,
       commitMessage: cm,
+      rawJson: rawJson,
     );
   }
 

@@ -36,6 +36,7 @@ class JobResultViewer extends StatefulWidget {
     this.viewerScrollController,
     this.leftListScrollController,
     this.fileViewerControllers,
+    this.onRespondToResult,
   });
 
   final GenerationJob job;
@@ -54,14 +55,21 @@ class JobResultViewer extends StatefulWidget {
   /// (Markdown/Dart/plain) and will not dispose any of these controllers.
   final Map<String, ScrollController>? fileViewerControllers;
 
+  final ValueChanged<GenerationJob>? onRespondToResult;
+
   static Future<void> open({
     required BuildContext context,
     required GenerationJob job,
     List<GenerationJob>? allJobs,
+    ValueChanged<GenerationJob>? onRespondToResult,
   }) async {
     await Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (_) => JobResultViewer(job: job, allJobs: allJobs),
+        builder: (_) => JobResultViewer(
+          job: job,
+          allJobs: allJobs,
+          onRespondToResult: onRespondToResult,
+        ),
         fullscreenDialog: true,
       ),
     );
@@ -199,7 +207,7 @@ class _JobResultViewerState extends State<JobResultViewer> {
       _files = const {};
     } else if (res is PersistableResult) {
       _isImageMode = false;
-      _files = Map<String, String>.from(res.filesToPersist());
+      _files = Map<String, String>.from(res.filesToPersistWithRaw());
       _orderedKeys = _files.keys.toList()..sort();
       _images = const [];
       _savedFilePaths = null;
@@ -207,7 +215,7 @@ class _JobResultViewerState extends State<JobResultViewer> {
       if (res is CodePlanResult) {
         _planTasks = List<String>.from(res.tasks);
         _planFileNames = List<String>.from(res.fileNameToAddTheTaskTo);
-        _planAcceptanceCriteria = List<String>.from(res.acceptanceCriteria);
+        // _planAcceptanceCriteria = List<String>.from(res.acceptanceCriteria);
       } else if (res is CodeEvaluationResult) {
         _evaluationTasks = List<String>.from(res.tasks);
       }
@@ -243,84 +251,102 @@ class _JobResultViewerState extends State<JobResultViewer> {
 
   @override
   Widget build(BuildContext context) {
-    final isPlanJob = _currentJob.result is CodePlanResult;
+    return ValueListenableBuilder<AiProvider>(
+      valueListenable: AiSourceFactory.providerNotifier,
+      builder: (context, provider, _) {
+        final isPlanJob = _currentJob.result is CodePlanResult;
+        final showRespond = _currentJob.type == JobType.generic && _currentJob.conversationId != null;
+        final canRespond = showRespond && provider == AiProvider.gemini;
+        final showRespondUnavailable = showRespond && provider != AiProvider.gemini;
 
-    return Scaffold(
-      appBar: AppBar(
-        title: Text('Results - ${_currentJob.type.label}'),
-        actions: [
-          if (_allJobs.length > 1) ...[
-            IconButton(
-              tooltip: 'Previous result',
-              onPressed: _jobIndex > 0 ? () => _setJobIndex(_jobIndex - 1) : null,
-              icon: const Icon(Icons.skip_previous),
-            ),
-            Center(
-              child: Text(
-                '${_jobIndex + 1}/${_allJobs.length}',
-                style: Theme.of(context).textTheme.bodyMedium,
-              ),
-            ),
-            IconButton(
-              tooltip: 'Next result',
-              onPressed: _jobIndex < _allJobs.length - 1 ? () => _setJobIndex(_jobIndex + 1) : null,
-              icon: const Icon(Icons.skip_next),
-            ),
-            const VerticalDivider(width: 1),
-          ],
-          if (_orderedKeys.isNotEmpty) ...[
-            if (_orderedKeys.length > 1)
-              IconButton(
-                tooltip: 'Previous file',
-                onPressed: _selectedIndex > 0 ? () => _setIndex(_selectedIndex - 1) : null,
-                icon: const Icon(Icons.chevron_left),
-              ),
-            Center(
-              child: Text(
-                '${_selectedIndex + 1}/${_orderedKeys.length}',
-                style: Theme.of(context).textTheme.bodyMedium,
-              ),
-            ),
-            if (_orderedKeys.length > 1)
-              IconButton(
-                tooltip: 'Next file',
-                onPressed:
-                    _selectedIndex < _orderedKeys.length - 1 ? () => _setIndex(_selectedIndex + 1) : null,
-                icon: const Icon(Icons.chevron_right),
-              ),
-            const SizedBox(width: 8),
-            if (!_isImageMode && !_isAssetPromptMode)
-              IconButton(
-                tooltip: 'Copy current to clipboard',
-                onPressed: _orderedKeys.isEmpty ? null : _copyCurrent,
-                icon: const Icon(Icons.copy_all),
-              ),
-            if (_isImageMode) ...[
-              IconButton(
-                tooltip: 'Remove background (auto)',
-                onPressed: _orderedKeys.isEmpty ? null : _removeBackgroundForSelected,
-                icon: const Icon(Icons.auto_fix_high),
-              ),
-              IconButton(
-                tooltip: 'Save As...',
-                onPressed: _orderedKeys.isEmpty ? null : _saveAsSelectedImage,
-                icon: const Icon(Icons.save_alt),
-              ),
-              IconButton(
-                tooltip: 'Finetune selected image (mask)',
-                onPressed: _canFinetuneSelected() ? _openMaskEditorForSelected : null,
-                icon: const Icon(Icons.brush_outlined),
-              ),
+        return Scaffold(
+          appBar: AppBar(
+            title: Text('Results - ${_currentJob.type.label}'),
+            actions: [
+              if (showRespond)
+                IconButton(
+                  tooltip: canRespond
+                      ? 'Respond to result'
+                      : 'Responding to a conversation is available only with Gemini',
+                  onPressed: canRespond && widget.onRespondToResult != null
+                      ? () => widget.onRespondToResult!(_currentJob)
+                      : null,
+                  icon: const Icon(Icons.reply),
+                ),
+              if (_allJobs.length > 1) ...[
+                IconButton(
+                  tooltip: 'Previous result',
+                  onPressed: _jobIndex > 0 ? () => _setJobIndex(_jobIndex - 1) : null,
+                  icon: const Icon(Icons.skip_previous),
+                ),
+                Center(
+                  child: Text(
+                    '${_jobIndex + 1}/${_allJobs.length}',
+                    style: Theme.of(context).textTheme.bodyMedium,
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Next result',
+                  onPressed: _jobIndex < _allJobs.length - 1 ? () => _setJobIndex(_jobIndex + 1) : null,
+                  icon: const Icon(Icons.skip_next),
+                ),
+                const VerticalDivider(width: 1),
+              ],
+              if (_orderedKeys.isNotEmpty) ...[
+                if (_orderedKeys.length > 1)
+                  IconButton(
+                    tooltip: 'Previous file',
+                    onPressed: _selectedIndex > 0 ? () => _setIndex(_selectedIndex - 1) : null,
+                    icon: const Icon(Icons.chevron_left),
+                  ),
+                Center(
+                  child: Text(
+                    '${_selectedIndex + 1}/${_orderedKeys.length}',
+                    style: Theme.of(context).textTheme.bodyMedium,
+                  ),
+                ),
+                if (_orderedKeys.length > 1)
+                  IconButton(
+                    tooltip: 'Next file',
+                    onPressed:
+                        _selectedIndex < _orderedKeys.length - 1 ? () => _setIndex(_selectedIndex + 1) : null,
+                    icon: const Icon(Icons.chevron_right),
+                  ),
+                const SizedBox(width: 8),
+                if (!_isImageMode && !_isAssetPromptMode)
+                  IconButton(
+                    tooltip: 'Copy current to clipboard',
+                    onPressed: _orderedKeys.isEmpty ? null : _copyCurrent,
+                    icon: const Icon(Icons.copy_all),
+                  ),
+                if (_isImageMode) ...[
+                  IconButton(
+                    tooltip: 'Remove background (auto)',
+                    onPressed: _orderedKeys.isEmpty ? null : _removeBackgroundForSelected,
+                    icon: const Icon(Icons.auto_fix_high),
+                  ),
+                  IconButton(
+                    tooltip: 'Save As...',
+                    onPressed: _orderedKeys.isEmpty ? null : _saveAsSelectedImage,
+                    icon: const Icon(Icons.save_alt),
+                  ),
+                  IconButton(
+                    tooltip: 'Finetune selected image (mask)',
+                    onPressed: _canFinetuneSelected() ? _openMaskEditorForSelected : null,
+                    icon: const Icon(Icons.brush_outlined),
+                  ),
+                ],
+                const SizedBox(width: 8),
+              ],
             ],
-            const SizedBox(width: 8),
-          ],
-        ],
-      ),
-      body: _buildBody(isPlanJob),
+          ),
+          body: _buildBody(isPlanJob, showRespondUnavailable),
+        );
+      },
     );
   }
 
-  Widget _buildBody(bool isPlanJob) {
+  Widget _buildBody(bool isPlanJob, bool showRespondUnavailable) {
     final hasFilesOrImages = _orderedKeys.isNotEmpty || _isImageMode;
     final hasAssets = _assetNames.isNotEmpty;
 
@@ -328,7 +354,7 @@ class _JobResultViewerState extends State<JobResultViewer> {
       return const Center(child: Text('No result files to display'));
     }
 
-    return Row(
+    final content = Row(
       children: [
         _buildLeftPane(context),
         const VerticalDivider(width: 1),
@@ -343,6 +369,46 @@ class _JobResultViewerState extends State<JobResultViewer> {
           ),
         ),
       ],
+    );
+
+    if (!showRespondUnavailable) {
+      return content;
+    }
+
+    return Column(
+      children: [
+        _buildRespondUnavailableBanner(context),
+        Expanded(child: content),
+      ],
+    );
+  }
+
+  Widget _buildRespondUnavailableBanner(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: scheme.errorContainer,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: scheme.error.withOpacity(0.4)),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.info_outline, color: scheme.onErrorContainer),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              'Respond to result is unavailable with the current provider. Switch to Gemini to continue this conversation.',
+              style: Theme.of(context)
+                  .textTheme
+                  .bodyMedium
+                  ?.copyWith(color: scheme.onErrorContainer),
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -1451,4 +1517,3 @@ class _NotFoundResult {
 }
 
 enum _NotFoundAction { createNew, pickExisting }
-//TODO In `JobResultViewer`, add an `IconButton` (Icons.reply) to the AppBar actions if `_currentJob.type == JobType.generic` and `_currentJob.result` is a `SimpleTextResult` with a `conversationId`. On pressed, call `ConversationManager.instance.setActiveConversation` and pop the viewer.

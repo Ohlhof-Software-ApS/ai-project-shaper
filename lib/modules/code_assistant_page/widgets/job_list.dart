@@ -10,9 +10,10 @@ import 'job_tile.dart';
 
 // Added: ability to view results of finished jobs (Markdown and Dart code)
 class JobList extends StatelessWidget {
-  const JobList({super.key, required this.manager});
+  const JobList({super.key, required this.manager, this.onRespondToResult});
 
   final AiCodeJobManager manager;
+  final ValueChanged<GenerationJob>? onRespondToResult;
 
   @override
   Widget build(BuildContext context) {
@@ -55,13 +56,16 @@ class JobList extends StatelessWidget {
                     itemBuilder: (context, index) {
                       final j = jobs[index];
 
-                      final canOpen = j.status == JobStatus.success &&
-                          (j.result is PersistableResult || j.result is ImageResult);
+                      final hasResult = j.result is PersistableResult || j.result is ImageResult;
+                      final canOpen = hasResult &&
+                          (j.status == JobStatus.success ||
+                              (j.status == JobStatus.error && j.result is PersistableResult));
 
                       // Build navigation list of finished jobs with viewable results
                       final navigableJobs = jobs
                           .where((e) =>
-                              e.status == JobStatus.success &&
+                              (e.status == JobStatus.success ||
+                                  (e.status == JobStatus.error && e.result is PersistableResult)) &&
                               (e.result is PersistableResult || e.result is ImageResult))
                           .toList();
 
@@ -79,6 +83,7 @@ class JobList extends StatelessWidget {
                                     context: context,
                                     job: j,
                                     allJobs: navigableJobs,
+                                    onRespondToResult: onRespondToResult,
                                   )
                               : null,
                         ),
@@ -94,4 +99,3 @@ class JobList extends StatelessWidget {
     );
   }
 }
-//TODO Update the `canOpen` logic in `JobList` to allow opening the `JobResultViewer` if `j.status == JobStatus.error` AND `j.result` is not null, enabling users to view failed jobs.

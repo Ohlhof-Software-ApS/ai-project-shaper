@@ -107,4 +107,3 @@ class GeminiRequestPayload implements BaseRequestPayload {
     return {'text': text};
   }
 }
-//TODO Update `GeminiRequestPayload` to accept `List<Map<String, dynamic>>? history`. In `toJson`, prepend the history maps to the `contents` list before the new input text.

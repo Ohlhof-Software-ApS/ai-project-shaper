@@ -1,13 +1,15 @@
-//PLAN implement a new feature called 'respond to result', which is first just used for 'ask generic assistant'. Respond to result essentially means asking generic assistant again, but giving it the whole context of the 'conversation' which means adding all previous user inputs and all AI answers in chronological order, in json list form of objects with timestamp and label 'ai {ai_model_name} answer' and 'user prompt' Just like we add a long list of contextual images with descriptions we treat the conversation objects similar. This features is for now only implemented for Gemini (add input paramter to abstract data source and show unavailable banner when OpenAI is selected). The respond button should be visible in the job result viewer for results from 'ask generic assistant' and when clicked, it notes the local internal id of the conversation and adds it to this page somewhere near the contextual images with little overview info such as id and conversation length (how many prompts and how many answers) with a little x to remove the conversation reference again. The 'ask generic assistant' button function takes the added conversation history context and works with it like it works with added images (this way we keep this as the text field and entry point). This requires assigning IDs to newly started conversation (and introduce the concept/model of a conversation) and to include the original prompt for a conversation. The name of the output files answer.md must change to include the unique conversation id + an id for this answer. Store all conversation elements (prompts, answers) in a conversation_{conversation_id} folder in the _ai_planning_meta_files folder for persistant storage. Again all just for 'Ask Generic Assistant'. Also when 'grant project excess' was selected the conversation must not include the whole project code every time and only once with an understandable note so the AI knows there was a whole snapshot in this past conversation but has been removed for readability and context token reduction. Use this task to refactor how we add the project snapshot to the AI data source making the project snapshot it's own distinct context object feed in Gemini when using Ask Generic Assistant instead of adding it to the prompt. The add snapshot function remains the same for Open AI (creating a String with the prompt and the snapshot like now) but is moved inside the OpenAI data source to keep it out of the shared space.
-//PLAN 2 add the '_raw json' String to every persistable object and when opening a result in job result view show the _raw.json object in the file list. The raw json is the entire server response e.g. final resp = await _client.generateContent(model: _model, payload: payload.toJson()); but response in that example is already a Flutter map and needs to be re-encoded as a String. This also must be true for failed API AI requests which lead to an unsuccessful job. Currently unsuccessful jobs do not have a result and cannot be clicked. This plan update should introduce a simple failed job result which just has the raw json file with whatever the API answered.
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:ai_project_shaper/constants.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_plan_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistable_result.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/models/conversation.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/models/project_snapshot_context.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/services/code_file_import_service.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/utils/conversation_manager.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/project_snapshot_builder.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/widgets/conversations_selector.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/widgets/visual_review_dialog.dart';
 import 'package:ai_project_shaper/modules/editor_browser/data/utils/marker_comment_cleaner.dart';
 import 'package:ai_project_shaper/modules/editor_browser/presentation/widgets/editor_file_picker_button.dart';
@@ -178,6 +180,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
   final _focusNode = FocusNode();
 
   late final AiCodeJobManager _jobManager;
+  final ConversationManager _conversationManager = ConversationManager.instance;
   ImageContextSettings _selectedArtworkContext = kArtworkPresets.first; // default "None"
 
   bool _cleanupBusy = false;
@@ -192,6 +195,9 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
 
   // Global context images
   List<ContextImage> _contextImages = [];
+
+  // Selected conversation references
+  List<ConversationSummary> _conversationRefs = [];
 
   @override
   void initState() {
@@ -252,11 +258,48 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
     });
   }
 
+  Future<void> _addConversationReference(String conversationId) async {
+    final summary = await _conversationManager.loadSummary(
+      conversationId,
+      rootPath: currentGlobalEditorRootPath,
+    );
+    if (summary == null) return;
+    setState(() {
+      final exists = _conversationRefs.any((c) => c.id == summary.id);
+      if (!exists) {
+        _conversationRefs.add(summary);
+      }
+    });
+  }
+
+  void _removeConversationReference(String id) {
+    setState(() {
+      _conversationRefs.removeWhere((c) => c.id == id);
+    });
+  }
+
+  void _clearConversationReferences() {
+    setState(() => _conversationRefs.clear());
+  }
+
+  Future<void> _refreshConversationSummary(String id) async {
+    final summary = await _conversationManager.loadSummary(id, rootPath: currentGlobalEditorRootPath);
+    if (summary == null) return;
+    setState(() {
+      final idx = _conversationRefs.indexWhere((c) => c.id == id);
+      if (idx >= 0) {
+        _conversationRefs[idx] = summary;
+      }
+    });
+  }
+
   GenerationJob _startJob(
     JobType type,
     String prompt, {
     Future<PersistableResult> Function(String)? overrideGenerator,
     String? titleSuffix,
+    String? conversationId,
+    String? conversationAnswerId,
   }) {
     // Capture context images state at job start time
     final currentContext = List<ContextImage>.from(_contextImages);
@@ -273,6 +316,8 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
         prompt: prompt,
         generator: (_) async => SimpleTextResult(fileName: 'noop.md', content: '', commitMessage: 'noop.md'),
         basePathSnapshot: currentGlobalEditorRootPath,
+        conversationId: conversationId,
+        conversationAnswerId: conversationAnswerId,
       );
     }
 
@@ -357,6 +402,8 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
       generator: generator,
       basePathSnapshot: basePath,
       titleSuffix: titleSuffix,
+      conversationId: conversationId,
+      conversationAnswerId: conversationAnswerId,
     );
   }
 
@@ -759,6 +806,29 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
     }
   }
 
+  Future<void> _handleRespondToResult(GenerationJob job) async {
+    if (job.conversationId == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('No conversation id attached to this result.')),
+      );
+      return;
+    }
+    final provider = AiSourceFactory.effectiveProvider();
+    if (provider != AiProvider.gemini) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Responding to a conversation is available only for Gemini.')),
+      );
+      return;
+    }
+    await _addConversationReference(job.conversationId!);
+  }
+
+  Future<void> _scheduleConversationSummaryRefresh(GenerationJob job, String conversationId) async {
+    await _awaitJob(job);
+    if (!mounted) return;
+    await _refreshConversationSummary(conversationId);
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -929,6 +999,22 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                 );
                               },
                             ),
+                            ValueListenableBuilder<AiProvider>(
+                              valueListenable: AiSourceFactory.providerNotifier,
+                              builder: (context, provider, _) {
+                                final showOpenAiBanner =
+                                    provider != AiProvider.gemini && _conversationRefs.isNotEmpty;
+                                return Padding(
+                                  padding: const EdgeInsets.only(bottom: 8.0),
+                                  child: ConversationsSelector(
+                                    conversations: _conversationRefs,
+                                    onRemove: _removeConversationReference,
+                                    onClearAll: _clearConversationReferences,
+                                    showOpenAiBanner: showOpenAiBanner,
+                                  ),
+                                );
+                              },
+                            ),
                             Expanded(
                               flex: 1,
                               child: Column(
@@ -971,51 +1057,95 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                           icon: Icons.assistant,
                                           label: 'Ask Generic Assistant',
                                           onPressed: () async {
-                                            var prompt = _controller.text.trim();
-                                            if (_grantProjectAccess) {
-                                              ScaffoldMessenger.of(context).showSnackBar(
-                                                const SnackBar(
-                                                    content: Text('Generating project snapshots...'),
-                                                    duration: Duration(seconds: 1)),
-                                              );
-                                              try {
-                                                final snap = await ProjectSnapshotBuilder
-                                                    .buildWholeCoreProjectFolderSnapshot(
-                                                        rootPath: currentGlobalEditorRootPath);
+                                            final provider = AiSourceFactory.effectiveProvider();
+                                            final prompt = _controller.text.trim();
+                                            if (prompt.isEmpty) return;
 
-                                                final tests =
-                                                    await ProjectSnapshotBuilder.buildTestFolderSnapshot(
-                                                        rootPath: currentGlobalEditorRootPath);
+                                            final selectedConversationId = _conversationRefs.isNotEmpty
+                                                ? _conversationRefs.first.id
+                                                : null;
 
-                                                final assets =
-                                                    await ProjectSnapshotBuilder.buildAssetListSnapshot(
-                                                        rootPath: currentGlobalEditorRootPath);
-
-                                                prompt =
-                                                    'These are all the project\'s code files, tests, and assets list in a single string. Use it for additional context to answer the question: $prompt\n\n$snap\n\n// TESTS SNAPSHOT\n$tests\n\n// ASSETS LIST\n$assets';
-                                              } catch (e) {
-                                                if (mounted) {
-                                                  ScaffoldMessenger.of(context).showSnackBar(
-                                                    SnackBar(
-                                                        content: Text('Failed to generate snapshot: $e')),
+                                            final conversation = selectedConversationId != null
+                                                ? await _conversationManager.loadConversation(
+                                                    selectedConversationId,
+                                                    rootPath: currentGlobalEditorRootPath,
+                                                  )
+                                                : await _conversationManager.createConversation(
+                                                    rootPath: currentGlobalEditorRootPath,
                                                   );
-                                                }
-                                                return;
-                                              }
+
+                                            final conversationId = conversation?.id ??
+                                                (await _conversationManager.createConversation(
+                                                        rootPath: currentGlobalEditorRootPath))
+                                                    .id;
+
+                                            final historyJson =
+                                                provider == AiProvider.gemini && _conversationRefs.isNotEmpty
+                                                    ? await _conversationManager.buildHistoryJsonForIds(
+                                                        _conversationRefs.map((c) => c.id).toList(),
+                                                        currentGlobalEditorRootPath,
+                                                      )
+                                                    : null;
+
+                                            ProjectSnapshotContext? snapshotContext;
+                                            if (_grantProjectAccess) {
+                                              snapshotContext = await _conversationManager
+                                                  .buildSnapshotContextForConversation(
+                                                conversationId: conversationId,
+                                                rootPath: currentGlobalEditorRootPath,
+                                              );
                                             }
+
+                                            await _conversationManager.addPrompt(
+                                              conversationId: conversationId,
+                                              prompt: prompt,
+                                              rootPath: currentGlobalEditorRootPath,
+                                            );
+
+                                            await _addConversationReference(conversationId);
+                                            await _refreshConversationSummary(conversationId);
+
+                                            final answerId = _conversationManager.newAnswerId();
 
                                             final currentContext = List<ContextImage>.from(_contextImages);
 
-                                            _startJob(
+                                            final job = _startJob(
                                               JobType.generic,
                                               prompt,
+                                              conversationId: conversationId,
+                                              conversationAnswerId: answerId,
                                               overrideGenerator: (p) async {
                                                 final ds = AiSourceFactory.preferred();
-                                                return ds.genericPrompt(p,
-                                                    contextImages: currentContext,
-                                                    useGoogleSearch: _useGoogleSearch);
+                                                final res = await ds.genericPrompt(
+                                                  p,
+                                                  contextImages: currentContext,
+                                                  useGoogleSearch: _useGoogleSearch,
+                                                  conversationHistoryJson: historyJson,
+                                                  projectSnapshotContext: snapshotContext,
+                                                );
+
+                                                final fileName =
+                                                    '$kPlanningMetaDir/conversation_$conversationId/answer_${conversationId}_$answerId.md';
+                                                final updated = SimpleTextResult(
+                                                  fileName: fileName,
+                                                  content: res.content,
+                                                  commitMessage: res.commitMessage,
+                                                  rawJson: res.rawJson,
+                                                );
+
+                                                await _conversationManager.addAnswer(
+                                                  conversationId: conversationId,
+                                                  answer: res.content,
+                                                  rootPath: currentGlobalEditorRootPath,
+                                                  modelLabel: AiSourceFactory.providerLabel(provider),
+                                                  answerId: answerId,
+                                                );
+
+                                                return updated;
                                               },
                                             );
+
+                                            _scheduleConversationSummaryRefresh(job, conversationId);
                                           },
                                           isBusy: false,
                                         ),
@@ -1460,7 +1590,12 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                 }
               },
             ),
-            Expanded(flex: 3, child: JobList(manager: _jobManager)),
+            Expanded(
+                flex: 3,
+                child: JobList(
+                  manager: _jobManager,
+                  onRespondToResult: _handleRespondToResult,
+                )),
           ],
         ),
       ),
@@ -1643,10 +1778,10 @@ class _PlanStatusBanner extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                     ),
                     const SizedBox(height: 4),
-                    Text(
-                      '${planResult.tasks.length} tasks defined • ${planResult.acceptanceCriteria.length} acceptance criteria',
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
+                    // Text(
+                    //   '${planResult.tasks.length} tasks defined • ${planResult.acceptanceCriteria.length} acceptance criteria',
+                    //   style: Theme.of(context).textTheme.bodySmall,
+                    // ),
                   ],
                 ),
               ),
@@ -1714,6 +1849,7 @@ class _PlanStatusBanner extends StatelessWidget {
         tasks: planResult.tasks,
         acceptanceCriteria: newCriteria,
         commitMessage: planResult.commitMessage,
+        rawJson: planResult.rawJson,
       );
 
       // Update the job in manager
@@ -1729,4 +1865,3 @@ class _PlanStatusBanner extends StatelessWidget {
     }
   }
 }
-//TODO In `AiCodeAssistantPage`, wrap the Generic Assistant area with a `ListenableBuilder` listening to `ConversationManager.instance`. Display an active conversation chip with message counts and a close button. If an active conversation exists and OpenAI is selected, show an orange warning banner. Update the 'Ask Generic Assistant' button logic: extract the project snapshot logic, pass the snapshot and active conversation to the generator, append a '[omitted]' note to the user prompt if snapshot was used, save the updated conversation via `ConversationManager`, and return a rebuilt `SimpleTextResult` with the new conversational file path and ID.

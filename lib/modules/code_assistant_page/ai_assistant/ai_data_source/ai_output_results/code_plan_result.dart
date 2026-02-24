@@ -14,7 +14,8 @@ class CodePlanResult extends PersistableResult {
     required this.tasks,
     required this.acceptanceCriteria,
     required super.commitMessage,
-  });
+    String? rawJson,
+  }) : super(rawJson: rawJson);
 
   static List<JsonPropery> payloadProperties({bool includeAcceptanceCritera = true}) => [
         StringPropery('result'),
@@ -24,7 +25,7 @@ class CodePlanResult extends PersistableResult {
           ArrayPropery('acceptanceCriteria', itemsType: JsonPropertyType.string, itemsMaxLength: 4000),
       ];
 
-  factory CodePlanResult.fromJson(Map<String, dynamic> json) {
+  factory CodePlanResult.fromJson(Map<String, dynamic> json, {String? rawJson}) {
     final cm = (json['commit_message'] ?? kEmptyCm).toString();
     return CodePlanResult(
       fileNameToAddTheTaskTo:
@@ -34,6 +35,7 @@ class CodePlanResult extends PersistableResult {
           (json['acceptanceCriteria'] as List?)?.map((e) => e.toString()).toList() ?? const [],
       result: json['result'],
       commitMessage: cm,
+      rawJson: rawJson,
     );
   }
 

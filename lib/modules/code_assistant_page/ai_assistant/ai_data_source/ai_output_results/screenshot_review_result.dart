@@ -20,7 +20,8 @@ class ScreenshotReviewResult extends PersistableResult {
     required this.summary,
     required String commitMessage,
     this.originalImageBase64,
-  }) : super(commitMessage: commitMessage);
+    String? rawJson,
+  }) : super(commitMessage: commitMessage, rawJson: rawJson);
 
   static List<JsonPropery> payloadProperties() => [
         NumberPropery('score', minimum: 0, maximum: 100),
@@ -29,7 +30,7 @@ class ScreenshotReviewResult extends PersistableResult {
         StringPropery('summary'),
       ];
 
-  factory ScreenshotReviewResult.fromJson(Map<String, dynamic> json) {
+  factory ScreenshotReviewResult.fromJson(Map<String, dynamic> json, {String? rawJson}) {
     final cm = (json['commit_message'] ?? kEmptyCm).toString();
 
     bool passedVal = false;
@@ -44,6 +45,7 @@ class ScreenshotReviewResult extends PersistableResult {
       passed: passedVal,
       summary: (json['summary'] ?? '').toString(),
       commitMessage: cm,
+      rawJson: rawJson,
     );
   }
 
@@ -53,6 +55,7 @@ class ScreenshotReviewResult extends PersistableResult {
     String? summary,
     String? commitMessage,
     String? originalImageBase64,
+    String? rawJson,
   }) {
     return ScreenshotReviewResult(
       score: score ?? this.score,
@@ -60,6 +63,7 @@ class ScreenshotReviewResult extends PersistableResult {
       summary: summary ?? this.summary,
       commitMessage: commitMessage ?? this.commitMessage,
       originalImageBase64: originalImageBase64 ?? this.originalImageBase64,
+      rawJson: rawJson ?? this.rawJson,
     );
   }
 
@@ -88,7 +92,7 @@ class ScreenshotReviewResult extends PersistableResult {
     bool treatBaseAsProjectRoot = true,
   }) async {
     final outDir = Directory(basePath);
-    final files = filesToPersist();
+    final files = filesToPersistWithRaw();
 
     for (final entry in files.entries) {
       if (treatBaseAsProjectRoot) {
