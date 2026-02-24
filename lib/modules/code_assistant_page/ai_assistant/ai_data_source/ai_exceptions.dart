@@ -23,3 +23,4 @@ class UnexpectedResponseException extends AiApiException {
   UnexpectedResponseException(int statusCode, String message)
       : super(statusCode, message);
 }
+//TODO Extend AiApiException to carry rawResponseBody; ensure API client errors populate this field so FailedJobResult can persist it.

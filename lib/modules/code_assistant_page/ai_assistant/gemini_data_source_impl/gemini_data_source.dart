@@ -641,3 +641,4 @@ class GeminiDataSource extends AiDataSource {
         commitMessage: baseResult.commitMessage);
   }
 }
+//TODO In GeminiDataSource, add conversation JSON list as a dedicated extraPart, add project snapshot as a distinct context part (when granted), and include the “snapshot omitted” note in the conversation history when not re-sending it; set rawJson on results by jsonEncoding the full API response map.

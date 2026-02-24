@@ -544,3 +544,4 @@ class OpenAiDataSource implements AiDataSource {
     }
   }
 }
+//TODO In OpenAiDataSource, move the project snapshot concatenation logic into the data source (e.g., buildGenericPromptInput), ignore conversation context (Gemini-only), and set rawJson on all successful results by jsonEncoding the response map.

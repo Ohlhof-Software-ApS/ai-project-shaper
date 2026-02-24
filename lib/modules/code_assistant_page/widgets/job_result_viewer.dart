@@ -1451,3 +1451,4 @@ class _NotFoundResult {
 }
 
 enum _NotFoundAction { createNew, pickExisting }
+//TODO Add a “Respond to result” action in JobResultViewer for Generic Assistant results; on click, register the conversation ID with ConversationManager and show a confirmation snack; only show when result contains conversation metadata.
