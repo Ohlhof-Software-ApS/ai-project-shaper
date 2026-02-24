@@ -1,18 +1,32 @@
 # Applied tasks report
 
-- Applied tasks: 6
+- Applied tasks: 14
 - Created files: 0
 
 ## Details by file
-- lib/modules/code_assistant_page/code_assistant_page.dart
-  - Update the generic assistant job result file name to live under the conversation folder, e.g. use `'$kPlanningMetaDir/conversation_$conversationId/answer_${conversationId}_$answerId.md'` when constructing the `SimpleTextResult` in `_handleAskGeneric` so the persisted answer file is stored under `_ai_planning_meta_files/conversation_{id}/` while still retaining the unique conversation+answer id naming.
-- lib/modules/code_assistant_page/widgets/job_result_viewer.dart
-  - In `JobResultViewer`, show an explicit unavailable banner or notice when the current provider is OpenAI and a generic assistant result is displayed (e.g., a `MaterialBanner` or inline warning) to satisfy the "Respond to result unavailable" requirement; also consider disabling the respond button when provider != Gemini to match the banner’s state.
-- lib/modules/code_assistant_page/utils/job_manager.dart
-  - In `AiCodeJobManager._run`, after building a `FailedJobResult`, persist it to disk by calling `saveToDisk(basePath: job.basePathSnapshot)` (skip git operations) so failed jobs write `error.md` and `_raw.json` to the project output path even on error.
-- lib/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistable_result.dart
-  - In `PersistableResult.saveToDisk`, bypass extension gating for `_raw.json` (and keep `.md` already allowed) so the raw API response is always written even when the project config restricts extensions.
+- lib/modules/code_assistant_page/models/project_snapshot_context.dart
+  - Define `class ProjectFile { final String filePath; final String content; ProjectFile({required this.filePath, required this.content}); }`. Update `ProjectSnapshotContext` to include `final List<ProjectFile>? coreFiles;` in its fields and constructor. Update `toPromptText()` to concatenate the contents of `coreFiles` (if present and `coreSnapshot` is null) with file path headers to maintain backward compatibility.
+- lib/modules/code_assistant_page/utils/project_snapshot_builder.dart
+  - Implement `static Future<List<ProjectFile>> buildStructuredCoreSnapshot({String? rootPath})` which performs the same directory traversal as `buildWholeCoreProjectFolderSnapshot` but returns a list of `ProjectFile` objects. Update `buildWholeCoreProjectFolderSnapshot` to call `buildStructuredCoreSnapshot` and join the files into a string. Update `buildProjectSnapshotContext` to call `buildStructuredCoreSnapshot` and assign the result to the `coreFiles` parameter of `ProjectSnapshotContext`.
+- lib/modules/code_assistant_page/ai_assistant/open_ai_impl/open_ai_request_payload.dart
+  - Add `final List<Map<String, dynamic>>? conversationHistory;` and `final List<ProjectFile>? projectFiles;` to the `OpenAiRequestPayload` class. Update the constructor. Rewrite `toJson()` to build the `input` array dynamically: create an `inputMessages` list, add all items from `conversationHistory` if present, and then append the current user message. For the current user message's `content` array, add the `input_text` part, then iterate over `projectFiles` and add `{ 'type': 'input_file', 'name': file.filePath.split('/').last, 'content': file.content }` for each file. Finally, add any `images`.
+- lib/modules/code_assistant_page/ai_assistant/open_ai_impl/legacy_ai_requests_payloads.dart
+  - Update `GenericPromptRequestPayload` constructor to accept `List<Map<String, dynamic>>? conversationHistory` and `List<ProjectFile>? projectFiles` as optional parameters, and pass them to the `super` constructor.
 - lib/modules/code_assistant_page/ai_assistant/open_ai_impl/openai_data_source.dart
-  - When `_extractFirstJson` returns null in OpenAI flows, throw `UnexpectedResponseException` with `rawResponse: jsonEncode(resp)` (and do the same for all OpenAI response-parse failures) so failed jobs have the full API response serialized into `_raw.json`. This includes `_executePayload` and other parsing paths such as `rateInput`, `createSummary`, `searchForInspiration`, and `genericPrompt`.
+  - In `genericPrompt`, decode `conversationHistoryJson` into a `List<dynamic>`. Map each message into OpenAI's format: `{'role': isAi ? 'assistant' : 'user', 'content': [{'type': 'input_text', 'text': msg['content']}]}` where `isAi` is determined by checking if `label` contains 'ai'. Pass this mapped list and `projectSnapshotContext?.coreFiles` to `GenericPromptRequestPayload`. Ensure that if `coreFiles` are provided, the massive text snapshot string is NOT appended to the user prompt.
+  - Update all overriding coding and evaluation methods in `OpenAiDataSource` to accept the new `List<ProjectFile>? projectFiles` optional named parameter to match the updated `AiDataSource` interface.
+- lib/modules/code_assistant_page/ai_assistant/gemini_data_source_impl/gemini_request_payload.dart
+  - Add `final List<Map<String, dynamic>>? conversationHistory;` and `final List<ProjectFile>? projectFiles;` to `GeminiRequestPayload` and its constructor. In `toJson()`, if `projectFiles` is not null, map each file to `{'text': '// file: ${file.filePath}\n${file.content}'}` and add them to `contentParts`. Build the top-level `contents` array by adding all items from `conversationHistory` (if present) followed by the current user message object containing `contentParts`.
 - lib/modules/code_assistant_page/ai_assistant/gemini_data_source_impl/gemini_data_source.dart
-  - When `GeminiApiClient.extractFirstJson` returns null in Gemini flows, throw `UnexpectedResponseException` with `rawResponse: jsonEncode(resp)` (or a helper to centralize this) so failed jobs in Gemini also have `_raw.json` populated with the raw API response.
+  - In `genericPrompt`, decode `conversationHistoryJson` into a `List<dynamic>`. Map each message into Gemini's format: `{'role': isAi ? 'model' : 'user', 'parts': [{'text': msg['content']}]}` where `isAi` is determined by checking if `label` contains 'ai'. Pass this mapped list and `projectSnapshotContext?.coreFiles` to `GeminiRequestPayload`. Remove the old logic that injected the raw `conversationHistoryJson` string into `extraParts`.
+  - Update all overriding coding and evaluation methods in `GeminiDataSource` to accept the new `List<ProjectFile>? projectFiles` optional named parameter to match the updated `AiDataSource` interface.
+- lib/modules/code_assistant_page/ai_assistant/ai_data_source/ai_data_source.dart
+  - Update all coding and evaluation method signatures (e.g., `continueCode`, `askForRefactoring`, `codeAllInOne`, `codeAllInOneGame`, `codeAllInOneWeb`, `codeFunctionality`, `codeUi`, `evaluateCode`, `planImplementation`, `reviewImplementation`, `reviewTests`, `implementTests`, `planQaUpdates`, `reviewTestImplementation`) to accept an optional named parameter `List<ProjectFile>? projectFiles`.
+- lib/modules/code_assistant_page/ai_assistant/black_forest_impl/black_forest_ds_impl.dart
+  - Update all overriding coding and evaluation methods in `BlackForestDatasourceImpl` to accept the new `List<ProjectFile>? projectFiles` optional named parameter to match the updated `AiDataSource` interface.
+- lib/modules/code_assistant_page/ai_assistant/open_ai_impl/coding_ai_requests_payloads.dart
+  - Update constructors of all relevant request payloads (e.g., `ContinueCodingRequestPayload`, `CodeAllInOneGameRequestPayload`, `CodeAllInOneWebRequestPayload`, `EvaluateCurrentStateRequestPayload`, `CreateImplementationPlanRequestPayload`, `ReviewImplementationRequestPayload`) to accept `List<ProjectFile>? projectFiles` and pass it to the `super` constructor.
+- lib/modules/code_assistant_page/ai_assistant/open_ai_impl/qa_ai_requests_payloads.dart
+  - Update constructors of all relevant QA request payloads (e.g., `ReviewTestsRequestPayload`, `ImplementTestsRequestPayload`, `PlanQaUpdatesRequestPayload`, `ReviewTestImplementationRequestPayload`) to accept `List<ProjectFile>? projectFiles` and pass it to the `super` constructor.
+- lib/modules/code_assistant_page/ai_assistant/gemini_data_source_impl/gemini_payloads.dart
+  - Ensure `GeminiPayloads` and `GeminiRequestPayload` usage in `GeminiDataSource` coding methods can gracefully pass along `projectFiles` in the future if supplied. Currently, `GeminiRequestPayload` expects `projectFiles`, so ensure the instantiation inside `GeminiDataSource` methods like `continueCode` passes `projectFiles: projectFiles` to `GeminiRequestPayload`.

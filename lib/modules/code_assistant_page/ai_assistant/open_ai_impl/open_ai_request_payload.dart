@@ -105,3 +105,4 @@ abstract class OpenAiRequestPayload implements BaseRequestPayload {
     return result;
   }
 }
+//TODO Add `final List<Map<String, dynamic>>? conversationHistory;` and `final List<ProjectFile>? projectFiles;` to the `OpenAiRequestPayload` class. Update the constructor. Rewrite `toJson()` to build the `input` array dynamically: create an `inputMessages` list, add all items from `conversationHistory` if present, and then append the current user message. For the current user message's `content` array, add the `input_text` part, then iterate over `projectFiles` and add `{ 'type': 'input_file', 'name': file.filePath.split('/').last, 'content': file.content }` for each file. Finally, add any `images`.

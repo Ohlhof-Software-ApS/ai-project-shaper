@@ -879,3 +879,5 @@ class OpenAiDataSource implements AiDataSource {
     }
   }
 }
+//TODO In `genericPrompt`, decode `conversationHistoryJson` into a `List<dynamic>`. Map each message into OpenAI's format: `{'role': isAi ? 'assistant' : 'user', 'content': [{'type': 'input_text', 'text': msg['content']}]}` where `isAi` is determined by checking if `label` contains 'ai'. Pass this mapped list and `projectSnapshotContext?.coreFiles` to `GenericPromptRequestPayload`. Ensure that if `coreFiles` are provided, the massive text snapshot string is NOT appended to the user prompt.
+//TODO Update all overriding coding and evaluation methods in `OpenAiDataSource` to accept the new `List<ProjectFile>? projectFiles` optional named parameter to match the updated `AiDataSource` interface.

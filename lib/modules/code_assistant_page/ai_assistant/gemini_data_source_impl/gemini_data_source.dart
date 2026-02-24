@@ -657,3 +657,5 @@ class GeminiDataSource extends AiDataSource {
     return result;
   }
 }
+//TODO In `genericPrompt`, decode `conversationHistoryJson` into a `List<dynamic>`. Map each message into Gemini's format: `{'role': isAi ? 'model' : 'user', 'parts': [{'text': msg['content']}]}` where `isAi` is determined by checking if `label` contains 'ai'. Pass this mapped list and `projectSnapshotContext?.coreFiles` to `GeminiRequestPayload`. Remove the old logic that injected the raw `conversationHistoryJson` string into `extraParts`.
+//TODO Update all overriding coding and evaluation methods in `GeminiDataSource` to accept the new `List<ProjectFile>? projectFiles` optional named parameter to match the updated `AiDataSource` interface.

@@ -178,3 +178,4 @@ class ProjectSnapshotBuilder {
     );
   }
 }
+//TODO Implement `static Future<List<ProjectFile>> buildStructuredCoreSnapshot({String? rootPath})` which performs the same directory traversal as `buildWholeCoreProjectFolderSnapshot` but returns a list of `ProjectFile` objects. Update `buildWholeCoreProjectFolderSnapshot` to call `buildStructuredCoreSnapshot` and join the files into a string. Update `buildProjectSnapshotContext` to call `buildStructuredCoreSnapshot` and assign the result to the `coreFiles` parameter of `ProjectSnapshotContext`.

@@ -191,3 +191,4 @@ class GenericPromptRequestPayload extends OpenAiRequestPayload {
           properties: SimpleTextResult.payloadProperties(),
         );
 }
+//TODO Update `GenericPromptRequestPayload` constructor to accept `List<Map<String, dynamic>>? conversationHistory` and `List<ProjectFile>? projectFiles` as optional parameters, and pass them to the `super` constructor.

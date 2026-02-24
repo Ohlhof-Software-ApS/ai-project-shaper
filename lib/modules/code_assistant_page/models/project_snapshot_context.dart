@@ -39,3 +39,4 @@ class ProjectSnapshotContext {
     return sb.toString().trim();
   }
 }
+//TODO Define `class ProjectFile { final String filePath; final String content; ProjectFile({required this.filePath, required this.content}); }`. Update `ProjectSnapshotContext` to include `final List<ProjectFile>? coreFiles;` in its fields and constructor. Update `toPromptText()` to concatenate the contents of `coreFiles` (if present and `coreSnapshot` is null) with file path headers to maintain backward compatibility.
