@@ -1,11 +1,8 @@
-A new Conversation model exists with persistent storage in _ai_planning_meta_files/conversation_{conversationId}, including an index file and per-entry files containing timestamp, label, content, and raw JSON for each prompt/answer.
--Ask Generic Assistant starts a new conversation with a unique ID, stores the original prompt, and appends AI answers with timestamps/labels in chronological order.
--JobResultViewer shows a Respond button only for Generic Assistant results; clicking adds the conversation reference to a UI list near Context Images, displaying id + prompt/answer counts with a removable ‘x’.
--If OpenAI is selected, the Respond button shows an unavailable banner and does not add the conversation to the context list.
--Gemini generic prompts include conversation history as a JSON list of objects (timestamp + label + content) in the request payload; OpenAI does not receive conversation history.
--Project snapshot injection is refactored: Gemini receives snapshot as its own context part (not concatenated into prompt), and it is included only once per conversation with a follow-up note on later prompts; OpenAI keeps snapshot concatenation but only inside its data source.
--Generic Assistant output files are named answer_{conversationId}_{answerId}.md and stored inside the conversation folder under _ai_planning_meta_files, not as a generic answer.md.
--All PersistableResult types support an optional rawJson field and persist a _raw.json file when present.
--Failed API requests generate a FailedJobResult with _raw.json and are persisted; failed jobs become clickable in the UI and open in JobResultViewer.
--JobResultViewer lists _raw.json in its file list for any job that provides it, and renders it as plain text/JSON content.
--JobList allows opening results for error-status jobs when a PersistableResult exists (including FailedJobResult).
+A new conversation model and manager handle the persistence of conversations to the `_ai_planning_meta_files/conversation_{id}/` directory.
+-The 'Ask Generic Assistant' button uses the active conversation history when communicating with Gemini.
+-If 'Grant project access' is selected during a multi-turn conversation, the project snapshot is provided directly to the API but replaced with an omission note in the stored conversation history to save tokens on subsequent turns.
+-If an active conversation is present and the user selects the OpenAI provider, an orange warning banner is displayed above the Ask Generic Assistant button indicating that conversation history is unsupported.
+-The Job Result Viewer displays a 'Respond' button (reply icon) in the AppBar for generic assistant results, which successfully restores the conversation state and navigates back to the main UI.
+-All successful AI responses (from Gemini, OpenAI, and BlackForest) result in a `*_raw.json` file being created next to the standard output files, containing the complete and exact HTTP JSON response.
+-When an API request fails (e.g., 400 Bad Request, 429 Rate Limit), the job enters an error state but still populates a `FailedJobResult` containing `error.txt` and `error_raw.json`.
+-Failed jobs can be clicked in the Job List to open the Job Result Viewer, where the error message and the raw JSON response can be inspected natively.

@@ -641,4 +641,3 @@ class GeminiDataSource extends AiDataSource {
         commitMessage: baseResult.commitMessage);
   }
 }
-//TODO Update GeminiDataSource.genericPrompt to build extraParts that include: (a) context images, (b) conversation history JSON list, (c) a separate project snapshot part when grant access is enabled the first time, and add an explicit note in subsequent prompts that snapshot was already provided.

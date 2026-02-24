@@ -546,4 +546,3 @@ class OpenAiDataSource implements AiDataSource {
     }
   }
 }
-//TODO Move the current ‘grant project access’ snapshot concatenation logic into OpenAiDataSource.genericPrompt and remove it from AiCodeAssistantPage so shared UI logic doesn’t mix snapshots into prompt for Gemini.

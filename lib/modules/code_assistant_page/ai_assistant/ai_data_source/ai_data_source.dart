@@ -80,4 +80,3 @@ abstract class AiDataSource {
   Future<CodePlanResult> planQaUpdates(String input, String qaInstructions, {List<ContextImage>? contextImages});
   Future<CodePlanResult> reviewTestImplementation(String input, String acceptanceCriteria, {List<ContextImage>? contextImages});
 }
-//TODO Extend AiDataSource.genericPrompt to accept optional conversationHistory list + optional snapshotContext object; implement for Gemini only and keep OpenAI path unchanged.

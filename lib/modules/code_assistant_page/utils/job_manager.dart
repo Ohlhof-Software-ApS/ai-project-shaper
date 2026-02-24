@@ -206,4 +206,3 @@ class AiCodeJobManager extends ChangeNotifier {
     notifyListeners();
   }
 }
-//TODO Update AiCodeJobManager to set job.result to FailedJobResult on API errors, keep status=error, and allow result persistence.

@@ -1,27 +1,29 @@
-Define Conversation/ConversationItem models with fields: id, createdAt, items list, prompt/answer counts, flags for grantProjectAccess and snapshotIncludedOnce; include serialization for persistence under kPlanningMetaDir/conversation_{id}.
+Create `Conversation` and `ConversationMessage` models. `Conversation` should have an `id` and a list of `messages`. `ConversationMessage` needs `timestamp`, `role`, and `text`. Provide `toJson` and `fromJson` serialization.
 
-Implement ConversationManager to create conversations for Ask Generic Assistant, append user prompt + AI answer entries with timestamps/labels, compute counts, and persist each entry + a conversation index JSON into the conversation folder.
+Create a `ConversationManager` singleton extending `ChangeNotifier`. It should hold an `activeConversation` and provide methods to `setActiveConversation(String id, String projectRoot)` which loads from disk, `clearActiveConversation()`, and `saveConversation(Conversation conv, String projectRoot)` which persists to `{projectRoot}/_ai_planning_meta_files/conversation_{id}/conversation.json`.
 
-Create a ConversationsSelector widget (UI similar to ContextImagesSelector) to display selected conversation references with id + counts + remove action; hook it into the page near context images.
+Update `AiDataSource` interface for `genericPrompt` to accept `Conversation? conversation` and `String? projectSnapshot` as optional named parameters.
 
-Add a Respond button in JobResultViewer for Generic Assistant jobs only; on click, add the job’s conversation ID into the ConversationsSelector list (or show ‘Unavailable for OpenAI’ banner when provider is OpenAI).
+Update `GeminiRequestPayload` to accept `List<Map<String, dynamic>>? history`. In `toJson`, prepend the history maps to the `contents` list before the new input text.
 
-Refactor AiCodeAssistantPage state to track selected conversation references; ensure Ask Generic Assistant uses those conversation IDs to build conversation history JSON context for Gemini requests.
+Update `GeminiDataSource.genericPrompt`. Map the `conversation` messages to Gemini's history format (using roles 'user' and 'model'). If `projectSnapshot` is provided, append it as an extra text part in `extraParts`. Capture the HTTP response, re-encode it as a string, and assign it to the `rawJsonResponse` property of the returned `SimpleTextResult`.
 
-Extend AiDataSource.genericPrompt to accept optional conversationHistory list + optional snapshotContext object; implement for Gemini only and keep OpenAI path unchanged.
+Update `OpenAiDataSource.genericPrompt` to throw an `UnsupportedError` if `conversation` is not null. If `projectSnapshot` is provided, format it into the prompt string as it used to be. Update `_executePayload` to capture the HTTP response string and assign it to `rawJsonResponse` for all returned results.
 
-Update GeminiDataSource.genericPrompt to build extraParts that include: (a) context images, (b) conversation history JSON list, (c) a separate project snapshot part when grant access is enabled the first time, and add an explicit note in subsequent prompts that snapshot was already provided.
+Add `String? rawJsonResponse` to the abstract `PersistableResult`. Create a `getFilesToPersist()` method that calls the abstract `filesToPersist()`. If `rawJsonResponse` is not null, derive a unique filename (e.g., replace the extension of the first file with `_raw.json`) and add the raw JSON string to the map. Update `saveToDisk` to iterate over `getFilesToPersist()` instead of `filesToPersist()`.
 
-Move the current ‘grant project access’ snapshot concatenation logic into OpenAiDataSource.genericPrompt and remove it from AiCodeAssistantPage so shared UI logic doesn’t mix snapshots into prompt for Gemini.
+Update `ImageResult.saveToDisk` to check if `rawJsonResponse` is not null, and if so, write a `response_raw.json` file in the same output directory.
 
-Update SimpleTextResult (or introduce a new result class) so Generic Assistant answers are saved as answer_{conversationId}_{answerId}.md and are stored in _ai_planning_meta_files/conversation_{conversationId}/ rather than the default answer.md.
+Update `AiApiException` and its subclasses to accept an optional `String? rawResponse`. Update `GeminiApiClient`, `OpenAiDataSource`, and `BlackForestApiClient` to pass the `res.body` to the exceptions when throwing them.
 
-Add rawJson field to PersistableResult and update all result types to optionally include '_raw.json' file in filesToPersist() when rawJson is available.
+Implement `FailedJobResult` extending `PersistableResult`. It should take an `errorMessage` and return a map containing `error.txt` with the message.
 
-Create FailedJobResult that only persists '_raw.json' (or error payload), and is used when API calls fail so failed jobs are still clickable.
+Update `AiCodeJobManager._run`. Add a `catch (e)` block that specifically checks for `AiApiException`. Create a `FailedJobResult`, assign the exception's `rawResponse` to it, set the job's result to this failed result, set status to `JobStatus.error`, and call `saveToDisk` on it to ensure persistence.
 
-Update AiCodeJobManager to set job.result to FailedJobResult on API errors, keep status=error, and allow result persistence.
+Update the `canOpen` logic in `JobList` to allow opening the `JobResultViewer` if `j.status == JobStatus.error` AND `j.result` is not null, enabling users to view failed jobs.
 
-Update JobList to allow onOpenResults for failed jobs when result is PersistableResult, and show a distinct badge/tooltip for error jobs with raw JSON available.
+Update `SimpleTextResult` to include an optional `conversationId` property. Ensure it's included in `toJson` and `fromJson`.
 
-Update JobResultViewer to include _raw.json in the file list and render it as plain text/JSON, regardless of success or error status.
+In `AiCodeAssistantPage`, wrap the Generic Assistant area with a `ListenableBuilder` listening to `ConversationManager.instance`. Display an active conversation chip with message counts and a close button. If an active conversation exists and OpenAI is selected, show an orange warning banner. Update the 'Ask Generic Assistant' button logic: extract the project snapshot logic, pass the snapshot and active conversation to the generator, append a '[omitted]' note to the user prompt if snapshot was used, save the updated conversation via `ConversationManager`, and return a rebuilt `SimpleTextResult` with the new conversational file path and ID.
+
+In `JobResultViewer`, add an `IconButton` (Icons.reply) to the AppBar actions if `_currentJob.type == JobType.generic` and `_currentJob.result` is a `SimpleTextResult` with a `conversationId`. On pressed, call `ConversationManager.instance.setActiveConversation` and pop the viewer.

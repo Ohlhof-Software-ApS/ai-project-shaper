@@ -35,4 +35,3 @@ class SimpleTextResult extends PersistableResult {
     };
   }
 }
-//TODO Update SimpleTextResult (or introduce a new result class) so Generic Assistant answers are saved as answer_{conversationId}_{answerId}.md and are stored in _ai_planning_meta_files/conversation_{conversationId}/ rather than the default answer.md.

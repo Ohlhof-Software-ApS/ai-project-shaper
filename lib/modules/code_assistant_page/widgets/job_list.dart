@@ -94,4 +94,3 @@ class JobList extends StatelessWidget {
     );
   }
 }
-//TODO Update JobList to allow onOpenResults for failed jobs when result is PersistableResult, and show a distinct badge/tooltip for error jobs with raw JSON available.

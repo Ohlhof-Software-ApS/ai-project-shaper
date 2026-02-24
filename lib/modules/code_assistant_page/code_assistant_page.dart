@@ -1729,4 +1729,3 @@ class _PlanStatusBanner extends StatelessWidget {
     }
   }
 }
-//TODO Refactor AiCodeAssistantPage state to track selected conversation references; ensure Ask Generic Assistant uses those conversation IDs to build conversation history JSON context for Gemini requests.

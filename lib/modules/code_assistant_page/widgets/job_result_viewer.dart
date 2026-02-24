@@ -1451,5 +1451,3 @@ class _NotFoundResult {
 }
 
 enum _NotFoundAction { createNew, pickExisting }
-//TODO Add a Respond button in JobResultViewer for Generic Assistant jobs only; on click, add the job’s conversation ID into the ConversationsSelector list (or show ‘Unavailable for OpenAI’ banner when provider is OpenAI).
-//TODO Update JobResultViewer to include _raw.json in the file list and render it as plain text/JSON, regardless of success or error status.
