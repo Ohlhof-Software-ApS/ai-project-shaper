@@ -83,7 +83,7 @@ class CodeUpdateResult extends PersistableResult {
             'aspectRatio': StringPropery('aspectRatio', maxLength: 20),
           },
           // aspectRatio can be optional, defaulting to square in factory
-          requiredItemProperties: ['name', 'prompt'],
+          requiredItemProperties: ['name', 'prompt', 'aspectRatio'],
         ),
       ];
 
