@@ -195,3 +195,4 @@ extension JobTypeX on JobType {
     }
   }
 }
+//TODO Update the `GenerationJob` model to include an optional `conversationId` property. This allows jobs to be linked back to their parent conversation.

@@ -59,3 +59,4 @@ abstract class PersistableResult {
     return outDir.path;
   }
 }
+//TODO Modify the abstract `PersistableResult` class to include an optional `String? rawJson` field. Update the `filesToPersist()` method (or require subclasses to do so) to output `_raw.json` containing the `rawJson` string if it is not null.

@@ -1451,3 +1451,4 @@ class _NotFoundResult {
 }
 
 enum _NotFoundAction { createNew, pickExisting }
+//TODO Update `JobResultViewer` to display a 'Respond to Result' button at the top/appbar specifically when `_currentJob.type == JobType.generic`. When clicked, it must create/update a `Conversation` with the job's prompt and result, trigger a callback to set this conversation as `_activeConversation` in the main page, and then pop the viewer modal.

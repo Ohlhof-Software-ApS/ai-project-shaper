@@ -139,3 +139,4 @@ class CodeUpdateResult extends PersistableResult {
     return persistedFiles;
   }
 }
+//TODO Update all concrete implementations of `PersistableResult` (e.g., `CodeUpdateResult`, `CodePlanResult`, `CodeResult`, `SimpleTextResult`, `ImageRatingResult`, `ScreenshotReviewResult`, etc.) constructors and `fromJson` factories to accept and propagate the `rawJson` property.

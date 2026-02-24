@@ -641,3 +641,5 @@ class GeminiDataSource extends AiDataSource {
         commitMessage: baseResult.commitMessage);
   }
 }
+//TODO In `GeminiDataSource.genericPrompt`, translate the `conversationHistory` into a multi-turn `contents` array mapping to 'user' and 'model' roles. If a historical user message had `hadProjectSnapshot == true`, replace the snapshot text with a note: '[Project snapshot was provided here but removed for context length]'. Add the current `projectSnapshot` as a separate text part in the latest user message.
+//TODO Update API clients (such as `GeminiDataSource` and `OpenAiDataSource`) to capture the raw server JSON response (using `jsonEncode(resp)`) and inject it into the respective Result object factories before returning.

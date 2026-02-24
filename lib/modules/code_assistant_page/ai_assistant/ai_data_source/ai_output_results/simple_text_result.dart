@@ -35,3 +35,4 @@ class SimpleTextResult extends PersistableResult {
     };
   }
 }
+//TODO Update `SimpleTextResult` to include optional `conversationId` and `messageId` in its constructor. Modify its `filesToPersist` method to name the output file `answer_{conversation_id}_{message_id}.md` if these IDs are provided. Otherwise, fall back to `answer.md`.

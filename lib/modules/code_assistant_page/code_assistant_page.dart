@@ -1729,3 +1729,5 @@ class _PlanStatusBanner extends StatelessWidget {
     }
   }
 }
+//TODO In `AiCodeAssistantPage`, introduce a `Conversation? _activeConversation` state variable. Render a small dismissible chip/banner near the Context Images selector showing the active conversation ID and length (e.g., 'Conversation 123 (3 prompts, 3 answers) ✕').
+//TODO In `AiCodeAssistantPage`, wrap the 'Ask Generic Assistant' button logic. If `_activeConversation` is present and the selected provider is OpenAI, disable the button and display a warning banner indicating that conversations are currently only supported for Gemini. Pass the active conversation into the generic generator if Gemini is used.

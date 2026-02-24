@@ -94,3 +94,4 @@ class JobList extends StatelessWidget {
     );
   }
 }
+//TODO Update `JobList` to allow the user to click on jobs that have `JobStatus.error` *only if* `job.result` is not null (e.g. `FailedJobResult`). This allows opening the `JobResultViewer` to inspect the `_raw.json` and `error.md` files for failed jobs.
