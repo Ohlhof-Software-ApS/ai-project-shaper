@@ -542,3 +542,5 @@ class OpenAiDataSource implements AiDataSource {
     }
   }
 }
+//TODO Update `OpenAiDataSource.genericPrompt` to handle the new parameters. If `conversation` is provided (not null), immediately return a `SimpleTextResult` containing a Markdown error message explaining that conversation history is only supported for Gemini and the user should switch providers. If `projectSnapshot` is provided, concatenate it to the end of the `prompt` string (with proper spacing) before creating the payload, effectively moving the snapshot concatenation logic out of the UI.
+//TODO Update `OpenAiDataSource` to capture raw JSON. In `_executePayload`, `rateImage`, `genericPrompt`, and other methods returning a result, capture the full decoded `resp` map. Encode it back to a string using `jsonEncode(resp)`. Pass this raw string into the `fromJson` factories of the respective result classes (e.g., `CodePlanResult.fromJson(jsonOut, rawJson: rawString)`).

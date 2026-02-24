@@ -59,3 +59,4 @@ abstract class PersistableResult {
     return outDir.path;
   }
 }
+//TODO Update the `PersistableResult` base class. Add a `final String? rawJson;` property and update the constructor to accept it. Add a concrete method `Map<String, String> getFilesToPersistWithRaw()` that calls the abstract `filesToPersist()`. If `rawJson` is not null, add `'_raw.json': rawJson!` to the map and return it. Update `saveToDisk` in `PersistableResult` to use `getFilesToPersistWithRaw()` instead of `filesToPersist()`. Update all subclass constructors (CodeUpdateResult, CodePlanResult, etc.) and their `fromJson` factories to accept and pass `String? rawJson` to `super`.

@@ -1451,3 +1451,4 @@ class _NotFoundResult {
 }
 
 enum _NotFoundAction { createNew, pickExisting }
+//TODO Update `JobResultViewer` to allow responding to results. Update the `open()` method and constructor to accept an optional callback `void Function(String conversationId)? onRespondToConversation`. In `_buildViewer`, if the current file is Markdown and the job result is a `SimpleTextResult` that has a `conversationId`, render an `ElevatedButton.icon` with the label 'Respond to this result' at the top or bottom of the view. When clicked, invoke the callback with the `conversationId` and close the viewer using `Navigator.of(context).pop()`. In `AiCodeAssistantPage`, pass this callback to `JobResultViewer.open`. The callback should load the conversation using `ConversationManager` and set it as `_activeConversation`.
