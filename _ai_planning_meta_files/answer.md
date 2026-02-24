@@ -1,32 +1,103 @@
-Status code **499 - The operation was cancelled** can be frustrating because there is often a discrepancy between what the official documentation states and what developers actually experience in the real world. 
+The reason your `continueCode` and `codeAllInOne` functions are failing with timeouts (Gemini 499) and Internal Server Errors (OpenAI 500), while your planning functions succeed, comes down to a combination of **Massive Output Token Exhaustion** and **JSON Schema Strict Mode incompatibilities**.
 
-Here is a breakdown of what this error means, what the official documentation says, and what the developer community is currently experiencing with the Gemini 3.1 Pro Preview API.
+Here is a detailed breakdown of why this is happening and how to fix it.
 
-### 1. What the Official Documentation Says (The Theory)
-According to Google's official gRPC and API design documentation:
-*   **Error Mapping:** The `CANCELLED` gRPC status maps directly to HTTP status code **499 (Client Closed Request)**.
-*   **Official Definition:** *"The operation was cancelled, typically by the caller."*
-*   **Intended Meaning:** In theory, this error is supposed to mean that your client (your Python script, Node.js app, browser, or proxy) closed the network connection before the Google API server could finish sending its response. This is often attributed to a client-side timeout being reached during a long-running request.
+### Root Cause 1: The "Echo Codebase" Problem (Causes Gemini 499 & OpenAI 500)
 
-### 2. What the Internet and Community Say (The Reality)
-If you look at current developer discussions (such as the Google AI Developers Forum, GitHub issues, and developer communities as of early 2026), the reality of the 499 error when using Gemini APIs is quite different:
+In your `WorkflowOrchestrator` and `AiCodeAssistantPage`, you are feeding the entire project codebase into the AI using `ProjectSnapshotBuilder`. 
 
-*   **Server-Side Exhaustion disguised as a Client Error:** Many developers report receiving 499 errors alongside `503 Service Unavailable` errors without changing any code. Google's product team and support have historically confirmed in forums that **in the context of the Gemini API, a 499 error often means the server is exhausted**. The Google infrastructure drops the connection under heavy load, which the client interprets as a 499. You should effectively treat it like a `429 Too Many Requests` or a `503` error.
-*   **Payload and Context Size:** The community notes that 499 errors spike significantly when sending large payloads, using massive context windows, or requesting long, generated outputs. 
-*   **Streaming Issues:** It frequently occurs during `StreamGenerateContent` calls. The connection abruptly dies mid-stream, resulting in an incomplete response and a 499 exception.
+However, in your payloads (`ContinueCodingRequestPayload`, `gemini_payloads.dart`), your instruction says:
+> *"...always output the ENTIRE (this is CRITICALLY IMPORTANT) code for each file, do not leave out existig code from the input you want to keep on using."*
 
-### 3. Why is this happening with Gemini 3.1 Pro Preview?
-Because `gemini 3.1 pro preview` is a cutting-edge **preview** model, it is actively being tested, updated, and heavily utilized by developers globally. 
-*   **Resource Constraints:** Preview models do not have the same dedicated, stable compute resources allocated to them as production-ready stable models (like Gemini 2.5 Pro or 3.0 Pro).
-*   **Overloading:** When a large number of users hit the preview endpoints, the servers quickly become overloaded, leading to sudden connection drops (499) rather than clean queueing.
+Because the AI receives the *entire* project snapshot and doesn't have an explicit instruction to ignore unmodified files, it attempts to return the **entire project** back to you inside the JSON array. 
 
-### 4. How to Handle and Troubleshoot It
-To make your application resilient to this issue, the community and Google engineers suggest the following strategies:
+Generating tens of thousands of lines of code inside a JSON string requires massive amounts of escaping (`\n`, `\"`), which easily exceeds the model's output token limits (usually 8k tokens). 
+* **Gemini** hits a backend deadline while trying to stream this massive output, resulting in a `499 Operation Cancelled` (timeout).
+* **OpenAI** runs out of memory or times out in its constrained decoding engine, throwing a `500 Internal Server Error`.
 
-1.  **Implement Retry Logic:** Since the 499 in this context behaves like a rate limit/exhaustion error, implement an exponential backoff retry mechanism. If you catch a 499, wait a few seconds and try the request again.
-2.  **Increase Client-Side Timeouts:** Ensure your local HTTP client or SDK isn't artificially killing the request too early. If you are using libraries like `google-generativeai` or `requests`, explicitly set a higher timeout limit (e.g., 2 to 3 minutes), as Gemini 3.1 Pro can take a long time to process massive prompts.
-3.  **Reduce Output Expectations:** If you are asking the model to output a massive block of text or code, try chunking your requests. Gemini has strict output token limits, and hitting them can sometimes cause the operation to cancel mid-generation.
-4.  **Fallback to Stable Models:** For production tasks, if the 3.1 Pro Preview model is intermittently failing, have your system automatically fall back to a stable version (e.g., Gemini 3.0 Pro or 2.5 Pro) which suffers from fewer server exhaustion drops.
+### Root Cause 2: `maxLength: 9999999` in Strict JSON Schema (Causes OpenAI 500)
 
-## Sources
-- [google.com](https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQFAgn5whmyGTSS-eMNTwiXhlha7uHVSQNhGUmMsm5-cXm725fRAESen-udVqpp-HXLJTFd9NmmAglJBcBfR33fNLW2aUw5uqAr9L1tYcGyYQEbHlnCqWEG5zE9ABJ5kjALk_92mZdkOlqvyakJJUYaa-QlSqlCbu5Z42UrneKp63yJD-oG9GGA6JZXgmMw-MMgfyDuia0S_MmxXt3JynXRTL2jAmiRHBHONKyL7qPGSMSrklGSxV2dhwLVv7VOO0l6ARSMuBRFN51CrbUd9l9ZJjHSyFXQ6)
+In `open_ai_json_property.dart`, you define properties like `code` with `maxLength: 9999999`. 
+In your `OpenAiRequestPayload`, you use OpenAI's Structured Outputs by setting `'strict': true`. 
+
+OpenAI's Structured Outputs enforces schema by compiling it into a strict grammar engine. **Keywords like `maxLength`, `maxItems`, and `minLength` are officially NOT supported in strict mode.** Passing a `maxLength` of 10 million causes the backend grammar compiler to struggle or crash, resulting in a `500` error.
+
+---
+
+### How to Fix It
+
+#### 1. Fix the System Instructions
+You must explicitly tell the AI to *only* return files it modified. 
+
+In **`lib/modules/code_assistant_page/ai_assistant/open_ai_impl/coding_ai_requests_payloads.dart`** and **`lib/modules/code_assistant_page/ai_assistant/gemini_data_source_impl/gemini_payloads.dart`**, update the instructions for your Continue/Update payloads.
+
+Change this part:
+```text
+Your output 1:1 overrides existing files of the same name, so always output the ENTIRE (this is CRITICALLY IMPORTANT) code for each file, do not leave out existig code from the input you want to keep on using.
+```
+To this:
+```text
+Your output 1:1 overrides existing files of the same name, so always output the ENTIRE (this is CRITICALLY IMPORTANT) code for the files you change. ONLY output the code for files that you have explicitly modified or created. Do NOT output any files that remain unchanged.
+```
+
+#### 2. Remove Unsupported Constraints in JSON Properties
+Update **`lib/modules/code_assistant_page/ai_assistant/open_ai_impl/open_ai_json_property.dart`** to completely omit `maxLength` and `maxItems`, as neither Gemini nor OpenAI's Strict Mode support them.
+
+**Update `NumberPropery`:**
+```dart
+  @override
+  Map<String, dynamic> toJson({bool compatibilityMode = false}) {
+    final result = <String, dynamic>{'type': type.name};
+    // Remove minimum/maximum as strict mode does not support range bounds
+    return result;
+  }
+```
+
+**Update `StringPropery`:**
+```dart
+  @override
+  Map<String, dynamic> toJson({bool compatibilityMode = false}) {
+    final result = <String, dynamic>{'type': type.name};
+    // Remove maxLength injection completely. 
+    // Neither Gemini nor OpenAI Strict Mode support it.
+    return result;
+  }
+```
+
+**Update `ArrayPropery`:**
+```dart
+  @override
+  Map<String, dynamic> toJson({bool compatibilityMode = false}) {
+    final result = <String, dynamic>{'type': type.name};
+    // Remove maxItems injection completely
+    
+    Map<String, dynamic> itemsSchema;
+    switch (itemsType) {
+      case JsonPropertyType.string:
+        itemsSchema = {'type': JsonPropertyType.string.name};
+        // Remove itemsMaxLength
+        break;
+      case JsonPropertyType.number:
+        itemsSchema = {'type': JsonPropertyType.number.name};
+        break;
+      case JsonPropertyType.object:
+        final req = requiredItemProperties ?? objectProperties.keys.toList(growable: false);
+        itemsSchema = {
+          'type': JsonPropertyType.object.name,
+          'properties':
+              objectProperties.map((k, v) => MapEntry(k, v.toJson(compatibilityMode: compatibilityMode))),
+          'required': req,
+          'additionalProperties': false, // Add this directly for strict mode objects
+        };
+        break;
+      case JsonPropertyType.array:
+        itemsSchema = {'type': JsonPropertyType.array.name};
+        break;
+    }
+
+    result['items'] = itemsSchema;
+    return result;
+  }
+```
+
+By making these two adjustments, you will drastically reduce the output token count (preventing the Gemini 499 timeouts) and provide a clean, compatible JSON Schema to OpenAI (preventing the 500 Internal Server Errors).

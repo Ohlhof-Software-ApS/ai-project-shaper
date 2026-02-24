@@ -484,6 +484,8 @@ class OpenAiDataSource implements AiDataSource {
       body: jsonEncode(payloadAsJsonMap),
     );
 
+    print('after post: res.body ${res.body}');
+
     if (res.statusCode == 401) throw UnauthorizedException(_safeErrorMessage(res.body));
     if (res.statusCode == 429) throw RateLimitException(_safeErrorMessage(res.body));
     if (res.statusCode == 400) throw BadRequestException(_safeErrorMessage(res.body));
