@@ -591,7 +591,8 @@ class GeminiDataSource extends AiDataSource {
 
     final List<Map<String, dynamic>>? tools = useGoogleSearch
         ? [
-            {'google_search': {}}
+            {'google_search': {}},
+            {"url_context": {}}
           ]
         : null;
 

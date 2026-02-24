@@ -1,3 +1,5 @@
+//PLAN implement a new feature called 'respond to result', which is first just used for 'ask generic assistant'. Respond to result essentially means asking generic assistant again, but giving it the whole context of the 'conversation' which means adding all previous user inputs and all AI answers in chronological order, in json list form of objects with timestamp and label 'ai {ai_model_name} answer' and 'user prompt' Just like we add a long list of contextual images with descriptions we treat the conversation objects similar. This features is for now only implemented for Gemini (add input paramter to abstract data source and show unavailable banner when OpenAI is selected). The respond button should be visible in the job result viewer for results from 'ask generic assistant' and when clicked, it notes the local internal id of the conversation and adds it to this page somewhere near the contextual images with little overview info such as id and conversation length (how many prompts and how many answers) with a little x to remove the conversation reference again. The 'ask generic assistant' button function takes the added conversation history context and works with it like it works with added images (this way we keep this as the text field and entry point). This requires assigning IDs to newly started conversation (and introduce the concept/model of a conversation) and to include the original prompt for a conversation. The name of the output files answer.md must change to include the unique conversation id + an id for this answer. Store all conversation elements (prompts, answers) in a conversation_{conversation_id} folder in the _ai_planning_meta_files folder for persistant storage. Again all just for 'Ask Generic Assistant'. Also when 'grant project excess' was selected the conversation must not include the whole project code every time and only once with an understandable note so the AI knows there was a whole snapshot in this past conversation but has been removed for readability and context token reduction. Use this task to refactor how we add the project snapshot to the AI data source making the project snapshot it's own distinct context object feed in Gemini when using Ask Generic Assistant instead of adding it to the prompt. The add snapshot function remains the same for Open AI (creating a String with the prompt and the snapshot like now) but is moved inside the OpenAI data source to keep it out of the shared space.
+//PLAN 2 add the '_raw json' String to every persistable object and when opening a result in job result view show the _raw.json object in the file list. The raw json is the entire server response e.g. final resp = await _client.generateContent(model: _model, payload: payload.toJson()); but response in that example is already a Flutter map and needs to be re-encoded as a String.
 import 'dart:convert';
 import 'dart:io';
 
@@ -145,10 +147,9 @@ class AiCodeAssistantPage extends StatefulWidget {
     try {
       return await ds.createImage(prompt, contextImages: contextImages);
     } catch (e) {
-      // Fallback to Black Forest if the preferred provider fails or isn't configured for images
-      print('Preferred provider image gen failed: $e. Falling back to Black Forest.');
-      final bfDs = BlackForestDatasourceImpl();
-      return await bfDs.createImage(prompt, contextImages: contextImages);
+      return await ds.createImage(
+          'generate a visual image response to this user input (might be in other languages, then stay in the language the following text is in regarding potential text in the image): $prompt',
+          contextImages: contextImages);
     }
   }
 
@@ -590,22 +591,25 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
   Future<void> _runQaUpdateLoop() async {
     final git = const GitClient();
     try {
-      final b = await git.run(['rev-parse', '--abbrev-ref', 'HEAD'], workingDirectory: currentGlobalEditorRootPath);
+      final b =
+          await git.run(['rev-parse', '--abbrev-ref', 'HEAD'], workingDirectory: currentGlobalEditorRootPath);
       if (b.isSuccess) {
         final currentBranch = b.stdout.trim();
         if (currentBranch.isNotEmpty && currentBranch != 'dev') {
-           // If we are not on dev, try to sync dev to current and checkout dev so QA loop starts fresh on dev.
-           try {
-             await _handleDevBranchLogic(git, currentBranch);
-             await git.run(['checkout', 'dev'], workingDirectory: currentGlobalEditorRootPath);
-           } catch (e) {
-             if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('QA aborted: $e')));
-             return;
-           }
+          // If we are not on dev, try to sync dev to current and checkout dev so QA loop starts fresh on dev.
+          try {
+            await _handleDevBranchLogic(git, currentBranch);
+            await git.run(['checkout', 'dev'], workingDirectory: currentGlobalEditorRootPath);
+          } catch (e) {
+            if (mounted)
+              ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('QA aborted: $e')));
+            return;
+          }
         }
       }
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error checking git: $e')));
+      if (mounted)
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error checking git: $e')));
       return;
     }
 
@@ -620,21 +624,24 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
   Future<void> _runQaExecutionLoop() async {
     final git = const GitClient();
     try {
-      final b = await git.run(['rev-parse', '--abbrev-ref', 'HEAD'], workingDirectory: currentGlobalEditorRootPath);
+      final b =
+          await git.run(['rev-parse', '--abbrev-ref', 'HEAD'], workingDirectory: currentGlobalEditorRootPath);
       if (b.isSuccess) {
         final currentBranch = b.stdout.trim();
         if (currentBranch.isNotEmpty && currentBranch != 'dev') {
-           try {
-             await _handleDevBranchLogic(git, currentBranch);
-             await git.run(['checkout', 'dev'], workingDirectory: currentGlobalEditorRootPath);
-           } catch (e) {
-             if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('QA aborted: $e')));
-             return;
-           }
+          try {
+            await _handleDevBranchLogic(git, currentBranch);
+            await git.run(['checkout', 'dev'], workingDirectory: currentGlobalEditorRootPath);
+          } catch (e) {
+            if (mounted)
+              ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('QA aborted: $e')));
+            return;
+          }
         }
       }
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error checking git: $e')));
+      if (mounted)
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error checking git: $e')));
       return;
     }
 
@@ -667,8 +674,8 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
       final snap = await ProjectSnapshotBuilder.buildWholeCoreProjectFolderSnapshot(
           rootPath: currentGlobalEditorRootPath);
 
-      final assets = await ProjectSnapshotBuilder.buildAssetListSnapshot(
-          rootPath: currentGlobalEditorRootPath);
+      final assets =
+          await ProjectSnapshotBuilder.buildAssetListSnapshot(rootPath: currentGlobalEditorRootPath);
 
       final fullContext = '$fullInputPrompt\n\n$snap\n\n// ASSETS LIST\n$assets';
 
@@ -680,18 +687,19 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
       String? integrationBranch;
 
       try {
-        final b = await git.run(['rev-parse', '--abbrev-ref', 'HEAD'], workingDirectory: currentGlobalEditorRootPath);
+        final b = await git
+            .run(['rev-parse', '--abbrev-ref', 'HEAD'], workingDirectory: currentGlobalEditorRootPath);
         if (b.isSuccess) baseBranch = b.stdout.trim();
         final c = await git.run(['rev-parse', 'HEAD'], workingDirectory: currentGlobalEditorRootPath);
         if (c.isSuccess) baseCommit = c.stdout.trim();
-        
+
         if ((baseBranch ?? '').isNotEmpty) {
-           if (baseBranch == 'dev') {
-             integrationBranch = 'dev';
-           } else {
-             await _handleDevBranchLogic(git, baseBranch!);
-             integrationBranch = 'dev';
-           }
+          if (baseBranch == 'dev') {
+            integrationBranch = 'dev';
+          } else {
+            await _handleDevBranchLogic(git, baseBranch!);
+            integrationBranch = 'dev';
+          }
         }
 
         final co = await git.run(['checkout', '-b', branch], workingDirectory: currentGlobalEditorRootPath);
@@ -704,13 +712,13 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
             integrationBranch: integrationBranch,
           );
         } else {
-           if ((baseBranch ?? '').isNotEmpty && (baseCommit ?? '').isNotEmpty) {
-             GitWorkflowContext.instance.setPlanBaseForRoot(
-               currentGlobalEditorRootPath,
-               baseBranch: baseBranch!,
-               baseCommit: baseCommit!,
-             );
-           }
+          if ((baseBranch ?? '').isNotEmpty && (baseCommit ?? '').isNotEmpty) {
+            GitWorkflowContext.instance.setPlanBaseForRoot(
+              currentGlobalEditorRootPath,
+              baseBranch: baseBranch!,
+              baseCommit: baseCommit!,
+            );
+          }
         }
       } catch (_) {}
 
@@ -733,9 +741,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
       await _awaitJob(job);
       if (!mounted) return;
 
-      if (job.status == JobStatus.success &&
-          job.result is CodePlanResult &&
-          _alwaysAutoRun) {
+      if (job.status == JobStatus.success && job.result is CodePlanResult && _alwaysAutoRun) {
         await GlobalJobStarter.instance.runPlanWorkflowAuto(
           job,
           maxIterations: 10,
@@ -744,7 +750,6 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
           isVisualReviewEnabled: () => _visualReviewEnabled,
         );
       }
-
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -978,18 +983,21 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                                     .buildWholeCoreProjectFolderSnapshot(
                                                         rootPath: currentGlobalEditorRootPath);
 
-                                                final tests = await ProjectSnapshotBuilder.buildTestFolderSnapshot(
-                                                    rootPath: currentGlobalEditorRootPath);
+                                                final tests =
+                                                    await ProjectSnapshotBuilder.buildTestFolderSnapshot(
+                                                        rootPath: currentGlobalEditorRootPath);
 
-                                                final assets = await ProjectSnapshotBuilder.buildAssetListSnapshot(
-                                                    rootPath: currentGlobalEditorRootPath);
+                                                final assets =
+                                                    await ProjectSnapshotBuilder.buildAssetListSnapshot(
+                                                        rootPath: currentGlobalEditorRootPath);
 
                                                 prompt =
                                                     'These are all the project\'s code files, tests, and assets list in a single string. Use it for additional context to answer the question: $prompt\n\n$snap\n\n// TESTS SNAPSHOT\n$tests\n\n// ASSETS LIST\n$assets';
                                               } catch (e) {
                                                 if (mounted) {
                                                   ScaffoldMessenger.of(context).showSnackBar(
-                                                    SnackBar(content: Text('Failed to generate snapshot: $e')),
+                                                    SnackBar(
+                                                        content: Text('Failed to generate snapshot: $e')),
                                                   );
                                                 }
                                                 return;
@@ -1004,7 +1012,8 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                               overrideGenerator: (p) async {
                                                 final ds = AiSourceFactory.preferred();
                                                 return ds.genericPrompt(p,
-                                                    contextImages: currentContext, useGoogleSearch: _useGoogleSearch);
+                                                    contextImages: currentContext,
+                                                    useGoogleSearch: _useGoogleSearch);
                                               },
                                             );
                                           },

@@ -1,22 +1,13 @@
-## Overall Result Report
+I have broken down your request into two main feature tracks:
 
-I have thoroughly reviewed the provided project code files, specifically focusing on the AI payload structures, the `WorkflowOrchestrator`, `JobResultViewer`, and the `CodeUpdateResult` model. The code successfully meets all the specified acceptance criteria.
+### 1. Respond to Result (Conversations for Generic Assistant)
+To support a chronological conversation history, we need to introduce a `Conversation` model and a persistence manager to load and save conversations to `_ai_planning_meta_files/conversation_{id}/`. The `AiDataSource` interface will be expanded so `genericPrompt` accepts a `Conversation` object and a separate `projectSnapshot` string. 
 
-### Detailed Analysis:
+For **Gemini**, the data source will map the conversation history to the `contents` array with `user` and `model` roles. The `projectSnapshot` will be injected as a distinct text part if provided. For **OpenAI**, since conversations are not supported yet, it will return a graceful error message as a result if a conversation is passed. The snapshot logic will be moved out of the UI into the `OpenAiDataSource` where it concatenates the snapshot to the prompt.
 
-1.  **OpenAI Payloads for Coding Tasks:**
-    *   **Met:** The classes in `coding_ai_requests_payloads.dart` (specifically `ContinueCodingRequestPayload`, `CodeAllInOneGameRequestPayload`, `CodeAllInOneWebRequestPayload`, `RefactorCodeRequestPayload`, and `CodeAllInOneRequestPayload`) all utilize `CodeUpdateResult.payloadProperties()`. Inspection of `code_update_result.dart` confirms that `payloadProperties()` defines the required `files` array structure (containing `fileName` and `code`).
+The UI will be updated to hold an `_activeConversation` state, display it near the context images, and provide a 'Respond to this' button inside the `JobResultViewer` to resume a thread.
 
-2.  **OpenAI Payloads for Image Generation (Requests):**
-    *   **Met:** The coding payloads mentioned above include `kImageGenerationInstructions` which instructs the AI to populate the `imageAssets` property. `CodeUpdateResult.payloadProperties()` correctly defines the `imageAssets` array structure (containing `name`, `prompt`, `aspectRatio`). This effectively requests the AI to structure image generation needs in this specific format.
+### 2. Raw JSON Persistence
+To persist the raw server response, we will add a `rawJson` property to the `PersistableResult` base class. We will modify the base class so that it automatically injects `_raw.json` into the file map. Data sources will be updated to capture the full HTTP response map, run `jsonEncode()` on it, and pass it down to the `fromJson` constructors of all result models.
 
-3.  **WorkflowOrchestrator Processes Image Generation:**
-    *   **Met:** In `workflow_orchestrator.dart`, the `runAutoPlanCycle` method checks if the job result is a `CodeUpdateResult`. It accesses `res.imageAssets` and, if not empty, calls `_handleImageGenerations`. This private method iterates through the assets, starts `JobType.imageCreate` jobs for them, and copies the resulting files to `assets/generated_in_flow`, fulfilling the requirement to process these requests.
-
-4.  **JobResultViewer Displays Asset Names and Prompts:**
-    *   **Met:** In `job_result_viewer.dart`, the `_refreshFromJob` method correctly identifies `CodeUpdateResult` and maps `res.imageAssets` to `_assetNames` and `_assetPrompts`. The UI logic (`_buildLeftPane` and `_buildViewer`) uses these lists to display the assets in the sidebar and their prompts in the main viewer when selected, guarded by the `_isAssetPromptMode` flag.
-
-5.  **No Compilation Errors regarding Missing Properties:**
-    *   **Met:** The `CodeUpdateResult` class in `code_update_result.dart` defines `files` and `imageAssets`. It does *not* define the legacy properties `fileNames`, `code`, `imageAssetNames`, or `imagePrompts`. A scan of the provided usage in `workflow_orchestrator.dart`, `job_result_viewer.dart`, and `openai_data_source.dart` confirms that only the new properties (`files`, `imageAssets`) are accessed. The `fromJson` factory contains fallback logic for migration but correctly maps legacy JSON fields to the new model structure, ensuring runtime compatibility without exposing legacy API to the application code.
-
-All criteria are fully satisfied by the provided code.
+These changes ensure full traceability of AI outputs while establishing a solid foundation for multi-turn chats.
