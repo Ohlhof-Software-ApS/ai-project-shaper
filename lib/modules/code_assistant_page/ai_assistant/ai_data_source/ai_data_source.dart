@@ -80,3 +80,4 @@ abstract class AiDataSource {
   Future<CodePlanResult> planQaUpdates(String input, String qaInstructions, {List<ContextImage>? contextImages});
   Future<CodePlanResult> reviewTestImplementation(String input, String acceptanceCriteria, {List<ContextImage>? contextImages});
 }
+//TODO P1.4 Move OpenAI snapshot handling into OpenAiDataSource.genericPrompt: - Add optional flag grantProjectAccess; when true, build the same snapshot+tests+assets previously built in the UI using ProjectSnapshotBuilder, and append them to the prompt text (legacy style). Keep behavior identical. - Ignore conversationJson for now (feature unavailable). - Wrap the result with RawWrappedResult (see P2.2).

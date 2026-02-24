@@ -1729,3 +1729,4 @@ class _PlanStatusBanner extends StatelessWidget {
     }
   }
 }
+//TODO P1.4 Update GeminiDataSource.genericPrompt to: - Prepend extra parts to payload: if conversationJson != null add a text part header like: "Previous conversation as JSON (chronological):\n{...}"; if projectSnapshot != null add a separate text part header like "Project snapshot:" followed by the snapshot. - Set the returned SimpleTextResult.fileName to "$kPlanningMetaDir/conversation_${conversationId ?? 'ad-hoc'}/answer_${conversationId ?? 'ad-hoc'}_${timestamp}.md" when a conversationId is provided. - Wrap the result with RawWrappedResult (see P2.2).

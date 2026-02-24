@@ -94,3 +94,4 @@ class JobList extends StatelessWidget {
     );
   }
 }
+//TODO P2.2 Use RawWrappedResult in GeminiDataSource and OpenAiDataSource after HTTP calls: - Keep the raw Map<String,dynamic> response from their client methods, encode jsonEncode(resp) and wrap the parsed domain result in RawWrappedResult before returning.

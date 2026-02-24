@@ -641,3 +641,4 @@ class GeminiDataSource extends AiDataSource {
         commitMessage: baseResult.commitMessage);
   }
 }
+//TODO P1.4 Update Ask Generic Assistant onPressed in AiCodeAssistantPage: - Provider gating: If Gemini, do NOT append snapshot into the user prompt. Instead: 1) Build snapshot only if _grantProjectAccess is true and pass via projectSnapshot param; if selected conversation exists and already had snapshot once, pass only a short note, not the full snapshot. 2) Build conversationJson from ConversationManager for selected references (limit: 1 for V1 to reduce prompt size) and pass conversationId. - If OpenAI: pass grantProjectAccess flag only; do NOT build snapshot here anymore. - Show banner if provider == OpenAI and any conversation is selected.

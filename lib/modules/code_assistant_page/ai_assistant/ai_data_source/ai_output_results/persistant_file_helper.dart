@@ -515,3 +515,4 @@ class PersistantFileHelper {
 }
 
 enum _ProjectKind { flutterDart, webReactLike, generic }
+//TODO P2.1 Update JobList.canOpen logic: allow onOpenResults when job.result != null regardless of status so failed jobs with results open in the viewer.

@@ -26,3 +26,4 @@ class MyApp extends StatelessWidget {
     );
   }
 }
+//TODO Minor: export/import wires - Add imports for ConversationManager and new widget where needed. - Keep constants: use kPlanningMetaDir and currentGlobalEditorRootPath. - Keep provider toggling intact and present an unobtrusive banner for OpenAI lacking the conversation-context feature.

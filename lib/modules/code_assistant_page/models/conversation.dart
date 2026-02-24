@@ -1,1 +1,2 @@
 
+//TODO P1.1 Create a Conversation domain model: define ConversationTurn {DateTime ts, String role, String text, String? modelLabel}, and Conversation {String id, List<ConversationTurn> turns, bool projectSnapshotIncludedOnce}. Provide toJson/fromJson helpers and a method to produce a JSON array string sorted chronologically with labels exactly as required: roles 'user prompt' and 'ai {model_label} answer'.

@@ -542,3 +542,4 @@ class OpenAiDataSource implements AiDataSource {
     }
   }
 }
+//TODO P1.5 Before launching the Gemini genericPrompt job when conversationId is provided, call ConversationManager.savePrompt(conversationId, current user prompt) so the prompt is persisted as 000{n}_user.md in the same conversation folder. Ensure atomic increment for indices. Keep commit messages short.

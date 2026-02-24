@@ -203,3 +203,4 @@ class _ContextImageTileState extends State<_ContextImageTile> {
     );
   }
 }
+//TODO P1.2 Add a ConversationsSelector widget (new file) and integrate it in AiCodeAssistantPage under ContextImagesSelector. It should: - Render chips/cards per selected conversation: [ID short] • [prompts N] • [answers M] and a close icon to remove. - Show an unavailable banner when AiSourceFactory.effectiveProvider() == AiProvider.openai (disable adding new refs but keep removal).
