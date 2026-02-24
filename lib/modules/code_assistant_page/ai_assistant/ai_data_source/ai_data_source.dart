@@ -90,4 +90,3 @@ abstract class AiDataSource {
   Future<CodePlanResult> reviewTestImplementation(String input, String acceptanceCriteria,
       {List<ContextImage>? contextImages});
 }
-//TODO Update all coding and evaluation method signatures (e.g., `continueCode`, `askForRefactoring`, `codeAllInOne`, `codeAllInOneGame`, `codeAllInOneWeb`, `codeFunctionality`, `codeUi`, `evaluateCode`, `planImplementation`, `reviewImplementation`, `reviewTests`, `implementTests`, `planQaUpdates`, `reviewTestImplementation`) to accept an optional named parameter `List<ProjectFile>? projectFiles`.

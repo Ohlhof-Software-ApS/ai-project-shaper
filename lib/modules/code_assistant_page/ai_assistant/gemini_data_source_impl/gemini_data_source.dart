@@ -594,14 +594,37 @@ class GeminiDataSource extends AiDataSource {
     }
 
     if (projectSnapshotContext != null) {
-      final snapshotText = projectSnapshotContext.toPromptText();
-      if (snapshotText.trim().isNotEmpty) {
-        extraParts.insert(
-          0,
-          GeminiRequestPayload.textPart(
-            'Project snapshot context (may be partial or a note):\n$snapshotText',
-          ),
-        );
+      if (projectSnapshotContext.coreFiles != null && projectSnapshotContext.coreFiles!.isNotEmpty) {
+        for (final file in projectSnapshotContext.coreFiles!) {
+          extraParts.add(
+            GeminiRequestPayload.textPart('// file: ${file.filePath}\n${file.content}'),
+          );
+        }
+      } else {
+        final snapshotText = projectSnapshotContext.toPromptText();
+        if (snapshotText.trim().isNotEmpty) {
+          extraParts.insert(
+            0,
+            GeminiRequestPayload.textPart(
+              'Project snapshot context (may be partial or a note):\n$snapshotText',
+            ),
+          );
+        }
+      }
+
+      final note = projectSnapshotContext.note;
+      if (note != null && note.trim().isNotEmpty) {
+        extraParts.add(GeminiRequestPayload.textPart('Project snapshot note: ${note.trim()}'));
+      }
+
+      final testsSnapshot = projectSnapshotContext.testsSnapshot;
+      if (testsSnapshot != null && testsSnapshot.trim().isNotEmpty) {
+        extraParts.add(GeminiRequestPayload.textPart('## TESTS SNAPSHOT\n${testsSnapshot.trim()}'));
+      }
+
+      final assetsSnapshot = projectSnapshotContext.assetsSnapshot;
+      if (assetsSnapshot != null && assetsSnapshot.trim().isNotEmpty) {
+        extraParts.add(GeminiRequestPayload.textPart('## ASSETS LIST\n${assetsSnapshot.trim()}'));
       }
     }
 
@@ -657,5 +680,3 @@ class GeminiDataSource extends AiDataSource {
     return result;
   }
 }
-//TODO In `genericPrompt`, decode `conversationHistoryJson` into a `List<dynamic>`. Map each message into Gemini's format: `{'role': isAi ? 'model' : 'user', 'parts': [{'text': msg['content']}]}` where `isAi` is determined by checking if `label` contains 'ai'. Pass this mapped list and `projectSnapshotContext?.coreFiles` to `GeminiRequestPayload`. Remove the old logic that injected the raw `conversationHistoryJson` string into `extraParts`.
-//TODO Update all overriding coding and evaluation methods in `GeminiDataSource` to accept the new `List<ProjectFile>? projectFiles` optional named parameter to match the updated `AiDataSource` interface.

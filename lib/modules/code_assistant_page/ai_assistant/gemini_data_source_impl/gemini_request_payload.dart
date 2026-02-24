@@ -107,4 +107,3 @@ class GeminiRequestPayload implements BaseRequestPayload {
     return {'text': text};
   }
 }
-//TODO Add `final List<Map<String, dynamic>>? conversationHistory;` and `final List<ProjectFile>? projectFiles;` to `GeminiRequestPayload` and its constructor. In `toJson()`, if `projectFiles` is not null, map each file to `{'text': '// file: ${file.filePath}\n${file.content}'}` and add them to `contentParts`. Build the top-level `contents` array by adding all items from `conversationHistory` (if present) followed by the current user message object containing `contentParts`.

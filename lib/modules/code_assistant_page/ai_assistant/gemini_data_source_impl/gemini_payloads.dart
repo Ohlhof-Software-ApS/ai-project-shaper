@@ -331,4 +331,3 @@ Additional Directives:
     return '$base\n\n$a';
   }
 }
-//TODO Ensure `GeminiPayloads` and `GeminiRequestPayload` usage in `GeminiDataSource` coding methods can gracefully pass along `projectFiles` in the future if supplied. Currently, `GeminiRequestPayload` expects `projectFiles`, so ensure the instantiation inside `GeminiDataSource` methods like `continueCode` passes `projectFiles: projectFiles` to `GeminiRequestPayload`.

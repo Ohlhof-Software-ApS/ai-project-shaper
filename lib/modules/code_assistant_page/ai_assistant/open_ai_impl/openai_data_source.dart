@@ -689,9 +689,41 @@ class OpenAiDataSource implements AiDataSource {
     ProjectSnapshotContext? projectSnapshotContext,
   }) async {
     final parts = await _loadContextImagesAsOpenAiParts(contextImages);
+
+    List<Map<String, dynamic>>? historyMessages;
+    if (conversationHistoryJson != null && conversationHistoryJson.trim().isNotEmpty) {
+      try {
+        final parsedHistory = jsonDecode(conversationHistoryJson);
+        if (parsedHistory is List) {
+          historyMessages = parsedHistory.map<Map<String, dynamic>>((msg) {
+            final map = msg is Map ? msg : <String, dynamic>{};
+            final label = map['label']?.toString().toLowerCase() ?? '';
+            final isAi = label.contains('ai');
+            final contentText = map['content']?.toString() ?? '';
+            return {
+              'role': isAi ? 'assistant' : 'user',
+              'content': [
+                {
+                  'type': 'input_text',
+                  'text': contentText,
+                }
+              ],
+            };
+          }).toList(growable: false);
+        }
+      } catch (_) {
+        historyMessages = null;
+      }
+    }
+
     final mergedPrompt = _composePromptWithSnapshot(prompt, projectSnapshotContext);
-    final payload =
-        GenericPromptRequestPayload(input: mergedPrompt, additionalInstructions: _addIns, images: parts);
+    final payload = GenericPromptRequestPayload(
+      input: mergedPrompt,
+      additionalInstructions: _addIns,
+      images: parts,
+      conversationHistory: historyMessages,
+      projectFiles: projectSnapshotContext?.coreFiles,
+    );
     final resp = await _post(payload);
     final jsonOut = _extractFirstJson(resp);
     if (jsonOut == null) throw _jsonMissing(resp);
@@ -700,6 +732,27 @@ class OpenAiDataSource implements AiDataSource {
 
   String _composePromptWithSnapshot(String prompt, ProjectSnapshotContext? snapshotContext) {
     if (snapshotContext == null) return prompt;
+
+    final coreFiles = snapshotContext.coreFiles;
+    if (coreFiles != null && coreFiles.isNotEmpty) {
+      final sb = StringBuffer();
+      if ((snapshotContext.note ?? '').trim().isNotEmpty) {
+        sb.writeln('Project snapshot note: ${snapshotContext.note!.trim()}');
+      }
+      if ((snapshotContext.testsSnapshot ?? '').trim().isNotEmpty) {
+        sb.writeln('## TESTS SNAPSHOT');
+        sb.writeln(snapshotContext.testsSnapshot!.trim());
+      }
+      if ((snapshotContext.assetsSnapshot ?? '').trim().isNotEmpty) {
+        sb.writeln('## ASSETS LIST');
+        sb.writeln(snapshotContext.assetsSnapshot!.trim());
+      }
+
+      final extraContext = sb.toString().trim();
+      if (extraContext.isEmpty) return prompt;
+      return 'Use the following notes, tests snapshot, and assets list as additional context to answer the question: $prompt\n\n$extraContext';
+    }
+
     final snapshotText = snapshotContext.toPromptText();
     if (snapshotText.trim().isEmpty) return prompt;
     return 'These are all the project\'s code files, tests, and assets list in a single string. '
@@ -879,5 +932,3 @@ class OpenAiDataSource implements AiDataSource {
     }
   }
 }
-//TODO In `genericPrompt`, decode `conversationHistoryJson` into a `List<dynamic>`. Map each message into OpenAI's format: `{'role': isAi ? 'assistant' : 'user', 'content': [{'type': 'input_text', 'text': msg['content']}]}` where `isAi` is determined by checking if `label` contains 'ai'. Pass this mapped list and `projectSnapshotContext?.coreFiles` to `GenericPromptRequestPayload`. Ensure that if `coreFiles` are provided, the massive text snapshot string is NOT appended to the user prompt.
-//TODO Update all overriding coding and evaluation methods in `OpenAiDataSource` to accept the new `List<ProjectFile>? projectFiles` optional named parameter to match the updated `AiDataSource` interface.

@@ -66,6 +66,51 @@ class ProjectSnapshotBuilder {
     return buffer.toString();
   }
 
+  static Future<List<ProjectFile>> buildStructuredCoreSnapshot({String? rootPath}) async {
+    final base = (rootPath ?? currentGlobalEditorRootPath).replaceAll('\\', '/');
+    final coreProjectFolder = await ProjectConfigProvider.getCoreProjectFolderPath(base);
+    final files = <ProjectFile>[];
+
+    final visited = <String>{};
+    final dirs = <Directory>[Directory(coreProjectFolder)];
+
+    while (dirs.isNotEmpty) {
+      final dir = dirs.removeLast();
+      final dirPath = dir.path;
+      if (!visited.add(dirPath)) continue;
+
+      try {
+        await for (final entity in dir.list(recursive: false, followLinks: false)) {
+          final path = entity.path;
+          final type = await FileSystemEntity.type(path, followLinks: false);
+          if (type == FileSystemEntityType.directory) {
+            if (!DevPathFilter.shouldExcludePath(path, isDirectory: true)) {
+              dirs.add(Directory(path));
+            }
+            continue;
+          }
+          if (type != FileSystemEntityType.file) continue;
+          if (DevPathFilter.shouldExcludePath(path, isDirectory: false)) continue;
+          final allowedFileExtension = await ProjectConfigProvider.isAllowedExtension(base, path);
+          if (!allowedFileExtension) continue;
+
+          try {
+            final file = File(path);
+            final raw = await file.readAsString();
+            final cleaned = FilePathCommentLineCleaner.removeLinesWithFilePathComments(raw, path);
+            files.add(ProjectFile(filePath: path, content: cleaned));
+          } catch (_) {
+            // Skip unreadable files (binary or encoding issues)
+          }
+        }
+      } catch (_) {
+        // ignore folder read errors
+      }
+    }
+
+    return files;
+  }
+
   /// Scans the {rootPath}/assets directory recursively.
   /// Excludes any folder named 'generated' but explicitly includes 'generated_in_flow'.
   /// Returns a formatted string listing existing assets.
@@ -167,15 +212,14 @@ class ProjectSnapshotBuilder {
   }
 
   static Future<ProjectSnapshotContext> buildProjectSnapshotContext({required String rootPath}) async {
-    final coreSnapshot = await buildWholeCoreProjectFolderSnapshot(rootPath: rootPath);
+    final coreFiles = await buildStructuredCoreSnapshot(rootPath: rootPath);
     final testsSnapshot = await buildTestFolderSnapshot(rootPath: rootPath);
     final assetsSnapshot = await buildAssetListSnapshot(rootPath: rootPath);
 
     return ProjectSnapshotContext(
-      coreSnapshot: coreSnapshot.trim().isEmpty ? null : coreSnapshot,
+      coreFiles: coreFiles.isEmpty ? null : coreFiles,
       testsSnapshot: testsSnapshot.trim().isEmpty ? null : testsSnapshot,
       assetsSnapshot: assetsSnapshot.trim().isEmpty ? null : assetsSnapshot,
     );
   }
 }
-//TODO Implement `static Future<List<ProjectFile>> buildStructuredCoreSnapshot({String? rootPath})` which performs the same directory traversal as `buildWholeCoreProjectFolderSnapshot` but returns a list of `ProjectFile` objects. Update `buildWholeCoreProjectFolderSnapshot` to call `buildStructuredCoreSnapshot` and join the files into a string. Update `buildProjectSnapshotContext` to call `buildStructuredCoreSnapshot` and assign the result to the `coreFiles` parameter of `ProjectSnapshotContext`.

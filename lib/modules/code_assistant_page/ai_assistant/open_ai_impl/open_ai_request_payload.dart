@@ -1,7 +1,7 @@
-//beginning of new file. file name: /Users/frankohlhof/Development/internal/ai_project_shaper/lib/modules/code_assistant_page/ai_assistant/open_ai_impl/open_ai_request_payload.dart
 
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/open_ai_json_property.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/base_request_payload.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/models/project_snapshot_context.dart';
 
 export 'coding_ai_requests_payloads.dart';
 export 'legacy_ai_requests_payloads.dart';
@@ -15,6 +15,12 @@ abstract class OpenAiRequestPayload implements BaseRequestPayload {
   final String model;
   final List<JsonPropery> properties;
   final List<Map<String, dynamic>>? images;
+
+  /// Optional: conversation history messages for Responses API.
+  final List<Map<String, dynamic>>? conversationHistory;
+
+  /// Optional: project files to be sent as input_file parts.
+  final List<ProjectFile>? projectFiles;
 
   /// Optional endpoint override. If empty, caller may use default responses endpoint.
   @override
@@ -33,34 +39,53 @@ abstract class OpenAiRequestPayload implements BaseRequestPayload {
       this.endpointUrl = '',
       this.model = 'gpt-5.2-codex',
       this.additionalInstructions = '',
-      this.images});
+      this.images,
+      this.conversationHistory,
+      this.projectFiles});
 
   @override
   Map<String, dynamic> toJson() {
-    final List<Map<String, dynamic>> content = [];
+    final List<Map<String, dynamic>> contentItems = [];
 
     // Append text input
-    content.add({
+    contentItems.add({
       'type': 'input_text',
       'text': input,
     });
 
+    // Append project files (Responses API: input_file)
+    if (projectFiles != null && projectFiles!.isNotEmpty) {
+      for (final file in projectFiles!) {
+        contentItems.add({
+          'type': 'input_file',
+          'name': file.filePath.split('/').last,
+          'content': file.content,
+        });
+      }
+    }
+
     // Append images if present
     if (images != null && images!.isNotEmpty) {
-      content.addAll(images!);
+      contentItems.addAll(images!);
     }
+
+    final List<Map<String, dynamic>> inputMessages = [];
+
+    if (conversationHistory != null && conversationHistory!.isNotEmpty) {
+      inputMessages.addAll(conversationHistory!);
+    }
+
+    inputMessages.add({
+      'role': 'user',
+      'content': contentItems,
+    });
 
     Map<String, dynamic> output = {
       'model': model,
       'instructions':
           '$instructions. Summarize your work in a short commit message and output it in the commit_message property. $additionalInstructions'
               .trim(),
-      'input': [
-        {
-          'role': 'user',
-          'content': content,
-        },
-      ],
+      'input': inputMessages,
       'text': {
         'format': {
           'type': 'json_schema',
@@ -105,4 +130,3 @@ abstract class OpenAiRequestPayload implements BaseRequestPayload {
     return result;
   }
 }
-//TODO Add `final List<Map<String, dynamic>>? conversationHistory;` and `final List<ProjectFile>? projectFiles;` to the `OpenAiRequestPayload` class. Update the constructor. Rewrite `toJson()` to build the `input` array dynamically: create an `inputMessages` list, add all items from `conversationHistory` if present, and then append the current user message. For the current user message's `content` array, add the `input_text` part, then iterate over `projectFiles` and add `{ 'type': 'input_file', 'name': file.filePath.split('/').last, 'content': file.content }` for each file. Finally, add any `images`.
