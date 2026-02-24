@@ -1,38 +1,33 @@
 # Applied tasks report
 
-- Applied tasks: 17
+- Applied tasks: 14
 - Created files: 0
 
 ## Details by file
 - lib/modules/code_assistant_page/models/conversation.dart
-  - Create `Conversation` and `ConversationMessage` models. `ConversationMessage` must include `timestamp`, `label` ('user prompt', 'ai {model} answer'), `content`, and a boolean `hadProjectSnapshot`.
+  - Define Conversation/ConversationItem models with fields: id, createdAt, items list, prompt/answer counts, flags for grantProjectAccess and snapshotIncludedOnce; include serialization for persistence under kPlanningMetaDir/conversation_{id}.
 - lib/modules/code_assistant_page/utils/conversation_manager.dart
-  - Implement `ConversationManager` to handle saving and loading `Conversation` objects to/from the `_ai_planning_meta_files/conversation_{id}` directory. Provide methods to add new messages to a conversation.
-- lib/modules/code_assistant_page/utils/job_models.dart
-  - Update the `GenerationJob` model to include an optional `conversationId` property. This allows jobs to be linked back to their parent conversation.
-- lib/modules/code_assistant_page/code_assistant_page.dart
-  - In `AiCodeAssistantPage`, introduce a `Conversation? _activeConversation` state variable. Render a small dismissible chip/banner near the Context Images selector showing the active conversation ID and length (e.g., 'Conversation 123 (3 prompts, 3 answers) ✕').
-  - In `AiCodeAssistantPage`, wrap the 'Ask Generic Assistant' button logic. If `_activeConversation` is present and the selected provider is OpenAI, disable the button and display a warning banner indicating that conversations are currently only supported for Gemini. Pass the active conversation into the generic generator if Gemini is used.
+  - Implement ConversationManager to create conversations for Ask Generic Assistant, append user prompt + AI answer entries with timestamps/labels, compute counts, and persist each entry + a conversation index JSON into the conversation folder.
+- lib/modules/code_assistant_page/widgets/conversations_selector.dart
+  - Create a ConversationsSelector widget (UI similar to ContextImagesSelector) to display selected conversation references with id + counts + remove action; hook it into the page near context images.
 - lib/modules/code_assistant_page/widgets/job_result_viewer.dart
-  - Update `JobResultViewer` to display a 'Respond to Result' button at the top/appbar specifically when `_currentJob.type == JobType.generic`. When clicked, it must create/update a `Conversation` with the job's prompt and result, trigger a callback to set this conversation as `_activeConversation` in the main page, and then pop the viewer modal.
+  - Add a Respond button in JobResultViewer for Generic Assistant jobs only; on click, add the job’s conversation ID into the ConversationsSelector list (or show ‘Unavailable for OpenAI’ banner when provider is OpenAI).
+  - Update JobResultViewer to include _raw.json in the file list and render it as plain text/JSON, regardless of success or error status.
+- lib/modules/code_assistant_page/code_assistant_page.dart
+  - Refactor AiCodeAssistantPage state to track selected conversation references; ensure Ask Generic Assistant uses those conversation IDs to build conversation history JSON context for Gemini requests.
 - lib/modules/code_assistant_page/ai_assistant/ai_data_source/ai_data_source.dart
-  - Refactor the `genericPrompt` method signature in `AiDataSource` (and all implementing classes) to include optional named parameters: `String? projectSnapshot` and `Conversation? conversationHistory`.
+  - Extend AiDataSource.genericPrompt to accept optional conversationHistory list + optional snapshotContext object; implement for Gemini only and keep OpenAI path unchanged.
 - lib/modules/code_assistant_page/ai_assistant/gemini_data_source_impl/gemini_data_source.dart
-  - In `GeminiDataSource.genericPrompt`, translate the `conversationHistory` into a multi-turn `contents` array mapping to 'user' and 'model' roles. If a historical user message had `hadProjectSnapshot == true`, replace the snapshot text with a note: '[Project snapshot was provided here but removed for context length]'. Add the current `projectSnapshot` as a separate text part in the latest user message.
-  - Update API clients (such as `GeminiDataSource` and `OpenAiDataSource`) to capture the raw server JSON response (using `jsonEncode(resp)`) and inject it into the respective Result object factories before returning.
+  - Update GeminiDataSource.genericPrompt to build extraParts that include: (a) context images, (b) conversation history JSON list, (c) a separate project snapshot part when grant access is enabled the first time, and add an explicit note in subsequent prompts that snapshot was already provided.
 - lib/modules/code_assistant_page/ai_assistant/open_ai_impl/openai_data_source.dart
-  - In `OpenAiDataSource.genericPrompt`, handle the `projectSnapshot` parameter securely by concatenating it directly to the end of the `prompt` string before passing it to the payload. Ignore the `conversationHistory` parameter.
+  - Move the current ‘grant project access’ snapshot concatenation logic into OpenAiDataSource.genericPrompt and remove it from AiCodeAssistantPage so shared UI logic doesn’t mix snapshots into prompt for Gemini.
 - lib/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/simple_text_result.dart
-  - Update `SimpleTextResult` to include optional `conversationId` and `messageId` in its constructor. Modify its `filesToPersist` method to name the output file `answer_{conversation_id}_{message_id}.md` if these IDs are provided. Otherwise, fall back to `answer.md`.
+  - Update SimpleTextResult (or introduce a new result class) so Generic Assistant answers are saved as answer_{conversationId}_{answerId}.md and are stored in _ai_planning_meta_files/conversation_{conversationId}/ rather than the default answer.md.
 - lib/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistable_result.dart
-  - Modify the abstract `PersistableResult` class to include an optional `String? rawJson` field. Update the `filesToPersist()` method (or require subclasses to do so) to output `_raw.json` containing the `rawJson` string if it is not null.
-- lib/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_update_result.dart
-  - Update all concrete implementations of `PersistableResult` (e.g., `CodeUpdateResult`, `CodePlanResult`, `CodeResult`, `SimpleTextResult`, `ImageRatingResult`, `ScreenshotReviewResult`, etc.) constructors and `fromJson` factories to accept and propagate the `rawJson` property.
-- lib/modules/code_assistant_page/ai_assistant/ai_data_source/ai_exceptions.dart
-  - Modify `AiApiException` and its subclasses (`UnauthorizedException`, `RateLimitException`, `BadRequestException`, `UnexpectedResponseException`) to include an optional `String? rawResponse` parameter. Ensure HTTP clients pass `res.body` into these exceptions when throwing.
+  - Add rawJson field to PersistableResult and update all result types to optionally include '_raw.json' file in filesToPersist() when rawJson is available.
 - lib/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/failed_job_result.dart
-  - Create a new `FailedJobResult` class extending `PersistableResult`. It must take an `errorMessage` and `rawJson`, and its `filesToPersist()` method should return `error.md` containing the error message, and `_raw.json` containing the raw response.
+  - Create FailedJobResult that only persists '_raw.json' (or error payload), and is used when API calls fail so failed jobs are still clickable.
 - lib/modules/code_assistant_page/utils/job_manager.dart
-  - In `AiCodeJobManager._run()`, catch `AiApiException`. If the caught exception contains a non-null `rawResponse`, instantiate a `FailedJobResult`, assign it to `job.result`, and explicitly set `job.status = JobStatus.error`.
+  - Update AiCodeJobManager to set job.result to FailedJobResult on API errors, keep status=error, and allow result persistence.
 - lib/modules/code_assistant_page/widgets/job_list.dart
-  - Update `JobList` to allow the user to click on jobs that have `JobStatus.error` *only if* `job.result` is not null (e.g. `FailedJobResult`). This allows opening the `JobResultViewer` to inspect the `_raw.json` and `error.md` files for failed jobs.
+  - Update JobList to allow onOpenResults for failed jobs when result is PersistableResult, and show a distinct badge/tooltip for error jobs with raw JSON available.

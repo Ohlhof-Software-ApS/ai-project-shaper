@@ -59,3 +59,4 @@ abstract class PersistableResult {
     return outDir.path;
   }
 }
+//TODO Add rawJson field to PersistableResult and update all result types to optionally include '_raw.json' file in filesToPersist() when rawJson is available.
