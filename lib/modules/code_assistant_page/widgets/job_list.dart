@@ -94,4 +94,3 @@ class JobList extends StatelessWidget {
     );
   }
 }
-//TODO Update JobList to allow opening results for error jobs when job.result is PersistableResult (e.g., FailedJobResult) and ensure JobResultViewer displays `_raw.json` from persisted files.

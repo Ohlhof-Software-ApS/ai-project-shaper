@@ -206,4 +206,3 @@ class AiCodeJobManager extends ChangeNotifier {
     notifyListeners();
   }
 }
-//TODO Update AiCodeJobManager error handling: on AiApiException with rawResponseBody, create and save a FailedJobResult, set job.result, and mark status=error so results are still viewable.

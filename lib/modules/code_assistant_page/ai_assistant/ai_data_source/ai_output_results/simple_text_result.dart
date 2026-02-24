@@ -35,4 +35,3 @@ class SimpleTextResult extends PersistableResult {
     };
   }
 }
-//TODO Update SimpleTextResult (or create a GenericAssistantResult if preferred) to include conversationId + answerId metadata and to persist responses under `_ai_planning_meta_files/conversation_{id}/answer_{answerId}.md` instead of `answer.md`, while still writing content for result viewer.

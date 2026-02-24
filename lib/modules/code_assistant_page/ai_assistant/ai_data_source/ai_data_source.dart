@@ -80,4 +80,3 @@ abstract class AiDataSource {
   Future<CodePlanResult> planQaUpdates(String input, String qaInstructions, {List<ContextImage>? contextImages});
   Future<CodePlanResult> reviewTestImplementation(String input, String acceptanceCriteria, {List<ContextImage>? contextImages});
 }
-//TODO Extend AiDataSource.genericPrompt signature to accept optional conversation context and snapshot context; update call sites accordingly (including plan to pass useGoogleSearch).

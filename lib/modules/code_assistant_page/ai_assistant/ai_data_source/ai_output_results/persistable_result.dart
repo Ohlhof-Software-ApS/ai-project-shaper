@@ -59,4 +59,3 @@ abstract class PersistableResult {
     return outDir.path;
   }
 }
-//TODO Add rawJson support to PersistableResult (optional field) and update saveToDisk to emit `_raw.json` when present (including for success cases), without breaking existing file persistence.

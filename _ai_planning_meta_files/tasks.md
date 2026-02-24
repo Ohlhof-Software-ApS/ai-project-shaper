@@ -1,27 +1,33 @@
-Define ConversationEntry/Conversation models with timestamps, labels, content, and metadata (e.g., snapshotIncluded, snapshotOmittedNote), plus JSON serialization helpers used for Gemini context and persistence.
+Create `Conversation` and `ConversationMessage` models. `ConversationMessage` must include `timestamp`, `label` ('user prompt', 'ai {model} answer'), `content`, and a boolean `hadProjectSnapshot`.
 
-Implement ConversationManager singleton: create/start conversation IDs, append user/AI entries, persist each entry under `_ai_planning_meta_files/conversation_{id}/`, load conversation by ID, build JSON list context string, and manage a selected conversation ID list (ValueNotifier) for UI.
+Implement `ConversationManager` to handle saving and loading `Conversation` objects to/from the `_ai_planning_meta_files/conversation_{id}` directory. Provide methods to add new messages to a conversation.
 
-Create ConversationsSelector widget that renders selected conversation references (id + counts), includes a remove “X,” and binds to ConversationManager’s selected IDs notifier.
+Update the `GenerationJob` model to include an optional `conversationId` property. This allows jobs to be linked back to their parent conversation.
 
-Update AiCodeAssistantPage to render ConversationsSelector near ContextImagesSelector, wire the respond-to-result flow by listening to ConversationManager, enforce Gemini-only availability (show an “unavailable” banner when OpenAI is selected with conversation refs), and pass conversation context + (Gemini) project snapshot context into Ask Generic Assistant.
+In `AiCodeAssistantPage`, introduce a `Conversation? _activeConversation` state variable. Render a small dismissible chip/banner near the Context Images selector showing the active conversation ID and length (e.g., 'Conversation 123 (3 prompts, 3 answers) ✕').
 
-Add a “Respond to result” action in JobResultViewer for Generic Assistant results; on click, register the conversation ID with ConversationManager and show a confirmation snack; only show when result contains conversation metadata.
+In `AiCodeAssistantPage`, wrap the 'Ask Generic Assistant' button logic. If `_activeConversation` is present and the selected provider is OpenAI, disable the button and display a warning banner indicating that conversations are currently only supported for Gemini. Pass the active conversation into the generic generator if Gemini is used.
 
-Extend AiDataSource.genericPrompt signature to accept optional conversation context and snapshot context; update call sites accordingly (including plan to pass useGoogleSearch).
+Update `JobResultViewer` to display a 'Respond to Result' button at the top/appbar specifically when `_currentJob.type == JobType.generic`. When clicked, it must create/update a `Conversation` with the job's prompt and result, trigger a callback to set this conversation as `_activeConversation` in the main page, and then pop the viewer modal.
 
-In GeminiDataSource, add conversation JSON list as a dedicated extraPart, add project snapshot as a distinct context part (when granted), and include the “snapshot omitted” note in the conversation history when not re-sending it; set rawJson on results by jsonEncoding the full API response map.
+Refactor the `genericPrompt` method signature in `AiDataSource` (and all implementing classes) to include optional named parameters: `String? projectSnapshot` and `Conversation? conversationHistory`.
 
-In OpenAiDataSource, move the project snapshot concatenation logic into the data source (e.g., buildGenericPromptInput), ignore conversation context (Gemini-only), and set rawJson on all successful results by jsonEncoding the response map.
+In `GeminiDataSource.genericPrompt`, translate the `conversationHistory` into a multi-turn `contents` array mapping to 'user' and 'model' roles. If a historical user message had `hadProjectSnapshot == true`, replace the snapshot text with a note: '[Project snapshot was provided here but removed for context length]'. Add the current `projectSnapshot` as a separate text part in the latest user message.
 
-Update SimpleTextResult (or create a GenericAssistantResult if preferred) to include conversationId + answerId metadata and to persist responses under `_ai_planning_meta_files/conversation_{id}/answer_{answerId}.md` instead of `answer.md`, while still writing content for result viewer.
+In `OpenAiDataSource.genericPrompt`, handle the `projectSnapshot` parameter securely by concatenating it directly to the end of the `prompt` string before passing it to the payload. Ignore the `conversationHistory` parameter.
 
-Implement FailedJobResult (PersistableResult) that writes an error summary and `_raw.json` for unsuccessful API calls; include minimal markdown explaining failure.
+Update `SimpleTextResult` to include optional `conversationId` and `messageId` in its constructor. Modify its `filesToPersist` method to name the output file `answer_{conversation_id}_{message_id}.md` if these IDs are provided. Otherwise, fall back to `answer.md`.
 
-Add rawJson support to PersistableResult (optional field) and update saveToDisk to emit `_raw.json` when present (including for success cases), without breaking existing file persistence.
+Modify the abstract `PersistableResult` class to include an optional `String? rawJson` field. Update the `filesToPersist()` method (or require subclasses to do so) to output `_raw.json` containing the `rawJson` string if it is not null.
 
-Extend AiApiException to carry rawResponseBody; ensure API client errors populate this field so FailedJobResult can persist it.
+Update all concrete implementations of `PersistableResult` (e.g., `CodeUpdateResult`, `CodePlanResult`, `CodeResult`, `SimpleTextResult`, `ImageRatingResult`, `ScreenshotReviewResult`, etc.) constructors and `fromJson` factories to accept and propagate the `rawJson` property.
 
-Update AiCodeJobManager error handling: on AiApiException with rawResponseBody, create and save a FailedJobResult, set job.result, and mark status=error so results are still viewable.
+Update API clients (such as `GeminiDataSource` and `OpenAiDataSource`) to capture the raw server JSON response (using `jsonEncode(resp)`) and inject it into the respective Result object factories before returning.
 
-Update JobList to allow opening results for error jobs when job.result is PersistableResult (e.g., FailedJobResult) and ensure JobResultViewer displays `_raw.json` from persisted files.
+Modify `AiApiException` and its subclasses (`UnauthorizedException`, `RateLimitException`, `BadRequestException`, `UnexpectedResponseException`) to include an optional `String? rawResponse` parameter. Ensure HTTP clients pass `res.body` into these exceptions when throwing.
+
+Create a new `FailedJobResult` class extending `PersistableResult`. It must take an `errorMessage` and `rawJson`, and its `filesToPersist()` method should return `error.md` containing the error message, and `_raw.json` containing the raw response.
+
+In `AiCodeJobManager._run()`, catch `AiApiException`. If the caught exception contains a non-null `rawResponse`, instantiate a `FailedJobResult`, assign it to `job.result`, and explicitly set `job.status = JobStatus.error`.
+
+Update `JobList` to allow the user to click on jobs that have `JobStatus.error` *only if* `job.result` is not null (e.g. `FailedJobResult`). This allows opening the `JobResultViewer` to inspect the `_raw.json` and `error.md` files for failed jobs.

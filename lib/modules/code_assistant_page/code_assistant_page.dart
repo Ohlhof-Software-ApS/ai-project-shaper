@@ -1729,4 +1729,3 @@ class _PlanStatusBanner extends StatelessWidget {
     }
   }
 }
-//TODO Update AiCodeAssistantPage to render ConversationsSelector near ContextImagesSelector, wire the respond-to-result flow by listening to ConversationManager, enforce Gemini-only availability (show an “unavailable” banner when OpenAI is selected with conversation refs), and pass conversation context + (Gemini) project snapshot context into Ask Generic Assistant.
