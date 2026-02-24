@@ -1729,5 +1729,3 @@ class _PlanStatusBanner extends StatelessWidget {
     }
   }
 }
-//TODO Update `AiCodeAssistantPage` UI and logic. Add a `Conversation? _activeConversation` state variable. Add a small UI widget near the `ContextImagesSelector` that displays the active conversation ID and message count, along with an 'X' icon button to clear it. In the 'Ask Generic Assistant' button onPressed: - Stop prepending the snapshot to the prompt string. - Instead, generate the snapshot if `_grantProjectAccess` is true AND `_activeConversation?.hasProvidedProjectSnapshot` is not true. - If `_activeConversation` is null, create a new `Conversation` with a generated ID. - Pass `conversation: _activeConversation` and `projectSnapshot: snapshot` to the generator. - On success, add the prompt and answer to the conversation, update `hasProvidedProjectSnapshot` if a snapshot was sent, and save it via `ConversationManager`.
-//TODO Add `_activeConversation` to AiCodeAssistantPage state. Render a dismissible badge near ContextImagesSelector showing ID and message count. Update Ask Generic Assistant to conditionally create/update the conversation and fetch snapshots.

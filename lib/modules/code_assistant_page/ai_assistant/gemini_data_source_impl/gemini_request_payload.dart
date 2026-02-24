@@ -107,4 +107,3 @@ class GeminiRequestPayload implements BaseRequestPayload {
     return {'text': text};
   }
 }
-//TODO Update GeminiRequestPayload to accept `List<Map<String, dynamic>>? history`. In toJson(), prepend `history` to the `contents` list before adding the current user prompt.

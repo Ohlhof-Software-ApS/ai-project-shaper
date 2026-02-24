@@ -23,4 +23,3 @@ class UnexpectedResponseException extends AiApiException {
   UnexpectedResponseException(int statusCode, String message)
       : super(statusCode, message);
 }
-//TODO Update AiApiException to include a `final String? rawResponse;` field. Update GeminiApiClient and OpenAiDataSource to pass `res.body` to the exception constructor.

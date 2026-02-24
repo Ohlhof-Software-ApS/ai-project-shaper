@@ -80,5 +80,3 @@ abstract class AiDataSource {
   Future<CodePlanResult> planQaUpdates(String input, String qaInstructions, {List<ContextImage>? contextImages});
   Future<CodePlanResult> reviewTestImplementation(String input, String acceptanceCriteria, {List<ContextImage>? contextImages});
 }
-//TODO Update the `AiDataSource` interface in `ai_data_source.dart`. Change `genericPrompt` to accept two new optional parameters: `Conversation? conversation` and `String? projectSnapshot`. Update all implementations of `AiDataSource` to match this new signature.
-//TODO Update AiDataSource.genericPrompt signature to include `{Conversation? conversation, String? projectSnapshot}`.

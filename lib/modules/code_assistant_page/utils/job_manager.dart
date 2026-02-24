@@ -206,4 +206,3 @@ class AiCodeJobManager extends ChangeNotifier {
     notifyListeners();
   }
 }
-//TODO Update AiCodeJobManager._run catch block: If the caught error is AiApiException and `rawResponse` is not null, assign a new FailedJobResult to `job.result` and call `saveToDisk`, while keeping `job.status = JobStatus.error`.

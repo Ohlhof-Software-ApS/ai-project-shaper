@@ -35,5 +35,3 @@ class SimpleTextResult extends PersistableResult {
     };
   }
 }
-//TODO Update `SimpleTextResult` to support conversation output paths. Add `String? conversationId` and `String? answerId` properties. In its `filesToPersist()` method, if `conversationId` is provided, return `{ '$kPlanningMetaDir/conversation_$conversationId/answer_${answerId ?? DateTime.now().millisecondsSinceEpoch}.md': content }`. Otherwise, return the default fileName.
-//TODO Update SimpleTextResult to include `String? conversationId` and `String? answerId`. If `conversationId` is present, override `filesToPersist()` to return `_ai_planning_meta_files/conversation_$conversationId/answer_$answerId.md`.
