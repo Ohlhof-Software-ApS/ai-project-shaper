@@ -1,17 +1,9 @@
-# Review Report
+I have reviewed your plan to natively support conversation history and structured code files (using the Responses API `input_file` concept for OpenAI, and distinct text parts for Gemini).
 
-## Scope and review approach
-I reviewed the provided Flutter/Dart project files across the AI assistant workflow, Git tooling, editor browser, new project flow, and utility layers. Since no explicit acceptance criteria were supplied in the prompt (the criteria list is effectively empty), I evaluated whether any acceptance criteria could be applied. With none provided, there is nothing concrete to validate against.
-
-## Acceptance criteria assessment
-**Acceptance criteria provided:** _None_.
-
-Because no explicit acceptance criteria were supplied, there is nothing measurable to verify. As a result, the code is **not assessable against criteria** and no pass/fail determination can be made. Key files reviewed include:
-- `/lib/modules/code_assistant_page/code_assistant_page.dart`
-- `/lib/modules/code_assistant_page/utils/workflow_orchestrator.dart`
-- `/lib/modules/code_assistant_page/ai_assistant/*`
-- `/lib/modules/git/*`
-- `/lib/modules/editor_browser/*`
-- `/lib/modules/new_project_modal/*`
-
-If you intended criteria to be enforced, please provide the acceptance criteria so a structured verification can be performed.
+Here is the implementation strategy:
+1. **Structured File Model**: We will create a `ProjectFile` class and update `ProjectSnapshotContext` to include `List<ProjectFile>? coreFiles` alongside the existing string snapshots.
+2. **Snapshot Builder**: We will add a new method `buildStructuredCoreSnapshot` in `ProjectSnapshotBuilder` that traverses the project directory and returns a list of `ProjectFile` objects instead of a massive concatenated string. `buildProjectSnapshotContext` will be updated to populate this new field.
+3. **OpenAI Payload Refactoring**: We will update `OpenAiRequestPayload` to accept `conversationHistory` and `projectFiles`. The `toJson()` method will be rewritten to dynamically build the `input` array. Prior messages from `conversationHistory` will be prepended, and the final `user` message will contain the `input_text`, images, and `projectFiles` mapped natively to `{'type': 'input_file', 'name': ..., 'content': ...}`.
+4. **OpenAI Data Source Integration**: In `OpenAiDataSource.genericPrompt`, we will decode `conversationHistoryJson` into the `role`/`content` structure required by OpenAI (using `assistant` and `user` roles). We will pass this and `projectSnapshotContext?.coreFiles` to the payload, ensuring we don't blindly concatenate the snapshot to the text prompt if the files are passed natively.
+5. **Gemini Payload & Data Source Integration**: We will update `GeminiRequestPayload` to also accept `conversationHistory` and `projectFiles`. `projectFiles` will be mapped to distinct `text` parts (`// file: {name}\n{content}`). The `contents` array will be constructed by prepending the mapped `conversationHistory` (using `model` and `user` roles). `GeminiDataSource.genericPrompt` will be updated to perform this mapping and pass the objects down.
+6. **Data Source Interface Extension**: To prepare the rest of the app for structured files, we will add `List<ProjectFile>? projectFiles` as an optional parameter to `AiDataSource`'s coding methods (`continueCode`, `planImplementation`, etc.) and update all implementation classes.
