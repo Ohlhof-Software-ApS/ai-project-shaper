@@ -35,4 +35,3 @@ class SimpleTextResult extends PersistableResult {
     };
   }
 }
-//TODO Adjust SimpleTextResult creation for generic assistant so fileName includes conversationId + answerId and writes to _ai_planning_meta_files/conversation_{id}/answer_{answerId}.md; include original prompt in conversation persistence.

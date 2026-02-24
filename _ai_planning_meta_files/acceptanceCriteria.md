@@ -1,11 +1,9 @@
-A new Conversation model exists with id, createdAt, originalPrompt, and entries containing timestamp/label/content/rawJson; ConversationManager persists entries under _ai_planning_meta_files/conversation_{id}/ and can report prompt/answer counts.
--Ask Generic Assistant starts/continues a conversation, storing the original prompt and every user/AI response chronologically with timestamp labels; each response file name includes conversationId + answerId and is saved in the conversation folder.
--JobResultViewer shows a “Respond to result” action only for successful Generic Assistant jobs; clicking it registers that conversation in the main page’s conversation list with id + prompt/answer counts and a remove control.
--AiCodeAssistantPage renders ConversationsSelector near ContextImagesSelector; conversation references can be added/removed and are included in the next Generic Assistant request.
--Conversation context is only sent to Gemini; when OpenAI provider is selected, the UI shows an unavailable banner and no conversation context is appended.
--Project snapshot for Gemini generic prompts is added as its own context part (not merged into the prompt string); OpenAI retains the old behavior but is refactored to handle snapshot concatenation inside OpenAiDataSource.
--When grant project access is enabled, the conversation history includes a single snapshot entry once, and subsequent entries include an explicit placeholder note indicating the snapshot was removed for readability/token reduction.
--All PersistableResult subclasses can carry a rawJson string and persist it as _raw.json; JobResultViewer lists _raw.json when present.
--Failed AI requests create a FailedJobResult with _raw.json (encoded from the raw response map) so error jobs are still viewable in JobResultViewer.
--JobList/JobResultViewer treat error jobs with FailedJobResult as openable results, while maintaining error status visuals.
--Raw JSON is captured for successful Gemini/OpenAI calls by encoding the full response map, and for error responses when available; stored raw JSON is exact encoded response content. 
+A Conversation model and manager exist, generate unique conversation/answer IDs, persist every prompt/answer entry under `_ai_planning_meta_files/conversation_{id}/`, and can output a JSON list of entries containing timestamp + label + content.
+-JobResultViewer shows a “Respond to result” button for Generic Assistant outputs, and clicking it adds the conversation reference to AiCodeAssistantPage’s new ConversationsSelector with ID and prompt/answer counts plus a remove X.
+-Ask Generic Assistant uses conversation history context (JSON list) when a conversation is attached; this conversation context is provided to Gemini as a separate context part (not appended to the prompt).
+-Grant Project Access uses a distinct snapshot context object in Gemini; OpenAI still uses prompt+snapshot concatenation but the concatenation lives inside OpenAiDataSource; when a snapshot was previously provided, later conversation turns include a short note that the snapshot has been omitted for token reduction.
+-Generic Assistant responses are persisted with conversation-aware filenames (including conversationId + answerId) inside the conversation folder instead of `answer.md`.
+-PersistableResult supports an optional rawJson field, and saveToDisk always writes `_raw.json` when present for both success and failure cases.
+-Gemini/OpenAI data sources attach rawJson (jsonEncode of the API response map) to results on success.
+-API failures return a FailedJobResult with `_raw.json` and a human-readable error summary; failed jobs are still clickable in the job list and open in JobResultViewer to view `_raw.json`.
+-Job list open-results behavior includes error jobs when job.result is PersistableResult, and JobResultViewer lists `_raw.json` in the file list alongside other persisted files.

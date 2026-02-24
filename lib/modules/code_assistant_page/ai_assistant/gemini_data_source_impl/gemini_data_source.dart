@@ -641,4 +641,3 @@ class GeminiDataSource extends AiDataSource {
         commitMessage: baseResult.commitMessage);
   }
 }
-//TODO Update GeminiDataSource.genericPrompt to include conversation history objects as additional content parts (text part with JSON list) and to treat project snapshot as a separate part; ensure snapshot is included once and later conversation entries include a placeholder note when snapshot omitted.

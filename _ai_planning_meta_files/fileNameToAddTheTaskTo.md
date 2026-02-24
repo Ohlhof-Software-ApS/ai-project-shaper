@@ -7,6 +7,8 @@ lib/modules/code_assistant_page/ai_assistant/ai_data_source/ai_data_source.dart
 lib/modules/code_assistant_page/ai_assistant/gemini_data_source_impl/gemini_data_source.dart
 lib/modules/code_assistant_page/ai_assistant/open_ai_impl/openai_data_source.dart
 lib/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/simple_text_result.dart
-lib/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistable_result.dart
 lib/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/failed_job_result.dart
+lib/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistable_result.dart
+lib/modules/code_assistant_page/ai_assistant/ai_exceptions.dart
 lib/modules/code_assistant_page/utils/job_manager.dart
+lib/modules/code_assistant_page/widgets/job_list.dart

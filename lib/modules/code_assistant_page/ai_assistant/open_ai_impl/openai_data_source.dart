@@ -544,4 +544,3 @@ class OpenAiDataSource implements AiDataSource {
     }
   }
 }
-//TODO Refactor OpenAiDataSource.genericPrompt to keep current snapshot-in-prompt behavior but move snapshot concatenation inside OpenAI data source implementation; ignore conversation context there and show UI banner instead.
