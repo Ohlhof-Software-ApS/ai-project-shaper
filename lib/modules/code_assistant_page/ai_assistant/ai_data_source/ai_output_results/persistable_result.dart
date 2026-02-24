@@ -59,4 +59,3 @@ abstract class PersistableResult {
     return outDir.path;
   }
 }
-//TODO P2.1 Update AiCodeJobManager._run catch block: - Create FailedJobResult from e.toString() (if you have an error body, prefer that); assign to job.result. - Then run the same saving branch as success (status remains JobStatus.error). Finally notifyListeners.

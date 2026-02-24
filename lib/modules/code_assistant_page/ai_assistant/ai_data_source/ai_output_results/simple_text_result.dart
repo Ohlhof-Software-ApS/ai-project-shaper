@@ -35,4 +35,3 @@ class SimpleTextResult extends PersistableResult {
     };
   }
 }
-//TODO Rename default SimpleTextResult output file only when conversationId is provided (keep legacy default otherwise): update SimpleTextResult.fromJson or adjust in DS before returning the result: if conversationId != null set fileName = "$kPlanningMetaDir/conversation_${conversationId}/answer_${conversationId}_${timestamp}.md".

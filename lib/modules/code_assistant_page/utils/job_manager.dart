@@ -206,4 +206,3 @@ class AiCodeJobManager extends ChangeNotifier {
     notifyListeners();
   }
 }
-//TODO P2.2 Add a RawWrappedResult wrapper around PersistableResult in persistable_result.dart (or a small new file) that: - Accepts inner: PersistableResult and rawJson: String. - filesToPersist() returns {...inner.filesToPersist(), '_raw.json': rawJson}. - saveToDisk delegates to super (works unchanged).

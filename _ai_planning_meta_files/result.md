@@ -1,135 +1,85 @@
-# Plan: “Respond to result” for Ask Generic Assistant + Persist raw API JSON (incl. failed jobs)
+# Plan for `//PLAN implement a new feature called 'respond to result'`
 
-This plan answers two PLAN comments found in code:
-- PLAN 1: implement “respond to result” conversation context for Ask Generic Assistant (Gemini only for now), including persistent storage and UI integration.
-- PLAN 2: persist the full raw API response JSON for all AI jobs and create a clickable failed job result when an API call fails.
+## 1) Conversation model + persistence (new core concept)
+**Goal:** Add a conversation entity for “Ask Generic Assistant” runs so the app can re-ask with full chronological history. Each conversation has a stable ID, stores the original prompt, and stores every user/AI message as JSON objects with timestamps and labels.
 
-I split the original plan into the following parts to make implementation incremental and verifiable:
-- P1.1 Conversation Model and Manager (persisted to _ai_planning_meta_files)
-- P1.2 UI: Add Conversation selector in the main page near Context Images
-- P1.3 UI: Add “Respond” button in Job Result Viewer for Generic Assistant results
-- P1.4 Wire the Ask Generic Assistant action to include conversation context (Gemini only), with provider gating/banner
-- P1.5 Persist all conversation elements on disk and name answer files with conversationId + answerId
-- P1.6 Snapshot handling refactor: treat snapshot as its own context piece for Gemini; for OpenAI keep legacy prompt-append but move it inside OpenAI data source, not the shared UI
-- P2.1 Add a failed job persistable result with _raw.json and make failed jobs clickable
-- P2.2 Wrap successful results to also persist _raw.json alongside normal files
+**Approach:**
+- Introduce a conversation model (`Conversation`, `ConversationEntry`) with:
+  - `id` (unique string, use timestamp or UUID-like value).
+  - `createdAt`.
+  - `originalPrompt`.
+  - `entries` list (each entry has `timestamp`, `label`, `content`).
+  - A `rawJson` string field (the raw server response for each entry). See PLAN #2 for raw JSON rule.
+- Persist conversations under `_ai_planning_meta_files/conversation_{conversation_id}/`:
+  - Each prompt/answer stored as JSON (and optionally a markdown summary), e.g. `user_{ts}.json`, `ai_{ts}.json`.
+  - Include the original prompt as the first user entry.
+- Add a `ConversationManager` to:
+  - Create a new conversation ID on first generic prompt.
+  - Append new entries.
+  - Read conversation metadata for the UI (prompt/answer counts).
 
-Below are the details per part, including how they map to your repo structure and current flow.
+## 2) “Respond to result” UI and flow
+**Goal:** User can click “Respond to result” from a generic assistant job result and bring that conversation into the context list (like contextual images). Then the next “Ask Generic Assistant” call includes conversation history JSON list in the Gemini payload.
 
----
+**Approach:**
+- Add a small “Respond to result” button in `JobResultViewer` **only** when the job is a successful **Generic Assistant** response.
+- Clicking it should:
+  - Retrieve the conversation ID attached to that result.
+  - Add a conversation reference to the main page (similar to context images list).
+  - Show a small pill with: ID (shortened), prompt count + answer count, and an “X” to remove.
+- Add a `ConversationsSelector` widget near `ContextImagesSelector` in `AiCodeAssistantPage`.
+- Pass selected conversation IDs into the generic prompt pipeline.
 
-## P1.1 Conversation Model and Manager
+## 3) Gemini-only support + OpenAI unavailable banner
+**Goal:** This feature is Gemini-only for now. If OpenAI is selected, show an “Unavailable” banner for conversation context and don’t include it in the request.
 
-- Create a simple Conversation domain:
-  - Conversation has id (string), a list of turns, and a flag projectSnapshotIncludedOnce.
-  - A turn is {timestamp, role: "user prompt" | "ai {model_name} answer", text}.
-- Provide ConversationManager (singleton ChangeNotifier) to:
-  - Keep a list of selected conversation references for the next Ask Generic Assistant run.
-  - Create/derive conversation ids, compute next turn indices, and persist to disk:
-    - Folder: _ai_planning_meta_files/conversation_{conversationId}/
-    - Files: 0001_user.md, 0002_ai.md, ... and a metadata.json (optional) with counts and flags.
-  - Build a JSON array of conversation turns suitable for feeding to Gemini as a text “context” part in chronological order.
+**Approach:**
+- Update `AiDataSource.genericPrompt()` signature to accept optional `conversationContext` (list of entries or a JSON string) **only used by Gemini**.
+- For OpenAI, show a small UI banner near the conversation selector: “Conversation context only supported for Gemini.”
 
-Reasoning: keeping this self-contained prevents UI and data source churn and provides a single place to save/load.
+## 4) Project snapshot handling (Grant access)
+**Goal:** When “Grant project access” is selected, the project snapshot should be a **distinct context object** in Gemini, not appended directly to prompt text. Also: conversation history should not carry the full snapshot each time—include it only once, then insert a “snapshot removed” placeholder on subsequent replies.
 
----
+**Approach:**
+- Refactor snapshot building into:
+  - **Gemini:** add as a separate content part (e.g., `extraParts` text part) rather than prepending to prompt.
+  - **OpenAI:** keep current behavior (prompt + snapshot string), but move this logic into `OpenAiDataSource` so it’s not shared.
+- In conversation persistence, mark when a snapshot was included so subsequent “Respond to result” entries contain a note: “Full snapshot was included earlier; omitted here for brevity.”
 
-## P1.2 UI: Conversation Selector near Context Images
+## 5) Output naming updates
+**Goal:** The default answer file name for generic assistant should include conversation ID + answer ID.
 
-- Add a small selector list to AiCodeAssistantPage below ContextImagesSelector:
-  - Shows zero or more “ConversationRef chips” with: id (shortened), prompts count, answers count, and an X to remove.
-  - If current provider is OpenAI, show a small unavailable banner: “Respond to result conversation context is available on Gemini only.” and disable adding new references (but still allow removing existing chips).
-
-Why here: The plan calls for a place “somewhere near the contextual images” and this is exactly where global visual context is staged before starting a job.
-
----
-
-## P1.3 UI: “Respond” button in Job Result Viewer (Generic Assistant only)
-
-- In JobResultViewer, when the current job is JobType.generic and the result is a SimpleTextResult, show a “Respond” button in the toolbar.
-- On click:
-  - Create or open a conversation using ConversationManager.
-  - Append two turns: user prompt (job.prompt) and AI answer (current SimpleTextResult.content), and persist them.
-  - Register the conversation reference in ConversationManager’s “selected” list so it appears back on the main page chips automatically.
-  - Show a small snackbar “Conversation added. You can now ask again with this context.”
-
-This action makes it one-click to continue a discussion using the latest visible answer.
-
----
-
-## P1.4 Ask Generic Assistant: include conversation context (Gemini only)
-
-- Extend AiDataSource.genericPrompt with optional params for conversation context and project snapshot. Implementation sketch:
-  - AiDataSource.genericPrompt(String prompt, {List<ContextImage>? contextImages, bool useGoogleSearch = false, String? conversationJson, String? projectSnapshot, String? conversationId})
-- In AiCodeAssistantPage, on Ask Generic Assistant:
-  - Gather selected conversations from ConversationManager.
-  - Build a single merged JSON array string of all selected conversations’ turns (chronologically) – or just the single reference if you limit to one for V1.
-  - Provider gating:
-    - If provider == Gemini: pass conversationJson and (optionally) projectSnapshot.
-    - If provider == OpenAI: do not pass conversation context; show the “unavailable” banner in the main page (P1.2). Continue without conversation.
-
-- For project access (grant project access checkbox):
-  - Gemini: pass projectSnapshot text in projectSnapshot param (instead of appending to the user prompt).
-  - NOTE for token stewardship: if conversation.projectSnapshotIncludedOnce is true, pass only a short text note like: “Note: A full project snapshot was provided earlier in this conversation and is omitted here for token/clarity.”
-
-This keeps the Ask Generic Assistant button the single entry point while honoring conversation and provider differences.
+**Approach:**
+- Update `SimpleTextResult` creation for generic responses to name files like:
+  - `conversation_{conversationId}/answer_{answerId}.md` or `answer_{conversationId}_{answerId}.md`.
+- Store these under `_ai_planning_meta_files/conversation_{id}/` as described above.
 
 ---
 
-## P1.5 Persist conversation elements and answer file naming
+# Plan for `//PLAN 2 add the '_raw json' String to every persistable object`
 
-- For the AI answer returned by genericPrompt:
-  - Name the answer file Answer_{conversationId}_{yyyyMMddHHmmss}.md and write it to _ai_planning_meta_files/conversation_{conversationId}/ (instead of bare answer.md).
-  - Continue saving the normal content file for the job result viewer as usual (this can be the same file; JobResultViewer displays relative file lists already).
-- For the user prompt that triggered this run:
-  - Before starting the job, persist prompt into the same conversation folder as nn_user.md (computed next index).
-  - Store a tiny metadata.json with simple counters and a snapshotIncluded flag.
+## 1) Add `_rawJson` to all persistable results
+**Goal:** Persist the raw server response for all AI calls (success or failure) and surface it in the job result view.
 
-This fulfills the persistence rules and gives stable storage for revisiting/teeing future runs.
+**Approach:**
+- Extend `PersistableResult` with a `rawJson` string field (nullable) and helper to persist `_raw.json` file when present.
+- Update each data source method to capture the raw response map and encode it with `jsonEncode` before building the result object.
 
----
+## 2) Failed job result object
+**Goal:** Unsuccessful jobs should have a minimal result that still appears in the JobResultViewer and includes `_raw.json`.
 
-## P1.6 Refactor snapshot handling
+**Approach:**
+- Introduce `FailedJobResult` (extends `PersistableResult`) that writes just `_raw.json` plus a short error file if desired.
+- In `AiCodeJobManager._run`, when a generator throws, create a `FailedJobResult` and set the job’s status to error but **still allow opening results**.
 
-- Gemini path:
-  - Do not append the project snapshot string to prompt. Provide it as a dedicated projectSnapshot text part to GeminiDataSource so it becomes a separate content part in the payload.
-- OpenAI path:
-  - Keep the existing “append snapshot into the prompt” behavior, but move the snapshot building out of AiCodeAssistantPage and into OpenAiDataSource.genericPrompt when a new optional flag grantProjectAccess == true is set.
-- Edge rule for conversation runs: only include the full project snapshot once per conversation. On subsequent calls, pass a short note text part instead.
+## 3) JobResultViewer file list
+**Goal:** Show `_raw.json` in the left file list when present.
 
-Outcome: cleaner, less brittle prompting, and smaller token footprints for multi-turn runs.
-
----
-
-## P2.1 Failed job: persist _raw.json and make clickable
-
-- Add a new PersistableResult subclass FailedJobResult that writes only one file: “_raw.json” with the raw body (or a JSON-encoded error envelope if no body available).
-- Adjust AiCodeJobManager._run catch block:
-  - Build a FailedJobResult from the caught exception text/body.
-  - Save it to disk just like a normal result (commit message can be “API request failed”).
-  - Keep job.status = JobStatus.error.
-- Adjust JobList.canOpen condition to allow opening results even when job.status == error as long as job.result != null.
-
-This change makes failed jobs inspectable in JobResultViewer, satisfying “introduce a simple failed job result which just has the raw json file”.
+**Approach:**
+- Since `filesToPersist()` will include `_raw.json`, the JobResultViewer already lists files; just ensure `_raw.json` is included by `PersistableResult` and not filtered out.
 
 ---
 
-## P2.2 Store raw JSON for successful jobs as “_raw.json”
-
-- Introduce a RawWrappedResult wrapper that decorates any PersistableResult, merges inner files with an extra “_raw.json” file.
-- In GeminiDataSource and OpenAiDataSource, after receiving the raw response Map, encode it via jsonEncode and wrap the parsed domain result in RawWrappedResult.
-
-Now every persisted result (success) has a clickable _raw.json sibling displayed in the JobResultViewer.
-
----
-
-## Notes on compatibility, scope, and risk
-
-- The genericPrompt signature change in AiDataSource is additive via optional params; all existing call sites continue to compile, and we update only the Ask Generic Assistant call.
-- Provider gating keeps OpenAI flows unaffected feature-wise while moving its snapshot handling into the DS as requested.
-- Conversation context is text-only for V1 (Gemini JSON part). We avoid adding new model-side tools; in the future you can evolve this into a structured tool part.
-- JobResultViewer needs only minimal additions (a toolbar button and opening logic for error jobs), keeping its UX stable.
-
-Mapping to original PLAN comments:
-- Original PLAN item “respond to result…” -> P1.1–P1.6
-- Original PLAN 2 “…_raw json…” and failed job -> P2.1–P2.2
+## Notes on splitting
+- The first PLAN was split into 5 sub-plans: conversation model, UI, Gemini-only, snapshot refactor, output naming. This maps directly to the large single PLAN request.
+- PLAN 2 was split into raw JSON persistence + failed jobs + JobResultViewer support, matching the second comment.

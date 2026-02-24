@@ -1,60 +1,23 @@
-P1.1 Create a Conversation domain model: define ConversationTurn {DateTime ts, String role, String text, String? modelLabel}, and Conversation {String id, List<ConversationTurn> turns, bool projectSnapshotIncludedOnce}. Provide toJson/fromJson helpers and a method to produce a JSON array string sorted chronologically with labels exactly as required: roles 'user prompt' and 'ai {model_label} answer'.
+Create Conversation/ConversationEntry models with id, createdAt, originalPrompt, entries (timestamp/label/content/rawJson) plus serialization helpers and computed counts for UI badges.
 
-P1.1 Implement ConversationManager (singleton ChangeNotifier):
-- Keep selected conversation references for next Ask Generic Assistant.
-- API: addOrLoad(String conversationId?), addFromJob(GenerationJob job, SimpleTextResult result) -> create id if missing, append user+ai turns and persist.
-- Persist: write files in _ai_planning_meta_files/conversation_{id}/ using 4-digit incremental indices (0001_user.md, 0002_ai.md …) and metadata.json with counts and projectSnapshotIncludedOnce.
-- Utilities: nextIndex(), savePrompt(), markSnapshotIncludedOnce(), removeSelected(String id), selectedSummaries().
+Implement ConversationManager to create conversations, append user/AI entries, store under _ai_planning_meta_files/conversation_{id}/, load summaries (counts, last prompt), and provide a method to build conversation JSON list for Gemini context.
 
-P1.2 Add a ConversationsSelector widget (new file) and integrate it in AiCodeAssistantPage under ContextImagesSelector. It should:
-- Render chips/cards per selected conversation: [ID short] • [prompts N] • [answers M] and a close icon to remove.
-- Show an unavailable banner when AiSourceFactory.effectiveProvider() == AiProvider.openai (disable adding new refs but keep removal).
+Build ConversationsSelector widget to render selected conversation references (id, prompt/answer count, remove X) and emit add/remove events; place it near ContextImagesSelector UI.
 
-P1.3 Add a “Respond” button in JobResultViewer toolbar shown when job.type == JobType.generic and job.result is SimpleTextResult. On click:
-- ConversationManager.instance.addFromJob(currentJob, result)
-- Pop a SnackBar, and (optionally) auto-navigate back to the main page or just stay.
+Update AiCodeAssistantPage to maintain selected conversation references, wire ConversationsSelector, and pass conversation context into generic prompt flow; show a Gemini-only unavailable banner when provider is OpenAI.
 
-P1.4 Extend AiDataSource.genericPrompt signature with optional params: {String? conversationJson, String? projectSnapshot, String? conversationId, bool grantProjectAccess = false}. Update interface and all implementations accordingly (default no-op).
-- Update AiSourceFactory usage remains the same; call sites compile since params are optional.
+Update JobResultViewer to show a “Respond to result” button for successful Generic Assistant jobs; button should add the related conversation ID to the page’s conversation context list.
 
-P1.4 Update GeminiDataSource.genericPrompt to:
-- Prepend extra parts to payload: if conversationJson != null add a text part header like: "Previous conversation as JSON (chronological):\n{...}"; if projectSnapshot != null add a separate text part header like "Project snapshot:" followed by the snapshot.
-- Set the returned SimpleTextResult.fileName to "$kPlanningMetaDir/conversation_${conversationId ?? 'ad-hoc'}/answer_${conversationId ?? 'ad-hoc'}_${timestamp}.md" when a conversationId is provided.
-- Wrap the result with RawWrappedResult (see P2.2).
+Extend AiDataSource.genericPrompt signature to accept conversation context (JSON list or serialized string) and optional project snapshot context parts for Gemini, defaulting to empty for OpenAI.
 
-P1.4 Move OpenAI snapshot handling into OpenAiDataSource.genericPrompt:
-- Add optional flag grantProjectAccess; when true, build the same snapshot+tests+assets previously built in the UI using ProjectSnapshotBuilder, and append them to the prompt text (legacy style). Keep behavior identical.
-- Ignore conversationJson for now (feature unavailable).
-- Wrap the result with RawWrappedResult (see P2.2).
+Update GeminiDataSource.genericPrompt to include conversation history objects as additional content parts (text part with JSON list) and to treat project snapshot as a separate part; ensure snapshot is included once and later conversation entries include a placeholder note when snapshot omitted.
 
-P1.4 Update Ask Generic Assistant onPressed in AiCodeAssistantPage:
-- Provider gating: If Gemini, do NOT append snapshot into the user prompt. Instead:
-  1) Build snapshot only if _grantProjectAccess is true and pass via projectSnapshot param; if selected conversation exists and already had snapshot once, pass only a short note, not the full snapshot.
-  2) Build conversationJson from ConversationManager for selected references (limit: 1 for V1 to reduce prompt size) and pass conversationId.
-- If OpenAI: pass grantProjectAccess flag only; do NOT build snapshot here anymore.
-- Show banner if provider == OpenAI and any conversation is selected.
+Refactor OpenAiDataSource.genericPrompt to keep current snapshot-in-prompt behavior but move snapshot concatenation inside OpenAI data source implementation; ignore conversation context there and show UI banner instead.
 
-P1.5 Before launching the Gemini genericPrompt job when conversationId is provided, call ConversationManager.savePrompt(conversationId, current user prompt) so the prompt is persisted as 000{n}_user.md in the same conversation folder. Ensure atomic increment for indices. Keep commit messages short.
+Adjust SimpleTextResult creation for generic assistant so fileName includes conversationId + answerId and writes to _ai_planning_meta_files/conversation_{id}/answer_{answerId}.md; include original prompt in conversation persistence.
 
-P2.1 Add class FailedJobResult extends PersistableResult (new file) that returns one file map: {'_raw.json': rawString}; commit message like 'AI request failed'.
+Add rawJson field to PersistableResult and ensure filesToPersist includes _raw.json when present; update all result constructors to accept rawJson optionally.
 
-P2.1 Update AiCodeJobManager._run catch block:
-- Create FailedJobResult from e.toString() (if you have an error body, prefer that); assign to job.result.
-- Then run the same saving branch as success (status remains JobStatus.error). Finally notifyListeners.
+Create FailedJobResult that extends PersistableResult, stores error message and rawJson, and persists _raw.json (and optionally error.txt/summary.md) so error jobs are viewable.
 
-P2.1 Update JobList.canOpen logic: allow onOpenResults when job.result != null regardless of status so failed jobs with results open in the viewer.
-
-P2.2 Add a RawWrappedResult wrapper around PersistableResult in persistable_result.dart (or a small new file) that:
-- Accepts inner: PersistableResult and rawJson: String.
-- filesToPersist() returns {...inner.filesToPersist(), '_raw.json': rawJson}.
-- saveToDisk delegates to super (works unchanged).
-
-P2.2 Use RawWrappedResult in GeminiDataSource and OpenAiDataSource after HTTP calls:
-- Keep the raw Map<String,dynamic> response from their client methods, encode jsonEncode(resp) and wrap the parsed domain result in RawWrappedResult before returning.
-
-Rename default SimpleTextResult output file only when conversationId is provided (keep legacy default otherwise): update SimpleTextResult.fromJson or adjust in DS before returning the result: if conversationId != null set fileName = "$kPlanningMetaDir/conversation_${conversationId}/answer_${conversationId}_${timestamp}.md".
-
-Minor: export/import wires
-- Add imports for ConversationManager and new widget where needed.
-- Keep constants: use kPlanningMetaDir and currentGlobalEditorRootPath.
-- Keep provider toggling intact and present an unobtrusive banner for OpenAI lacking the conversation-context feature.
+Update AiCodeJobManager._run to capture errors into FailedJobResult, set job.result even on error, and allow JobList/JobResultViewer to open error results; ensure raw JSON for failed API calls is preserved.

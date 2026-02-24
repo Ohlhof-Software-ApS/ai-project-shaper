@@ -1451,4 +1451,3 @@ class _NotFoundResult {
 }
 
 enum _NotFoundAction { createNew, pickExisting }
-//TODO P1.4 Extend AiDataSource.genericPrompt signature with optional params: {String? conversationJson, String? projectSnapshot, String? conversationId, bool grantProjectAccess = false}. Update interface and all implementations accordingly (default no-op). - Update AiSourceFactory usage remains the same; call sites compile since params are optional.

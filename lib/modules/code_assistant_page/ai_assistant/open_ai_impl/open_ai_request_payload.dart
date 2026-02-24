@@ -12,6 +12,7 @@ abstract class OpenAiRequestPayload implements BaseRequestPayload {
   final String input;
   final String outputName;
   final String outputObjectDescription;
+  final String model;
   final List<JsonPropery> properties;
   final List<Map<String, dynamic>>? images;
 
@@ -30,6 +31,7 @@ abstract class OpenAiRequestPayload implements BaseRequestPayload {
       required this.outputObjectDescription,
       required this.properties,
       this.endpointUrl = '',
+      this.model = 'gpt-5.2-codex',
       this.additionalInstructions = '',
       this.images});
 
@@ -49,7 +51,7 @@ abstract class OpenAiRequestPayload implements BaseRequestPayload {
     }
 
     Map<String, dynamic> output = {
-      'model': 'gpt-5-2025-08-07',
+      'model': model,
       'instructions':
           '$instructions. Summarize your work in a short commit message and output it in the commit_message property. $additionalInstructions'
               .trim(),
@@ -82,6 +84,12 @@ abstract class OpenAiRequestPayload implements BaseRequestPayload {
     final result = List<String>.empty(growable: true);
     for (JsonPropery propery in properties) {
       result.add(propery.name);
+      if (propery is ArrayPropery && propery.itemsType == JsonPropertyType.object) {
+        for (var nestedPropery in propery.requiredItemProperties!) {
+          print('add nested: $nestedPropery');
+          result.add(nestedPropery);
+        }
+      }
     }
     result.add(commitMessageProperty.name);
     return result;

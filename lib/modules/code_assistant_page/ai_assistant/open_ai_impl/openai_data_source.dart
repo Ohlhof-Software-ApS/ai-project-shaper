@@ -262,7 +262,7 @@ class OpenAiDataSource implements AiDataSource {
     request.fields['prompt'] = prompt;
     request.fields['n'] = '1';
     request.fields['size'] = aspectRatioString;
-    request.fields['model'] = 'gpt-image-1.5'; // edits currently defaults to DALL-E 2
+    request.fields['model'] = 'gpt-image-1.5';
 
     // 4. Add Files
     // The 'image' file is required. Must be a valid PNG.
@@ -441,7 +441,8 @@ class OpenAiDataSource implements AiDataSource {
   }
 
   @override
-  Future<CodePlanResult> planQaUpdates(String input, String qaInstructions, {List<ContextImage>? contextImages}) async {
+  Future<CodePlanResult> planQaUpdates(String input, String qaInstructions,
+      {List<ContextImage>? contextImages}) async {
     final parts = await _loadContextImagesAsOpenAiParts(contextImages);
     final payload = PlanQaUpdatesRequestPayload(
         input: input, qaInstructions: qaInstructions, additionalInstructions: _addIns, images: parts);
@@ -449,7 +450,8 @@ class OpenAiDataSource implements AiDataSource {
   }
 
   @override
-  Future<CodePlanResult> reviewTestImplementation(String input, String acceptanceCriteria, {List<ContextImage>? contextImages}) async {
+  Future<CodePlanResult> reviewTestImplementation(String input, String acceptanceCriteria,
+      {List<ContextImage>? contextImages}) async {
     final parts = await _loadContextImagesAsOpenAiParts(contextImages);
     final payload = ReviewTestImplementationRequestPayload(
         input: input, acceptanceCriteria: acceptanceCriteria, additionalInstructions: _addIns, images: parts);
@@ -542,4 +544,3 @@ class OpenAiDataSource implements AiDataSource {
     }
   }
 }
-//TODO P1.5 Before launching the Gemini genericPrompt job when conversationId is provided, call ConversationManager.savePrompt(conversationId, current user prompt) so the prompt is persisted as 000{n}_user.md in the same conversation folder. Ensure atomic increment for indices. Keep commit messages short.
