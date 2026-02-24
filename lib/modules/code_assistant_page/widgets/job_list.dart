@@ -94,3 +94,4 @@ class JobList extends StatelessWidget {
     );
   }
 }
+//TODO Update JobList to allow `canOpen` to be true if `job.status == JobStatus.error && job.result != null`. Make sure tapping opens JobResultViewer.

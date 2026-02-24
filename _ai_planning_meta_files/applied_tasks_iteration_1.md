@@ -1,28 +1,39 @@
 # Applied tasks report
 
-- Applied tasks: 11
-- Created files: 2
-  - lib/modules/code_assistant_page/models/conversation.dart
-  - lib/modules/code_assistant_page/utils/conversation_manager.dart
+- Applied tasks: 16
+- Created files: 1
+  - lib/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/failed_job_result.dart
 
 ## Details by file
 - lib/modules/code_assistant_page/models/conversation.dart
-  - Create a new file `conversation.dart` with two models: `ConversationMessage` and `Conversation`. `ConversationMessage` should have properties: `DateTime timestamp`, `String role` (either 'user' or 'model'), and `String text`. `Conversation` should have properties: `String id`, `List<ConversationMessage> messages`, and `bool hasProvidedProjectSnapshot`. Implement `toJson()` and `fromJson()` for both classes.
+  - Create ConversationMessage (timestamp, role, text) and Conversation (id, messages, hasProvidedProjectSnapshot) models with toJson and fromJson.
 - lib/modules/code_assistant_page/utils/conversation_manager.dart
-  - Create a new file `conversation_manager.dart` with a `ConversationManager` class. Implement methods to save and load `Conversation` objects to/from the disk. The storage path must be `{currentGlobalEditorRootPath}/$kPlanningMetaDir/conversation_{conversation.id}/conversation.json`. Ensure directories are created if they do not exist.
+  - Implement ConversationManager with save(Conversation) and load(String id) methods targeting `{currentGlobalEditorRootPath}/_ai_planning_meta_files/conversation_{id}/conversation.json`.
 - lib/modules/code_assistant_page/ai_assistant/ai_data_source/ai_data_source.dart
-  - Update the `AiDataSource` interface in `ai_data_source.dart`. Change `genericPrompt` to accept two new optional parameters: `Conversation? conversation` and `String? projectSnapshot`. Update all implementations of `AiDataSource` to match this new signature.
+  - Update AiDataSource.genericPrompt signature to include `{Conversation? conversation, String? projectSnapshot}`.
+- lib/modules/code_assistant_page/ai_assistant/gemini_data_source_impl/gemini_request_payload.dart
+  - Update GeminiRequestPayload to accept `List<Map<String, dynamic>>? history`. In toJson(), prepend `history` to the `contents` list before adding the current user prompt.
 - lib/modules/code_assistant_page/ai_assistant/gemini_data_source_impl/gemini_data_source.dart
-  - Update `GeminiDataSource.genericPrompt` to handle the new parameters. If `conversation` is provided, map its messages into the Gemini `contents` payload list using the appropriate roles ('user' or 'model'). Append the new `prompt` as a 'user' message at the end of the `contents` list. If `projectSnapshot` is provided, add it as a separate text part inside the final user message (before the actual prompt text).
-  - Update `GeminiDataSource` to capture raw JSON. In all methods returning a result (e.g., `continueCode`, `genericPrompt`, `planImplementation`), capture the full `resp` map returned by `_client.generateContent`. Encode it back to a string using `jsonEncode(resp)`. Pass this string to the `.fromJson` factories of the respective result classes.
+  - Update GeminiDataSource.genericPrompt to map `conversation.messages` to the new `history` parameter, inject `projectSnapshot` as a text part if provided, and pass `jsonEncode(resp)` as `rawJson` to SimpleTextResult.fromJson.
 - lib/modules/code_assistant_page/ai_assistant/open_ai_impl/openai_data_source.dart
-  - Update `OpenAiDataSource.genericPrompt` to handle the new parameters. If `conversation` is provided (not null), immediately return a `SimpleTextResult` containing a Markdown error message explaining that conversation history is only supported for Gemini and the user should switch providers. If `projectSnapshot` is provided, concatenate it to the end of the `prompt` string (with proper spacing) before creating the payload, effectively moving the snapshot concatenation logic out of the UI.
-  - Update `OpenAiDataSource` to capture raw JSON. In `_executePayload`, `rateImage`, `genericPrompt`, and other methods returning a result, capture the full decoded `resp` map. Encode it back to a string using `jsonEncode(resp)`. Pass this raw string into the `fromJson` factories of the respective result classes (e.g., `CodePlanResult.fromJson(jsonOut, rawJson: rawString)`).
+  - Update OpenAiDataSource.genericPrompt to return an error SimpleTextResult if `conversation` is provided. If `projectSnapshot` is provided, concatenate it to the prompt. Update all execution methods to capture and pass `rawJson`.
+- lib/modules/code_assistant_page/ai_assistant/black_forest_impl/black_forest_ds_impl.dart
+  - Update BlackForestDatasourceImpl to match the new `genericPrompt` signature (throwing UnimplementedError).
 - lib/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistable_result.dart
-  - Update the `PersistableResult` base class. Add a `final String? rawJson;` property and update the constructor to accept it. Add a concrete method `Map<String, String> getFilesToPersistWithRaw()` that calls the abstract `filesToPersist()`. If `rawJson` is not null, add `'_raw.json': rawJson!` to the map and return it. Update `saveToDisk` in `PersistableResult` to use `getFilesToPersistWithRaw()` instead of `filesToPersist()`. Update all subclass constructors (CodeUpdateResult, CodePlanResult, etc.) and their `fromJson` factories to accept and pass `String? rawJson` to `super`.
+  - Add `final String? rawJson;` to PersistableResult. Create `Map<String, String> getFilesToPersistWithRaw()` that includes `_raw.json` if present. Use it in `saveToDisk`.
+- lib/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_update_result.dart
+  - Update all PersistableResult subclasses (CodeUpdateResult, CodePlanResult, etc.) to accept `String? rawJson` in their constructors and `fromJson` factories, passing it to `super`.
 - lib/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/simple_text_result.dart
-  - Update `SimpleTextResult` to support conversation output paths. Add `String? conversationId` and `String? answerId` properties. In its `filesToPersist()` method, if `conversationId` is provided, return `{ '$kPlanningMetaDir/conversation_$conversationId/answer_${answerId ?? DateTime.now().millisecondsSinceEpoch}.md': content }`. Otherwise, return the default fileName.
+  - Update SimpleTextResult to include `String? conversationId` and `String? answerId`. If `conversationId` is present, override `filesToPersist()` to return `_ai_planning_meta_files/conversation_$conversationId/answer_$answerId.md`.
+- lib/modules/code_assistant_page/ai_assistant/ai_data_source/ai_exceptions.dart
+  - Update AiApiException to include a `final String? rawResponse;` field. Update GeminiApiClient and OpenAiDataSource to pass `res.body` to the exception constructor.
+- lib/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/failed_job_result.dart
+  - Create FailedJobResult extending PersistableResult that takes `errorText` and `rawJson`. Its `filesToPersist` should return `{'error.md': errorText}`.
+- lib/modules/code_assistant_page/utils/job_manager.dart
+  - Update AiCodeJobManager._run catch block: If the caught error is AiApiException and `rawResponse` is not null, assign a new FailedJobResult to `job.result` and call `saveToDisk`, while keeping `job.status = JobStatus.error`.
+- lib/modules/code_assistant_page/widgets/job_list.dart
+  - Update JobList to allow `canOpen` to be true if `job.status == JobStatus.error && job.result != null`. Make sure tapping opens JobResultViewer.
 - lib/modules/code_assistant_page/code_assistant_page.dart
-  - Update `AiCodeAssistantPage` UI and logic. Add a `Conversation? _activeConversation` state variable. Add a small UI widget near the `ContextImagesSelector` that displays the active conversation ID and message count, along with an 'X' icon button to clear it. In the 'Ask Generic Assistant' button onPressed: - Stop prepending the snapshot to the prompt string. - Instead, generate the snapshot if `_grantProjectAccess` is true AND `_activeConversation?.hasProvidedProjectSnapshot` is not true. - If `_activeConversation` is null, create a new `Conversation` with a generated ID. - Pass `conversation: _activeConversation` and `projectSnapshot: snapshot` to the generator. - On success, add the prompt and answer to the conversation, update `hasProvidedProjectSnapshot` if a snapshot was sent, and save it via `ConversationManager`.
+  - Add `_activeConversation` to AiCodeAssistantPage state. Render a dismissible badge near ContextImagesSelector showing ID and message count. Update Ask Generic Assistant to conditionally create/update the conversation and fetch snapshots.
 - lib/modules/code_assistant_page/widgets/job_result_viewer.dart
-  - Update `JobResultViewer` to allow responding to results. Update the `open()` method and constructor to accept an optional callback `void Function(String conversationId)? onRespondToConversation`. In `_buildViewer`, if the current file is Markdown and the job result is a `SimpleTextResult` that has a `conversationId`, render an `ElevatedButton.icon` with the label 'Respond to this result' at the top or bottom of the view. When clicked, invoke the callback with the `conversationId` and close the viewer using `Navigator.of(context).pop()`. In `AiCodeAssistantPage`, pass this callback to `JobResultViewer.open`. The callback should load the conversation using `ConversationManager` and set it as `_activeConversation`.
+  - Update JobResultViewer: Accept an `onRespondToConversation(String)` callback. If viewing a SimpleTextResult with a `conversationId`, render a 'Respond to this result' button that invokes the callback and pops the dialog.
