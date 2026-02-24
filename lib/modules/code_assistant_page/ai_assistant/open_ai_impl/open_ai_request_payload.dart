@@ -87,7 +87,7 @@ abstract class OpenAiRequestPayload implements BaseRequestPayload {
       if (propery is ArrayPropery && propery.itemsType == JsonPropertyType.object) {
         for (var nestedPropery in propery.requiredItemProperties!) {
           print('add nested: $nestedPropery');
-          result.add(nestedPropery);
+          // result.add(nestedPropery);
         }
       }
     }
