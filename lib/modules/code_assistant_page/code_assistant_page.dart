@@ -1729,3 +1729,4 @@ class _PlanStatusBanner extends StatelessWidget {
     }
   }
 }
+//TODO Update AiCodeAssistantPage to maintain selected conversation references, wire ConversationsSelector, and pass conversation context into generic prompt flow; show a Gemini-only unavailable banner when provider is OpenAI.

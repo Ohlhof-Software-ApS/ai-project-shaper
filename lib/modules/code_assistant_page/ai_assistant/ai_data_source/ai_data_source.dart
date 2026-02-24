@@ -80,3 +80,4 @@ abstract class AiDataSource {
   Future<CodePlanResult> planQaUpdates(String input, String qaInstructions, {List<ContextImage>? contextImages});
   Future<CodePlanResult> reviewTestImplementation(String input, String acceptanceCriteria, {List<ContextImage>? contextImages});
 }
+//TODO Extend AiDataSource.genericPrompt signature to accept conversation context (JSON list or serialized string) and optional project snapshot context parts for Gemini, defaulting to empty for OpenAI.
