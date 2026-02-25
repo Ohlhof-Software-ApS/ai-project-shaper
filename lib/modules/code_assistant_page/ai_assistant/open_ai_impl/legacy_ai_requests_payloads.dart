@@ -1,8 +1,8 @@
-import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_output_results/code_update_result.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_update_result.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/simple_text_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/legacy_ai_requests_payloads.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/open_ai_json_property.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/open_ai_request_payload.dart';
-import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_output_results/simple_text_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/models/project_snapshot_context.dart';
 
 class RateInputRequestPayload extends OpenAiRequestPayload {

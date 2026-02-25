@@ -5,14 +5,12 @@ class ConversationsSelector extends StatelessWidget {
   final List<ConversationSummary> conversations;
   final ValueChanged<String> onRemove;
   final VoidCallback onClearAll;
-  final bool showOpenAiBanner;
 
   const ConversationsSelector({
     super.key,
     required this.conversations,
     required this.onRemove,
     required this.onClearAll,
-    this.showOpenAiBanner = false,
   });
 
   @override
@@ -38,25 +36,6 @@ class ConversationsSelector extends StatelessWidget {
               ),
           ],
         ),
-        if (showOpenAiBanner)
-          Padding(
-            padding: const EdgeInsets.only(top: 6, bottom: 6),
-            child: Row(
-              children: [
-                Icon(Icons.info_outline, size: 16, color: Theme.of(context).colorScheme.error),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Text(
-                    'Conversation history is only available with Gemini. OpenAI will ignore these references.',
-                    style: Theme.of(context)
-                        .textTheme
-                        .bodySmall
-                        ?.copyWith(color: Theme.of(context).colorScheme.error),
-                  ),
-                ),
-              ],
-            ),
-          ),
         if (conversations.isNotEmpty) ...[
           const SizedBox(height: 8),
           Container(

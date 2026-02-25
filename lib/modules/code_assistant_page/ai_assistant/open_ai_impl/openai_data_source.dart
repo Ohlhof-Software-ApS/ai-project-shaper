@@ -704,7 +704,7 @@ class OpenAiDataSource implements AiDataSource {
               'role': isAi ? 'assistant' : 'user',
               'content': [
                 {
-                  'type': 'input_text',
+                  'type': isAi ? 'output_text' : 'input_text',
                   'text': contentText,
                 }
               ],
@@ -863,10 +863,11 @@ class OpenAiDataSource implements AiDataSource {
     final payloadAsJsonMap = payload.toJson();
     final uri = payload.endpointUrl.isNotEmpty ? Uri.parse(payload.endpointUrl) : _defaultEndpoint;
 
+    var jsonEncode2 = jsonEncode(payloadAsJsonMap);
     final res = await _http.post(
       uri,
       headers: {'Authorization': 'Bearer $apiKey', 'Content-Type': contentType},
-      body: jsonEncode(payloadAsJsonMap),
+      body: jsonEncode2,
     );
 
     print('after post: res.body ${res.body}');

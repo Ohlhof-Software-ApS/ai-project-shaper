@@ -256,8 +256,7 @@ class _JobResultViewerState extends State<JobResultViewer> {
       builder: (context, provider, _) {
         final isPlanJob = _currentJob.result is CodePlanResult;
         final showRespond = _currentJob.type == JobType.generic && _currentJob.conversationId != null;
-        final canRespond = showRespond && provider == AiProvider.gemini;
-        final showRespondUnavailable = showRespond && provider != AiProvider.gemini;
+        final canRespond = showRespond;
 
         return Scaffold(
           appBar: AppBar(
@@ -265,9 +264,7 @@ class _JobResultViewerState extends State<JobResultViewer> {
             actions: [
               if (showRespond)
                 IconButton(
-                  tooltip: canRespond
-                      ? 'Respond to result'
-                      : 'Responding to a conversation is available only with Gemini',
+                  tooltip: 'Respond to result',
                   onPressed: canRespond && widget.onRespondToResult != null
                       ? () {
                           widget.onRespondToResult!(_currentJob);
@@ -343,13 +340,13 @@ class _JobResultViewerState extends State<JobResultViewer> {
               ],
             ],
           ),
-          body: _buildBody(isPlanJob, showRespondUnavailable),
+          body: _buildBody(isPlanJob),
         );
       },
     );
   }
 
-  Widget _buildBody(bool isPlanJob, bool showRespondUnavailable) {
+  Widget _buildBody(bool isPlanJob) {
     final hasFilesOrImages = _orderedKeys.isNotEmpty || _isImageMode;
     final hasAssets = _assetNames.isNotEmpty;
 
@@ -374,16 +371,7 @@ class _JobResultViewerState extends State<JobResultViewer> {
       ],
     );
 
-    if (!showRespondUnavailable) {
-      return content;
-    }
-
-    return Column(
-      children: [
-        _buildRespondUnavailableBanner(context),
-        Expanded(child: content),
-      ],
-    );
+    return content;
   }
 
   Widget _buildRespondUnavailableBanner(BuildContext context) {

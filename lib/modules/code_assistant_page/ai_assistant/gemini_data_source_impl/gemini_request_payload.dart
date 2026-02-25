@@ -63,6 +63,7 @@ class GeminiRequestPayload implements BaseRequestPayload {
       'generationConfig': {
         'responseMimeType': 'application/json',
         'responseJsonSchema': _buildResponseSchema(properties),
+        'maxOutputTokens': '65536',
       },
     };
 

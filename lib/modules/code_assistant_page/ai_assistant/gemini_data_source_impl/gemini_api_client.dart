@@ -64,7 +64,8 @@ class GeminiApiClient {
     try {
       return jsonDecode(res.body) as Map<String, dynamic>;
     } catch (_) {
-      throw UnexpectedResponseException(res.statusCode, 'Invalid JSON response from Gemini', rawResponse: res.body);
+      throw UnexpectedResponseException(res.statusCode, 'Invalid JSON response from Gemini',
+          rawResponse: res.body);
     }
   }
 

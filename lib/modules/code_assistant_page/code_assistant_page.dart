@@ -1,3 +1,4 @@
+//PLAN we recently updated the way we feed code files into AI (currently the OpenAiDataSource and it's payloads are more advanced than gemini counterpart) which is by having individual entries in the payload for each file instead of all in one big String. This runs successfully for the Ask Generic Assistant (and OpenAiDataSource, Gemini untested comes later) but needs to be rolled out to every other function, orchestration and data source function to work unified. Also some payload instructions need to be adjusted as well. The goal is to unify and make the project cleaner overall. The second part of the plan is to update the way 'Plan implementation from prompt' button function works by following the same pattern how we attach conversations and/or code text files to payloads by simply giving it it;s own entry in the payload.
 import 'dart:convert';
 import 'dart:io';
 
@@ -813,13 +814,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
       );
       return;
     }
-    final provider = AiSourceFactory.effectiveProvider();
-    if (provider != AiProvider.gemini) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Responding to a conversation is available only for Gemini.')),
-      );
-      return;
-    }
+
     await _addConversationReference(job.conversationId!);
   }
 
@@ -1002,15 +997,12 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                             ValueListenableBuilder<AiProvider>(
                               valueListenable: AiSourceFactory.providerNotifier,
                               builder: (context, provider, _) {
-                                final showOpenAiBanner =
-                                    provider != AiProvider.gemini && _conversationRefs.isNotEmpty;
                                 return Padding(
                                   padding: const EdgeInsets.only(bottom: 8.0),
                                   child: ConversationsSelector(
                                     conversations: _conversationRefs,
                                     onRemove: _removeConversationReference,
                                     onClearAll: _clearConversationReferences,
-                                    showOpenAiBanner: showOpenAiBanner,
                                   ),
                                 );
                               },
@@ -1080,20 +1072,16 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                                     .id;
 
                                             final historyJson =
-                                                provider == AiProvider.gemini && _conversationRefs.isNotEmpty
-                                                    ? await _conversationManager.buildHistoryJsonForIds(
-                                                        _conversationRefs.map((c) => c.id).toList(),
-                                                        currentGlobalEditorRootPath,
-                                                      )
-                                                    : null;
+                                                await _conversationManager.buildHistoryJsonForIds(
+                                              _conversationRefs.map((c) => c.id).toList(),
+                                              currentGlobalEditorRootPath,
+                                            );
 
                                             ProjectSnapshotContext? snapshotContext;
                                             if (_grantProjectAccess) {
-                                              snapshotContext = await _conversationManager
-                                                  .buildSnapshotContextForConversation(
-                                                conversationId: conversationId,
-                                                rootPath: currentGlobalEditorRootPath,
-                                              );
+                                              snapshotContext =
+                                                  await ProjectSnapshotBuilder.buildProjectSnapshotContext(
+                                                      rootPath: currentGlobalEditorRootPath);
                                             }
 
                                             await _conversationManager.addPrompt(

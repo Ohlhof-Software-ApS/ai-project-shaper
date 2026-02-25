@@ -1,4 +1,3 @@
-
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/open_ai_json_property.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/base_request_payload.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/models/project_snapshot_context.dart';
@@ -37,7 +36,7 @@ abstract class OpenAiRequestPayload implements BaseRequestPayload {
       required this.outputObjectDescription,
       required this.properties,
       this.endpointUrl = '',
-      this.model = 'gpt-5.2-codex',
+      this.model = 'gpt-5.3-codex',
       this.additionalInstructions = '',
       this.images,
       this.conversationHistory,
@@ -57,9 +56,8 @@ abstract class OpenAiRequestPayload implements BaseRequestPayload {
     if (projectFiles != null && projectFiles!.isNotEmpty) {
       for (final file in projectFiles!) {
         contentItems.add({
-          'type': 'input_file',
-          'name': file.filePath.split('/').last,
-          'content': file.content,
+          'type': 'input_text',
+          'text': '### File: ${file.filePath} ###\n\n ###Content: ### ${file.content},'
         });
       }
     }
