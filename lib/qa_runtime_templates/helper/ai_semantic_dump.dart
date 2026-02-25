@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:ui' as ui;
 
 import 'package:flutter/rendering.dart';
+import 'package:flutter/semantics.dart' as ui;
 import 'package:flutter_test/flutter_test.dart';
 
 class AiSemanticNode {
