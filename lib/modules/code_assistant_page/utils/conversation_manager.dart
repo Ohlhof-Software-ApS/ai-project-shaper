@@ -182,7 +182,7 @@ class ConversationManager {
   }
 
   String _conversationDirPath(String rootPath, String conversationId) {
-    final root = rootPath.replaceAll(r'\', r'/');
+    final root = rootPath.replaceAll('\\', '/');
     return '$root/$kPlanningMetaDir/conversation_$conversationId';
   }
 

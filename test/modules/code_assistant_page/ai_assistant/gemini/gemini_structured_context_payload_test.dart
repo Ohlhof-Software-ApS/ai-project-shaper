@@ -1,0 +1,2 @@
+
+//TODO Add Gemini structured-context regression tests with a recording fake `GeminiApiClient` injected into `GeminiDataSource` so generated payload maps can be asserted without network calls. Cover plan/update/review/QA methods and verify `contents[0].parts` includes one part per attached file and separate parts for note/tests/assets/history. Explicitly assert conversation history is present only in plan/generic flows and absent from non-plan flows. Include fallback coverage for `coreSnapshot`-only and empty-context inputs to guard null/typing regressions.

@@ -22,6 +22,7 @@ import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/project_brainstorming/rating.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/project_brainstorming/summary.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/models/project_snapshot_context.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/utils/structured_input_normalizer.dart';
 import 'package:http/http.dart' as http;
 import 'package:http_parser/http_parser.dart';
 
@@ -71,8 +72,6 @@ class OpenAiDataSource implements AiDataSource {
       }
 
       if (b64 != null) {
-        // Based on RateImageRequestPayload logic and instructions.
-        // Structure: { "type": "input_image", "image_url": "data:mime;base64,..." }
         final dataUrl = _asDataUrl(b64, img.mimeType);
         parts.add({
           'type': 'input_image',
@@ -110,6 +109,67 @@ class OpenAiDataSource implements AiDataSource {
       message ?? 'Structured JSON not found in response.',
       rawResponse: jsonEncode(resp),
     );
+  }
+
+  _StructuredPayloadContext _buildStructuredPayloadContext(ProjectSnapshotContext? snapshotContext) {
+    if (snapshotContext == null) return const _StructuredPayloadContext.empty();
+
+    final files = (snapshotContext.coreFiles != null && snapshotContext.coreFiles!.isNotEmpty)
+        ? List<ProjectFile>.from(snapshotContext.coreFiles!)
+        : null;
+
+    final sections = <String>[];
+
+    final note = snapshotContext.note?.trim() ?? '';
+    if (note.isNotEmpty) {
+      sections.add('## PROJECT SNAPSHOT NOTE\n$note');
+    }
+
+    final tests = snapshotContext.testsSnapshot?.trim() ?? '';
+    if (tests.isNotEmpty) {
+      sections.add('## TESTS SNAPSHOT\n$tests');
+    }
+
+    final assets = snapshotContext.assetsSnapshot?.trim() ?? '';
+    if (assets.isNotEmpty) {
+      sections.add('## ASSETS LIST\n$assets');
+    }
+
+    final coreSnapshot = snapshotContext.coreSnapshot?.trim() ?? '';
+    if ((files == null || files.isEmpty) && coreSnapshot.isNotEmpty) {
+      sections.add('## PROJECT SNAPSHOT\n$coreSnapshot');
+    }
+
+    return _StructuredPayloadContext(
+      projectFiles: files,
+      contextSections: sections.isEmpty ? null : sections,
+    );
+  }
+
+  List<Map<String, dynamic>>? _parseConversationHistoryMessages(String? conversationHistoryJson) {
+    if (conversationHistoryJson == null || conversationHistoryJson.trim().isEmpty) return null;
+    try {
+      final parsedHistory = jsonDecode(conversationHistoryJson);
+      if (parsedHistory is! List) return null;
+
+      return parsedHistory.map<Map<String, dynamic>>((msg) {
+        final map = msg is Map ? msg : <String, dynamic>{};
+        final label = map['label']?.toString().toLowerCase() ?? '';
+        final isAi = label.contains('ai');
+        final contentText = map['content']?.toString() ?? '';
+        return {
+          'role': isAi ? 'assistant' : 'user',
+          'content': [
+            {
+              'type': isAi ? 'output_text' : 'input_text',
+              'text': contentText,
+            }
+          ],
+        };
+      }).toList(growable: false);
+    } catch (_) {
+      return null;
+    }
   }
 
   @override
@@ -164,10 +224,26 @@ class OpenAiDataSource implements AiDataSource {
   }
 
   @override
-  Future<CodeUpdateResult> continueCode(String input, {List<ContextImage>? contextImages}) async {
+  Future<CodeUpdateResult> continueCode(
+    String input, {
+    List<ContextImage>? contextImages,
+    ProjectSnapshotContext? projectSnapshotContext,
+  }) async {
+    final normalized = StructuredInputNormalizer.normalize(
+      input: input,
+      projectSnapshotContext: projectSnapshotContext,
+    );
+
     final parts = await _loadContextImagesAsOpenAiParts(contextImages);
-    final payload =
-        ContinueCodingRequestPayload(input: input, additionalInstructions: _addIns, images: parts);
+    final structured = _buildStructuredPayloadContext(normalized.projectSnapshotContext);
+
+    final payload = ContinueCodingRequestPayload(
+      input: normalized.input,
+      additionalInstructions: _addIns,
+      images: parts,
+      projectFiles: structured.projectFiles,
+      contextSections: structured.contextSections,
+    );
     return _executePayload<CodeUpdateResult>(payload, CodeUpdateResult.fromJson);
   }
 
@@ -200,27 +276,79 @@ class OpenAiDataSource implements AiDataSource {
   }
 
   @override
-  Future<CodeEvaluationResult> evaluateCode(String input, {List<ContextImage>? contextImages}) async {
+  Future<CodeEvaluationResult> evaluateCode(
+    String input, {
+    List<ContextImage>? contextImages,
+    ProjectSnapshotContext? projectSnapshotContext,
+  }) async {
+    final normalized = StructuredInputNormalizer.normalize(
+      input: input,
+      projectSnapshotContext: projectSnapshotContext,
+    );
+
     final parts = await _loadContextImagesAsOpenAiParts(contextImages);
-    final payload =
-        EvaluateCurrentStateRequestPayload(input: input, additionalInstructions: _addIns, images: parts);
+    final structured = _buildStructuredPayloadContext(normalized.projectSnapshotContext);
+
+    final payload = EvaluateCurrentStateRequestPayload(
+      input: normalized.input,
+      additionalInstructions: _addIns,
+      images: parts,
+      projectFiles: structured.projectFiles,
+      contextSections: structured.contextSections,
+    );
     return _executePayload<CodeEvaluationResult>(payload, CodeEvaluationResult.fromJson);
   }
 
   @override
-  Future<CodePlanResult> planImplementation(String input, {List<ContextImage>? contextImages}) async {
+  Future<CodePlanResult> planImplementation(
+    String input, {
+    List<ContextImage>? contextImages,
+    ProjectSnapshotContext? projectSnapshotContext,
+    String? conversationHistoryJson,
+  }) async {
+    final normalized = StructuredInputNormalizer.normalize(
+      input: input,
+      projectSnapshotContext: projectSnapshotContext,
+    );
+
     final parts = await _loadContextImagesAsOpenAiParts(contextImages);
-    final payload =
-        CreateImplementationPlanRequestPayload(input: input, additionalInstructions: _addIns, images: parts);
+    final structured = _buildStructuredPayloadContext(normalized.projectSnapshotContext);
+    final history = _parseConversationHistoryMessages(conversationHistoryJson);
+
+    final payload = CreateImplementationPlanRequestPayload(
+      input: normalized.input,
+      additionalInstructions: _addIns,
+      images: parts,
+      projectFiles: structured.projectFiles,
+      contextSections: structured.contextSections,
+      conversationHistory: history,
+    );
     return _executePayload<CodePlanResult>(payload, CodePlanResult.fromJson);
   }
 
   @override
-  Future<CodePlanResult> reviewImplementation(
-      {required String input, required String acceptanceCriteria, List<ContextImage>? contextImages}) async {
+  Future<CodePlanResult> reviewImplementation({
+    required String input,
+    required String acceptanceCriteria,
+    List<ContextImage>? contextImages,
+    ProjectSnapshotContext? projectSnapshotContext,
+  }) async {
+    final normalized = StructuredInputNormalizer.normalize(
+      input: input,
+      projectSnapshotContext: projectSnapshotContext,
+    );
+
     final parts = await _loadContextImagesAsOpenAiParts(contextImages);
+    final structured = _buildStructuredPayloadContext(normalized.projectSnapshotContext);
+
     final payload = ReviewImplementationRequestPayload(
-        input: input, additionalInstructions: _addIns, acceptanceCriteria: acceptanceCriteria, images: parts);
+      input: normalized.input,
+      additionalInstructions: _addIns,
+      acceptanceCriteria: acceptanceCriteria,
+      images: parts,
+      projectFiles: structured.projectFiles,
+      contextSections: structured.contextSections,
+    );
     return _executePayload<CodePlanResult>(payload, CodePlanResult.fromJson);
   }
 
@@ -392,93 +520,79 @@ class OpenAiDataSource implements AiDataSource {
     String? conversationHistoryJson,
     ProjectSnapshotContext? projectSnapshotContext,
   }) async {
+    final normalized = StructuredInputNormalizer.normalize(
+      input: prompt,
+      projectSnapshotContext: projectSnapshotContext,
+    );
+
     final parts = await _loadContextImagesAsOpenAiParts(contextImages);
+    final historyMessages = _parseConversationHistoryMessages(conversationHistoryJson);
+    final structured = _buildStructuredPayloadContext(normalized.projectSnapshotContext);
 
-    List<Map<String, dynamic>>? historyMessages;
-    if (conversationHistoryJson != null && conversationHistoryJson.trim().isNotEmpty) {
-      try {
-        final parsedHistory = jsonDecode(conversationHistoryJson);
-        if (parsedHistory is List) {
-          historyMessages = parsedHistory.map<Map<String, dynamic>>((msg) {
-            final map = msg is Map ? msg : <String, dynamic>{};
-            final label = map['label']?.toString().toLowerCase() ?? '';
-            final isAi = label.contains('ai');
-            final contentText = map['content']?.toString() ?? '';
-            return {
-              'role': isAi ? 'assistant' : 'user',
-              'content': [
-                {
-                  'type': isAi ? 'output_text' : 'input_text',
-                  'text': contentText,
-                }
-              ],
-            };
-          }).toList(growable: false);
-        }
-      } catch (_) {
-        historyMessages = null;
-      }
-    }
-
-    final mergedPrompt = _composePromptWithSnapshot(prompt, projectSnapshotContext);
     final payload = GenericPromptRequestPayload(
-      input: mergedPrompt,
+      input: normalized.input,
       additionalInstructions: _addIns,
       images: parts,
       conversationHistory: historyMessages,
-      projectFiles: projectSnapshotContext?.coreFiles,
+      projectFiles: structured.projectFiles,
+      contextSections: structured.contextSections,
     );
+
     final resp = await _post(payload);
     final jsonOut = _extractFirstJson(resp);
     if (jsonOut == null) throw _jsonMissing(resp);
     return SimpleTextResult.fromJson(jsonOut, rawJson: jsonEncode(resp));
   }
 
-  String _composePromptWithSnapshot(String prompt, ProjectSnapshotContext? snapshotContext) {
-    if (snapshotContext == null) return prompt;
-
-    final coreFiles = snapshotContext.coreFiles;
-    if (coreFiles != null && coreFiles.isNotEmpty) {
-      final sb = StringBuffer();
-      if ((snapshotContext.note ?? '').trim().isNotEmpty) {
-        sb.writeln('Project snapshot note: ${snapshotContext.note!.trim()}');
-      }
-      if ((snapshotContext.testsSnapshot ?? '').trim().isNotEmpty) {
-        sb.writeln('## TESTS SNAPSHOT');
-        sb.writeln(snapshotContext.testsSnapshot!.trim());
-      }
-      if ((snapshotContext.assetsSnapshot ?? '').trim().isNotEmpty) {
-        sb.writeln('## ASSETS LIST');
-        sb.writeln(snapshotContext.assetsSnapshot!.trim());
-      }
-
-      final extraContext = sb.toString().trim();
-      if (extraContext.isEmpty) return prompt;
-      return 'Use the following notes, tests snapshot, and assets list as additional context to answer the question: $prompt\n\n$extraContext';
-    }
-
-    final snapshotText = snapshotContext.toPromptText();
-    if (snapshotText.trim().isEmpty) return prompt;
-    return 'These are all the project\'s code files, tests, and assets list in a single string. '
-        'Use it for additional context to answer the question: $prompt\n\n$snapshotText';
-  }
-
   // ---------- QA Flow ----------
 
   @override
-  Future<CodePlanResult> reviewTests(String input, String qaInstructions,
-      {List<ContextImage>? contextImages}) async {
+  Future<CodePlanResult> reviewTests(
+    String input,
+    String qaInstructions, {
+    List<ContextImage>? contextImages,
+    ProjectSnapshotContext? projectSnapshotContext,
+  }) async {
+    final normalized = StructuredInputNormalizer.normalize(
+      input: input,
+      projectSnapshotContext: projectSnapshotContext,
+    );
+
     final parts = await _loadContextImagesAsOpenAiParts(contextImages);
+    final structured = _buildStructuredPayloadContext(normalized.projectSnapshotContext);
+
     final payload = ReviewTestsRequestPayload(
-        input: input, qaInstructions: qaInstructions, additionalInstructions: _addIns, images: parts);
+      input: normalized.input,
+      qaInstructions: qaInstructions,
+      additionalInstructions: _addIns,
+      images: parts,
+      projectFiles: structured.projectFiles,
+      contextSections: structured.contextSections,
+    );
     return _executePayload<CodePlanResult>(payload, CodePlanResult.fromJson);
   }
 
   @override
-  Future<CodeUpdateResult> implementTests(String input, {List<ContextImage>? contextImages}) async {
+  Future<CodeUpdateResult> implementTests(
+    String input, {
+    List<ContextImage>? contextImages,
+    ProjectSnapshotContext? projectSnapshotContext,
+  }) async {
+    final normalized = StructuredInputNormalizer.normalize(
+      input: input,
+      projectSnapshotContext: projectSnapshotContext,
+    );
+
     final parts = await _loadContextImagesAsOpenAiParts(contextImages);
-    final payload =
-        ImplementTestsRequestPayload(input: input, additionalInstructions: _addIns, images: parts);
+    final structured = _buildStructuredPayloadContext(normalized.projectSnapshotContext);
+
+    final payload = ImplementTestsRequestPayload(
+      input: normalized.input,
+      additionalInstructions: _addIns,
+      images: parts,
+      projectFiles: structured.projectFiles,
+      contextSections: structured.contextSections,
+    );
     return _executePayload<CodeUpdateResult>(payload, CodeUpdateResult.fromJson);
   }
 
@@ -526,20 +640,54 @@ class OpenAiDataSource implements AiDataSource {
   }
 
   @override
-  Future<CodePlanResult> planQaUpdates(String input, String qaInstructions,
-      {List<ContextImage>? contextImages}) async {
+  Future<CodePlanResult> planQaUpdates(
+    String input,
+    String qaInstructions, {
+    List<ContextImage>? contextImages,
+    ProjectSnapshotContext? projectSnapshotContext,
+  }) async {
+    final normalized = StructuredInputNormalizer.normalize(
+      input: input,
+      projectSnapshotContext: projectSnapshotContext,
+    );
+
     final parts = await _loadContextImagesAsOpenAiParts(contextImages);
+    final structured = _buildStructuredPayloadContext(normalized.projectSnapshotContext);
+
     final payload = PlanQaUpdatesRequestPayload(
-        input: input, qaInstructions: qaInstructions, additionalInstructions: _addIns, images: parts);
+      input: normalized.input,
+      qaInstructions: qaInstructions,
+      additionalInstructions: _addIns,
+      images: parts,
+      projectFiles: structured.projectFiles,
+      contextSections: structured.contextSections,
+    );
     return _executePayload<CodePlanResult>(payload, CodePlanResult.fromJson);
   }
 
   @override
-  Future<CodePlanResult> reviewTestImplementation(String input, String acceptanceCriteria,
-      {List<ContextImage>? contextImages}) async {
+  Future<CodePlanResult> reviewTestImplementation(
+    String input,
+    String acceptanceCriteria, {
+    List<ContextImage>? contextImages,
+    ProjectSnapshotContext? projectSnapshotContext,
+  }) async {
+    final normalized = StructuredInputNormalizer.normalize(
+      input: input,
+      projectSnapshotContext: projectSnapshotContext,
+    );
+
     final parts = await _loadContextImagesAsOpenAiParts(contextImages);
+    final structured = _buildStructuredPayloadContext(normalized.projectSnapshotContext);
+
     final payload = ReviewTestImplementationRequestPayload(
-        input: input, acceptanceCriteria: acceptanceCriteria, additionalInstructions: _addIns, images: parts);
+      input: normalized.input,
+      acceptanceCriteria: acceptanceCriteria,
+      additionalInstructions: _addIns,
+      images: parts,
+      projectFiles: structured.projectFiles,
+      contextSections: structured.contextSections,
+    );
     return _executePayload<CodePlanResult>(payload, CodePlanResult.fromJson);
   }
 
@@ -576,10 +724,15 @@ class OpenAiDataSource implements AiDataSource {
 
     print('after post: res.body ${res.body}');
 
-    if (res.statusCode == 401)
+    if (res.statusCode == 401) {
       throw UnauthorizedException(_safeErrorMessage(res.body), rawResponse: res.body);
-    if (res.statusCode == 429) throw RateLimitException(_safeErrorMessage(res.body), rawResponse: res.body);
-    if (res.statusCode == 400) throw BadRequestException(_safeErrorMessage(res.body), rawResponse: res.body);
+    }
+    if (res.statusCode == 429) {
+      throw RateLimitException(_safeErrorMessage(res.body), rawResponse: res.body);
+    }
+    if (res.statusCode == 400) {
+      throw BadRequestException(_safeErrorMessage(res.body), rawResponse: res.body);
+    }
     if (res.statusCode < 200 || res.statusCode >= 300) {
       throw UnexpectedResponseException(res.statusCode, _safeErrorMessage(res.body), rawResponse: res.body);
     }
@@ -636,4 +789,18 @@ class OpenAiDataSource implements AiDataSource {
         return '1024x1536';
     }
   }
+}
+
+class _StructuredPayloadContext {
+  final List<ProjectFile>? projectFiles;
+  final List<String>? contextSections;
+
+  const _StructuredPayloadContext({
+    this.projectFiles,
+    this.contextSections,
+  });
+
+  const _StructuredPayloadContext.empty()
+      : projectFiles = null,
+        contextSections = null;
 }

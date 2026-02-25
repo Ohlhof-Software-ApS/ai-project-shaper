@@ -1,0 +1,2 @@
+
+//TODO Add orchestrator-scoping regression tests with a fake `AiDataSource` to verify conversation-history boundaries at workflow level: planning entry includes history input, while subsequent auto-loop operations (`continueCode`, `reviewImplementation`, and related subjobs) do not propagate conversation history and still complete using structured snapshot context. Make tests fail if history leaks into non-plan jobs.

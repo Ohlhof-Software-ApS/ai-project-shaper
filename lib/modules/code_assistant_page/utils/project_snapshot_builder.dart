@@ -17,13 +17,32 @@ import 'package:ai_project_shaper/modules/editor_browser/data/utils/path_filters
 class ProjectSnapshotBuilder {
   ProjectSnapshotBuilder._();
 
+  static Future<Directory?> _resolveCoreDirectory(String base) async {
+    try {
+      final resolved = await ProjectConfigProvider.getCoreProjectFolderPath(base);
+      final coreDir = Directory(resolved);
+      if (await coreDir.exists()) return coreDir;
+    } catch (_) {
+      // ignore and fallback to root below
+    }
+
+    final rootDir = Directory(base);
+    if (await rootDir.exists()) return rootDir;
+
+    return null;
+  }
+
   static Future<String> buildWholeCoreProjectFolderSnapshot({String? rootPath}) async {
     final base = (rootPath ?? currentGlobalEditorRootPath).replaceAll('\\', '/');
-    final coreProjectFolder = await ProjectConfigProvider.getCoreProjectFolderPath(base);
     final buffer = StringBuffer();
 
+    final coreDir = await _resolveCoreDirectory(base);
+    if (coreDir == null) {
+      return '';
+    }
+
     final visited = <String>{};
-    final dirs = <Directory>[Directory(coreProjectFolder)];
+    final dirs = <Directory>[coreDir];
 
     while (dirs.isNotEmpty) {
       final dir = dirs.removeLast();
@@ -33,7 +52,13 @@ class ProjectSnapshotBuilder {
       try {
         await for (final entity in dir.list(recursive: false, followLinks: false)) {
           final path = entity.path;
-          final type = await FileSystemEntity.type(path, followLinks: false);
+          FileSystemEntityType type;
+          try {
+            type = await FileSystemEntity.type(path, followLinks: false);
+          } catch (_) {
+            continue;
+          }
+
           if (type == FileSystemEntityType.directory) {
             if (!DevPathFilter.shouldExcludePath(path, isDirectory: true)) {
               dirs.add(Directory(path));
@@ -42,7 +67,13 @@ class ProjectSnapshotBuilder {
           }
           if (type != FileSystemEntityType.file) continue;
           if (DevPathFilter.shouldExcludePath(path, isDirectory: false)) continue;
-          final allowedFileExtension = await ProjectConfigProvider.isAllowedExtension(base, path);
+
+          bool allowedFileExtension = true;
+          try {
+            allowedFileExtension = await ProjectConfigProvider.isAllowedExtension(base, path);
+          } catch (_) {
+            allowedFileExtension = true; // legacy compatibility fallback
+          }
           if (!allowedFileExtension) continue;
 
           try {
@@ -68,11 +99,15 @@ class ProjectSnapshotBuilder {
 
   static Future<List<ProjectFile>> buildStructuredCoreSnapshot({String? rootPath}) async {
     final base = (rootPath ?? currentGlobalEditorRootPath).replaceAll('\\', '/');
-    final coreProjectFolder = await ProjectConfigProvider.getCoreProjectFolderPath(base);
     final files = <ProjectFile>[];
 
+    final coreDir = await _resolveCoreDirectory(base);
+    if (coreDir == null) {
+      return files;
+    }
+
     final visited = <String>{};
-    final dirs = <Directory>[Directory(coreProjectFolder)];
+    final dirs = <Directory>[coreDir];
 
     while (dirs.isNotEmpty) {
       final dir = dirs.removeLast();
@@ -82,7 +117,13 @@ class ProjectSnapshotBuilder {
       try {
         await for (final entity in dir.list(recursive: false, followLinks: false)) {
           final path = entity.path;
-          final type = await FileSystemEntity.type(path, followLinks: false);
+          FileSystemEntityType type;
+          try {
+            type = await FileSystemEntity.type(path, followLinks: false);
+          } catch (_) {
+            continue;
+          }
+
           if (type == FileSystemEntityType.directory) {
             if (!DevPathFilter.shouldExcludePath(path, isDirectory: true)) {
               dirs.add(Directory(path));
@@ -91,7 +132,13 @@ class ProjectSnapshotBuilder {
           }
           if (type != FileSystemEntityType.file) continue;
           if (DevPathFilter.shouldExcludePath(path, isDirectory: false)) continue;
-          final allowedFileExtension = await ProjectConfigProvider.isAllowedExtension(base, path);
+
+          bool allowedFileExtension = true;
+          try {
+            allowedFileExtension = await ProjectConfigProvider.isAllowedExtension(base, path);
+          } catch (_) {
+            allowedFileExtension = true; // legacy compatibility fallback
+          }
           if (!allowedFileExtension) continue;
 
           try {
@@ -212,14 +259,62 @@ class ProjectSnapshotBuilder {
   }
 
   static Future<ProjectSnapshotContext> buildProjectSnapshotContext({required String rootPath}) async {
-    final coreFiles = await buildStructuredCoreSnapshot(rootPath: rootPath);
-    final testsSnapshot = await buildTestFolderSnapshot(rootPath: rootPath);
-    final assetsSnapshot = await buildAssetListSnapshot(rootPath: rootPath);
+    List<ProjectFile>? coreFiles;
+    String? coreSnapshot;
+    String? testsSnapshot;
+    String? assetsSnapshot;
+    final notes = <String>[];
+
+    try {
+      final files = await buildStructuredCoreSnapshot(rootPath: rootPath);
+      if (files.isNotEmpty) {
+        coreFiles = files;
+      }
+    } catch (e) {
+      notes.add('Structured core snapshot unavailable: $e');
+    }
+
+    // Legacy compatibility fallback: include string snapshot when structured list is unavailable.
+    if (coreFiles == null || coreFiles.isEmpty) {
+      try {
+        final legacyCore = await buildWholeCoreProjectFolderSnapshot(rootPath: rootPath);
+        if (legacyCore.trim().isNotEmpty) {
+          coreSnapshot = legacyCore;
+        }
+      } catch (e) {
+        notes.add('Text core snapshot unavailable: $e');
+      }
+    }
+
+    try {
+      final tests = await buildTestFolderSnapshot(rootPath: rootPath);
+      if (tests.trim().isNotEmpty) {
+        testsSnapshot = tests;
+      }
+    } catch (e) {
+      notes.add('Test snapshot unavailable: $e');
+    }
+
+    try {
+      final assets = await buildAssetListSnapshot(rootPath: rootPath);
+      if (assets.trim().isNotEmpty) {
+        assetsSnapshot = assets;
+      }
+    } catch (e) {
+      notes.add('Assets snapshot unavailable: $e');
+    }
+
+    String? note;
+    if (notes.isNotEmpty) {
+      note = 'Snapshot built with partial context.\n${notes.map((e) => '- $e').join('\n')}';
+    }
 
     return ProjectSnapshotContext(
-      coreFiles: coreFiles.isEmpty ? null : coreFiles,
-      testsSnapshot: testsSnapshot.trim().isEmpty ? null : testsSnapshot,
-      assetsSnapshot: assetsSnapshot.trim().isEmpty ? null : assetsSnapshot,
+      coreSnapshot: coreSnapshot,
+      coreFiles: coreFiles,
+      testsSnapshot: testsSnapshot,
+      assetsSnapshot: assetsSnapshot,
+      note: note,
     );
   }
 }

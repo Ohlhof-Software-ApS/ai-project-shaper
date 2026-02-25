@@ -1,16 +1,18 @@
-import 'dart:convert';
-
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/open_ai_json_property.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/base_request_payload.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/models/project_snapshot_context.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/utils/input_entry_splitter.dart';
 
 /// Base payload helper for Google Gemini (GenerateContent) requests.
 ///
 /// This mirrors the OpenAI payload abstraction but produces the Gemini shape:
 /// - contents: [{role:"user", parts:[...] }]
-/// - generation_config: { response_mime_type: "application/json", response_schema: <JSON Schema> }
+/// - generationConfig: { responseMimeType: "application/json", responseJsonSchema: <JSON Schema> }
 ///
-/// You pass plain text [inputText] plus [instructions].
-/// [extraParts] can carry multimodal parts like inline images. These will be PREPENDED to the input text.
+/// Supports structured context similarly to OpenAI:
+/// - [projectFiles] => one discrete text entry per file
+/// - [contextSections] => dedicated contextual sections (tests/assets/note/etc.)
+/// - [conversationHistory] => prior user/assistant turns as separate messages
 class GeminiRequestPayload implements BaseRequestPayload {
   final String instructions;
   final String inputText;
@@ -18,11 +20,21 @@ class GeminiRequestPayload implements BaseRequestPayload {
   final String additionalInstructions;
 
   /// Optional extra content parts, e.g. inline images.
-  /// Each part must already be shaped as the Gemini "part" map.
+  /// Each part must already be shaped as a Gemini "part" map.
   final List<Map<String, dynamic>> extraParts;
 
   /// Optional tools configuration, e.g. for Google Search.
   final List<Map<String, dynamic>>? tools;
+
+  /// Optional: conversation history messages.
+  /// Expected map shape is flexible and normalized internally.
+  final List<Map<String, dynamic>>? conversationHistory;
+
+  /// Optional: project files attached as discrete entries (one per file).
+  final List<ProjectFile>? projectFiles;
+
+  /// Optional: additional dedicated textual context sections.
+  final List<String>? contextSections;
 
   GeminiRequestPayload({
     required this.instructions,
@@ -31,6 +43,9 @@ class GeminiRequestPayload implements BaseRequestPayload {
     this.additionalInstructions = '',
     List<Map<String, dynamic>>? extraParts,
     this.tools,
+    this.conversationHistory,
+    this.projectFiles,
+    this.contextSections,
   }) : extraParts = extraParts ?? const [];
 
   @override
@@ -43,11 +58,55 @@ class GeminiRequestPayload implements BaseRequestPayload {
             '${additionalInstructions.trim().isEmpty ? '' : '\n\n' + additionalInstructions.trim()}')
         .trim();
 
-    // Combine extra parts (e.g. images) and the main text input
-    final List<Map<String, dynamic>> contentParts = [
+    final List<Map<String, dynamic>> currentUserParts = <Map<String, dynamic>>[
       ...extraParts,
-      {'text': inputText}
     ];
+
+    // Main input text: split legacy combined text into discrete entries when file markers are present.
+    final splitInputEntries = InputEntrySplitter.splitToEntries(inputText);
+    if (splitInputEntries.isEmpty) {
+      final t = inputText.trim();
+      if (t.isNotEmpty) {
+        currentUserParts.add({'text': inputText});
+      }
+    } else {
+      for (final entry in splitInputEntries) {
+        currentUserParts.add({'text': entry});
+      }
+    }
+
+    // Structured project files: one entry per file.
+    if (projectFiles != null && projectFiles!.isNotEmpty) {
+      for (final file in projectFiles!) {
+        currentUserParts.add({
+          'text': '//beginning of new file. file name: ${file.filePath}\n\n${file.content}',
+        });
+      }
+    }
+
+    // Additional textual context sections.
+    if (contextSections != null && contextSections!.isNotEmpty) {
+      for (final section in contextSections!) {
+        final text = section.trim();
+        if (text.isEmpty) continue;
+        currentUserParts.add({'text': text});
+      }
+    }
+
+    if (currentUserParts.isEmpty) {
+      currentUserParts.add({'text': ''});
+    }
+
+    final List<Map<String, dynamic>> contents = [];
+
+    if (conversationHistory != null && conversationHistory!.isNotEmpty) {
+      contents.addAll(_normalizeConversationHistory(conversationHistory!));
+    }
+
+    contents.add({
+      'role': 'user',
+      'parts': currentUserParts,
+    });
 
     final payload = <String, dynamic>{
       'system_instruction': {
@@ -55,15 +114,11 @@ class GeminiRequestPayload implements BaseRequestPayload {
           {'text': mergedInstruction}
         ]
       },
-      'contents': [
-        {
-          'parts': contentParts,
-        }
-      ],
+      'contents': contents,
       'generationConfig': {
         'responseMimeType': 'application/json',
         'responseJsonSchema': _buildResponseSchema(properties),
-        'maxOutputTokens': '65536',
+        'maxOutputTokens': 65536,
       },
     };
 
@@ -79,10 +134,10 @@ class GeminiRequestPayload implements BaseRequestPayload {
     for (final p in props) {
       schemaProps[p.name] = p.toJson(compatibilityMode: true);
     }
-    // Always request commit message like in OpenAI payloads
+    // Always request commit message like in OpenAI payloads.
     schemaProps['commit_message'] = StringPropery('commit_message').toJson();
 
-    final result = {
+    return {
       'type': 'object',
       'properties': schemaProps,
       'required': [
@@ -90,7 +145,113 @@ class GeminiRequestPayload implements BaseRequestPayload {
         'commit_message',
       ],
     };
-    return result;
+  }
+
+  List<Map<String, dynamic>> _normalizeConversationHistory(List<Map<String, dynamic>> history) {
+    final normalized = <Map<String, dynamic>>[];
+
+    for (final raw in history) {
+      final roleRaw = (raw['role'] ?? 'user').toString().toLowerCase().trim();
+      final role = (roleRaw == 'assistant' || roleRaw == 'model') ? 'model' : 'user';
+
+      final parts = <Map<String, dynamic>>[];
+      final dynamic content = raw['content'];
+
+      if (content is String) {
+        final text = content.trim();
+        if (text.isNotEmpty) {
+          parts.add({'text': text});
+        }
+      } else if (content is Map) {
+        final part = _normalizeConversationPart(content);
+        if (part != null) {
+          parts.add(part);
+        }
+      } else if (content is List) {
+        for (final item in content) {
+          if (item is String) {
+            final text = item.trim();
+            if (text.isNotEmpty) {
+              parts.add({'text': text});
+            }
+            continue;
+          }
+
+          if (item is Map) {
+            final part = _normalizeConversationPart(item);
+            if (part != null) {
+              parts.add(part);
+            }
+          }
+        }
+      }
+
+      if (parts.isEmpty) continue;
+
+      normalized.add({
+        'role': role,
+        'parts': parts,
+      });
+    }
+
+    return normalized;
+  }
+
+  Map<String, dynamic>? _normalizeConversationPart(Map rawMap) {
+    final map = Map<String, dynamic>.from(rawMap);
+
+    // Already an inline_data Gemini part.
+    final inline = map['inline_data'];
+    if (inline is Map && inline['data'] != null) {
+      final mime = (inline['mime_type'] ?? 'image/png').toString();
+      final data = (inline['data'] ?? '').toString().trim();
+      if (data.isNotEmpty) {
+        return {
+          'inline_data': {
+            'mime_type': mime,
+            'data': data,
+          }
+        };
+      }
+    }
+
+    // OpenAI-style image_url map -> convert data URL to inline_data when possible.
+    final type = (map['type'] ?? '').toString().toLowerCase();
+    if (type.contains('image') || map.containsKey('image_url')) {
+      final imageUrl = (map['image_url'] ?? '').toString().trim();
+      final imagePart = _inlineImagePartFromDataUrl(imageUrl);
+      if (imagePart != null) return imagePart;
+    }
+
+    // Fallback to text.
+    final text = (map['text'] ?? '').toString().trim();
+    if (text.isNotEmpty) {
+      return {'text': text};
+    }
+
+    return null;
+  }
+
+  Map<String, dynamic>? _inlineImagePartFromDataUrl(String imageUrl) {
+    final trimmed = imageUrl.trim();
+    if (!trimmed.startsWith('data:') || !trimmed.contains(';base64,')) {
+      return null;
+    }
+
+    final mimeStart = 5; // after "data:"
+    final mimeEnd = trimmed.indexOf(';base64,');
+    if (mimeEnd <= mimeStart) return null;
+
+    final mime = trimmed.substring(mimeStart, mimeEnd).trim();
+    final data = trimmed.substring(mimeEnd + ';base64,'.length).trim();
+    if (data.isEmpty) return null;
+
+    return {
+      'inline_data': {
+        'mime_type': mime.isEmpty ? 'image/png' : mime,
+        'data': data,
+      }
+    };
   }
 
   /// Helper to create an inline image part for Gemini (multimodal).

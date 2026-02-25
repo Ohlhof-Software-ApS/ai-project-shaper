@@ -1,0 +1,2 @@
+
+//TODO Add cross-provider plan-contract alignment tests to ensure OpenAI and Gemini plan/review payload contracts stay equivalent. Assert required schema fields include `result`, `tasks`, `fileNameToAddTheTaskTo`, `acceptanceCriteria`, and `commit_message` where applicable; assert both provider instruction texts explicitly require strict index correspondence between `tasks` and `fileNameToAddTheTaskTo`; and assert review payloads keep the same task/file-list semantics when acceptance criteria are unmet.

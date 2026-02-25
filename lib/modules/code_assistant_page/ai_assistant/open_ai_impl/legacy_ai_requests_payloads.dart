@@ -1,6 +1,5 @@
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_update_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/simple_text_result.dart';
-import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/legacy_ai_requests_payloads.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/open_ai_json_property.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/open_ai_request_payload.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/models/project_snapshot_context.dart';
@@ -88,8 +87,24 @@ class CraftNewFeatureLogicRequestPayload extends OpenAiRequestPayload {
   CraftNewFeatureLogicRequestPayload({required super.input, super.images})
       : super(
           instructions:
-              '''You are an expert Flutter and Dart developer. You are given a description of a desired feature to be implemented. The output must follow clean code, clean architecture and domain driven design guidelines to be understandable and well structured for both humans and ai to work on it. The project you are working on distinguishes between three layers structured as folders inside a feature folder. presentation layer containing BlOC state management classes and all Flutter level UI widgets and pure UI logic. The domain layer contains all data entities and the business logic definitions and explicit use cases exposed to the UI. Use cases are classes BlOC classes depend on and are the only way to interact with the implemented business logic. Use cases generally just forward the call and inputs to the business logic class which is named accordingly to the domain and it's responsibility for example a bank class could deal with currency exchanges or investment use cases in a finance domain etc. Last is the data layer. Here we implement the logic for the previously defined abstract business logic class as well as defining and implementing so called data sources which ultimately contain concrete logic. The business logic implementation only orchestrates various functionality from the data sources into the needed logic to meet the domain/business requirements but does not implement functionality it self. Functionality, external dependencies belong in data layer.
-          Your job is to create the code all needed use cases, the abstract business logic orchestrators and the business logic implementation + the abstract data sources definining their interfaces. You must not create any code for the actual implementation details of data sources as well as any Ui related elements.''',
+              '''You are an expert Flutter and Dart developer. You are given project context that may come as one combined text block or as multiple discrete entries (for example one entry per file).
+
+Your task is to design and implement clean feature logic using pragmatic clean architecture and domain-driven design:
+- domain entities and use cases
+- abstract business logic contracts
+- concrete business logic orchestration
+- abstract data source interfaces
+
+Important:
+- Keep code modular and readable with single responsibility.
+- Do not implement Flutter UI in this task.
+- Do not implement external IO details that belong to future concrete data source implementations unless explicitly requested.
+
+Output requirements:
+- Return changed/new files in the `files` array.
+- Each entry in `files` must contain `fileName` and full `code` content.
+- Output ONLY files you changed or created.
+''',
           outputName: 'flutter_artifacts',
           outputObjectDescription: 'structured_code',
           properties: CodeUpdateResult.payloadProperties(),
@@ -111,11 +126,26 @@ class CodeAllInOneRequestPayload extends OpenAiRequestPayload {
   CodeAllInOneRequestPayload({required super.input, super.images})
       : super(
           instructions:
-              '''You are an expert Flutter and Dart developer. You are given a description of a desired module/page/widget or similar, could be basically anything in Dart/Flutter to be coded. The output must follow clean code, clean architecture and domain driven design guidelines to be understandable and well structured for both humans and ai to work on it. The project you are working on distinguishes between three layers structured as folders inside a modules folder. presentation layer containing BlOC state management classes and all Flutter level UI widgets and pure UI logic. The domain layer contains all data entities and the business logic definitions and explicit use cases exposed to the UI. Use cases are classes BlOC classes depend on and are the only way to interact with the implemented business logic. Use cases generally just forward the call and inputs to the business logic class which is named accordingly to the domain and it's responsibility for example a bank class could deal with currency exchanges or investment use cases in a finance domain etc. Last is the data layer. Here we implement the logic for the previously defined abstract business logic class as well as defining and implementing so called data sources which ultimately contain concrete logic. The business logic implementation only orchestrates various functionality from the data sources into the needed logic to meet the domain/business requirements but does not implement functionality it self. Functionality, external dependencies belong in data layer. This is just the general context. Leave out anything that is not relevant for your given input.
-              Any class you create goes into the 'classes' output propery and the corresponding file name goes into the fileNames array, values of the same intext must match.
-          The given input is assumed to be small enough to create in one go, if for some reason it does not fit or quality would be compromised doing it n one go, instead leave a comment starting with //TODO and describe a task for either human or ai to finish.
-          $kImageGenerationInstructions
-          ''',
+              '''You are an expert Flutter and Dart developer. You are given a coding task that may be a feature, module, page, widget, or broader implementation request.
+
+Context can arrive as one combined text block or as multiple discrete entries (for example one entry per file). Treat all provided entries as one coherent project snapshot.
+
+Follow pragmatic clean architecture and clean code principles:
+- modularization by responsibility
+- separation of concerns
+- readable naming and small focused classes/functions
+- keep UI concerns separate from business/data logic where relevant
+
+Output format:
+- Use the `files` array.
+- Each item in `files` must contain `fileName` and complete `code`.
+- Output ONLY changed or newly created files.
+- Do not output unchanged files.
+
+If the requested scope cannot be completed safely in one pass, add a `//TODO` marker in the relevant output code with a clear next task.
+
+$kImageGenerationInstructions
+''',
           outputName: 'flutter_artifacts',
           outputObjectDescription: 'structured_code',
           properties: CodeUpdateResult.payloadProperties(),
@@ -182,13 +212,14 @@ class SearchInspirationRequestPayload extends OpenAiRequestPayload {
 }
 
 class GenericPromptRequestPayload extends OpenAiRequestPayload {
-  GenericPromptRequestPayload(
-      {required super.input,
-      super.additionalInstructions,
-      super.images,
-      List<Map<String, dynamic>>? conversationHistory,
-      List<ProjectFile>? projectFiles})
-      : super(
+  GenericPromptRequestPayload({
+    required super.input,
+    super.additionalInstructions,
+    super.images,
+    List<Map<String, dynamic>>? conversationHistory,
+    List<ProjectFile>? projectFiles,
+    List<String>? contextSections,
+  }) : super(
           instructions:
               ''''You are a generic digital assistant, you are given a text input and should try help the user with whatever he or she asked for. Output in human readable text, formatted in markdown. The answer can contain code if that has been asked for, but the focus is about helping, explaining, structuring in regards to the question/text input. The property for your answer is called content.'
               ''',
@@ -197,5 +228,6 @@ class GenericPromptRequestPayload extends OpenAiRequestPayload {
           properties: SimpleTextResult.payloadProperties(),
           conversationHistory: conversationHistory,
           projectFiles: projectFiles,
+          contextSections: contextSections,
         );
 }

@@ -1,18 +1,29 @@
 # Applied tasks report
 
-- Applied tasks: 6
-- Created files: 0
+- Applied tasks: 11
+- Created files: 1
+  - test/modules/code_assistant_page/payload_context_rollout_test.dart
 
 ## Details by file
-- lib/modules/code_assistant_page/models/project_snapshot_context.dart
-  - Create a new class `ProjectFile` with `final String filePath;` and `final String content;`. Update `ProjectSnapshotContext` to include `final List<ProjectFile>? coreFiles;`. Modify the constructor to accept it. Update the `toPromptText()` method to gracefully fallback to formatting `coreFiles` into a single string (if present) to remain backward compatible.
-- lib/modules/code_assistant_page/utils/project_snapshot_builder.dart
-  - Add a new method `static Future<List<ProjectFile>> buildStructuredCoreSnapshot({String? rootPath})` that traverses the project files just like `buildWholeCoreProjectFolderSnapshot` but returns a list of `ProjectFile` instances instead of a concatenated string. Update `buildProjectSnapshotContext` to call this new method and assign the result to `coreFiles` in `ProjectSnapshotContext`.
-- lib/modules/code_assistant_page/ai_assistant/open_ai_impl/open_ai_request_payload.dart
-  - Update `OpenAiRequestPayload` to accept `final List<Map<String, dynamic>>? conversationHistory;` and `final List<ProjectFile>? projectFiles;` in its constructor. Refactor the `toJson()` method: create a `contentItems` list, add the text input, loop through `projectFiles` to add `{ 'type': 'input_file', 'name': file.filePath.split('/').last, 'content': file.content }`, and add any images. Then, create an `inputMessages` list, append `conversationHistory` if available, and add the final user message `{ 'role': 'user', 'content': contentItems }`. Assign `inputMessages` to the `input` field of the output map.
-- lib/modules/code_assistant_page/ai_assistant/open_ai_impl/legacy_ai_requests_payloads.dart
-  - Update `GenericPromptRequestPayload` to accept `List<Map<String, dynamic>>? conversationHistory` and `List<ProjectFile>? projectFiles` in its constructor and pass them to the `super` constructor of `OpenAiRequestPayload`.
+- lib/modules/code_assistant_page/ai_assistant/ai_data_source/ai_data_source.dart
+  - Extend `AiDataSource` method contracts used by planning/implementation/review orchestration to accept structured context attachments (at minimum optional `ProjectSnapshotContext? projectSnapshotContext`; and for planning optional `String? conversationHistoryJson` where needed). Update all interface method declarations consistently so OpenAI/Gemini implementations compile and can receive unified context input without relying on monolithic snapshot strings.
+- lib/modules/code_assistant_page/ai_assistant/open_ai_impl/coding_ai_requests_payloads.dart
+  - Update OpenAI coding payload request classes so planning/review/update payload builders can receive and forward attached project files/conversation context through `OpenAiRequestPayload` fields, not only plain text input. Ensure constructors expose optional attachment fields where rollout is required and keep old call patterns backward compatible.
+- lib/modules/code_assistant_page/ai_assistant/open_ai_impl/qa_ai_requests_payloads.dart
+  - Update OpenAI QA payload request classes to support the same structured attachment pattern (project files and contextual sections as separate entries) so QA planning/review/implementation flows do not depend on one giant concatenated input string.
 - lib/modules/code_assistant_page/ai_assistant/open_ai_impl/openai_data_source.dart
-  - In `OpenAiDataSource.genericPrompt`, parse `conversationHistoryJson` (if not null/empty) into a list of messages structured as `{ 'role': isAi ? 'assistant' : 'user', 'content': [{ 'type': 'input_text', 'text': msg['content'] }] }`. Pass this history list and `projectSnapshotContext?.coreFiles` to `GenericPromptRequestPayload`. Adjust `_composePromptWithSnapshot` so that if `coreFiles` are used, it only appends the notes, `testsSnapshot`, and `assetsSnapshot` to the text prompt, avoiding duplication of the core files.
+  - Refactor `OpenAiDataSource` to build and attach structured context for all relevant flows (plan/update/review/evaluate/QA) using per-file entries. Implement helper mapping from `ProjectSnapshotContext` into `projectFiles` + optional textual sections (tests/assets/note). Wire conversation history into `planImplementation` request path only when explicitly supplied. Maintain fallback behavior when no structured context is provided.
 - lib/modules/code_assistant_page/ai_assistant/gemini_data_source_impl/gemini_data_source.dart
-  - In `GeminiDataSource.genericPrompt`, update the logic handling `projectSnapshotContext`. If `coreFiles` is not null, iterate through it and add each file as a distinct text part (`GeminiRequestPayload.textPart('// file: ${file.filePath}\n${file.content}')`) to the `extraParts` list, rather than relying solely on `toPromptText()`. Also, manually append notes, `testsSnapshot`, and `assetsSnapshot` as distinct text parts if they are present.
+  - Refactor `GeminiDataSource` to mirror the same behavior by converting `ProjectSnapshotContext` into `extraParts` (one text part per file, plus dedicated optional sections for tests/assets/note/history). Apply this across plan/update/review/evaluate/QA methods so Gemini is no longer behind OpenAI regarding structured file attachments.
+- lib/modules/code_assistant_page/ai_assistant/gemini_data_source_impl/gemini_payloads.dart
+  - Align Gemini plan/review instruction payloads with the updated OpenAI-equivalent intent for plan jobs (including support for extra user prompt and optional conversation context semantics) and keep schema output requirements unchanged (`tasks`/`fileNameToAddTheTaskTo` index matching, acceptance criteria quality, etc.).
+- lib/modules/code_assistant_page/services/code_file_import_service.dart
+  - Enhance `CodeFileImportService` result model to optionally expose structured file objects (path + content) in addition to legacy combined prompt string, so file-picker plan flows can attach selected files as discrete payload entries without reparsing a giant text blob.
+- lib/modules/code_assistant_page/code_assistant_page.dart
+  - Refactor `AiCodeAssistantPage` plan entrypoints: (1) `_planFromPrompt` should send user plan prompt as its own entry and pass project snapshot as structured context; (2) file-picker plan flow should pass selected files as structured entries. In both plan entrypoints, include selected conversation history if `_conversationRefs` is non-empty. Ensure this history is attached only to the plan-generation call.
+- lib/modules/code_assistant_page/utils/workflow_orchestrator.dart
+  - Update `WorkflowOrchestrator` to request fresh project state as structured context and pass it through datasource update/review calls (no giant concatenated snapshots where avoidable). Explicitly do not forward conversation history into iterative continue/review loop jobs.
+- lib/modules/code_assistant_page/utils/qa_workflow_orchestrator.dart
+  - Update `QaWorkflowOrchestrator` similarly to use structured context attachments for QA plan/review/implement calls, preserving current git/session behavior. Ensure test snapshots/assets/context are attached as dedicated entries rather than merged into a single long input blob whenever datasource supports it.
+- test/modules/code_assistant_page/payload_context_rollout_test.dart
+  - Add regression tests validating: (a) plan job payload contains structured per-file entries; (b) conversation history is included for plan jobs when selected; (c) conversation history is absent from follow-up continue/review jobs; (d) both OpenAI and Gemini mapping helpers produce deterministic structured parts from the same `ProjectSnapshotContext`.

@@ -1,0 +1,3 @@
+/Users/frankohlhof/Development/internal/ai_project_shaper/test/modules/code_assistant_page/ai_assistant/open_ai_impl/openai_structured_payload_regression_test.dart
+/Users/frankohlhof/Development/internal/ai_project_shaper/test/modules/code_assistant_page/ai_assistant/gemini_data_source_impl/gemini_structured_payload_regression_test.dart
+/Users/frankohlhof/Development/internal/ai_project_shaper/test/modules/code_assistant_page/utils/workflow_and_qa_structured_context_harness_test.dart

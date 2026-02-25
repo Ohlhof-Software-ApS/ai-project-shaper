@@ -6,8 +6,15 @@ import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/open_ai_request_payload.dart';
 
 class ReviewTestsRequestPayload extends OpenAiRequestPayload {
-  ReviewTestsRequestPayload({required super.input, required String qaInstructions, super.additionalInstructions, super.images})
-      : super(
+  ReviewTestsRequestPayload({
+    required super.input,
+    required String qaInstructions,
+    super.additionalInstructions,
+    super.images,
+    super.projectFiles,
+    super.contextSections,
+    super.conversationHistory,
+  }) : super(
           instructions:
               '''You are a QA Lead and Flutter Expert. You are reviewing the existing tests (unit, widget, integration) and implementation code. 
         Task: Review the existing tests against the project specific QA instructions and the existing code. Identify missing parts, outdated tests, or areas where visual verification is needed.
@@ -29,8 +36,14 @@ class ReviewTestsRequestPayload extends OpenAiRequestPayload {
 }
 
 class ImplementTestsRequestPayload extends OpenAiRequestPayload {
-  ImplementTestsRequestPayload({required super.input, super.additionalInstructions, super.images})
-      : super(
+  ImplementTestsRequestPayload({
+    required super.input,
+    super.additionalInstructions,
+    super.images,
+    super.projectFiles,
+    super.contextSections,
+    super.conversationHistory,
+  }) : super(
           instructions:
               '''You are a Flutter Test Engineer. You are given tasks to implement or update tests (unit, widget, integration) in a Flutter project.
         Task: Implement the requested changes in the test files. 
@@ -52,8 +65,15 @@ class ImplementTestsRequestPayload extends OpenAiRequestPayload {
 }
 
 class ReviewScreenshotRequestPayload extends OpenAiRequestPayload {
-  ReviewScreenshotRequestPayload({required super.input, required String contextArgs, super.additionalInstructions, super.images})
-      : super(
+  ReviewScreenshotRequestPayload({
+    required super.input,
+    required String contextArgs,
+    super.additionalInstructions,
+    super.images,
+    super.projectFiles,
+    super.contextSections,
+    super.conversationHistory,
+  }) : super(
           instructions:
               '''You are a meticulous QA Visual Tester. You are provided with a screenshot of a mobile app and a context argument describing what should be visible or verified.
         
@@ -74,8 +94,15 @@ class ReviewScreenshotRequestPayload extends OpenAiRequestPayload {
 }
 
 class SummarizeQaRequestPayload extends OpenAiRequestPayload {
-  SummarizeQaRequestPayload({required super.input, super.additionalInstructions, super.images, String? desiredFileName})
-      : super(
+  SummarizeQaRequestPayload({
+    required super.input,
+    super.additionalInstructions,
+    super.images,
+    String? desiredFileName,
+    super.projectFiles,
+    super.contextSections,
+    super.conversationHistory,
+  }) : super(
           instructions:
               '''You are a QA Manager. You are given a raw execution log of a QA session, including test output, screenshot review scores, and potential failures.
         Task: Summarize the QA session into a professional Markdown report.
@@ -95,8 +122,15 @@ class SummarizeQaRequestPayload extends OpenAiRequestPayload {
 }
 
 class SummarizeQaUpdateRequestPayload extends OpenAiRequestPayload {
-  SummarizeQaUpdateRequestPayload({required super.input, super.additionalInstructions, super.images, String? desiredFileName})
-      : super(
+  SummarizeQaUpdateRequestPayload({
+    required super.input,
+    super.additionalInstructions,
+    super.images,
+    String? desiredFileName,
+    super.projectFiles,
+    super.contextSections,
+    super.conversationHistory,
+  }) : super(
           instructions:
               '''You are a QA Lead. You are given a log of a QA Test Update Session. This log contains details about iterations where existing tests were reviewed, tasks were generated, and code was updated or implemented.
         
@@ -116,8 +150,15 @@ class SummarizeQaUpdateRequestPayload extends OpenAiRequestPayload {
 }
 
 class PlanQaUpdatesRequestPayload extends OpenAiRequestPayload {
-  PlanQaUpdatesRequestPayload({required super.input, required String qaInstructions, super.additionalInstructions, super.images})
-      : super(
+  PlanQaUpdatesRequestPayload({
+    required super.input,
+    required String qaInstructions,
+    super.additionalInstructions,
+    super.images,
+    super.projectFiles,
+    super.contextSections,
+    super.conversationHistory,
+  }) : super(
           instructions:
               '''You are a QA Lead and Flutter Expert. You are given the existing integration tests and implementation code (lib).
         
@@ -144,8 +185,15 @@ class PlanQaUpdatesRequestPayload extends OpenAiRequestPayload {
 }
 
 class ReviewTestImplementationRequestPayload extends OpenAiRequestPayload {
-  ReviewTestImplementationRequestPayload({required super.input, required String acceptanceCriteria, super.additionalInstructions, super.images})
-      : super(
+  ReviewTestImplementationRequestPayload({
+    required super.input,
+    required String acceptanceCriteria,
+    super.additionalInstructions,
+    super.images,
+    super.projectFiles,
+    super.contextSections,
+    super.conversationHistory,
+  }) : super(
           instructions:
               '''You are a QA Lead. You are reviewing the implemented tests against the defined Acceptance Criteria.
         

@@ -1,17 +1,33 @@
-//beginning of new file. file name: /Users/frankohlhof/Development/internal/ai_project_shaper/lib/modules/code_assistant_page/services/code_file_import_service.dart
-
 import 'dart:io';
 
 import 'package:ai_project_shaper/constants.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/models/project_snapshot_context.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/file_path_comment_line_cleaner.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/widgets/missing_imports_dialog.dart';
 import 'package:flutter/material.dart';
 
 /// Result model for building prompts from selected code files.
+///
+/// - [prompt] preserves legacy behavior (single concatenated text blob).
+/// - [structuredFiles] provides the same file set as discrete path+content objects,
+///   enabling callers to attach files to provider payloads without reparsing.
 class BuildPromptResult {
-  BuildPromptResult({required this.prompt, required this.includedFiles});
+  BuildPromptResult({
+    required this.prompt,
+    required this.includedFiles,
+    this.structuredFiles = const [],
+  });
+
   final String prompt;
   final List<String> includedFiles;
+  final List<ProjectFile> structuredFiles;
+}
+
+class _PromptAssembly {
+  final String prompt;
+  final List<ProjectFile> structuredFiles;
+
+  const _PromptAssembly({required this.prompt, required this.structuredFiles});
 }
 
 /// Service: Resolves internal Dart imports and exports for selected files and builds a consolidated prompt.
@@ -20,6 +36,10 @@ class CodeFileImportService {
   /// and exports. If internal references are found that were not initially selected, a dialog will be
   /// shown to let the user add them. The resulting prompt includes the initial selection plus all
   /// confirmed extra files.
+  ///
+  /// Important for structured payload mode:
+  /// - [includedFiles] and [structuredFiles] are deduplicated in stable order so each file is attached
+  ///   exactly once as a discrete payload entry.
   static Future<BuildPromptResult> buildPromptFromPickedFiles({
     required BuildContext context,
     required List<String> initialFilePaths,
@@ -40,26 +60,32 @@ class CodeFileImportService {
 
     List<String> selectedExtras = const [];
     if (extraCandidates.isNotEmpty) {
-      selectedExtras = await MissingImportsDialog.askUserToConfirm(
-            context: context,
-            foundFiles: extraCandidates,
-          ) ??
-          const [];
+      selectedExtras =
+          await MissingImportsDialog.askUserToConfirm(context: context, foundFiles: extraCandidates) ??
+              const [];
     }
 
-    final finalFiles = [
+    final merged = <String>[
       ...initialFilePaths.map(_normalizePath),
       ...selectedExtras.map(_normalizePath),
     ];
 
-    final prompt = await _assemblePrompt(finalFiles);
-    return BuildPromptResult(prompt: prompt, includedFiles: finalFiles);
+    final finalFiles = _dedupePreservingOrder(merged);
+
+    final assembled = await _assemblePromptAndFiles(finalFiles);
+    return BuildPromptResult(
+      prompt: assembled.prompt,
+      includedFiles: finalFiles,
+      structuredFiles: assembled.structuredFiles,
+    );
   }
 
   // --- Internal helpers ---
 
-  static Future<String> _assemblePrompt(List<String> filePaths) async {
+  static Future<_PromptAssembly> _assemblePromptAndFiles(List<String> filePaths) async {
     final buffer = StringBuffer();
+    final structured = <ProjectFile>[];
+
     for (final filePath in filePaths) {
       try {
         final file = File(filePath);
@@ -69,6 +95,10 @@ class CodeFileImportService {
           rawContent,
           filePath,
         );
+
+        structured.add(ProjectFile(filePath: filePath, content: content));
+
+        // Legacy combined prompt format
         buffer.writeln('//beginning of new file. file name: $filePath\n');
         buffer.writeln(content);
         buffer.writeln();
@@ -76,7 +106,8 @@ class CodeFileImportService {
         // If reading fails for any file, skip it but continue assembling.
       }
     }
-    return buffer.toString();
+
+    return _PromptAssembly(prompt: buffer.toString(), structuredFiles: structured);
   }
 
   static Future<Set<String>> _discoverInternalImportsClosure({
@@ -139,7 +170,7 @@ class CodeFileImportService {
   ///   export "y.dart" show Foo;
   static Iterable<String> _extractImportAndExportUris(String source) {
     final regex = RegExp(
-      '^\\s*(?:import|export)\\s+([\'"])([^\'"]+)\\1',
+      '^\\s*(?:import|export)\\s+([\'\"])([^\'\"]+)\\1',
       multiLine: true,
     );
     return regex.allMatches(source).map((m) => m.group(2)!).where((s) => s.isNotEmpty);
@@ -181,6 +212,17 @@ class CodeFileImportService {
     final aUri = Directory(a).uri;
     final resolved = aUri.resolve(b);
     return File.fromUri(resolved).path;
+  }
+
+  static List<String> _dedupePreservingOrder(List<String> items) {
+    final seen = <String>{};
+    final out = <String>[];
+    for (final item in items) {
+      if (seen.add(item)) {
+        out.add(item);
+      }
+    }
+    return out;
   }
 
   static Future<String?> _readPackageName(String projectRoot) async {

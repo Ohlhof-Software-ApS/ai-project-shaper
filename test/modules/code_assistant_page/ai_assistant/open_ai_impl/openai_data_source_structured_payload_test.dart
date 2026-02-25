@@ -1,0 +1,2 @@
+
+//TODO Add OpenAI regression tests that validate structured payload construction for `planImplementation`, `continueCode`, `reviewImplementation`, `reviewTests`, `implementTests`, `planQaUpdates`, and `reviewTestImplementation`. Assert that: (a) `projectFiles` become one `input_text` item per file in request JSON, (b) note/tests/assets are separate context entries, (c) plan requests include parsed conversation history when provided, (d) non-plan flows do not include history messages, and (e) null snapshot inputs fall back safely without throwing.

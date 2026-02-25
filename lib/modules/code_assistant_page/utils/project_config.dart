@@ -1,4 +1,3 @@
-//beginning of new file. file name: /Users/frankohlhof/Development/internal/ai_project_shaper/lib/modules/code_assistant_page/utils/project_config.dart
 
 import 'dart:convert';
 import 'dart:io';
@@ -81,15 +80,57 @@ class ProjectConfigProvider {
     setCurrentQaInstructions(cfg?.qaInstructions ?? []);
   }
 
+  /// Returns the effective core folder path for a project.
+  ///
+  /// Never throws.
+  ///
+  /// Resolution order:
+  /// 1) Configured `coreProjectFolderName` from `.ai_shaper.json` (if present and exists)
+  /// 2) `<projectRoot>/lib` (if exists)
+  /// 3) `<projectRoot>/src` (if exists)
+  /// 4) configured core path even if missing (best-effort deterministic)
+  /// 5) `<projectRoot>`
   static Future<String> getCoreProjectFolderPath(String projectRoot) async {
-    final ProjectConfig? cfg = await ProjectConfig.loadFor(projectRoot);
-    if (cfg == null) throw 'cfg not found!';
-    final projectRootFormatted = projectRoot.endsWith('/') ? projectRoot : '$projectRoot/';
-    return '$projectRootFormatted${cfg.coreProjectFolderName}';
+    final normalizedRoot = projectRoot.replaceAll('\\', '/').trim();
+    if (normalizedRoot.isEmpty) return projectRoot;
+
+    final rootDir = Directory(normalizedRoot);
+    if (!await rootDir.exists()) {
+      // Return a deterministic string path even for missing roots.
+      return normalizedRoot;
+    }
+
+    String? configuredCandidate;
+
+    try {
+      final ProjectConfig? cfg = await ProjectConfig.loadFor(normalizedRoot);
+      final configuredName = (cfg?.coreProjectFolderName ?? '').trim();
+      if (configuredName.isNotEmpty) {
+        configuredCandidate = _isAbsolutePath(configuredName)
+            ? configuredName.replaceAll('\\', '/')
+            : _join(normalizedRoot, configuredName);
+
+        if (await Directory(configuredCandidate).exists()) {
+          return configuredCandidate;
+        }
+      }
+    } catch (_) {
+      // Ignore and continue with deterministic fallback chain.
+    }
+
+    final libPath = _join(normalizedRoot, 'lib');
+    if (await Directory(libPath).exists()) return libPath;
+
+    final srcPath = _join(normalizedRoot, 'src');
+    if (await Directory(srcPath).exists()) return srcPath;
+
+    if ((configuredCandidate ?? '').trim().isNotEmpty) {
+      return configuredCandidate!;
+    }
+
+    return normalizedRoot;
   }
 
-  /// Returns true when [path] (relative or absolute) has an allowed extension per project config.
-  /// .md files are always allowed. If config missing or list empty, true.
   static Future<bool> isAllowedExtension(String projectRoot, String path) async {
     // normalize ext
     final ext = _extensionOf(path);
@@ -118,5 +159,17 @@ class ProjectConfigProvider {
     final dot = norm.lastIndexOf('.');
     if (dot < 0) return '';
     return norm.substring(dot);
+  }
+
+  static String _join(String a, String b) {
+    final left = a.endsWith('/') ? a.substring(0, a.length - 1) : a;
+    final right = b.startsWith('/') ? b.substring(1) : b;
+    if (left.isEmpty) return '/$right';
+    return '$left/$right';
+  }
+
+  static bool _isAbsolutePath(String p) {
+    if (p.startsWith('/')) return true;
+    return RegExp(r'^[A-Za-z]:[\\/]').hasMatch(p);
   }
 }

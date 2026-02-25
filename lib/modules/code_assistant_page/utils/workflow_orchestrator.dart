@@ -36,25 +36,19 @@ class WorkflowOrchestrator {
     Future<List<ContextImage>?> Function(List<ContextImage>)? onVisualReview,
     bool Function()? isVisualReviewEnabled,
   }) async {
-    // Validate initial plan result
     if (planJob.result is! CodePlanResult) return;
     final root = planJob.basePathSnapshot;
     final groupId = planJob.id;
 
     Set<String> lastTaskSet = <String>{};
-
-    // Review context accumulates changes across iterations if the user modifies it during visual review.
     List<ContextImage> reviewContext = List.from(globalContextImages ?? []);
 
     int iteration = 1;
-    int performedIterations = 0; // count completed apply->update->review cycles
-
-    // Track failure to decide on final git merge
+    int performedIterations = 0;
     bool cycleFailed = false;
 
     try {
       while (iteration <= maxIterations) {
-        // RE-FETCH plan job to get latest Acceptance Criteria/Tasks if edited by user
         final currentPlanJob = manager.jobs.firstWhere(
           (j) => j.id == planJob.id,
           orElse: () => planJob,
@@ -65,13 +59,11 @@ class WorkflowOrchestrator {
         }
 
         final planResult = currentPlanJob.result as CodePlanResult;
-        List<String> currentTasks = List<String>.from(planResult.tasks);
-        List<String> currentFiles = List<String>.from(planResult.fileNameToAddTheTaskTo);
-        final String acceptanceCriteria = planResult.acceptanceCriteria.join('\n');
+        final currentTasks = List<String>.from(planResult.tasks);
+        final currentFiles = List<String>.from(planResult.fileNameToAddTheTaskTo);
 
-        if (currentTasks.isEmpty) break; // nothing to do
+        if (currentTasks.isEmpty) break;
 
-        // Apply tasks
         final applyJob = await _startWithRetries(
           type: JobType.taskApply,
           prompt: 'Apply ${currentTasks.length} tasks as //TODO comments to the project.',
@@ -94,17 +86,16 @@ class WorkflowOrchestrator {
           break;
         }
 
-        // Build project snapshot
-        final snapshot = await ProjectSnapshotBuilder.buildWholeCoreProjectFolderSnapshot(rootPath: root);
-
-        // Append asset list snapshot
-        final assetSnapshot = await ProjectSnapshotBuilder.buildAssetListSnapshot(rootPath: root);
-        final fullPrompt = assetSnapshot.isNotEmpty ? '$snapshot\n\n$assetSnapshot' : snapshot;
+        final updateSnapshotContext = await ProjectSnapshotBuilder.buildProjectSnapshotContext(rootPath: root);
 
         final updateJob = await _startWithRetries(
           type: JobType.update,
-          prompt: fullPrompt,
-          generator: (p) => aiDataSource.continueCode(p, contextImages: reviewContext),
+          prompt: 'Continue implementation based on attached project snapshot.',
+          generator: (_) => aiDataSource.continueCode(
+            'Continue implementation for pending TODO tasks using attached project context.',
+            contextImages: reviewContext,
+            projectSnapshotContext: updateSnapshotContext,
+          ),
           root: root,
           titleSuffix: 'update • iter $iteration',
           parentId: planJob.id,
@@ -116,10 +107,8 @@ class WorkflowOrchestrator {
           break;
         }
 
-        // --- NEW: Inspect for requested images and handle them sequentially ---
         if (updateJob.result is CodeUpdateResult) {
           final res = updateJob.result as CodeUpdateResult;
-          // Updated to use the new imageAssets object array
           if (res.imageAssets.isNotEmpty) {
             final generatedImagePaths = await _handleImageGenerations(
               result: res,
@@ -129,10 +118,8 @@ class WorkflowOrchestrator {
               groupId: groupId,
             );
 
-            // Convert successful paths to context images and add to review context
             for (final path in generatedImagePaths) {
               final fileName = path.split('/').last;
-              // Avoid duplicates based on path
               if (!reviewContext.any((img) => img.path == path)) {
                 reviewContext.add(ContextImage(
                   id: DateTime.now().microsecondsSinceEpoch.toString(),
@@ -143,20 +130,16 @@ class WorkflowOrchestrator {
             }
           }
         }
-        // -----------------------------------------------------------------
 
-        // Visual Review / Manual Action Step
         if (onVisualReview != null && (isVisualReviewEnabled?.call() ?? true)) {
           final completer = Completer<List<ContextImage>?>();
 
           final visualReviewJob = manager.startJob(
             type: JobType.visualReview,
             prompt: 'Manual Visual Review required.',
-            // Dummy generator that waits for completer
             generator: (_) async {
               final res = await completer.future;
               if (res != null) {
-                // Update context with result from dialog
                 reviewContext = res;
               }
               return SimpleTextResult(
@@ -171,9 +154,7 @@ class WorkflowOrchestrator {
             iteration: iteration,
           );
 
-          // Set status to waiting manually so UI can pick it up
           visualReviewJob.status = JobStatus.waiting;
-          // Force notify to update UI
           manager.notifyListeners();
 
           GlobalJobStarter.instance.registerPendingUI(visualReviewJob.id, (context) async {
@@ -192,28 +173,20 @@ class WorkflowOrchestrator {
           }
         }
 
-        // Review
-        final snapshotAfter =
-            await ProjectSnapshotBuilder.buildWholeCoreProjectFolderSnapshot(rootPath: root);
-
-        // RE-FETCH AC here to ensure we use the very latest criteria if edited during apply/update
         final freshPlanJob = manager.jobs.firstWhere((j) => j.id == planJob.id, orElse: () => planJob);
         final freshResult = freshPlanJob.result as CodePlanResult;
         final freshCriteria = freshResult.acceptanceCriteria.join('\n');
 
-        // Append asset list for review context
-        final assetsSnapshot = await ProjectSnapshotBuilder.buildAssetListSnapshot(
-            rootPath: root,
-            header: 'List of existing assets, to check if a referenced image from the code is missing:');
-        final promptReview = assetsSnapshot.isNotEmpty ? '$snapshotAfter\n\n$assetsSnapshot' : snapshotAfter;
+        final reviewSnapshotContext = await ProjectSnapshotBuilder.buildProjectSnapshotContext(rootPath: root);
 
         final reviewJob = await _startWithRetries(
           type: JobType.review,
           prompt: 'Review project vs acceptance criteria',
           generator: (_) => aiDataSource.reviewImplementation(
-            input: promptReview,
+            input: 'Review attached project context against acceptance criteria.',
             acceptanceCriteria: freshCriteria,
             contextImages: reviewContext,
+            projectSnapshotContext: reviewSnapshotContext,
           ),
           root: root,
           titleSuffix: 'review • iter $iteration',
@@ -226,32 +199,20 @@ class WorkflowOrchestrator {
           break;
         }
 
-        print('ac: $freshCriteria');
-
-        // One full cycle performed successfully
         performedIterations += 1;
 
-        // Extract next tasks
         if (reviewJob.result is CodePlanResult) {
           final r = reviewJob.result as CodePlanResult;
           final nextTasks = List<String>.from(r.tasks);
           final nextFiles = List<String>.from(r.fileNameToAddTheTaskTo);
 
           final nextSet = nextTasks.toSet();
-          if (nextSet.isEmpty) break; // done
+          if (nextSet.isEmpty) break;
           if (nextSet.length == lastTaskSet.length && nextSet.containsAll(lastTaskSet)) {
-            // No changes, stop to avoid infinite loop
             break;
           }
-          // We do NOT update currentTasks here directly for the next loop iteration,
-          // because the loop re-fetches the plan result at the start.
-          // However, the REVIEW job result is what drives the next iteration.
-          // The original plan job is NOT updated by the review job automatically.
-          // So we should update the Plan Job with the NEW tasks from the Review.
 
-          // Update the original plan job with the new tasks so the next iteration picks them up
-          // and the user can see/edit them in the UI.
-          var currentPlanJobAsCodePlanResult = (currentPlanJob.result as CodePlanResult);
+          final currentPlanJobAsCodePlanResult = (currentPlanJob.result as CodePlanResult);
           final updatedPlanResult = CodePlanResult(
             result: currentPlanJobAsCodePlanResult.result,
             fileNameToAddTheTaskTo: nextFiles,
@@ -271,39 +232,28 @@ class WorkflowOrchestrator {
         if (iteration > maxIterations) break;
       }
     } finally {
-      // Always run pub get at the very end of the orchestration (success or failure)
       await _runFlutterPubGet(root);
     }
 
     final integrationBranch = GitWorkflowContext.instance.getIntegrationBranchForRoot(root);
     final workingBranch = GitWorkflowContext.instance.getWorkingBranchForRoot(root);
 
-    // Only attempt merge if the cycle did NOT fail.
-    // If it failed, we leave the working branch checked out for manual inspection.
     if (!cycleFailed && integrationBranch != null && workingBranch != null) {
       final git = const GitClient();
       try {
         final co = await git.run(['checkout', integrationBranch], workingDirectory: root);
         if (co.isSuccess) {
-          // SQUASH MERGE
-          final merge = await git.run([
-            'merge',
-            '--squash',
-            workingBranch
-          ], workingDirectory: root);
-          
+          final merge = await git.run(['merge', '--squash', workingBranch], workingDirectory: root);
+
           if (merge.isSuccess) {
-            // Commit the squash
             final commit = await git.run(
-              ['commit', '-m', 'Merge (squash) $workingBranch into $integrationBranch'], 
-              workingDirectory: root
-            );
+                ['commit', '-m', 'Merge (squash) $workingBranch into $integrationBranch'],
+                workingDirectory: root);
             if (commit.isSuccess) {
-               // Clean up working branch (force delete needed after squash)
-               await git.run(['branch', '-D', workingBranch], workingDirectory: root);
-               GitWorkflowContext.instance.setBranchForRoot(root, integrationBranch);
+              await git.run(['branch', '-D', workingBranch], workingDirectory: root);
+              GitWorkflowContext.instance.setBranchForRoot(root, integrationBranch);
             } else {
-               print('Commit failed during auto-merge: ${commit.stderr}');
+              print('Commit failed during auto-merge: ${commit.stderr}');
             }
           } else {
             await git.run(['merge', '--abort'], workingDirectory: root);
@@ -315,7 +265,6 @@ class WorkflowOrchestrator {
       }
     }
 
-    // Always schedule a final Git summary job at the end of the cycle
     final baseBranch = GitWorkflowContext.instance.getBaseBranchForRoot(root);
     final baseCommit = GitWorkflowContext.instance.getBaseCommitForRoot(root);
     final git = const GitClient();
@@ -338,7 +287,6 @@ class WorkflowOrchestrator {
     );
   }
 
-  /// Sequential image generation handler with retries
   Future<List<String>> _handleImageGenerations({
     required CodeUpdateResult result,
     required String root,
@@ -352,10 +300,7 @@ class WorkflowOrchestrator {
       final assetName = asset.name;
       if (assetName.trim().isEmpty) continue;
 
-      // Use prompt from the asset object, fallback to name if empty (though payload enforces prompt)
       final prompt = asset.prompt.trim().isNotEmpty ? asset.prompt : assetName;
-
-      // Parse aspect ratio from the asset object
       final ratioStr = asset.aspectRatio;
       final ratio = _parseAspectRatio(ratioStr);
 
@@ -369,7 +314,6 @@ class WorkflowOrchestrator {
           type: JobType.imageCreate,
           prompt: prompt,
           generator: (p) async {
-            // Use preferred image generator as per requirement
             final ds = AiSourceFactory.preferredImageGenerator();
             return ds.createImage(
               p,
@@ -412,7 +356,6 @@ class WorkflowOrchestrator {
         }
 
         if (!success && attempt < 5) {
-          // Retry after delay
           await Future.delayed(const Duration(seconds: 3));
         }
       }
@@ -457,7 +400,6 @@ class WorkflowOrchestrator {
 
   Future<void> resumeFromJob(GenerationJob lastJob) async {
     if (lastJob.groupId == null) return;
-    // Ensure provider for additional instructions is set
     await ProjectConfigProvider.setCurrentForRoot(lastJob.basePathSnapshot);
 
     final planJob = manager.jobs.firstWhere(
@@ -473,13 +415,15 @@ class WorkflowOrchestrator {
     final criteria = (planJob.result as CodePlanResult).acceptanceCriteria.join('\n');
 
     if (lastJob.type == JobType.update) {
-      // Run review next
-      final snapshotAfter = await ProjectSnapshotBuilder.buildWholeCoreProjectFolderSnapshot(rootPath: root);
+      final reviewSnapshot = await ProjectSnapshotBuilder.buildProjectSnapshotContext(rootPath: root);
       await _startWithRetries(
         type: JobType.review,
         prompt: 'Review project vs acceptance criteria',
-        generator: (_) =>
-            aiDataSource.reviewImplementation(input: snapshotAfter, acceptanceCriteria: criteria),
+        generator: (_) => aiDataSource.reviewImplementation(
+          input: 'Review attached project context against acceptance criteria.',
+          acceptanceCriteria: criteria,
+          projectSnapshotContext: reviewSnapshot,
+        ),
         root: root,
         titleSuffix: 'review (resume)',
         parentId: planJob.id,
@@ -490,13 +434,11 @@ class WorkflowOrchestrator {
     }
 
     if (lastJob.type == JobType.review && lastJob.result is CodePlanResult) {
-      // If review found tasks, continue apply -> update -> review until done
       final r = lastJob.result as CodePlanResult;
       final tasks = List<String>.from(r.tasks);
       final files = List<String>.from(r.fileNameToAddTheTaskTo);
       if (tasks.isEmpty) return;
 
-      // apply
       final applyJob = await _startWithRetries(
         type: JobType.taskApply,
         prompt: 'Apply ${tasks.length} tasks as //TODO comments to the project.',
@@ -515,11 +457,14 @@ class WorkflowOrchestrator {
       );
       if (applyJob == null || applyJob.status != JobStatus.success) return;
 
-      final snapshot = await ProjectSnapshotBuilder.buildWholeCoreProjectFolderSnapshot(rootPath: root);
+      final updateSnapshot = await ProjectSnapshotBuilder.buildProjectSnapshotContext(rootPath: root);
       final upd = await _startWithRetries(
         type: JobType.update,
-        prompt: snapshot,
-        generator: (p) => aiDataSource.continueCode(p),
+        prompt: 'Continue implementation (resume)',
+        generator: (_) => aiDataSource.continueCode(
+          'Continue implementation for pending TODO tasks using attached project context.',
+          projectSnapshotContext: updateSnapshot,
+        ),
         root: root,
         titleSuffix: 'update (resume)',
         parentId: planJob.id,
@@ -528,12 +473,15 @@ class WorkflowOrchestrator {
       );
       if (upd == null || upd.status != JobStatus.success) return;
 
-      final snapshotAfter = await ProjectSnapshotBuilder.buildWholeCoreProjectFolderSnapshot(rootPath: root);
+      final reviewSnapshot = await ProjectSnapshotBuilder.buildProjectSnapshotContext(rootPath: root);
       await _startWithRetries(
         type: JobType.review,
         prompt: 'Review project vs acceptance criteria',
-        generator: (_) =>
-            aiDataSource.reviewImplementation(input: snapshotAfter, acceptanceCriteria: criteria),
+        generator: (_) => aiDataSource.reviewImplementation(
+          input: 'Review attached project context against acceptance criteria.',
+          acceptanceCriteria: criteria,
+          projectSnapshotContext: reviewSnapshot,
+        ),
         root: root,
         titleSuffix: 'review (resume)',
         parentId: planJob.id,
@@ -557,7 +505,6 @@ class WorkflowOrchestrator {
     int attempt = 0;
     while (attempt < maxAttempts) {
       attempt += 1;
-      // Ensure provider state for this root
       await ProjectConfigProvider.setCurrentForRoot(root);
 
       final job = manager.startJob(
@@ -572,7 +519,6 @@ class WorkflowOrchestrator {
       );
       await _waitForCompletion(job);
       if (job.status == JobStatus.success) return job;
-      // Wait a bit then retry
       await Future.delayed(const Duration(milliseconds: 600));
     }
     return null;

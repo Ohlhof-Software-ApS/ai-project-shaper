@@ -1,6 +1,7 @@
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/open_ai_json_property.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/base_request_payload.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/models/project_snapshot_context.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/utils/input_entry_splitter.dart';
 
 export 'coding_ai_requests_payloads.dart';
 export 'legacy_ai_requests_payloads.dart';
@@ -18,8 +19,12 @@ abstract class OpenAiRequestPayload implements BaseRequestPayload {
   /// Optional: conversation history messages for Responses API.
   final List<Map<String, dynamic>>? conversationHistory;
 
-  /// Optional: project files to be sent as input_file parts.
+  /// Optional: project files to be attached as discrete text entries.
   final List<ProjectFile>? projectFiles;
+
+  /// Optional: dedicated contextual sections (tests snapshot, assets list, note, etc.)
+  /// added as separate input entries rather than concatenating everything into [input].
+  final List<String>? contextSections;
 
   /// Optional endpoint override. If empty, caller may use default responses endpoint.
   @override
@@ -40,29 +45,53 @@ abstract class OpenAiRequestPayload implements BaseRequestPayload {
       this.additionalInstructions = '',
       this.images,
       this.conversationHistory,
-      this.projectFiles});
+      this.projectFiles,
+      this.contextSections});
 
   @override
   Map<String, dynamic> toJson() {
     final List<Map<String, dynamic>> contentItems = [];
 
-    // Append text input
-    contentItems.add({
-      'type': 'input_text',
-      'text': input,
-    });
-
-    // Append project files (Responses API: input_file)
-    if (projectFiles != null && projectFiles!.isNotEmpty) {
-      for (final file in projectFiles!) {
+    // Main input text can be legacy-combined content. Split into discrete
+    // entries when file markers are detected.
+    final splitInputEntries = InputEntrySplitter.splitToEntries(input);
+    if (splitInputEntries.isEmpty) {
+      contentItems.add({
+        'type': 'input_text',
+        'text': input,
+      });
+    } else {
+      for (final entry in splitInputEntries) {
         contentItems.add({
           'type': 'input_text',
-          'text': '### File: ${file.filePath} ###\n\n ###Content: ### ${file.content},'
+          'text': entry,
         });
       }
     }
 
-    // Append images if present
+    // Structured project files (one discrete entry per file)
+    if (projectFiles != null && projectFiles!.isNotEmpty) {
+      for (final file in projectFiles!) {
+        contentItems.add({
+          'type': 'input_text',
+          'text': '//beginning of new file. file name: ${file.filePath}\n\n${file.content}'
+        });
+      }
+    }
+
+    // Additional contextual sections (tests/assets/note/core snapshot fallback)
+    if (contextSections != null && contextSections!.isNotEmpty) {
+      for (final section in contextSections!) {
+        final text = section.trim();
+        if (text.isEmpty) continue;
+        contentItems.add({
+          'type': 'input_text',
+          'text': text,
+        });
+      }
+    }
+
+    // Images
     if (images != null && images!.isNotEmpty) {
       contentItems.addAll(images!);
     }
@@ -70,7 +99,7 @@ abstract class OpenAiRequestPayload implements BaseRequestPayload {
     final List<Map<String, dynamic>> inputMessages = [];
 
     if (conversationHistory != null && conversationHistory!.isNotEmpty) {
-      inputMessages.addAll(conversationHistory!);
+      inputMessages.addAll(_normalizeConversationHistory(conversationHistory!));
     }
 
     inputMessages.add({
@@ -84,15 +113,11 @@ abstract class OpenAiRequestPayload implements BaseRequestPayload {
           '$instructions. Summarize your work in a short commit message and output it in the commit_message property. $additionalInstructions'
               .trim(),
       'input': inputMessages,
-      // 1. Explicitly unlock the token limit (e.g., allow up to 64k output tokens)
+      // Explicitly unlock token budget for large structured outputs.
       'max_output_tokens': 128000,
-
-      // 2. Force the GPT-5 model to favor detailed, exhaustive outputs
-      'verbosity': 'high',
-
-      // 3. (Optional) Force the model to think harder about your 122 files
       'reasoning': {'effort': 'high'},
       'text': {
+        'verbosity': 'high',
         'format': {
           'type': 'json_schema',
           'name': outputName,
@@ -134,5 +159,56 @@ abstract class OpenAiRequestPayload implements BaseRequestPayload {
       () => commitMessageProperty.toJson(),
     );
     return result;
+  }
+
+  List<Map<String, dynamic>> _normalizeConversationHistory(List<Map<String, dynamic>> history) {
+    final normalized = <Map<String, dynamic>>[];
+
+    for (final raw in history) {
+      final roleRaw = (raw['role'] ?? 'user').toString().toLowerCase().trim();
+      final role = roleRaw == 'assistant' ? 'assistant' : 'user';
+
+      final parts = <Map<String, dynamic>>[];
+      final dynamic content = raw['content'];
+
+      if (content is String) {
+        final text = content.trim();
+        if (text.isNotEmpty) {
+          parts.add({'type': 'input_text', 'text': text});
+        }
+      } else if (content is Map) {
+        final text = (content['text'] ?? '').toString().trim();
+        if (text.isNotEmpty) {
+          parts.add({'type': 'input_text', 'text': text});
+        }
+      } else if (content is List) {
+        for (final item in content) {
+          if (item is String) {
+            final text = item.trim();
+            if (text.isNotEmpty) {
+              parts.add({'type': 'input_text', 'text': text});
+            }
+            continue;
+          }
+
+          if (item is! Map) continue;
+          final text = (item['text'] ?? '').toString().trim();
+          if (text.isEmpty) continue;
+
+          // Normalize to input_text to keep conversation transport uniform
+          // and compatible across all resumed/seeded prompts.
+          parts.add({'type': 'input_text', 'text': text});
+        }
+      }
+
+      if (parts.isEmpty) continue;
+
+      normalized.add({
+        'role': role,
+        'content': parts,
+      });
+    }
+
+    return normalized;
   }
 }

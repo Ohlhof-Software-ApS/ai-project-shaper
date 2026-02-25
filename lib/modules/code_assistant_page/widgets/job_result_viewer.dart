@@ -27,6 +27,7 @@ import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_source_factory.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/image_processing_helper.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_update_result.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/models/project_snapshot_context.dart';
 
 class JobResultViewer extends StatefulWidget {
   const JobResultViewer({
@@ -505,7 +506,7 @@ class _JobResultViewerState extends State<JobResultViewer> {
   }
 
   Future<void> _removeBackgroundForSelected() async {
-    if (!_isImageMode || _orderedKeys.isEmpty) return;
+    if (!_isImageMode || _orderedKeys.isNotEmpty == false) return;
 
     final bytes = _images[_selectedIndex];
     _showSnack('Removing background...');
@@ -984,46 +985,116 @@ class _JobResultViewerState extends State<JobResultViewer> {
 
   Future<void> _onRunUpdateFromTodos() async {
     final root = _currentJob.basePathSnapshot;
-    final snapshot = await ProjectSnapshotBuilder.buildWholeCoreProjectFolderSnapshot(rootPath: root);
     final ds = AiSourceFactory.preferred();
+
+    ProjectSnapshotContext? structuredContext;
+    String legacySnapshot = '';
+
+    try {
+      final candidate = await ProjectSnapshotBuilder.buildProjectSnapshotContext(rootPath: root);
+      if (candidate.hasSnapshotContent) {
+        structuredContext = candidate;
+      }
+    } catch (_) {
+      structuredContext = null;
+    }
+
+    if (structuredContext == null) {
+      try {
+        legacySnapshot = await ProjectSnapshotBuilder.buildWholeCoreProjectFolderSnapshot(rootPath: root);
+      } catch (_) {
+        legacySnapshot = '';
+      }
+    }
+
+    final fallbackPrompt = legacySnapshot.trim().isNotEmpty
+        ? legacySnapshot
+        : 'Continue implementation for pending TODO tasks.';
+    final jobPrompt = structuredContext != null
+        ? 'Continue implementation for pending TODO tasks using attached project context.'
+        : fallbackPrompt;
 
     GlobalJobStarter.instance.startSubJob(
       type: JobType.update,
-      prompt: snapshot,
-      generator: (p) => ds.continueCode(p),
+      prompt: jobPrompt,
+      generator: (_) {
+        if (structuredContext != null) {
+          return ds.continueCode(
+            'Continue implementation for pending TODO tasks using attached project context.',
+            projectSnapshotContext: structuredContext,
+          );
+        }
+        return ds.continueCode(fallbackPrompt);
+      },
       titleSuffix: 'update manual',
       parentId: _currentJob.id,
       groupId: _currentJob.id,
       iteration: null,
     );
 
-    _showSnack('Started update job');
+    _showSnack(structuredContext != null
+        ? 'Started update job with structured context'
+        : 'Started update job with legacy snapshot fallback');
   }
 
   Future<void> _onRunReview() async {
     final root = _currentJob.basePathSnapshot;
-    final snapshot = await ProjectSnapshotBuilder.buildWholeCoreProjectFolderSnapshot(rootPath: root);
     final criteria = _planAcceptanceCriteria.join('\n');
-    if (criteria.trim().isNotEmpty) {
-      final ds = AiSourceFactory.preferred();
-
-      GlobalJobStarter.instance.startSubJob(
-        type: JobType.review,
-        prompt: 'Review project vs acceptance criteria',
-        generator: (_) => ds.reviewImplementation(
-          input: snapshot,
-          acceptanceCriteria: criteria,
-        ),
-        titleSuffix: 'review manual',
-        parentId: _currentJob.id,
-        groupId: _currentJob.id,
-        iteration: null,
-      );
-
-      _showSnack('Started review job');
-    } else {
+    if (criteria.trim().isEmpty) {
       _showSnack('No acceptance criteria found in the plan.');
+      return;
     }
+
+    final ds = AiSourceFactory.preferred();
+    ProjectSnapshotContext? structuredContext;
+    String legacySnapshot = '';
+
+    try {
+      final candidate = await ProjectSnapshotBuilder.buildProjectSnapshotContext(rootPath: root);
+      if (candidate.hasSnapshotContent) {
+        structuredContext = candidate;
+      }
+    } catch (_) {
+      structuredContext = null;
+    }
+
+    if (structuredContext == null) {
+      try {
+        legacySnapshot = await ProjectSnapshotBuilder.buildWholeCoreProjectFolderSnapshot(rootPath: root);
+      } catch (_) {
+        legacySnapshot = '';
+      }
+    }
+
+    final fallbackInput = legacySnapshot.trim().isNotEmpty
+        ? legacySnapshot
+        : 'Review current project against acceptance criteria.';
+
+    GlobalJobStarter.instance.startSubJob(
+      type: JobType.review,
+      prompt: 'Review project vs acceptance criteria',
+      generator: (_) {
+        if (structuredContext != null) {
+          return ds.reviewImplementation(
+            input: 'Review attached project context against acceptance criteria.',
+            acceptanceCriteria: criteria,
+            projectSnapshotContext: structuredContext,
+          );
+        }
+        return ds.reviewImplementation(
+          input: fallbackInput,
+          acceptanceCriteria: criteria,
+        );
+      },
+      titleSuffix: 'review manual',
+      parentId: _currentJob.id,
+      groupId: _currentJob.id,
+      iteration: null,
+    );
+
+    _showSnack(structuredContext != null
+        ? 'Started review job with structured context'
+        : 'Started review job with legacy snapshot fallback');
   }
 
   Future<void> _onRunAutoLoop() async {

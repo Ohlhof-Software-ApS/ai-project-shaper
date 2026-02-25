@@ -15,7 +15,11 @@ import 'package:ai_project_shaper/modules/code_assistant_page/models/project_sna
 
 /// Abstract AI data source interface used across the app.
 /// Methods now accept an optional list of [ContextImage]s for general context.
-
+///
+/// Structured context rollout:
+/// - [ProjectSnapshotContext] can be passed to plan/update/review/evaluate/QA methods
+///   so providers can attach project files as discrete entries instead of one giant blob.
+/// - [conversationHistoryJson] is currently only relevant for plan generation.
 enum ImageGenerationAspectRatio {
   square,
   landscape,
@@ -37,11 +41,32 @@ abstract class AiDataSource {
 
   Future<CodeUpdateResult> codeAllInOneGame(String input, {List<ContextImage>? contextImages});
   Future<CodeUpdateResult> codeAllInOneWeb(String input, {List<ContextImage>? contextImages});
-  Future<CodeUpdateResult> continueCode(String input, {List<ContextImage>? contextImages});
-  Future<CodeEvaluationResult> evaluateCode(String input, {List<ContextImage>? contextImages});
-  Future<CodePlanResult> planImplementation(String input, {List<ContextImage>? contextImages});
-  Future<CodePlanResult> reviewImplementation(
-      {required String input, required String acceptanceCriteria, List<ContextImage>? contextImages});
+
+  Future<CodeUpdateResult> continueCode(
+    String input, {
+    List<ContextImage>? contextImages,
+    ProjectSnapshotContext? projectSnapshotContext,
+  });
+
+  Future<CodeEvaluationResult> evaluateCode(
+    String input, {
+    List<ContextImage>? contextImages,
+    ProjectSnapshotContext? projectSnapshotContext,
+  });
+
+  Future<CodePlanResult> planImplementation(
+    String input, {
+    List<ContextImage>? contextImages,
+    ProjectSnapshotContext? projectSnapshotContext,
+    String? conversationHistoryJson,
+  });
+
+  Future<CodePlanResult> reviewImplementation({
+    required String input,
+    required String acceptanceCriteria,
+    List<ContextImage>? contextImages,
+    ProjectSnapshotContext? projectSnapshotContext,
+  });
 
   Future<ImageResult> createImage(
     String input, {
@@ -79,14 +104,35 @@ abstract class AiDataSource {
   });
 
   // QA Flow methods
-  Future<CodePlanResult> reviewTests(String input, String qaInstructions, {List<ContextImage>? contextImages});
-  Future<CodeUpdateResult> implementTests(String input, {List<ContextImage>? contextImages});
+  Future<CodePlanResult> reviewTests(
+    String input,
+    String qaInstructions, {
+    List<ContextImage>? contextImages,
+    ProjectSnapshotContext? projectSnapshotContext,
+  });
+
+  Future<CodeUpdateResult> implementTests(
+    String input, {
+    List<ContextImage>? contextImages,
+    ProjectSnapshotContext? projectSnapshotContext,
+  });
+
   Future<ScreenshotReviewResult> reviewScreenshot(String base64Image, String contextArgs);
   Future<SimpleTextResult> summarizeQa(String executionLog, {String? desiredFileName});
   Future<SimpleTextResult> summarizeQaUpdate(String updateLog, {String? desiredFileName});
 
   // New QA Plan Flow
-  Future<CodePlanResult> planQaUpdates(String input, String qaInstructions, {List<ContextImage>? contextImages});
-  Future<CodePlanResult> reviewTestImplementation(String input, String acceptanceCriteria,
-      {List<ContextImage>? contextImages});
+  Future<CodePlanResult> planQaUpdates(
+    String input,
+    String qaInstructions, {
+    List<ContextImage>? contextImages,
+    ProjectSnapshotContext? projectSnapshotContext,
+  });
+
+  Future<CodePlanResult> reviewTestImplementation(
+    String input,
+    String acceptanceCriteria, {
+    List<ContextImage>? contextImages,
+    ProjectSnapshotContext? projectSnapshotContext,
+  });
 }

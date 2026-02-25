@@ -1,0 +1,2 @@
+
+//TODO Add Gemini regression tests (using injected fake client) that validate `parts` mapping for the same targeted methods. Assert that: (a) one part is emitted per attached file, (b) optional note/tests/assets/history each appear as separate parts, (c) plan flow includes history when provided, (d) non-plan update/review/QA flows exclude history by default, and (e) null structured context still executes with safe fallback behavior.

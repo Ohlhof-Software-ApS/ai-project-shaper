@@ -32,7 +32,6 @@ class QaWorkflowOrchestrator {
 
   // --- QA Update Loop ---
   Future<void> runUpdateLoop(GenerationJob parentJob) async {
-    // 0. Git Initialization
     final branchInfo = await _initializeGitBranch(prefix: 'qa-update');
     final qaBranch = branchInfo.workingBranch;
     final integrationBranch = branchInfo.integrationBranch;
@@ -47,10 +46,8 @@ class QaWorkflowOrchestrator {
     updateLog.writeln('Date: ${DateTime.now()}');
 
     try {
-      // 1. Improvement Loop: Review -> Apply -> Implement -> Commit
       await _runImprovementLoop(parentJob, qaBranch, updateLog);
 
-      // 2. Summarize Phase
       final ts = PersistantFileHelper.timestampYYYYMMddHHmmsss(DateTime.now());
       final reverseTimestamp = _reverseString(ts);
       final summaryFileName = 'qa_update_summary_$reverseTimestamp.md';
@@ -68,14 +65,12 @@ class QaWorkflowOrchestrator {
       );
       await _waitForCompletion(summaryJob);
 
-      // 3. Final Commit & Merge
       await _gitCommit(qaBranch, 'QA: Update Summary');
       if (integrationBranch != null) {
         await _mergeBack(qaBranch, integrationBranch);
       }
     } catch (e) {
       print('QA Update Flow Error: $e');
-      // Attempt to return to integration branch if something fails hard
       if (integrationBranch != null) {
         await _git.run(['checkout', integrationBranch], workingDirectory: rootPath);
       }
@@ -84,7 +79,6 @@ class QaWorkflowOrchestrator {
 
   // --- QA Execution Loop ---
   Future<void> runExecutionLoop(GenerationJob parentJob) async {
-    // 0. Git Initialization
     final branchInfo = await _initializeGitBranch(prefix: 'qa-run');
     final qaBranch = branchInfo.workingBranch;
     final integrationBranch = branchInfo.integrationBranch;
@@ -95,14 +89,11 @@ class QaWorkflowOrchestrator {
     }
 
     try {
-      // 1. Setup Driver: Ensure the special integration driver exists
       final sessionTimestamp = PersistantFileHelper.timestampYYYYMMddHHmmsss(DateTime.now());
       await _ensureTestDriverExists(parentJob, sessionTimestamp);
 
-      // 2. Execution Phase: Run tests and intercept screenshots
       final log = await _runTestsAndReviewScreenshots(parentJob, sessionTimestamp);
 
-      // 3. Summarize Phase
       final ts = PersistantFileHelper.timestampYYYYMMddHHmmsss(DateTime.now());
       final reverseTimestamp = _reverseString(ts);
       final summaryFileName = 'qa_execution_summary_$reverseTimestamp.md';
@@ -111,7 +102,6 @@ class QaWorkflowOrchestrator {
         type: JobType.generic,
         prompt: 'Summarize QA Execution Session',
         generator: (_) async {
-          // Reuse summarizeQa for execution summary, but pass filename constraint
           return aiDataSource.summarizeQa(log, desiredFileName: summaryFileName);
         },
         basePathSnapshot: rootPath,
@@ -121,7 +111,6 @@ class QaWorkflowOrchestrator {
       );
       await _waitForCompletion(summaryJob);
 
-      // 4. Final Commit & Merge
       await _gitCommit(qaBranch, 'QA: Execution Summary');
       if (integrationBranch != null) {
         await _mergeBack(qaBranch, integrationBranch);
@@ -135,14 +124,12 @@ class QaWorkflowOrchestrator {
   }
 
   Future<GitBranchInfo> _initializeGitBranch({required String prefix}) async {
-    String base = 'dev'; // Default target base
+    String base = 'dev';
 
-    // 1. Check if 'dev' exists locally
     final devCheck = await _git.run(['branch', '--list', 'dev'], workingDirectory: rootPath);
     final devExists = devCheck.isSuccess && devCheck.stdout.trim().isNotEmpty;
 
     if (!devExists) {
-      // Fallback: Detect current branch as base or use configured integration branch
       final currentBranchRes =
           await _git.run(['rev-parse', '--abbrev-ref', 'HEAD'], workingDirectory: rootPath);
       if (currentBranchRes.isSuccess) {
@@ -150,23 +137,19 @@ class QaWorkflowOrchestrator {
         if (current != 'HEAD') base = current;
       }
 
-      // Try to respect existing context if any
       final ctxIntegration = GitWorkflowContext.instance.getIntegrationBranchForRoot(rootPath);
       if (ctxIntegration != null) base = ctxIntegration;
     }
 
-    // Create unique QA branch name
     final ts = PersistantFileHelper.timestampYYYYMMddHHmmsss(DateTime.now());
     final qaBranch = 'ai/$prefix-$ts';
 
-    // Checkout base first (to ensure we branch off correct point)
     final checkoutBase = await _git.run(['checkout', base], workingDirectory: rootPath);
     if (!checkoutBase.isSuccess) {
       print('Failed to checkout base branch $base: ${checkoutBase.stderr}');
       return GitBranchInfo();
     }
 
-    // Create and checkout new branch
     final createRes = await _git.run(['checkout', '-b', qaBranch], workingDirectory: rootPath);
 
     if (!createRes.isSuccess) {
@@ -185,16 +168,16 @@ class QaWorkflowOrchestrator {
     await ProjectConfigProvider.setCurrentForRoot(rootPath);
     final qaInstructions = ProjectConfigProvider.currentQaInstructions.join('\n');
 
-    // --- PHASE 1: Plan QA Updates (Iter 0) ---
-    final projectSnapshot =
-        await ProjectSnapshotBuilder.buildWholeCoreProjectFolderSnapshot(rootPath: rootPath);
-    final testSnapshot = await ProjectSnapshotBuilder.buildTestFolderSnapshot(rootPath: rootPath);
-    final fullContext = '$projectSnapshot\n\n// TESTS SNAPSHOT\n$testSnapshot';
+    final initialSnapshotContext = await ProjectSnapshotBuilder.buildProjectSnapshotContext(rootPath: rootPath);
 
     final planJob = manager.startJob(
       type: JobType.plan,
       prompt: 'Plan QA updates based on QA instructions.',
-      generator: (_) => aiDataSource.planQaUpdates(fullContext, qaInstructions),
+      generator: (_) => aiDataSource.planQaUpdates(
+        'Create a QA update plan from attached project/test context.',
+        qaInstructions,
+        projectSnapshotContext: initialSnapshotContext,
+      ),
       basePathSnapshot: rootPath,
       titleSuffix: 'qa plan',
       parentId: parentJob.id,
@@ -212,24 +195,23 @@ class QaWorkflowOrchestrator {
     final acceptanceCriteria = plan.acceptanceCriteria.join('\n');
     log.writeln('QA Plan generated. ACs defined. Initial tasks: ${plan.tasks.length}');
 
-    // Initial Tasks from Plan
     if (plan.tasks.isNotEmpty) {
       await _applyAndImplement(parentJob, branchName, log, plan.tasks, plan.fileNameToAddTheTaskTo, 0);
     } else {
       log.writeln('QA Plan found no initial tasks required.');
     }
 
-    // --- PHASE 2: Review & Refine Loop (Iter 1..N) ---
     for (int i = 1; i <= maxIterations; i++) {
-      // Re-snapshot tests as they might have changed
-      final currentTestSnapshot = await ProjectSnapshotBuilder.buildTestFolderSnapshot(rootPath: rootPath);
-      final reviewContext = '$projectSnapshot\n\n// CURRENT TESTS SNAPSHOT\n$currentTestSnapshot';
+      final reviewSnapshotContext = await ProjectSnapshotBuilder.buildProjectSnapshotContext(rootPath: rootPath);
 
-      // Review Job against ACs
       final reviewJob = manager.startJob(
         type: JobType.review,
         prompt: 'Review test implementation against Acceptance Criteria (Iter $i).',
-        generator: (_) => aiDataSource.reviewTestImplementation(reviewContext, acceptanceCriteria),
+        generator: (_) => aiDataSource.reviewTestImplementation(
+          'Review current tests against ACs using attached project/test context.',
+          acceptanceCriteria,
+          projectSnapshotContext: reviewSnapshotContext,
+        ),
         basePathSnapshot: rootPath,
         titleSuffix: 'qa review $i',
         parentId: parentJob.id,
@@ -259,7 +241,6 @@ class QaWorkflowOrchestrator {
 
   Future<void> _applyAndImplement(GenerationJob parentJob, String branchName, StringBuffer log,
       List<String> tasks, List<String> fileNames, int iter) async {
-    // Apply Tasks Job
     final applyJob = manager.startJob(
       type: JobType.taskApply,
       prompt: 'Apply ${tasks.length} QA tasks (Iter $iter).',
@@ -278,18 +259,17 @@ class QaWorkflowOrchestrator {
     );
     await _waitForCompletion(applyJob);
 
-    // Commit after applying tasks
     await _gitCommit(branchName, 'QA: Applied tasks (Iter $iter)');
 
-    // Implement Job
-    final projectSnapshot =
-        await ProjectSnapshotBuilder.buildWholeCoreProjectFolderSnapshot(rootPath: rootPath);
-    final updatedTestSnapshot = await ProjectSnapshotBuilder.buildTestFolderSnapshot(rootPath: rootPath);
+    final implementationSnapshot = await ProjectSnapshotBuilder.buildProjectSnapshotContext(rootPath: rootPath);
+
     final implJob = manager.startJob(
       type: JobType.update,
       prompt: 'Implement QA updates (Iter $iter).',
-      generator: (p) => aiDataSource
-          .implementTests('All test files:\n$updatedTestSnapshot\n\nReference Code:\n$projectSnapshot'),
+      generator: (_) => aiDataSource.implementTests(
+        'Implement QA test updates for applied TODOs using attached context.',
+        projectSnapshotContext: implementationSnapshot,
+      ),
       basePathSnapshot: rootPath,
       titleSuffix: 'qa implement $iter',
       parentId: parentJob.id,
@@ -298,7 +278,6 @@ class QaWorkflowOrchestrator {
     );
     await _waitForCompletion(implJob);
 
-    // Commit this iteration
     await _gitCommit(branchName, 'QA: Implemented tests (Iter $iter)');
     log.writeln('Iteration $iter: Implementation completed.');
   }
@@ -309,20 +288,15 @@ class QaWorkflowOrchestrator {
   }
 
   Future<void> _mergeBack(String sourceBranch, String targetBranch) async {
-    // Checkout target
     await _git.run(['checkout', targetBranch], workingDirectory: rootPath);
 
-    // Squash Merge source
-    // --squash stages changes but does NOT create a commit yet
     final mergeRes = await _git.run(['merge', '--squash', sourceBranch], workingDirectory: rootPath);
 
     if (mergeRes.isSuccess) {
-      // Create the commit for the squashed changes
       final commitRes = await _git.run(['commit', '-m', 'Merge (squash) $sourceBranch into $targetBranch'],
           workingDirectory: rootPath);
 
       if (commitRes.isSuccess) {
-        // Cleanup source branch using -D (force delete) because squash merge leaves it technically unmerged
         await _git.run(['branch', '-D', sourceBranch], workingDirectory: rootPath);
         GitWorkflowContext.instance.setBranchForRoot(rootPath, targetBranch);
       } else {
@@ -397,16 +371,14 @@ class QaWorkflowOrchestrator {
               kTargetDeviceId,
               '--driver=$rootPath/test_driver/ai_shaper_driver.dart',
               '--target=${testFile.path}',
-              // '--keep-app-running', // optional
             ],
             workingDirectory: rootPath,
             runInShell: true,
           );
 
-          // Listen to stdout for AI_SHAPER_SCREENSHOT
           final stdoutSub =
               process.stdout.transform(utf8.decoder).transform(const LineSplitter()).listen((line) async {
-            print('[QA-Driver] $line'); // Echo to console
+            print('[QA-Driver] $line');
             logBuffer.writeln(line);
 
             if (line.contains('AI_SHAPER_SCREENSHOT:')) {
@@ -422,7 +394,6 @@ class QaWorkflowOrchestrator {
                   final bytes = file.readAsBytesSync();
                   final b64 = base64Encode(bytes);
 
-                  // Track the review future
                   pendingReviews.add(_processScreenshotReview(parentJob, b64, args, path, logBuffer));
                 } else {
                   logBuffer.writeln('Error: Screenshot file not found at $path');
@@ -447,7 +418,6 @@ class QaWorkflowOrchestrator {
         }
 
         print('after for tests block');
-        // Ensure all screenshot reviews are finished before finalizing the log
         if (pendingReviews.isNotEmpty) {
           logBuffer.writeln('Waiting for ${pendingReviews.length} screenshot reviews to complete...');
           await Future.wait(pendingReviews);
@@ -514,8 +484,6 @@ class QaWorkflowOrchestrator {
   }
 
   String _generateDriverContent(String sessionTimestamp) {
-    // Inject rootPath into the generated code so screenshots are saved to the project's screenshot dir
-    // We use rootPath which is passed to the orchestrator.
     return '''
 import 'dart:convert';
 import 'dart:io';

@@ -1,0 +1,2 @@
+
+//TODO Add an orchestration-level scoping test using a fake/spying `AiDataSource` to verify conversation history boundaries end-to-end: selected conversation history must be forwarded into the plan-generation call that yields `CodePlanResult`, but must not be forwarded into subsequent auto-loop steps (`taskApply`/`continueCode`/`reviewImplementation` and QA subjobs). Include assertions that catch regressions in this boundary.

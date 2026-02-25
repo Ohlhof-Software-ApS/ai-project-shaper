@@ -38,7 +38,11 @@ class BlackForestDatasourceImpl extends AiDataSource {
   Future<CodeResult> codeUi(String prompt, {List<ContextImage>? contextImages}) => throw UnimplementedError();
 
   @override
-  Future<CodeUpdateResult> continueCode(String input, {List<ContextImage>? contextImages}) =>
+  Future<CodeUpdateResult> continueCode(
+    String input, {
+    List<ContextImage>? contextImages,
+    ProjectSnapshotContext? projectSnapshotContext,
+  }) =>
       throw UnimplementedError();
 
   @override
@@ -64,7 +68,11 @@ class BlackForestDatasourceImpl extends AiDataSource {
       throw UnimplementedError();
 
   @override
-  Future<CodeEvaluationResult> evaluateCode(String input, {List<ContextImage>? contextImages}) =>
+  Future<CodeEvaluationResult> evaluateCode(
+    String input, {
+    List<ContextImage>? contextImages,
+    ProjectSnapshotContext? projectSnapshotContext,
+  }) =>
       throw UnimplementedError();
 
   @override
@@ -120,12 +128,20 @@ class BlackForestDatasourceImpl extends AiDataSource {
       throw UnimplementedError();
 
   @override
-  Future<CodePlanResult> planImplementation(String input, {List<ContextImage>? contextImages}) =>
+  Future<CodePlanResult> planImplementation(
+    String input, {
+    List<ContextImage>? contextImages,
+    ProjectSnapshotContext? projectSnapshotContext,
+    String? conversationHistoryJson,
+  }) =>
       throw UnimplementedError();
 
   @override
   Future<CodePlanResult> reviewImplementation(
-          {required String input, required String acceptanceCriteria, List<ContextImage>? contextImages}) =>
+          {required String input,
+          required String acceptanceCriteria,
+          List<ContextImage>? contextImages,
+          ProjectSnapshotContext? projectSnapshotContext}) =>
       throw UnimplementedError();
 
   @override
@@ -149,7 +165,11 @@ class BlackForestDatasourceImpl extends AiDataSource {
       throw UnimplementedError();
 
   @override
-  Future<CodeUpdateResult> implementTests(String input, {List<ContextImage>? contextImages}) =>
+  Future<CodeUpdateResult> implementTests(
+    String input, {
+    List<ContextImage>? contextImages,
+    ProjectSnapshotContext? projectSnapshotContext,
+  }) =>
       throw UnimplementedError();
 
   @override
@@ -157,18 +177,36 @@ class BlackForestDatasourceImpl extends AiDataSource {
       throw UnimplementedError();
 
   @override
-  Future<CodePlanResult> reviewTests(String input, String qaInstructions, {List<ContextImage>? contextImages}) =>
+  Future<CodePlanResult> reviewTests(
+    String input,
+    String qaInstructions, {
+    List<ContextImage>? contextImages,
+    ProjectSnapshotContext? projectSnapshotContext,
+  }) =>
       throw UnimplementedError();
 
   @override
   Future<SimpleTextResult> summarizeQa(String executionLog, {String? desiredFileName}) => throw UnimplementedError();
 
   @override
-  Future<SimpleTextResult> summarizeQaUpdate(String updateLog, {String? desiredFileName}) => throw UnimplementedError();
+  Future<SimpleTextResult> summarizeQaUpdate(String updateLog, {String? desiredFileName}) =>
+      throw UnimplementedError();
 
   @override
-  Future<CodePlanResult> planQaUpdates(String input, String qaInstructions, {List<ContextImage>? contextImages}) => throw UnimplementedError();
+  Future<CodePlanResult> planQaUpdates(
+    String input,
+    String qaInstructions, {
+    List<ContextImage>? contextImages,
+    ProjectSnapshotContext? projectSnapshotContext,
+  }) =>
+      throw UnimplementedError();
 
   @override
-  Future<CodePlanResult> reviewTestImplementation(String input, String acceptanceCriteria, {List<ContextImage>? contextImages}) => throw UnimplementedError();
+  Future<CodePlanResult> reviewTestImplementation(
+    String input,
+    String acceptanceCriteria, {
+    List<ContextImage>? contextImages,
+    ProjectSnapshotContext? projectSnapshotContext,
+  }) =>
+      throw UnimplementedError();
 }

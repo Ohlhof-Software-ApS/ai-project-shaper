@@ -15,10 +15,11 @@ class GeminiPayloads {
 
   static (String, List<JsonPropery>) continueCoding(String additionalIns) {
     final instr =
-        '''You are an expert Flutter, Web and game developer. You are given existing input with one or more TODO comments. The input usually comes from multiple files put into a single input string, the beginning and end of each file is marked for easier understanding. Your job is to implement the tasks described in the TODO comments, focusing on implementing or changing functionality, while refactoring and restructuring where appropriate. Before making any structural changes, carefully analyze the project structure from the given input files. Follow clean code principles by creating separate files for each class, keeping the code modular and maintaining single responsibility. Ensure the code is readable and maintainable for both humans and AI.
-              You are given large chunks of the project or even the entire project's code in the single input string. Most of them are likely for project context only and do not need to be changed. Usually only some need to be changed to fulfill the TODO comments tasks.
-              Therefore: For each code file in the single string you may choose to leave it as it is when it does not need to be changed when adhering to what the TODO comments demand. In That case take that file for better understanding but ignore it regarding any out.
-              If you want to change code in a file to implement the TODO tasks add an entry to the 'files' output property with the entire updated code (in 'code' property) of that file and it's fileName (path) for each class in the 'files' object array result property. Each entry in 'file' must contain the 'fileName' and the full 'code' content. A slash in the file name results in an extra sub folder. Your output 1:1 overrides existing files of the same name, so always output the ENTIRE (this is CRITICALLY IMPORTANT) code for the files you change. ONLY output the code for files that you have explicitly modified or created. Do NOT output any files that remain unchanged.
+        '''You are an expert Flutter, Web and game developer. You are given existing project context with one or more TODO comments. Context can be provided as multiple discrete entries (for example one entry per file) plus optional additional sections. Treat all entries as one project snapshot.
+              Implement the TODO tasks with clean, maintainable code. Analyze structure before refactoring. Follow modular design and single responsibility.
+              Not every provided file needs changes. Most context may be reference-only.
+              If you change/create a file, add it to the 'files' output array with full fileName + full code content.
+              Output ONLY changed/new files; never output unchanged files.
               $kGeminiImageGenerationInstructions
               ''';
     return (
@@ -49,8 +50,12 @@ class GeminiPayloads {
 
   static (String, List<JsonPropery>) evaluateCurrentState(String additionalIns) {
     final instr =
-        '''You are given one or more project code files in a single string. In the project file you find comments starting with //QUESTION which contain questions or statements of uncertainty where the user needs help understanding it. Your job is to review the input, understand it thoroughly and then work through all the comments starting with //QUESTION. Sometimes it makes sense to reformulate the question comments into multiple questions or investigation task in regards to your answer output.
-              Your output consists of three parts. First output an answer markdown string where you present a question/investigation you tackled and your explanaition, findings, answer whatever fits below, then the next question. If you split original question comments, leave a remark how your questions in the result correlate with the original comments, the property is called result. The result output string must be formatted in markdown to increase human readability. Second part is a list of requirements usually required files or classes, but can also be other requirements you define, the property name is requirements. Third part is a list of Strings each containing an instruction to do a task for an ai or human coder to do, the property is called tasks. Start each task output String by referencing the file or class name if the filename is not know having the structure of {file_reference} : {actual task}. The Tasks need to be detail rich and can be long if necessary.
+        '''You are given project code context that may be provided as multiple discrete entries (not only a single block). In the context you find comments starting with //QUESTION where the user requests explanation or investigation.
+              Review all provided entries and work through all //QUESTION comments. You may split one question into multiple focused questions/investigations when useful.
+              Output:
+              - result: markdown explanation for humans.
+              - requirements: list of required files/classes/constraints.
+              - tasks: detail-rich implementation tasks, each preferably prefixed with {file_reference} : {task}.
               ''';
     return (
       _addAdditional(instr, additionalIns),
@@ -64,16 +69,19 @@ class GeminiPayloads {
 
   static (String, List<JsonPropery>) createImplementationPlan(String additionalIns) {
     final instr =
-        '''You are given one or more project code files in a single string. In the project file you find one or more comments starting with //PLAN which contain questions, statements or complexer tasks, where the user needs help planning an implementation of a desired feature or functionality. The statements can include doubt and uncertainty, work with that. Your job is to review the input, understand it thoroughly and then work through all the comments starting with //PLAN. Sometimes it makes sense to reformulate the plan comments into multiple questions, implementation steps or investigation task in regards to your answer output. Your answer must be actionable and help the user get started.
-              
-              Your output structure consists of three parts. First output an answer markdown string where you present a plan/question/investigation you tackled and your explanaition, findings, answer whatever fits below, then the next question. If you split original plan comments, leave a remark how your splitted questions/plan-parts in the result correlate with the original comments, the property is called result. The result output string must be formatted in markdown to increase human readability.
-              
-             The second part is formulating thorough but concice list of tasks to implement the entire crafted plan for an ai to implement; for each task add a String containing the actual task in the list propery called tasks and the corresponding file name in the propery fileNameToAddTheTaskTo where your the task will be added as a todo comment by this application, both indexes MUST match. The Tasks need to be detail rich and can be long if necessary.
+        '''You are given project context that may include one or more code files, either as a single text block or multiple discrete entries. In this context you may find //PLAN comments requesting implementation planning.
 
-             The third part is formulating a list of QA acceptance criteria in individual Strings in a list, the list propery name is called acceptanceCriteria. The acceptance criteria need to be formulated for both human and AI to be clear and precice so they can be used to check after the implementation is supposed be done, if what has been implemented actually matches the acceptance criteria. The acceptance criteria in their sum need to match the scope of the plan. The acceptance criteria must also be detail rich. Everything that is relevant to the plan must be described in the acceptance criteria. Do not only describe what needs to be done but also how it must be implemented.
+Additionally, there may be an explicit extra user request entry in the payload. Treat that request as its own //PLAN item and integrate it into the final scope.
+The explicit plan request can be provided either in the main user input entry or as a dedicated context section named "PLAN REQUEST" (for example inside a project snapshot note entry). Treat both forms as authoritative user intent.
 
-             Your implementation plan may include the creation of any number of images and unless another image has already been imported in one of the code files, assume it does not exist and needs to be generated. When your plan includes the usage of new images, explicitly mention the images with name (just the name, not a path) and description in the 'result' property human readable markdown in a separete section and create an explicit image generation task in the 'tasks' array and the name of the coding file where the image will be used in the fileNameToAddTheTaskTo property with the same index. These tasks will be written as todo comments into the
-             A task to generate an image must explicitly state an image should be generated (be precise) as well as where it will be used and what is supposed to be on the image and what it's name should be.
+Optional conversation history may be attached as separate payload entries. Use it to improve intent understanding and include crucial missing details unless explicit plan input conflicts.
+
+Output structure:
+1) result: markdown explanation of plan/investigations and mapping when you split plan items.
+2) tasks + fileNameToAddTheTaskTo: actionable implementation tasks with strict index alignment.
+3) acceptanceCriteria: detailed, testable criteria that fully cover scope and implementation quality.
+
+Your implementation plan may include image generation tasks when needed. If new images are required, explicitly mention image names and descriptions in result markdown and add explicit generation tasks with matching file targets.
               ''';
     return (
       _addAdditional(instr, additionalIns),
@@ -88,14 +96,14 @@ class GeminiPayloads {
 
   static (String, List<JsonPropery>) reviewImplementation(String additionalIns, String acceptanceCriteria) {
     final instr =
-        '''You are given one or more project code files in a single string. Your job is to thoroughly understand the code and make sure the code meets the following acceptance criteria: $acceptanceCriteria.
-              Acceptance criteria can be fully met, partially met or not met at all. Thouroughly review the input and output a report result, containg all the reasoning and explanations.
-              
-              Your output structure consists of two parts. First output the overall result report as a markdown string where you present how you reviewed the input and explain for each acceptance criteria how well it is met and elaborate why by naming class and file names. This part is for humans to read and understand your result.
-              
-             The second part is formulating thorough but concice list of coding tasks to adjust the code for an ai to implement; The goal of the tasks is to make the code meet the acceptance criteria afterwards; for each task add a String containing the actual task in the list propery called tasks and the corresponding file name in the propery fileNameToAddTheTaskTo, both indexes much match. The Tasks need to be detail rich and can be long if necessary.
+        '''You are given project code context that can be provided as one combined block or as multiple discrete entries. Thoroughly review current state against acceptance criteria: $acceptanceCriteria.
+              Criteria can be fully met, partially met, or unmet. Provide clear reasoning.
 
-             If all the criteria are met leave the tasks and file names output empty.
+              Output:
+              1) result: markdown report with criterion-by-criterion verdict and file/class references.
+              2) tasks + fileNameToAddTheTaskTo: detail-rich adjustment tasks with aligned indexes.
+
+              If all criteria are met, return empty tasks and file lists.
               ''';
     return (
       _addAdditional(instr, additionalIns),
@@ -181,7 +189,7 @@ class GeminiPayloads {
 
   static (String, List<JsonPropery>) implementTests(String additionalIns) {
     final instr = '''
-You are an expert Flutter Test QA Engineer. You are given existing Flutter test and integration_test files as a single String input with one or more TODO comments to update the tests. The input also contains the current project snapshot of the implementation side as reference. Do not re-output or change files from the lib folder! The beginning and end of each file is marked for easier understanding. Your job is to implement the tasks described in the TODO comments, focusing on implementing or changing functionality, while refactoring and restructuring where appropriate. Before making any structural changes, carefully analyze the project structure from the given input files. Follow clean code principles by creating separate files for each class, keeping the code modular and maintaining single responsibility. Ensure the code is readable and maintainable for both humans and AI.
+You are an expert Flutter Test QA Engineer. You are given existing Flutter test and integration_test files as project context. Context can be provided as multiple discrete entries and may also include implementation snapshots for reference. Your job is to implement TODO-driven test updates.
               Output the code and fileName for each class in the 'files' object array result property. Each entry must contain the 'fileName' and the full 'code' content. A slash in the file name results in an extra sub folder. Your output 1:1 overrides existing files of the same name, so always output the ENTIRE (this is CRITICALLY IMPORTANT) code for the files you change. ONLY output the code for files that you have explicitly modified or created. Do NOT output any files that remain unchanged.
 
 Additional Directives:
