@@ -134,30 +134,30 @@ class WorkflowOrchestrator {
         if (onVisualReview != null && (isVisualReviewEnabled?.call() ?? true)) {
           final completer = Completer<List<ContextImage>?>();
 
-          final visualReviewJob = manager.startJob(
+          final humanReviewJob = manager.startJob(
             type: JobType.visualReview,
-            prompt: 'Manual Visual Review required.',
+            prompt: 'Manual Human Review required.',
             generator: (_) async {
               final res = await completer.future;
               if (res != null) {
                 reviewContext = res;
               }
               return SimpleTextResult(
-                  fileName: 'visual_review_log.md',
-                  content: 'Visual review completed by user.',
-                  commitMessage: 'Visual review completed by user.');
+                  fileName: 'human_review_log.md',
+                  content: 'Human review completed by user.',
+                  commitMessage: 'Human review completed by user.');
             },
             basePathSnapshot: root,
-            titleSuffix: 'waiting for user',
+            titleSuffix: 'waiting for human',
             parentId: planJob.id,
             groupId: groupId,
             iteration: iteration,
           );
 
-          visualReviewJob.status = JobStatus.waiting;
+          humanReviewJob.status = JobStatus.waiting;
           manager.notifyListeners();
 
-          GlobalJobStarter.instance.registerPendingUI(visualReviewJob.id, (context) async {
+          GlobalJobStarter.instance.registerPendingUI(humanReviewJob.id, (context) async {
             try {
               final modifiedImages = await VisualReviewDialog.show(context, initialImages: reviewContext);
               completer.complete(modifiedImages);
@@ -166,8 +166,8 @@ class WorkflowOrchestrator {
             }
           });
 
-          await _waitForCompletion(visualReviewJob);
-          if (visualReviewJob.status != JobStatus.success) {
+          await _waitForCompletion(humanReviewJob);
+          if (humanReviewJob.status != JobStatus.success) {
             cycleFailed = true;
             break;
           }

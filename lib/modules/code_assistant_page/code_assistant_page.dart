@@ -710,26 +710,23 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
 
     try {
       ProjectSnapshotContext? snapshotContext;
-      bool hasStructuredSnapshot = false;
 
       try {
         final candidate = await ProjectSnapshotBuilder.buildProjectSnapshotContext(
           rootPath: currentGlobalEditorRootPath,
         );
-        if (candidate.hasSnapshotContent) {
+        if (candidate.hasSnapshotContent || candidate.hasNote) {
           snapshotContext = candidate;
-          hasStructuredSnapshot = true;
         }
       } catch (e) {
         snapshotContext = null;
-        hasStructuredSnapshot = false;
-        print('Structured snapshot unavailable for planning. Falling back to input-only mode: $e');
+        print('Structured snapshot unavailable for planning. Falling back to prompt-only mode: $e');
       }
 
-      if (!hasStructuredSnapshot && mounted) {
+      if (snapshotContext == null && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('Structured snapshot unavailable. Falling back to input-only planning mode.'),
+            content: Text('Structured snapshot unavailable. Planning will run with detached PLAN REQUEST only.'),
             duration: Duration(seconds: 2),
           ),
         );
@@ -788,20 +785,10 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
         userPlanPrompt,
         overrideGenerator: (_) async {
           final AiDataSource ds = AiSourceFactory.preferred();
-
-          if (snapshotContext != null && hasStructuredSnapshot) {
-            return ds.planImplementation(
-              userPlanPrompt,
-              contextImages: currentContext,
-              projectSnapshotContext: snapshotContext,
-              conversationHistoryJson: conversationHistoryJson,
-            );
-          }
-
-          // Legacy-compatible fallback: input-only mode with optional conversation history.
           return ds.planImplementation(
             userPlanPrompt,
             contextImages: currentContext,
+            projectSnapshotContext: snapshotContext,
             conversationHistoryJson: conversationHistoryJson,
           );
         },
@@ -1256,19 +1243,18 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                         rootPath: currentGlobalEditorRootPath,
                                       );
 
-                                      final selectedFilesContext = result.structuredFiles.isEmpty
-                                          ? null
-                                          : ProjectSnapshotContext(
-                                              coreFiles: result.structuredFiles,
-                                              assetsSnapshot:
-                                                  assetsSnapshot.trim().isEmpty ? null : assetsSnapshot,
-                                              note:
-                                                  'Attached context contains only files selected via file picker.',
-                                            );
+                                      final selectedFilesContext = ProjectSnapshotContext(
+                                        coreFiles: result.structuredFiles.isEmpty ? null : result.structuredFiles,
+                                        coreSnapshot: result.structuredFiles.isEmpty && result.prompt.trim().isNotEmpty
+                                            ? result.prompt
+                                            : null,
+                                        assetsSnapshot: assetsSnapshot.trim().isEmpty ? null : assetsSnapshot,
+                                        note: 'Attached context contains files selected via file picker.',
+                                      );
 
                                       final promptFromInput = _controller.text.trim();
                                       final structuredPlanPrompt = promptFromInput.isEmpty
-                                          ? 'Create an implementation plan from the attached selected files. Focus on //PLAN comments and implied tasks.'
+                                          ? '//PLAN Create an implementation plan from the attached selected files. Focus on pending //PLAN comments and implied implementation tasks.'
                                           : '//PLAN ${promptFromInput.replaceAll('\n', ' ').trim()}';
 
                                       final job = _startJob(
@@ -1276,14 +1262,6 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                         structuredPlanPrompt,
                                         overrideGenerator: (_) async {
                                           final AiDataSource ds = AiSourceFactory.preferred();
-
-                                          if (selectedFilesContext == null) {
-                                            return ds.planImplementation(
-                                              result.prompt,
-                                              contextImages: currentContext,
-                                              conversationHistoryJson: conversationHistoryJson,
-                                            );
-                                          }
 
                                           return ds.planImplementation(
                                             structuredPlanPrompt,
@@ -1332,7 +1310,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                           onChanged: (v) => setState(
                                               () => _visualReviewEnabled = v ?? _visualReviewEnabled),
                                         ),
-                                        const Text('visual review'),
+                                        const Text('human review'),
                                       ],
                                     ),
                                   ),

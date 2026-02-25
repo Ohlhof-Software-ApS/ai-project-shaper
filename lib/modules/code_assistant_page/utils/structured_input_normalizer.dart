@@ -26,13 +26,13 @@ class StructuredInputNormalizer {
   StructuredInputNormalizer._();
 
   static final RegExp _fileMarkerExp = RegExp(
-    r'(?m)^[ \t]*//beginning of new file\. file name:\s*(.+?)\s*$',
+    r'^[ \t]*//beginning of new file\. file name:\s*(.+?)\s*$',
+    multiLine: true, // <--- Replaces (?m)
   );
 
-  static final RegExp _planPromptStartExp = RegExp(r'^[ \t]*//PLAN\b');
+  static final RegExp _planPromptOnlyExp = RegExp(r'^\s*//PLAN\b[\s\S]*$');
 
-  static const String _detachedPlanInstruction =
-      'Use attached project context and PLAN REQUEST section.';
+  static const String _detachedPlanInstruction = 'Use attached project context and PLAN REQUEST section.';
 
   static StructuredInputNormalizationResult normalize({
     required String input,
@@ -54,9 +54,8 @@ class StructuredInputNormalizer {
     }
 
     // If caller already provided core files/core snapshot, keep as-is.
-    final hasExistingCore =
-        (existing?.coreFiles != null && existing!.coreFiles!.isNotEmpty) ||
-            ((existing?.coreSnapshot ?? '').trim().isNotEmpty);
+    final hasExistingCore = (existing?.coreFiles != null && existing!.coreFiles!.isNotEmpty) ||
+        ((existing?.coreSnapshot ?? '').trim().isNotEmpty);
 
     if (hasExistingCore || trimmedInput.isEmpty) {
       return StructuredInputNormalizationResult(
@@ -87,9 +86,8 @@ class StructuredInputNormalizer {
       note: noteParts.join('\n\n'),
     );
 
-    final normalizedInput = parsed.prefixText.isNotEmpty
-        ? parsed.prefixText
-        : 'Use attached project context.';
+    final normalizedInput =
+        parsed.prefixText.isNotEmpty ? parsed.prefixText : 'Use attached project context.';
 
     return StructuredInputNormalizationResult(
       input: normalizedInput,
@@ -102,7 +100,7 @@ class StructuredInputNormalizer {
     required ProjectSnapshotContext? existingContext,
   }) {
     if (rawInput.isEmpty) return null;
-    if (!_planPromptStartExp.hasMatch(rawInput)) return null;
+    if (!_planPromptOnlyExp.hasMatch(rawInput)) return null;
 
     final mergedContext = _appendPlanRequestNote(
       existingContext: existingContext,
@@ -122,8 +120,9 @@ class StructuredInputNormalizer {
     final notes = <String>[];
 
     final existingNote = (existingContext?.note ?? '').trim();
-    if (existingNote.isNotEmpty) {
-      notes.add(existingNote);
+    final cleanedExistingNote = _stripExistingPlanRequestSection(existingNote);
+    if (cleanedExistingNote.isNotEmpty) {
+      notes.add(cleanedExistingNote);
     }
 
     notes.add('## PLAN REQUEST\n${planRequest.trim()}');
@@ -135,6 +134,37 @@ class StructuredInputNormalizer {
       assetsSnapshot: existingContext?.assetsSnapshot,
       note: notes.join('\n\n'),
     );
+  }
+
+  static String _stripExistingPlanRequestSection(String note) {
+    if (note.trim().isEmpty) return '';
+
+    final lines = note.split('\n');
+    final out = <String>[];
+
+    bool skipping = false;
+    final headingExp = RegExp(r'^\s*##\s+');
+    final planHeadingExp = RegExp(r'^\s*##\s*PLAN REQUEST\b');
+
+    for (final line in lines) {
+      final isHeading = headingExp.hasMatch(line);
+      final isPlanHeading = planHeadingExp.hasMatch(line);
+
+      if (isPlanHeading) {
+        skipping = true;
+        continue;
+      }
+
+      if (skipping && isHeading) {
+        skipping = false;
+      }
+
+      if (!skipping) {
+        out.add(line);
+      }
+    }
+
+    return out.join('\n').trim();
   }
 
   static _LegacyParsedInput? _parseLegacyCombinedInput(String source) {

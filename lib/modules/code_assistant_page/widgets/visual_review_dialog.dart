@@ -85,12 +85,12 @@ class _VisualReviewDialogState extends State<VisualReviewDialog> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
-                'Visual Review',
+                'Human Review',
                 style: Theme.of(context).textTheme.headlineSmall,
               ),
               const SizedBox(height: 8),
               const Text(
-                'The implementation loop is paused for a visual check. Review the current context images and add screenshots of the current state to help the AI review the changes against acceptance criteria. Changes made here apply only to this review step.',
+                'The implementation loop is paused for a human check. Review the current context images and add screenshots of the current state to help the AI compare changes against acceptance criteria. Changes made here apply only to this review step.',
               ),
               const SizedBox(height: 16),
               Expanded(

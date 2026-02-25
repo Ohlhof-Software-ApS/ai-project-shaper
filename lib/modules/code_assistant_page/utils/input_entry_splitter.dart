@@ -15,7 +15,8 @@ class InputEntrySplitter {
   InputEntrySplitter._();
 
   static final RegExp _fileMarkerExp = RegExp(
-    r'(?m)^[ \t]*//beginning of new file\. file name: .*$',
+    r'^[ \t]*//beginning of new file\. file name: .*$',
+    multiLine: true,
   );
 
   static List<String> splitToEntries(String raw) {

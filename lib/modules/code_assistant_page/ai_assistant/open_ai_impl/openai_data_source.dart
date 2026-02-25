@@ -23,6 +23,7 @@ import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/proje
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/project_brainstorming/summary.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/models/project_snapshot_context.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/structured_input_normalizer.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/utils/structured_payload_context_builder.dart';
 import 'package:http/http.dart' as http;
 import 'package:http_parser/http_parser.dart';
 
@@ -111,65 +112,29 @@ class OpenAiDataSource implements AiDataSource {
     );
   }
 
-  _StructuredPayloadContext _buildStructuredPayloadContext(ProjectSnapshotContext? snapshotContext) {
-    if (snapshotContext == null) return const _StructuredPayloadContext.empty();
-
-    final files = (snapshotContext.coreFiles != null && snapshotContext.coreFiles!.isNotEmpty)
-        ? List<ProjectFile>.from(snapshotContext.coreFiles!)
-        : null;
-
-    final sections = <String>[];
-
-    final note = snapshotContext.note?.trim() ?? '';
-    if (note.isNotEmpty) {
-      sections.add('## PROJECT SNAPSHOT NOTE\n$note');
-    }
-
-    final tests = snapshotContext.testsSnapshot?.trim() ?? '';
-    if (tests.isNotEmpty) {
-      sections.add('## TESTS SNAPSHOT\n$tests');
-    }
-
-    final assets = snapshotContext.assetsSnapshot?.trim() ?? '';
-    if (assets.isNotEmpty) {
-      sections.add('## ASSETS LIST\n$assets');
-    }
-
-    final coreSnapshot = snapshotContext.coreSnapshot?.trim() ?? '';
-    if ((files == null || files.isEmpty) && coreSnapshot.isNotEmpty) {
-      sections.add('## PROJECT SNAPSHOT\n$coreSnapshot');
-    }
-
-    return _StructuredPayloadContext(
-      projectFiles: files,
-      contextSections: sections.isEmpty ? null : sections,
+  _ResolvedStructuredContext _resolveStructuredContext({
+    required String input,
+    ProjectSnapshotContext? projectSnapshotContext,
+    String? conversationHistoryJson,
+    bool allowConversationHistory = false,
+  }) {
+    final normalized = StructuredInputNormalizer.normalize(
+      input: input,
+      projectSnapshotContext: projectSnapshotContext,
     );
-  }
 
-  List<Map<String, dynamic>>? _parseConversationHistoryMessages(String? conversationHistoryJson) {
-    if (conversationHistoryJson == null || conversationHistoryJson.trim().isEmpty) return null;
-    try {
-      final parsedHistory = jsonDecode(conversationHistoryJson);
-      if (parsedHistory is! List) return null;
+    final structured = StructuredPayloadContextBuilder.build(
+      projectSnapshotContext: normalized.projectSnapshotContext,
+      conversationHistoryJson: conversationHistoryJson,
+      allowConversationHistory: allowConversationHistory,
+    );
 
-      return parsedHistory.map<Map<String, dynamic>>((msg) {
-        final map = msg is Map ? msg : <String, dynamic>{};
-        final label = map['label']?.toString().toLowerCase() ?? '';
-        final isAi = label.contains('ai');
-        final contentText = map['content']?.toString() ?? '';
-        return {
-          'role': isAi ? 'assistant' : 'user',
-          'content': [
-            {
-              'type': isAi ? 'output_text' : 'input_text',
-              'text': contentText,
-            }
-          ],
-        };
-      }).toList(growable: false);
-    } catch (_) {
-      return null;
-    }
+    return _ResolvedStructuredContext(
+      input: normalized.input,
+      projectFiles: structured.projectFiles,
+      contextSections: structured.contextSections,
+      conversationHistory: structured.conversationHistory,
+    );
   }
 
   @override
@@ -229,20 +194,21 @@ class OpenAiDataSource implements AiDataSource {
     List<ContextImage>? contextImages,
     ProjectSnapshotContext? projectSnapshotContext,
   }) async {
-    final normalized = StructuredInputNormalizer.normalize(
+    final resolved = _resolveStructuredContext(
       input: input,
       projectSnapshotContext: projectSnapshotContext,
+      allowConversationHistory: false,
     );
 
     final parts = await _loadContextImagesAsOpenAiParts(contextImages);
-    final structured = _buildStructuredPayloadContext(normalized.projectSnapshotContext);
 
     final payload = ContinueCodingRequestPayload(
-      input: normalized.input,
+      input: resolved.input,
       additionalInstructions: _addIns,
       images: parts,
-      projectFiles: structured.projectFiles,
-      contextSections: structured.contextSections,
+      projectFiles: resolved.projectFiles,
+      contextSections: resolved.contextSections,
+      conversationHistory: resolved.conversationHistory,
     );
     return _executePayload<CodeUpdateResult>(payload, CodeUpdateResult.fromJson);
   }
@@ -281,20 +247,21 @@ class OpenAiDataSource implements AiDataSource {
     List<ContextImage>? contextImages,
     ProjectSnapshotContext? projectSnapshotContext,
   }) async {
-    final normalized = StructuredInputNormalizer.normalize(
+    final resolved = _resolveStructuredContext(
       input: input,
       projectSnapshotContext: projectSnapshotContext,
+      allowConversationHistory: false,
     );
 
     final parts = await _loadContextImagesAsOpenAiParts(contextImages);
-    final structured = _buildStructuredPayloadContext(normalized.projectSnapshotContext);
 
     final payload = EvaluateCurrentStateRequestPayload(
-      input: normalized.input,
+      input: resolved.input,
       additionalInstructions: _addIns,
       images: parts,
-      projectFiles: structured.projectFiles,
-      contextSections: structured.contextSections,
+      projectFiles: resolved.projectFiles,
+      contextSections: resolved.contextSections,
+      conversationHistory: resolved.conversationHistory,
     );
     return _executePayload<CodeEvaluationResult>(payload, CodeEvaluationResult.fromJson);
   }
@@ -306,22 +273,22 @@ class OpenAiDataSource implements AiDataSource {
     ProjectSnapshotContext? projectSnapshotContext,
     String? conversationHistoryJson,
   }) async {
-    final normalized = StructuredInputNormalizer.normalize(
+    final resolved = _resolveStructuredContext(
       input: input,
       projectSnapshotContext: projectSnapshotContext,
+      conversationHistoryJson: conversationHistoryJson,
+      allowConversationHistory: true,
     );
 
     final parts = await _loadContextImagesAsOpenAiParts(contextImages);
-    final structured = _buildStructuredPayloadContext(normalized.projectSnapshotContext);
-    final history = _parseConversationHistoryMessages(conversationHistoryJson);
 
     final payload = CreateImplementationPlanRequestPayload(
-      input: normalized.input,
+      input: resolved.input,
       additionalInstructions: _addIns,
       images: parts,
-      projectFiles: structured.projectFiles,
-      contextSections: structured.contextSections,
-      conversationHistory: history,
+      projectFiles: resolved.projectFiles,
+      contextSections: resolved.contextSections,
+      conversationHistory: resolved.conversationHistory,
     );
     return _executePayload<CodePlanResult>(payload, CodePlanResult.fromJson);
   }
@@ -333,21 +300,22 @@ class OpenAiDataSource implements AiDataSource {
     List<ContextImage>? contextImages,
     ProjectSnapshotContext? projectSnapshotContext,
   }) async {
-    final normalized = StructuredInputNormalizer.normalize(
+    final resolved = _resolveStructuredContext(
       input: input,
       projectSnapshotContext: projectSnapshotContext,
+      allowConversationHistory: false,
     );
 
     final parts = await _loadContextImagesAsOpenAiParts(contextImages);
-    final structured = _buildStructuredPayloadContext(normalized.projectSnapshotContext);
 
     final payload = ReviewImplementationRequestPayload(
-      input: normalized.input,
+      input: resolved.input,
       additionalInstructions: _addIns,
       acceptanceCriteria: acceptanceCriteria,
       images: parts,
-      projectFiles: structured.projectFiles,
-      contextSections: structured.contextSections,
+      projectFiles: resolved.projectFiles,
+      contextSections: resolved.contextSections,
+      conversationHistory: resolved.conversationHistory,
     );
     return _executePayload<CodePlanResult>(payload, CodePlanResult.fromJson);
   }
@@ -520,22 +488,22 @@ class OpenAiDataSource implements AiDataSource {
     String? conversationHistoryJson,
     ProjectSnapshotContext? projectSnapshotContext,
   }) async {
-    final normalized = StructuredInputNormalizer.normalize(
+    final resolved = _resolveStructuredContext(
       input: prompt,
       projectSnapshotContext: projectSnapshotContext,
+      conversationHistoryJson: conversationHistoryJson,
+      allowConversationHistory: true,
     );
 
     final parts = await _loadContextImagesAsOpenAiParts(contextImages);
-    final historyMessages = _parseConversationHistoryMessages(conversationHistoryJson);
-    final structured = _buildStructuredPayloadContext(normalized.projectSnapshotContext);
 
     final payload = GenericPromptRequestPayload(
-      input: normalized.input,
+      input: resolved.input,
       additionalInstructions: _addIns,
       images: parts,
-      conversationHistory: historyMessages,
-      projectFiles: structured.projectFiles,
-      contextSections: structured.contextSections,
+      conversationHistory: resolved.conversationHistory,
+      projectFiles: resolved.projectFiles,
+      contextSections: resolved.contextSections,
     );
 
     final resp = await _post(payload);
@@ -553,21 +521,22 @@ class OpenAiDataSource implements AiDataSource {
     List<ContextImage>? contextImages,
     ProjectSnapshotContext? projectSnapshotContext,
   }) async {
-    final normalized = StructuredInputNormalizer.normalize(
+    final resolved = _resolveStructuredContext(
       input: input,
       projectSnapshotContext: projectSnapshotContext,
+      allowConversationHistory: false,
     );
 
     final parts = await _loadContextImagesAsOpenAiParts(contextImages);
-    final structured = _buildStructuredPayloadContext(normalized.projectSnapshotContext);
 
     final payload = ReviewTestsRequestPayload(
-      input: normalized.input,
+      input: resolved.input,
       qaInstructions: qaInstructions,
       additionalInstructions: _addIns,
       images: parts,
-      projectFiles: structured.projectFiles,
-      contextSections: structured.contextSections,
+      projectFiles: resolved.projectFiles,
+      contextSections: resolved.contextSections,
+      conversationHistory: resolved.conversationHistory,
     );
     return _executePayload<CodePlanResult>(payload, CodePlanResult.fromJson);
   }
@@ -578,20 +547,21 @@ class OpenAiDataSource implements AiDataSource {
     List<ContextImage>? contextImages,
     ProjectSnapshotContext? projectSnapshotContext,
   }) async {
-    final normalized = StructuredInputNormalizer.normalize(
+    final resolved = _resolveStructuredContext(
       input: input,
       projectSnapshotContext: projectSnapshotContext,
+      allowConversationHistory: false,
     );
 
     final parts = await _loadContextImagesAsOpenAiParts(contextImages);
-    final structured = _buildStructuredPayloadContext(normalized.projectSnapshotContext);
 
     final payload = ImplementTestsRequestPayload(
-      input: normalized.input,
+      input: resolved.input,
       additionalInstructions: _addIns,
       images: parts,
-      projectFiles: structured.projectFiles,
-      contextSections: structured.contextSections,
+      projectFiles: resolved.projectFiles,
+      contextSections: resolved.contextSections,
+      conversationHistory: resolved.conversationHistory,
     );
     return _executePayload<CodeUpdateResult>(payload, CodeUpdateResult.fromJson);
   }
@@ -646,21 +616,22 @@ class OpenAiDataSource implements AiDataSource {
     List<ContextImage>? contextImages,
     ProjectSnapshotContext? projectSnapshotContext,
   }) async {
-    final normalized = StructuredInputNormalizer.normalize(
+    final resolved = _resolveStructuredContext(
       input: input,
       projectSnapshotContext: projectSnapshotContext,
+      allowConversationHistory: false,
     );
 
     final parts = await _loadContextImagesAsOpenAiParts(contextImages);
-    final structured = _buildStructuredPayloadContext(normalized.projectSnapshotContext);
 
     final payload = PlanQaUpdatesRequestPayload(
-      input: normalized.input,
+      input: resolved.input,
       qaInstructions: qaInstructions,
       additionalInstructions: _addIns,
       images: parts,
-      projectFiles: structured.projectFiles,
-      contextSections: structured.contextSections,
+      projectFiles: resolved.projectFiles,
+      contextSections: resolved.contextSections,
+      conversationHistory: resolved.conversationHistory,
     );
     return _executePayload<CodePlanResult>(payload, CodePlanResult.fromJson);
   }
@@ -672,21 +643,22 @@ class OpenAiDataSource implements AiDataSource {
     List<ContextImage>? contextImages,
     ProjectSnapshotContext? projectSnapshotContext,
   }) async {
-    final normalized = StructuredInputNormalizer.normalize(
+    final resolved = _resolveStructuredContext(
       input: input,
       projectSnapshotContext: projectSnapshotContext,
+      allowConversationHistory: false,
     );
 
     final parts = await _loadContextImagesAsOpenAiParts(contextImages);
-    final structured = _buildStructuredPayloadContext(normalized.projectSnapshotContext);
 
     final payload = ReviewTestImplementationRequestPayload(
-      input: normalized.input,
+      input: resolved.input,
       acceptanceCriteria: acceptanceCriteria,
       additionalInstructions: _addIns,
       images: parts,
-      projectFiles: structured.projectFiles,
-      contextSections: structured.contextSections,
+      projectFiles: resolved.projectFiles,
+      contextSections: resolved.contextSections,
+      conversationHistory: resolved.conversationHistory,
     );
     return _executePayload<CodePlanResult>(payload, CodePlanResult.fromJson);
   }
@@ -791,16 +763,16 @@ class OpenAiDataSource implements AiDataSource {
   }
 }
 
-class _StructuredPayloadContext {
+class _ResolvedStructuredContext {
+  final String input;
   final List<ProjectFile>? projectFiles;
   final List<String>? contextSections;
+  final List<Map<String, dynamic>>? conversationHistory;
 
-  const _StructuredPayloadContext({
+  const _ResolvedStructuredContext({
+    required this.input,
     this.projectFiles,
     this.contextSections,
+    this.conversationHistory,
   });
-
-  const _StructuredPayloadContext.empty()
-      : projectFiles = null,
-        contextSections = null;
 }

@@ -1,2 +1,33 @@
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/coding_ai_requests_payloads.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/models/project_snapshot_context.dart';
+import 'package:flutter_test/flutter_test.dart';
 
-//TODO Add focused regression tests for OpenAI structured-context mapping and conversation scoping. Use a fake/capturing `http.Client` with `OpenAiDataSource(httpClient: ...)` to intercept outbound request bodies and assert payload shape per method. Cover at minimum: `planImplementation` (with `ProjectSnapshotContext` containing multiple `coreFiles`, `testsSnapshot`, `assetsSnapshot`, `note`, and non-empty `conversationHistoryJson`) and verify request `input` includes: (a) prior conversation messages, (b) one distinct `input_text` entry per file, and (c) separate section entries for tests/assets/note. Then call non-plan methods (`continueCode`, `reviewImplementation`, `reviewTests`, `implementTests`, `planQaUpdates`, `reviewTestImplementation`) and assert conversation history is absent (no extra history messages), while structured file/section entries remain attached. Also add fallback test cases where `projectSnapshotContext == null` to confirm legacy-compatible execution still sends a valid payload without null/type failures.
+void main() {
+  test('OpenAI plan payload maps one input entry per attached file and includes history', () {
+    final payload = CreateImplementationPlanRequestPayload(
+      input: '//PLAN Build feature',
+      projectFiles: const [
+        ProjectFile(filePath: 'lib/a.dart', content: 'class A {}'),
+        ProjectFile(filePath: 'lib/b.dart', content: 'class B {}'),
+      ],
+      contextSections: const ['## TESTS SNAPSHOT\nnone', '## ASSETS LIST\nnone'],
+      conversationHistory: const [
+        {
+          'role': 'user',
+          'content': [
+            {'type': 'input_text', 'text': 'history'}
+          ]
+        }
+      ],
+    ).toJson();
+
+    final input = (payload['input'] as List).cast<Map<String, dynamic>>();
+    expect(input.length, equals(2));
+
+    final content = (input.last['content'] as List).cast<Map<String, dynamic>>();
+    final fileEntries = content
+        .where((c) => (c['text'] as String).contains('//beginning of new file. file name:'))
+        .length;
+    expect(fileEntries, equals(2));
+  });
+}

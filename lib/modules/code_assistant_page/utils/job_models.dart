@@ -138,7 +138,7 @@ extension JobTypeX on JobType {
       case JobType.generic:
         return 'Generic Assistant';
       case JobType.visualReview:
-        return 'Visual Review';
+        return 'Human Review';
       case JobType.qaFlow:
         return 'QA Flow';
       case JobType.qaUpdate:
@@ -191,7 +191,7 @@ extension JobTypeX on JobType {
       case JobType.generic:
         return Icons.assistant;
       case JobType.visualReview:
-        return Icons.visibility;
+        return Icons.person_search;
       case JobType.qaFlow:
         return Icons.fact_check;
       case JobType.qaUpdate:

@@ -1,3 +1,3 @@
 # Job Failed
 
-**Error:** ClientException: Connection reset by peer, uri=https://api.openai.com/v1/responses
+**Error:** FormatException: Invalid group (?m)^[ \t]*//beginning of new file\. file name: .*$

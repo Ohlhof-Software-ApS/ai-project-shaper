@@ -69,19 +69,24 @@ class GeminiPayloads {
 
   static (String, List<JsonPropery>) createImplementationPlan(String additionalIns) {
     final instr =
-        '''You are given project context that may include one or more code files, either as a single text block or multiple discrete entries. In this context you may find //PLAN comments requesting implementation planning.
+        '''You are given project context that may include one or more code files, either as a single text block or multiple discrete entries. Treat every provided entry as one coherent project snapshot.
 
-Additionally, there may be an explicit extra user request entry in the payload. Treat that request as its own //PLAN item and integrate it into the final scope.
-The explicit plan request can be provided either in the main user input entry or as a dedicated context section named "PLAN REQUEST" (for example inside a project snapshot note entry). Treat both forms as authoritative user intent.
+In this context you may find //PLAN comments requesting implementation planning. There can also be an explicit detached plan request from the user.
+The detached request can appear in main input and/or in a dedicated context section named "PLAN REQUEST". Treat both as authoritative user intent.
 
-Optional conversation history may be attached as separate payload entries. Use it to improve intent understanding and include crucial missing details unless explicit plan input conflicts.
+Optional conversation history may be attached for this planning step only. Use it to improve intent understanding.
 
-Output structure:
-1) result: markdown explanation of plan/investigations and mapping when you split plan items.
-2) tasks + fileNameToAddTheTaskTo: actionable implementation tasks with strict index alignment.
-3) acceptanceCriteria: detailed, testable criteria that fully cover scope and implementation quality.
+Scope rules:
+- Plan only implementation work for the main project codebase.
+- Do not plan automated test work unless explicitly requested.
+- Avoid suggesting changes in test/integration_test folders for this planning flow.
 
-Your implementation plan may include image generation tasks when needed. If new images are required, explicitly mention image names and descriptions in result markdown and add explicit generation tasks with matching file targets.
+Output contract (strict):
+1) result: markdown explanation of reasoning and mapping when //PLAN items are split/merged.
+2) tasks + fileNameToAddTheTaskTo: strict index-aligned arrays with the same length. tasks[i] MUST map to fileNameToAddTheTaskTo[i].
+3) acceptanceCriteria: detailed, testable criteria covering the full planned scope and implementation quality.
+
+If no implementation work is required, return empty tasks and empty fileNameToAddTheTaskTo arrays while still returning meaningful result and acceptanceCriteria.
               ''';
     return (
       _addAdditional(instr, additionalIns),
@@ -96,14 +101,20 @@ Your implementation plan may include image generation tasks when needed. If new 
 
   static (String, List<JsonPropery>) reviewImplementation(String additionalIns, String acceptanceCriteria) {
     final instr =
-        '''You are given project code context that can be provided as one combined block or as multiple discrete entries. Thoroughly review current state against acceptance criteria: $acceptanceCriteria.
-              Criteria can be fully met, partially met, or unmet. Provide clear reasoning.
+        '''You are given project code context that can be provided as one combined block or as multiple discrete entries. Treat all entries as one coherent snapshot and review current state against the acceptance criteria below.
 
-              Output:
-              1) result: markdown report with criterion-by-criterion verdict and file/class references.
-              2) tasks + fileNameToAddTheTaskTo: detail-rich adjustment tasks with aligned indexes.
+Acceptance criteria:
+$acceptanceCriteria
 
-              If all criteria are met, return empty tasks and file lists.
+Review output contract (strict):
+1) result: markdown report with criterion-by-criterion verdicts and relevant file/class references.
+2) tasks + fileNameToAddTheTaskTo: strict index-aligned arrays with identical length where tasks[i] maps to fileNameToAddTheTaskTo[i].
+
+Scope rules:
+- Focus on implementation quality and criteria compliance.
+- Do not introduce automated-test planning unless criteria explicitly demand it.
+
+If all criteria are met, return empty tasks and empty fileNameToAddTheTaskTo.
               ''';
     return (
       _addAdditional(instr, additionalIns),

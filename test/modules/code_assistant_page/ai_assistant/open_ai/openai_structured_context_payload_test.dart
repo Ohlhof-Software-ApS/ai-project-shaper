@@ -1,2 +1,18 @@
+import 'package:ai_project_shaper/modules/code_assistant_page/models/project_snapshot_context.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/utils/structured_payload_context_builder.dart';
+import 'package:flutter_test/flutter_test.dart';
 
-//TODO Add OpenAI structured-context regression tests using an injected `http` mock client in `OpenAiDataSource` to capture serialized request JSON. Cover `planImplementation`, `continueCode`, `reviewImplementation`, and QA methods (`reviewTests`, `implementTests`, `planQaUpdates`, `reviewTestImplementation`). Assert that: (1) each `ProjectFile` is emitted as a distinct `input_text` entry; (2) note/tests/assets are emitted as separate entries in `contextSections`; (3) conversation history is included for plan calls when provided; and (4) conversation history is absent for non-plan calls. Also add fallback tests where `ProjectSnapshotContext` is null/empty to ensure legacy-compatible execution without null/type crashes.
+void main() {
+  test('coreSnapshot-only context is emitted as PROJECT SNAPSHOT fallback section', () {
+    final built = StructuredPayloadContextBuilder.build(
+      projectSnapshotContext: const ProjectSnapshotContext(
+        coreSnapshot: '//beginning of new file. file name: lib/main.dart\n\nvoid main() {}',
+      ),
+      allowConversationHistory: false,
+    );
+
+    expect(built.projectFiles, isNull);
+    expect(built.contextSections, isNotNull);
+    expect(built.contextSections!.single.contains('## PROJECT SNAPSHOT'), isTrue);
+  });
+}

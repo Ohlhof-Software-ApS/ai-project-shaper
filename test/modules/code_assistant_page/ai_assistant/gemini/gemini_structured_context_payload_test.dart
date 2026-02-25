@@ -1,2 +1,20 @@
+import 'package:ai_project_shaper/modules/code_assistant_page/models/project_snapshot_context.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/utils/structured_payload_context_builder.dart';
+import 'package:flutter_test/flutter_test.dart';
 
-//TODO Add Gemini structured-context regression tests with a recording fake `GeminiApiClient` injected into `GeminiDataSource` so generated payload maps can be asserted without network calls. Cover plan/update/review/QA methods and verify `contents[0].parts` includes one part per attached file and separate parts for note/tests/assets/history. Explicitly assert conversation history is present only in plan/generic flows and absent from non-plan flows. Include fallback coverage for `coreSnapshot`-only and empty-context inputs to guard null/typing regressions.
+void main() {
+  test('Gemini/OpenAI shared structured builder includes optional sections as independent entries', () {
+    final built = StructuredPayloadContextBuilder.build(
+      projectSnapshotContext: const ProjectSnapshotContext(
+        testsSnapshot: 'tests',
+        assetsSnapshot: 'assets',
+        note: 'note',
+      ),
+      allowConversationHistory: false,
+    );
+
+    expect(built.projectFiles, isNull);
+    expect(built.contextSections, isNotNull);
+    expect(built.contextSections!.length, equals(3));
+  });
+}

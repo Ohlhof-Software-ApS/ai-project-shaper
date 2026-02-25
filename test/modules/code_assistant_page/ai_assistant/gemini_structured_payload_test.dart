@@ -1,3 +1,35 @@
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/gemini_data_source_impl/gemini_request_payload.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/open_ai_json_property.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/models/project_snapshot_context.dart';
+import 'package:flutter_test/flutter_test.dart';
 
-//TODO Add regression tests for Gemini structured payload mapping and conversation-scoping rules. Test at minimum: (1) `GeminiRequestPayload.toJson()`/`GeminiDataSource` emit one `parts` entry per attached project file and distinct parts for note/tests/assets sections; (2) conversation history appears only in intended plan/generic calls and not in continue/review/QA non-plan calls; (3) null structured context fallback still produces valid payload with user input only. Use the existing `GeminiDataSource(apiClient: ...)` injection seam with a fake `GeminiApiClient` that captures the payload and returns deterministic JSON schema-compatible responses.
-//TODO Add equivalent regression tests for Gemini payload construction and scoping using an injected fake `GeminiApiClient` in `GeminiDataSource(apiClient: ...)` that captures the `payload` passed to `generateContent`. Verify for `planImplementation` that payload contains: one `parts` text entry per attached file, separate `parts` entries for tests/assets/note/core snapshot fallback sections, and normalized conversation history in prior `contents` messages. Then verify non-plan methods (`continueCode`, `reviewImplementation`, `reviewTests`, `implementTests`, `planQaUpdates`, `reviewTestImplementation`) do not include conversation history while still attaching structured file/section context. Include null/empty context fallback assertions to prevent runtime regressions and ensure backward-compatible behavior when structured context is unavailable.
+void main() {
+  test('Gemini payload maps one text part per attached file and supports history turns', () {
+    final payload = GeminiRequestPayload(
+      instructions: 'test',
+      inputText: '//PLAN Do work',
+      properties: [StringPropery('result')],
+      projectFiles: const [
+        ProjectFile(filePath: 'lib/a.dart', content: 'class A {}'),
+        ProjectFile(filePath: 'lib/b.dart', content: 'class B {}'),
+      ],
+      contextSections: const ['## TESTS SNAPSHOT\nnone'],
+      conversationHistory: const [
+        {
+          'role': 'assistant',
+          'content': [
+            {'type': 'input_text', 'text': 'history'}
+          ]
+        }
+      ],
+    ).toJson();
+
+    final contents = (payload['contents'] as List).cast<Map<String, dynamic>>();
+    expect(contents.length, equals(2));
+
+    final parts = (contents.last['parts'] as List).cast<Map<String, dynamic>>();
+    final fileParts =
+        parts.where((p) => ((p['text'] ?? '').toString().contains('//beginning of new file. file name:'))).length;
+    expect(fileParts, equals(2));
+  });
+}

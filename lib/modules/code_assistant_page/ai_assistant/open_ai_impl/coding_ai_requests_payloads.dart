@@ -92,15 +92,25 @@ class CreateImplementationPlanRequestPayload extends OpenAiRequestPayload {
     super.conversationHistory,
   }) : super(
           instructions:
-              '''You are given project context that may include one or more code files, either as a single text block or as multiple discrete entries. In this context you may find comments starting with //PLAN which contain questions, statements or uncertainty where the user needs help planning implementation for desired features/functionality. Review all provided context thoroughly and work through every //PLAN item.
-              Additionally there can be an extra user input request/task to be planned. Treat that prompt as its own //PLAN item.
-              The explicit plan request can be provided either in the main user input entry or as a dedicated context section named "PLAN REQUEST" (for example inside a project snapshot note entry). Treat both forms as authoritative user intent.
-              Optional conversation history may also be attached for better intent/context understanding. Use it for planning quality. If conversation contains crucial missing details, include them unless explicit //PLAN or user prompt conflicts.
+              '''You are given project context that may include one or more code files, either as a single text block or as multiple discrete entries. Treat every provided entry as part of one coherent project snapshot.
+              In this context you may find comments starting with //PLAN that request implementation planning. There can also be an explicit detached plan request from the user.
 
-              Your output structure consists of three parts:
-              1) result: markdown explanation of your plan/investigations. If you split original plan comments, explain mapping.
-              2) tasks + fileNameToAddTheTaskTo: thorough, actionable implementation tasks for AI/human coding. Indexes must match.
-              3) acceptanceCriteria: detailed QA acceptance criteria that fully cover plan scope and implementation quality. Criteria must be precise, testable, and complete.
+              Detached plan request handling:
+              - The explicit request can appear in main input and/or in a dedicated context section named "PLAN REQUEST".
+              - Treat both as authoritative user intent and include them in scope.
+              - Optional conversation history may be attached for this planning step only. Use it to disambiguate intent.
+
+              Scope rules:
+              - Plan only implementation work for the main project codebase.
+              - Do not plan automated test work unless explicitly requested by the user.
+              - Avoid suggesting changes in test/integration_test folders for this planning flow.
+
+              Output contract (strict):
+              1) result: markdown explanation of your reasoning, including mapping when you split/merge original //PLAN items.
+              2) tasks + fileNameToAddTheTaskTo: strict index-aligned arrays with the same length. tasks[i] MUST belong to fileNameToAddTheTaskTo[i].
+              3) acceptanceCriteria: detailed, testable quality criteria covering the whole planned scope.
+
+              If no implementation work is needed, return empty tasks and empty fileNameToAddTheTaskTo arrays while still returning a meaningful result and acceptanceCriteria.
               ''',
           outputName: 'plan_artifacts',
           outputObjectDescription: 'the plan to implement',
@@ -119,14 +129,20 @@ class ReviewImplementationRequestPayload extends OpenAiRequestPayload {
     super.conversationHistory,
   }) : super(
           instructions:
-              '''You are given project code context that can be provided as one combined string or as multiple discrete file/context entries. Your job is to thoroughly understand the current state and check whether it meets the following acceptance criteria: $acceptanceCriteria.
-              Acceptance criteria can be fully met, partially met, or not met. Perform a thorough review and output an explanatory report.
+              '''You are given project code context that can be provided as one combined string or as multiple discrete file/context entries. Treat all entries as one coherent snapshot and review the current implementation against the acceptance criteria below.
 
-              Your output structure consists of two parts. First output a markdown result report where you explain how you reviewed the context and evaluate each acceptance criterion, naming relevant class/file references.
+              Acceptance criteria:
+              $acceptanceCriteria
 
-              Second, output a detailed but concise task list for coding adjustments (tasks + fileNameToAddTheTaskTo, index-aligned) so implementation can satisfy acceptance criteria.
+              Review output contract (strict):
+              1) result: markdown review report with criterion-by-criterion verdicts and relevant file/class references.
+              2) tasks + fileNameToAddTheTaskTo: strict index-aligned arrays with identical length where tasks[i] maps to fileNameToAddTheTaskTo[i].
 
-              If all criteria are met, leave tasks and file names empty.
+              Scope rules:
+              - Focus on implementation quality and criteria compliance.
+              - Do not introduce automated-test planning unless criteria explicitly demand it.
+
+              If all criteria are met, return empty tasks and empty fileNameToAddTheTaskTo.
               ''',
           outputName: 'plan_artifacts',
           outputObjectDescription: 'the plan to implement',

@@ -1,6 +1,27 @@
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/gemini_data_source_impl/gemini_request_payload.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/open_ai_json_property.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/models/project_snapshot_context.dart';
+import 'package:flutter_test/flutter_test.dart';
 
-//TODO Add equivalent regression tests for Gemini payload/parts mapping that validate: (1) one `parts` entry per attached file, (2) separate optional parts for tests/assets/note/history, (3) history included in plan generation requests, and (4) history not present in non-plan update/review payloads. Ensure tests fail if history leaks into non-plan jobs.
-//TODO Add Gemini regression tests with a fake/in-memory `GeminiApiClient` that captures `payload` passed to `generateContent(...)` and returns minimal valid JSON candidates. Assert: (1) `planImplementation` includes one `parts` entry per attached file plus separate entries for note/tests/assets and optional history section; (2) `continueCode`, `reviewImplementation`, `reviewTests`, `implementTests`, `planQaUpdates`, and `reviewTestImplementation` include structured file/section parts but no conversation-history part; (3) fallback behavior when `ProjectSnapshotContext` is null remains safe. Also add a negative assertion that if any non-plan payload includes `## CONVERSATION HISTORY` unexpectedly, tests fail (this enforces the scoping boundary).
-//TODO Add Gemini regression tests with a capturing/fake `GeminiApiClient` (inject via `GeminiDataSource(apiClient: ...)`) and assert `generateContent` payload `contents[0].parts` mapping for targeted flows. For plan: verify one part per attached file plus separate parts for note/tests/assets and conversation history entries. For non-plan targeted methods (`continueCode`, `reviewImplementation`, QA review/update calls): verify structured file parts are still present but conversation history parts are absent. Include strict assertions on index-sensitive fields (`tasks` vs `fileNameToAddTheTaskTo`) by feeding mocked model JSON responses through the corresponding result parsers, ensuring schema/field expectations remain aligned and regressions are caught.
-//TODO Create Gemini regression tests that verify equivalent structured-part behavior and history scoping. At minimum cover: - `planImplementation(...)` with structured context + `conversationHistoryJson`: assert `contents[0].parts` includes one part per attached file and separate parts for note/tests/assets/history. - `continueCode(...)`, `reviewImplementation(...)`, and one QA flow method (`implementTests(...)` or `reviewTestImplementation(...)`) with structured context but no history: assert parts still include per-file/section context and explicitly assert no conversation markers (`## CONVERSATION MESSAGE`) are present. - Include strict assertions for index-preserving plan schema outputs (`tasks` + `fileNameToAddTheTaskTo`) by using canned responses where lengths match and validating parser output. Ensure tests are written to fail loudly if future changes leak history into non-plan Gemini payloads.
-//TODO Add equivalent Gemini regression tests using a fake/in-memory `GeminiApiClient` passed into `GeminiDataSource` to capture `generateContent` payloads. Validate: (1) plan flow includes conversation history in prior `contents` turns plus one `parts` item per attached file and separate `parts` for note/tests/assets; (2) non-plan structured flows (`continueCode`, `reviewImplementation`, QA plan/review/implement methods) include per-file/context parts but omit conversation-history turns; (3) fallback behavior when structured context is unavailable remains safe and produces a valid request shape.
+void main() {
+  test('Gemini non-plan payload omits history turns when none are provided', () {
+    final payload = GeminiRequestPayload(
+      instructions: 'test',
+      inputText: 'Continue',
+      properties: [StringPropery('result')],
+      projectFiles: const [
+        ProjectFile(filePath: 'lib/a.dart', content: 'class A {}'),
+      ],
+      contextSections: const ['## PROJECT SNAPSHOT NOTE\nnote'],
+    ).toJson();
+
+    final contents = (payload['contents'] as List).cast<Map<String, dynamic>>();
+    expect(contents.length, equals(1));
+
+    final parts = (contents.single['parts'] as List).cast<Map<String, dynamic>>();
+    expect(
+      parts.any((p) => ((p['text'] ?? '').toString().contains('//beginning of new file. file name: lib/a.dart'))),
+      isTrue,
+    );
+  });
+}

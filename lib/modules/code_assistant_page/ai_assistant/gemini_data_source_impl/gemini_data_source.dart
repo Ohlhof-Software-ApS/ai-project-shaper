@@ -21,6 +21,7 @@ import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/gemin
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/gemini_data_source_impl/gemini_payloads.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/gemini_data_source_impl/gemini_image_payloads.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/structured_input_normalizer.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/utils/structured_payload_context_builder.dart';
 import '../../utils/project_config.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/simple_text_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/models/context_image.dart';
@@ -85,79 +86,29 @@ class GeminiDataSource extends AiDataSource {
     return parts;
   }
 
-  _GeminiStructuredPayloadContext _buildStructuredPayloadContext(
-    ProjectSnapshotContext? projectSnapshotContext, {
+  _ResolvedStructuredContext _resolveStructuredContext({
+    required String input,
+    ProjectSnapshotContext? projectSnapshotContext,
     String? conversationHistoryJson,
+    bool allowConversationHistory = false,
   }) {
-    final history = _parseConversationHistoryMessages(conversationHistoryJson);
-
-    if (projectSnapshotContext == null) {
-      return _GeminiStructuredPayloadContext(conversationHistory: history);
-    }
-
-    final files = (projectSnapshotContext.coreFiles != null &&
-            projectSnapshotContext.coreFiles!.isNotEmpty)
-        ? List<ProjectFile>.from(projectSnapshotContext.coreFiles!)
-        : null;
-
-    final sections = <String>[];
-
-    final note = projectSnapshotContext.note?.trim() ?? '';
-    if (note.isNotEmpty) {
-      sections.add('## PROJECT SNAPSHOT NOTE\n$note');
-    }
-
-    final tests = projectSnapshotContext.testsSnapshot?.trim() ?? '';
-    if (tests.isNotEmpty) {
-      sections.add('## TESTS SNAPSHOT\n$tests');
-    }
-
-    final assets = projectSnapshotContext.assetsSnapshot?.trim() ?? '';
-    if (assets.isNotEmpty) {
-      sections.add('## ASSETS LIST\n$assets');
-    }
-
-    final coreSnapshot = projectSnapshotContext.coreSnapshot?.trim() ?? '';
-    if ((files == null || files.isEmpty) && coreSnapshot.isNotEmpty) {
-      sections.add('## PROJECT SNAPSHOT\n$coreSnapshot');
-    }
-
-    return _GeminiStructuredPayloadContext(
-      projectFiles: files,
-      contextSections: sections.isEmpty ? null : sections,
-      conversationHistory: history,
+    final normalized = StructuredInputNormalizer.normalize(
+      input: input,
+      projectSnapshotContext: projectSnapshotContext,
     );
-  }
 
-  List<Map<String, dynamic>>? _parseConversationHistoryMessages(String? conversationHistoryJson) {
-    if (conversationHistoryJson == null || conversationHistoryJson.trim().isEmpty) return null;
-    try {
-      final parsedHistory = jsonDecode(conversationHistoryJson);
-      if (parsedHistory is! List) return null;
+    final structured = StructuredPayloadContextBuilder.build(
+      projectSnapshotContext: normalized.projectSnapshotContext,
+      conversationHistoryJson: conversationHistoryJson,
+      allowConversationHistory: allowConversationHistory,
+    );
 
-      final out = <Map<String, dynamic>>[];
-      for (final msg in parsedHistory) {
-        final map = msg is Map ? Map<String, dynamic>.from(msg as Map) : <String, dynamic>{};
-        final label = (map['label'] ?? '').toString().toLowerCase();
-        final isAi = label.contains('ai') || label.contains('assistant');
-        final contentText = (map['content'] ?? '').toString();
-        if (contentText.trim().isEmpty) continue;
-
-        out.add({
-          'role': isAi ? 'assistant' : 'user',
-          'content': [
-            {
-              'type': 'input_text',
-              'text': contentText,
-            }
-          ],
-        });
-      }
-
-      return out.isEmpty ? null : out;
-    } catch (_) {
-      return null;
-    }
+    return _ResolvedStructuredContext(
+      input: normalized.input,
+      projectFiles: structured.projectFiles,
+      contextSections: structured.contextSections,
+      conversationHistory: structured.conversationHistory,
+    );
   }
 
   Map<String, dynamic> _requireJson(Map<String, dynamic> resp) {
@@ -178,23 +129,23 @@ class GeminiDataSource extends AiDataSource {
     List<ContextImage>? contextImages,
     ProjectSnapshotContext? projectSnapshotContext,
   }) async {
-    final normalized = StructuredInputNormalizer.normalize(
+    final resolved = _resolveStructuredContext(
       input: input,
       projectSnapshotContext: projectSnapshotContext,
+      allowConversationHistory: false,
     );
 
     final (instr, props) = GeminiPayloads.continueCoding(_addIns);
     final extraParts = await _buildContextParts(contextImages);
-    final structured = _buildStructuredPayloadContext(normalized.projectSnapshotContext);
 
     final payload = GeminiRequestPayload(
       instructions: instr,
-      inputText: normalized.input,
+      inputText: resolved.input,
       properties: props,
       extraParts: extraParts,
-      projectFiles: structured.projectFiles,
-      contextSections: structured.contextSections,
-      conversationHistory: structured.conversationHistory,
+      projectFiles: resolved.projectFiles,
+      contextSections: resolved.contextSections,
+      conversationHistory: resolved.conversationHistory,
     );
 
     final resp = await _client.generateContent(model: _model, payload: payload.toJson());
@@ -286,23 +237,23 @@ class GeminiDataSource extends AiDataSource {
     List<ContextImage>? contextImages,
     ProjectSnapshotContext? projectSnapshotContext,
   }) async {
-    final normalized = StructuredInputNormalizer.normalize(
+    final resolved = _resolveStructuredContext(
       input: input,
       projectSnapshotContext: projectSnapshotContext,
+      allowConversationHistory: false,
     );
 
     final (instr, props) = GeminiPayloads.evaluateCurrentState(_addIns);
     final extraParts = await _buildContextParts(contextImages);
-    final structured = _buildStructuredPayloadContext(normalized.projectSnapshotContext);
 
     final payload = GeminiRequestPayload(
       instructions: instr,
-      inputText: normalized.input,
+      inputText: resolved.input,
       properties: props,
       extraParts: extraParts,
-      projectFiles: structured.projectFiles,
-      contextSections: structured.contextSections,
-      conversationHistory: structured.conversationHistory,
+      projectFiles: resolved.projectFiles,
+      contextSections: resolved.contextSections,
+      conversationHistory: resolved.conversationHistory,
     );
 
     final resp = await _client.generateContent(model: _model, payload: payload.toJson());
@@ -319,26 +270,24 @@ class GeminiDataSource extends AiDataSource {
     ProjectSnapshotContext? projectSnapshotContext,
     String? conversationHistoryJson,
   }) async {
-    final normalized = StructuredInputNormalizer.normalize(
+    final resolved = _resolveStructuredContext(
       input: input,
       projectSnapshotContext: projectSnapshotContext,
+      conversationHistoryJson: conversationHistoryJson,
+      allowConversationHistory: true,
     );
 
     final (instr, props) = GeminiPayloads.createImplementationPlan(_addIns);
     final extraParts = await _buildContextParts(contextImages);
-    final structured = _buildStructuredPayloadContext(
-      normalized.projectSnapshotContext,
-      conversationHistoryJson: conversationHistoryJson,
-    );
 
     final payload = GeminiRequestPayload(
       instructions: instr,
-      inputText: normalized.input,
+      inputText: resolved.input,
       properties: props,
       extraParts: extraParts,
-      projectFiles: structured.projectFiles,
-      contextSections: structured.contextSections,
-      conversationHistory: structured.conversationHistory,
+      projectFiles: resolved.projectFiles,
+      contextSections: resolved.contextSections,
+      conversationHistory: resolved.conversationHistory,
     );
 
     final resp = await _client.generateContent(model: _model, payload: payload.toJson());
@@ -355,23 +304,23 @@ class GeminiDataSource extends AiDataSource {
     List<ContextImage>? contextImages,
     ProjectSnapshotContext? projectSnapshotContext,
   }) async {
-    final normalized = StructuredInputNormalizer.normalize(
+    final resolved = _resolveStructuredContext(
       input: input,
       projectSnapshotContext: projectSnapshotContext,
+      allowConversationHistory: false,
     );
 
     final (instr, props) = GeminiPayloads.reviewImplementation(_addIns, acceptanceCriteria);
     final extraParts = await _buildContextParts(contextImages);
-    final structured = _buildStructuredPayloadContext(normalized.projectSnapshotContext);
 
     final payload = GeminiRequestPayload(
       instructions: instr,
-      inputText: normalized.input,
+      inputText: resolved.input,
       properties: props,
       extraParts: extraParts,
-      projectFiles: structured.projectFiles,
-      contextSections: structured.contextSections,
-      conversationHistory: structured.conversationHistory,
+      projectFiles: resolved.projectFiles,
+      contextSections: resolved.contextSections,
+      conversationHistory: resolved.conversationHistory,
     );
 
     final resp = await _client.generateContent(model: _model, payload: payload.toJson());
@@ -388,23 +337,23 @@ class GeminiDataSource extends AiDataSource {
     List<ContextImage>? contextImages,
     ProjectSnapshotContext? projectSnapshotContext,
   }) async {
-    final normalized = StructuredInputNormalizer.normalize(
+    final resolved = _resolveStructuredContext(
       input: input,
       projectSnapshotContext: projectSnapshotContext,
+      allowConversationHistory: false,
     );
 
     final (instr, props) = GeminiPayloads.reviewTests(_addIns, qaInstructions);
     final extraParts = await _buildContextParts(contextImages);
-    final structured = _buildStructuredPayloadContext(normalized.projectSnapshotContext);
 
     final payload = GeminiRequestPayload(
       instructions: instr,
-      inputText: normalized.input,
+      inputText: resolved.input,
       properties: props,
       extraParts: extraParts,
-      projectFiles: structured.projectFiles,
-      contextSections: structured.contextSections,
-      conversationHistory: structured.conversationHistory,
+      projectFiles: resolved.projectFiles,
+      contextSections: resolved.contextSections,
+      conversationHistory: resolved.conversationHistory,
     );
 
     final resp = await _client.generateContent(model: _model, payload: payload.toJson());
@@ -420,23 +369,23 @@ class GeminiDataSource extends AiDataSource {
     List<ContextImage>? contextImages,
     ProjectSnapshotContext? projectSnapshotContext,
   }) async {
-    final normalized = StructuredInputNormalizer.normalize(
+    final resolved = _resolveStructuredContext(
       input: input,
       projectSnapshotContext: projectSnapshotContext,
+      allowConversationHistory: false,
     );
 
     final (instr, props) = GeminiPayloads.implementTests(_addIns);
     final extraParts = await _buildContextParts(contextImages);
-    final structured = _buildStructuredPayloadContext(normalized.projectSnapshotContext);
 
     final payload = GeminiRequestPayload(
       instructions: instr,
-      inputText: normalized.input,
+      inputText: resolved.input,
       properties: props,
       extraParts: extraParts,
-      projectFiles: structured.projectFiles,
-      contextSections: structured.contextSections,
-      conversationHistory: structured.conversationHistory,
+      projectFiles: resolved.projectFiles,
+      contextSections: resolved.contextSections,
+      conversationHistory: resolved.conversationHistory,
     );
 
     final resp = await _client.generateContent(model: _model, payload: payload.toJson());
@@ -492,23 +441,23 @@ class GeminiDataSource extends AiDataSource {
     List<ContextImage>? contextImages,
     ProjectSnapshotContext? projectSnapshotContext,
   }) async {
-    final normalized = StructuredInputNormalizer.normalize(
+    final resolved = _resolveStructuredContext(
       input: input,
       projectSnapshotContext: projectSnapshotContext,
+      allowConversationHistory: false,
     );
 
     final (instr, props) = GeminiPayloads.planQaUpdates(_addIns, qaInstructions);
     final extraParts = await _buildContextParts(contextImages);
-    final structured = _buildStructuredPayloadContext(normalized.projectSnapshotContext);
 
     final payload = GeminiRequestPayload(
       instructions: instr,
-      inputText: normalized.input,
+      inputText: resolved.input,
       properties: props,
       extraParts: extraParts,
-      projectFiles: structured.projectFiles,
-      contextSections: structured.contextSections,
-      conversationHistory: structured.conversationHistory,
+      projectFiles: resolved.projectFiles,
+      contextSections: resolved.contextSections,
+      conversationHistory: resolved.conversationHistory,
     );
 
     final resp = await _client.generateContent(model: _model, payload: payload.toJson());
@@ -525,23 +474,23 @@ class GeminiDataSource extends AiDataSource {
     List<ContextImage>? contextImages,
     ProjectSnapshotContext? projectSnapshotContext,
   }) async {
-    final normalized = StructuredInputNormalizer.normalize(
+    final resolved = _resolveStructuredContext(
       input: input,
       projectSnapshotContext: projectSnapshotContext,
+      allowConversationHistory: false,
     );
 
     final (instr, props) = GeminiPayloads.reviewTestImplementation(_addIns, acceptanceCriteria);
     final extraParts = await _buildContextParts(contextImages);
-    final structured = _buildStructuredPayloadContext(normalized.projectSnapshotContext);
 
     final payload = GeminiRequestPayload(
       instructions: instr,
-      inputText: normalized.input,
+      inputText: resolved.input,
       properties: props,
       extraParts: extraParts,
-      projectFiles: structured.projectFiles,
-      contextSections: structured.contextSections,
-      conversationHistory: structured.conversationHistory,
+      projectFiles: resolved.projectFiles,
+      contextSections: resolved.contextSections,
+      conversationHistory: resolved.conversationHistory,
     );
 
     final resp = await _client.generateContent(model: _model, payload: payload.toJson());
@@ -842,17 +791,15 @@ class GeminiDataSource extends AiDataSource {
     String? conversationHistoryJson,
     ProjectSnapshotContext? projectSnapshotContext,
   }) async {
-    final normalized = StructuredInputNormalizer.normalize(
+    final resolved = _resolveStructuredContext(
       input: prompt,
       projectSnapshotContext: projectSnapshotContext,
+      conversationHistoryJson: conversationHistoryJson,
+      allowConversationHistory: true,
     );
 
     final (instr, props) = GeminiPayloads.genericPrompt(_addIns);
     final extraParts = await _buildContextParts(contextImages);
-    final structured = _buildStructuredPayloadContext(
-      normalized.projectSnapshotContext,
-      conversationHistoryJson: conversationHistoryJson,
-    );
 
     final List<Map<String, dynamic>>? tools = useGoogleSearch
         ? [
@@ -863,13 +810,13 @@ class GeminiDataSource extends AiDataSource {
 
     final payload = GeminiRequestPayload(
       instructions: instr,
-      inputText: normalized.input,
+      inputText: resolved.input,
       properties: props,
       extraParts: extraParts,
       tools: tools,
-      projectFiles: structured.projectFiles,
-      contextSections: structured.contextSections,
-      conversationHistory: structured.conversationHistory,
+      projectFiles: resolved.projectFiles,
+      contextSections: resolved.contextSections,
+      conversationHistory: resolved.conversationHistory,
     );
 
     final resp = await _client.generateContent(model: _model, payload: payload.toJson());
@@ -914,12 +861,14 @@ class GeminiDataSource extends AiDataSource {
   }
 }
 
-class _GeminiStructuredPayloadContext {
+class _ResolvedStructuredContext {
+  final String input;
   final List<ProjectFile>? projectFiles;
   final List<String>? contextSections;
   final List<Map<String, dynamic>>? conversationHistory;
 
-  const _GeminiStructuredPayloadContext({
+  const _ResolvedStructuredContext({
+    required this.input,
     this.projectFiles,
     this.contextSections,
     this.conversationHistory,
