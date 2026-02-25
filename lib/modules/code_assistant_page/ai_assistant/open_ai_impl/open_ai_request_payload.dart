@@ -84,6 +84,14 @@ abstract class OpenAiRequestPayload implements BaseRequestPayload {
           '$instructions. Summarize your work in a short commit message and output it in the commit_message property. $additionalInstructions'
               .trim(),
       'input': inputMessages,
+      // 1. Explicitly unlock the token limit (e.g., allow up to 64k output tokens)
+      'max_output_tokens': 128000,
+
+      // 2. Force the GPT-5 model to favor detailed, exhaustive outputs
+      'verbosity': 'high',
+
+      // 3. (Optional) Force the model to think harder about your 122 files
+      'reasoning': {'effort': 'high'},
       'text': {
         'format': {
           'type': 'json_schema',
