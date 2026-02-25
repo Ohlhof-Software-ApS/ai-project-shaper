@@ -1,10 +1,13 @@
 # Applied tasks report
 
-- Applied tasks: 2
-- Created files: 0
+- Applied tasks: 3
+- Created files: 1
+  - docs/agentic_qa_runbook.md
 
 ## Details by file
-- test/modules/code_assistant_page/ai_assistant/openai_structured_payload_mapping_test.dart
-  - Add OpenAI regression tests that intercept the JSON request body sent by `OpenAiDataSource` (using an injected/mock `http.Client`) and assert structured mapping/scoping rules for targeted flows. Cover at least: `planImplementation`, `continueCode`, `reviewImplementation`, `reviewTests`, `implementTests`, `planQaUpdates`, `reviewTestImplementation`. For plan: assert payload contains one distinct `input_text` entry per attached file from `ProjectSnapshotContext.coreFiles`, separate entries for tests/assets/note sections, and conversation-history messages when `conversationHistoryJson` is provided. For non-plan targeted methods: assert no conversation-history message block is present (only the expected user content + structured file/context entries). Add explicit negative assertions so tests fail if conversation history accidentally appears in non-plan requests.
-- test/modules/code_assistant_page/ai_assistant/gemini_structured_payload_mapping_test.dart
-  - Add Gemini regression tests with a capturing/fake `GeminiApiClient` (inject via `GeminiDataSource(apiClient: ...)`) and assert `generateContent` payload `contents[0].parts` mapping for targeted flows. For plan: verify one part per attached file plus separate parts for note/tests/assets and conversation history entries. For non-plan targeted methods (`continueCode`, `reviewImplementation`, QA review/update calls): verify structured file parts are still present but conversation history parts are absent. Include strict assertions on index-sensitive fields (`tasks` vs `fileNameToAddTheTaskTo`) by feeding mocked model JSON responses through the corresponding result parsers, ensuring schema/field expectations remain aligned and regressions are caught.
+- lib/modules/code_assistant_page/utils/workflow_orchestrator.dart
+  - Add a hard guard in plan auto-loop task application so plan-origin tasks targeting `test/` or root `integration_test/` are rejected/skipped with explicit logging/status notes, instead of being applied. Keep this guard scoped to implementation-plan flow (do not affect QA update flows that legitimately modify tests).
+- lib/modules/code_assistant_page/widgets/job_result_viewer.dart
+  - Apply the same host-scope guard in manual task-application UX (`_onApplyAllTasks` / `_handleAddTask`) so user-triggered plan task application cannot write into host `test/` or root `integration_test/` paths from plan results.
+- docs/agentic_qa_runbook.md
+  - Add an in-repo runbook documenting the full agentic QA workflow for a local target project: prerequisites, runtime install step, exploratory run invocation, event/screenshot markers, artifact locations (`_ai_planning_meta_files/qa_agentic_*`, runtime report paths), auto-fix toggle behavior, and common troubleshooting. Ensure names match implemented flow (`Run Agentic QA`, `runAgenticQaFlow`, install/run/report/autofix phases).

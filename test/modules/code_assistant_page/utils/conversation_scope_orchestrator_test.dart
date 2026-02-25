@@ -61,9 +61,7 @@ void main() {
 
     expect(ai.planCalls, equals(0));
 
-    final subjobs = manager.jobs
-        .where((j) => j.parentId == planJob.id)
-        .toList()
+    final subjobs = manager.jobs.where((j) => j.parentId == planJob.id).toList()
       ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
 
     final types = subjobs.map((j) => j.type).toList(growable: false);
@@ -183,9 +181,7 @@ class _SequenceAiDataSource implements AiDataSource {
   Future<Rating> rateInput(String prompt, {List<ContextImage>? contextImages}) => throw UnimplementedError();
   @override
   Future<ImageRatingResult> rateImage(
-          {required String imageBase64,
-          required String requirements,
-          List<ContextImage>? contextImages}) =>
+          {required String imageBase64, required String requirements, List<ContextImage>? contextImages}) =>
       throw UnimplementedError();
   @override
   Future<List<String>> searchForInspiration(String description, {List<ContextImage>? contextImages}) =>
@@ -201,7 +197,7 @@ class _SequenceAiDataSource implements AiDataSource {
           {required String prompt, required String imagePromptBase64, List<ContextImage>? contextImages}) =>
       throw UnimplementedError();
   @override
-  Future<CodePlanResult> reviewScreenshot(String base64Image, String contextArgs) =>
+  Future<ScreenshotReviewResult> reviewScreenshot(String base64Image, String contextArgs) =>
       throw UnimplementedError();
   @override
   Future<CodePlanResult> reviewTestImplementation(String input, String acceptanceCriteria,

@@ -1,25 +1,28 @@
 # Applied tasks report
 
-- Applied tasks: 8
-- Created files: 3
-  - test/modules/code_assistant_page/ai_assistant/openai_structured_payload_mapping_test.dart
-  - test/modules/code_assistant_page/ai_assistant/gemini_structured_payload_mapping_test.dart
-  - test/modules/code_assistant_page/utils/conversation_scope_orchestrator_test.dart
+- Applied tasks: 11
+- Created files: 1
+  - docs/qa_agentic_runbook.md
 
 ## Details by file
-- lib/modules/code_assistant_page/ai_assistant/open_ai_impl/legacy_ai_requests_payloads.dart
-  - Remove the self-import of `legacy_ai_requests_payloads.dart` from within the same file and verify there are no circular/self-library import issues left in OpenAI payload declarations. Keep all existing payload classes intact, but ensure this library can be analyzed/compiled cleanly without self-references.
-- lib/modules/code_assistant_page/utils/project_config.dart
-  - Harden `ProjectConfigProvider.getCoreProjectFolderPath(...)` so it never throws when `.ai_shaper.json` is missing/invalid. Add a deterministic fallback strategy (e.g., `lib` if present, else `src`, else project root) and return a valid path string. This is required to keep structured snapshot building and orchestration flows operational in non-configured projects.
-- lib/modules/code_assistant_page/utils/project_snapshot_builder.dart
-  - Make `ProjectSnapshotBuilder` methods resilient: `buildStructuredCoreSnapshot`, `buildWholeCoreProjectFolderSnapshot`, and `buildProjectSnapshotContext` should degrade gracefully when core folder resolution fails or folders are missing. Return empty/partial context instead of throwing, and preserve legacy compatibility. Ensure plan/update/review callers can still proceed with minimal context.
 - lib/modules/code_assistant_page/code_assistant_page.dart
-  - In `_planFromPrompt` (`AiCodeAssistantPage`), add explicit fallback behavior: if structured snapshot construction fails or returns no usable structured content, still invoke `ds.planImplementation(...)` with the user plan prompt (and selected conversation history) using legacy-compatible input-only mode. Do not abort the plan job solely because structured context is unavailable.
-- lib/modules/code_assistant_page/widgets/job_result_viewer.dart
-  - Migrate manual plan panel actions in `JobResultViewer` (`_onRunUpdateFromTodos`, `_onRunReview`) from monolithic `buildWholeCoreProjectFolderSnapshot()` strings to structured `ProjectSnapshotContext` attachments (`projectSnapshotContext:`) when calling `continueCode` and `reviewImplementation`. Keep a safe fallback to legacy string input if structured snapshot cannot be built, so behavior remains backward compatible.
-- test/modules/code_assistant_page/ai_assistant/openai_structured_payload_mapping_test.dart
-  - Add regression tests for OpenAI payload construction that validate: (1) plan/update/review/QA payloads include one `input_text` entry per attached file when `ProjectSnapshotContext.coreFiles` is provided; (2) optional sections (tests/assets/note) are emitted as separate entries; (3) conversation history is included for plan payloads; and (4) conversation history is absent in non-plan payloads (`continueCode`, `reviewImplementation`, QA update/review calls).
-- test/modules/code_assistant_page/ai_assistant/gemini_structured_payload_mapping_test.dart
-  - Add equivalent regression tests for Gemini payload/parts mapping that validate: (1) one `parts` entry per attached file, (2) separate optional parts for tests/assets/note/history, (3) history included in plan generation requests, and (4) history not present in non-plan update/review payloads. Ensure tests fail if history leaks into non-plan jobs.
-- test/modules/code_assistant_page/utils/conversation_scope_orchestrator_test.dart
-  - Add an orchestration-level scoping test using a fake/spying `AiDataSource` to verify conversation history boundaries end-to-end: selected conversation history must be forwarded into the plan-generation call that yields `CodePlanResult`, but must not be forwarded into subsequent auto-loop steps (`taskApply`/`continueCode`/`reviewImplementation` and QA subjobs). Include assertions that catch regressions in this boundary.
+  - Refactor both plan kickoff paths to preserve raw multiline user input (remove newline flattening) and pass it as detached plan-request content instead of coercing everything into a single-line `//PLAN ...` string.
+  - Expose a first-class Agentic QA command flow in main UI (with optional auto-fix toggle) and surface phased status updates for install, run, report, and fix orchestration.
+- lib/modules/code_assistant_page/utils/structured_input_normalizer.dart
+  - Enhance structured normalization so plain-text plan requests from UI are always injected as a dedicated `## PLAN REQUEST` section while preserving formatting and coexisting with existing note sections, file-based `//PLAN` comments, and conversation history.
+- lib/modules/code_assistant_page/ai_assistant/open_ai_impl/coding_ai_requests_payloads.dart
+  - Finalize OpenAI plan instruction text by removing stale TODO drift and explicitly codifying detached plan-request authority plus strict `tasks[i] -> fileNameToAddTheTaskTo[i]` mapping semantics.
+- lib/modules/code_assistant_page/ai_assistant/gemini_data_source_impl/gemini_payloads.dart
+  - Mirror the finalized OpenAI plan contract language in Gemini plan instructions (including detached request handling and strict index mapping) and remove stale alignment TODOs.
+- lib/modules/code_assistant_page/utils/qa_runtime_installer.dart
+  - Extend `.ai_shaper_qa_runtime.json` manifest generation to include summary status counters and per-file outcome records (created/updated/skipped/failed) in addition to version/timestamp/hash data.
+- lib/constants.dart
+  - Introduce a non-test runtime template root constant (outside host `test/` and root `integration_test/`) for QA runtime source templates to satisfy host-scope constraints.
+- lib/modules/code_assistant_page/utils/qa_runtime_template_registry.dart
+  - Update the QA runtime template registry to use the new non-test template source root, keep it as the single source of truth, and update driver template behavior for run/session traceability-safe output paths.
+- integration_test/helper/ai_semantic_dump.dart
+  - Implement semantic dump template output with required deterministic field names (`id`, `type`, `text`, `enabled`, `tappable`, `textInput`, `bounds`) and maintain stable state hash utility.
+- lib/modules/code_assistant_page/utils/qa_workflow_orchestrator.dart
+  - Pass and propagate a run/session identifier through agentic runtime invocation (`dart-define` + log/report/screenshot metadata) so screenshot artifacts are unambiguous per run.
+- docs/qa_agentic_runbook.md
+  - Add an in-repo runbook documenting exact agentic QA install/run/report/fix commands and local target-project workflow steps, matching implemented flow names.

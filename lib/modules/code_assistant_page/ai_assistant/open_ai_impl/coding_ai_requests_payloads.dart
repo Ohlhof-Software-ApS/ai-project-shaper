@@ -95,19 +95,18 @@ class CreateImplementationPlanRequestPayload extends OpenAiRequestPayload {
               '''You are given project context that may include one or more code files, either as a single text block or as multiple discrete entries. Treat every provided entry as part of one coherent project snapshot.
               In this context you may find comments starting with //PLAN that request implementation planning. There can also be an explicit detached plan request from the user.
 
-              Detached plan request handling:
-              - The explicit request can appear in main input and/or in a dedicated context section named "PLAN REQUEST".
-              - Treat both as authoritative user intent and include them in scope.
-              - Optional conversation history may be attached for this planning step only. Use it to disambiguate intent.
+              Detached plain-text plan request handling (authoritative):
+              - A detached request can appear in the main input and/or in a dedicated context section named "PLAN REQUEST".
+              - Detached plain-text plan requests are authoritative and MUST be handled in addition to inline //PLAN comments from files.
+              - Optional conversation history may be attached for this planning step only; use it for disambiguation.
 
               Scope rules:
               - Plan only implementation work for the main project codebase.
-              - Do not plan automated test work unless explicitly requested by the user.
               - Avoid suggesting changes in test/integration_test folders for this planning flow.
 
               Output contract (strict):
               1) result: markdown explanation of your reasoning, including mapping when you split/merge original //PLAN items.
-              2) tasks + fileNameToAddTheTaskTo: strict index-aligned arrays with the same length. tasks[i] MUST belong to fileNameToAddTheTaskTo[i].
+              2) tasks + fileNameToAddTheTaskTo: strict index-aligned arrays with the same length. tasks[i] MUST map to fileNameToAddTheTaskTo[i].
               3) acceptanceCriteria: detailed, testable quality criteria covering the whole planned scope.
 
               If no implementation work is needed, return empty tasks and empty fileNameToAddTheTaskTo arrays while still returning a meaningful result and acceptanceCriteria.
@@ -140,7 +139,6 @@ class ReviewImplementationRequestPayload extends OpenAiRequestPayload {
 
               Scope rules:
               - Focus on implementation quality and criteria compliance.
-              - Do not introduce automated-test planning unless criteria explicitly demand it.
 
               If all criteria are met, return empty tasks and empty fileNameToAddTheTaskTo.
               ''',

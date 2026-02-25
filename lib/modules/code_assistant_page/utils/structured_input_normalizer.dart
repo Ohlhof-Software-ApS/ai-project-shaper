@@ -14,25 +14,37 @@ class StructuredInputNormalizationResult {
 /// Converts legacy "single big input string" project snapshots into structured
 /// [ProjectSnapshotContext] (one file entry per file) when possible.
 ///
-/// Why:
-/// - Older flows sometimes pass many files concatenated into one string using
-///   markers like:
-///   `//beginning of new file. file name: <path>`
-/// - Newer provider payloads support attaching files as discrete entries.
-///
-/// This helper keeps callers backward-compatible while nudging all structured
-/// methods toward the unified context format.
+/// Also handles plan-request detaching and idempotent PLAN REQUEST section
+/// merging so providers receive deterministic structured context.
 class StructuredInputNormalizer {
   StructuredInputNormalizer._();
 
   static final RegExp _fileMarkerExp = RegExp(
     r'^[ \t]*//beginning of new file\. file name:\s*(.+?)\s*$',
-    multiLine: true, // <--- Replaces (?m)
+    multiLine: true,
   );
 
   static final RegExp _planPromptOnlyExp = RegExp(r'^\s*//PLAN\b[\s\S]*$');
 
+  /// PLAN REQUEST extraction must *not* be cut by arbitrary markdown headings
+  /// written by users inside their long-form request.
+  ///
+  /// We therefore only stop the section at known tool headings used by our
+  /// structured context pipeline, or at end-of-input.
+  static final RegExp _planSectionExp = RegExp(
+    r'^##\s*PLAN REQUEST\b[\s\S]*?(?=^##\s*(?:PROJECT SNAPSHOT NOTE|PROJECT SNAPSHOT|TESTS SNAPSHOT|ASSETS LIST|PLAN REQUEST)\b|\z)',
+    multiLine: true,
+  );
+
   static const String _detachedPlanInstruction = 'Use attached project context and PLAN REQUEST section.';
+
+  /// Converts plain text to a detached plan-request section while preserving
+  /// multiline formatting.
+  static String asDetachedPlanRequestSection(String plainTextRequest) {
+    final normalized = plainTextRequest.replaceAll('\r\n', '\n').replaceAll('\r', '\n').trimRight();
+    if (normalized.trim().isEmpty) return '## PLAN REQUEST\n';
+    return '## PLAN REQUEST\n$normalized';
+  }
 
   static StructuredInputNormalizationResult normalize({
     required String input,
@@ -41,39 +53,52 @@ class StructuredInputNormalizer {
     final existing = projectSnapshotContext;
     final trimmedInput = input.trim();
 
-    // Plan-request detaching:
-    // If the input is an explicit //PLAN prompt, attach it as a dedicated
-    // context note entry so providers can send it as its own payload section.
-    // This keeps plan prompts aligned with the newer "discrete entry" model.
-    final detachedPlan = _tryDetachPlanRequest(
-      rawInput: trimmedInput,
-      existingContext: existing,
-    );
-    if (detachedPlan != null) {
-      return detachedPlan;
+    // 1) Extract explicit PLAN REQUEST sections from input and merge idempotently.
+    final explicitExtraction = _extractPlanSectionsFromText(input);
+    var workingInput = explicitExtraction.remainingText;
+    var workingContext = existing;
+
+    if (explicitExtraction.sections.isNotEmpty) {
+      workingContext = _mergePlanSections(
+        existingContext: workingContext,
+        planSections: explicitExtraction.sections,
+      );
+
+      final normalizedRemaining = workingInput.trim();
+      workingInput = normalizedRemaining.isEmpty ? _detachedPlanInstruction : workingInput;
     }
 
-    // If caller already provided core files/core snapshot, keep as-is.
-    final hasExistingCore = (existing?.coreFiles != null && existing!.coreFiles!.isNotEmpty) ||
-        ((existing?.coreSnapshot ?? '').trim().isNotEmpty);
+    // 2) Legacy pure //PLAN prompt detaching.
+    final detachedLegacy = _tryDetachLegacyPlanRequest(
+      rawInput: workingInput.trim(),
+      existingContext: workingContext,
+    );
+    if (detachedLegacy != null) {
+      return detachedLegacy;
+    }
 
-    if (hasExistingCore || trimmedInput.isEmpty) {
+    // 3) If caller already provided core files/core snapshot, keep as-is.
+    final hasExistingCore = (workingContext?.coreFiles != null && workingContext!.coreFiles!.isNotEmpty) ||
+        ((workingContext?.coreSnapshot ?? '').trim().isNotEmpty);
+
+    if (hasExistingCore || workingInput.trim().isEmpty) {
       return StructuredInputNormalizationResult(
-        input: input,
-        projectSnapshotContext: projectSnapshotContext,
+        input: workingInput,
+        projectSnapshotContext: workingContext,
       );
     }
 
-    final parsed = _parseLegacyCombinedInput(input);
+    // 4) Parse legacy combined file blob into coreFiles.
+    final parsed = _parseLegacyCombinedInput(workingInput);
     if (parsed == null || parsed.files.isEmpty) {
       return StructuredInputNormalizationResult(
-        input: input,
-        projectSnapshotContext: projectSnapshotContext,
+        input: workingInput,
+        projectSnapshotContext: workingContext,
       );
     }
 
     final noteParts = <String>[];
-    final existingNote = (existing?.note ?? '').trim();
+    final existingNote = (workingContext?.note ?? '').trim();
     if (existingNote.isNotEmpty) {
       noteParts.add(existingNote);
     }
@@ -81,13 +106,12 @@ class StructuredInputNormalizer {
 
     final mergedContext = ProjectSnapshotContext(
       coreFiles: parsed.files,
-      testsSnapshot: existing?.testsSnapshot,
-      assetsSnapshot: existing?.assetsSnapshot,
+      testsSnapshot: workingContext?.testsSnapshot,
+      assetsSnapshot: workingContext?.assetsSnapshot,
       note: noteParts.join('\n\n'),
     );
 
-    final normalizedInput =
-        parsed.prefixText.isNotEmpty ? parsed.prefixText : 'Use attached project context.';
+    final normalizedInput = parsed.prefixText.isNotEmpty ? parsed.prefixText : 'Use attached project context.';
 
     return StructuredInputNormalizationResult(
       input: normalizedInput,
@@ -95,16 +119,16 @@ class StructuredInputNormalizer {
     );
   }
 
-  static StructuredInputNormalizationResult? _tryDetachPlanRequest({
+  static StructuredInputNormalizationResult? _tryDetachLegacyPlanRequest({
     required String rawInput,
     required ProjectSnapshotContext? existingContext,
   }) {
     if (rawInput.isEmpty) return null;
     if (!_planPromptOnlyExp.hasMatch(rawInput)) return null;
 
-    final mergedContext = _appendPlanRequestNote(
+    final mergedContext = _mergePlanSections(
       existingContext: existingContext,
-      planRequest: rawInput,
+      planSections: [asDetachedPlanRequestSection(rawInput)],
     );
 
     return StructuredInputNormalizationResult(
@@ -113,58 +137,94 @@ class StructuredInputNormalizer {
     );
   }
 
-  static ProjectSnapshotContext _appendPlanRequestNote({
-    required ProjectSnapshotContext? existingContext,
-    required String planRequest,
-  }) {
-    final notes = <String>[];
-
-    final existingNote = (existingContext?.note ?? '').trim();
-    final cleanedExistingNote = _stripExistingPlanRequestSection(existingNote);
-    if (cleanedExistingNote.isNotEmpty) {
-      notes.add(cleanedExistingNote);
+  static _PlanSectionExtraction _extractPlanSectionsFromText(String text) {
+    if (text.trim().isEmpty) {
+      return const _PlanSectionExtraction(sections: <String>[], remainingText: '');
     }
 
-    notes.add('## PLAN REQUEST\n${planRequest.trim()}');
+    final sections = <String>[];
+    final matches = _planSectionExp.allMatches(text).toList(growable: false);
+
+    if (matches.isEmpty) {
+      return _PlanSectionExtraction(sections: sections, remainingText: text);
+    }
+
+    final sb = StringBuffer();
+    int cursor = 0;
+
+    for (final m in matches) {
+      if (m.start > cursor) {
+        sb.write(text.substring(cursor, m.start));
+      }
+      final section = (m.group(0) ?? '').trimRight();
+      if (section.trim().isNotEmpty) {
+        sections.add(section);
+      }
+      cursor = m.end;
+    }
+
+    if (cursor < text.length) {
+      sb.write(text.substring(cursor));
+    }
+
+    final remaining = sb.toString().trim();
+    return _PlanSectionExtraction(sections: sections, remainingText: remaining);
+  }
+
+  static ProjectSnapshotContext _mergePlanSections({
+    required ProjectSnapshotContext? existingContext,
+    required List<String> planSections,
+  }) {
+    final incoming = planSections.map((e) => e.trimRight()).where((e) => e.trim().isNotEmpty).toList(growable: false);
+
+    final existingNote = (existingContext?.note ?? '').trim();
+    final existingPlanSections = _extractPlanSectionsFromText(existingNote).sections;
+    final noteWithoutPlanSections = _stripPlanSections(existingNote);
+
+    final merged = <String>[];
+    final seen = <String>{};
+
+    void addSection(String section) {
+      final key = _normalizeForDedup(section);
+      if (key.isEmpty) return;
+      if (seen.add(key)) {
+        merged.add(section.trimRight());
+      }
+    }
+
+    for (final s in existingPlanSections) {
+      addSection(s);
+    }
+    for (final s in incoming) {
+      addSection(s);
+    }
+
+    final noteParts = <String>[];
+    if (noteWithoutPlanSections.isNotEmpty) {
+      noteParts.add(noteWithoutPlanSections);
+    }
+    noteParts.addAll(merged);
+
+    final finalNote = noteParts.join('\n\n').trim();
 
     return ProjectSnapshotContext(
       coreSnapshot: existingContext?.coreSnapshot,
       coreFiles: existingContext?.coreFiles,
       testsSnapshot: existingContext?.testsSnapshot,
       assetsSnapshot: existingContext?.assetsSnapshot,
-      note: notes.join('\n\n'),
+      note: finalNote.isEmpty ? null : finalNote,
     );
   }
 
-  static String _stripExistingPlanRequestSection(String note) {
+  static String _stripPlanSections(String note) {
     if (note.trim().isEmpty) return '';
+    final stripped = note.replaceAll(_planSectionExp, '').trim();
+    return stripped;
+  }
 
-    final lines = note.split('\n');
-    final out = <String>[];
-
-    bool skipping = false;
-    final headingExp = RegExp(r'^\s*##\s+');
-    final planHeadingExp = RegExp(r'^\s*##\s*PLAN REQUEST\b');
-
-    for (final line in lines) {
-      final isHeading = headingExp.hasMatch(line);
-      final isPlanHeading = planHeadingExp.hasMatch(line);
-
-      if (isPlanHeading) {
-        skipping = true;
-        continue;
-      }
-
-      if (skipping && isHeading) {
-        skipping = false;
-      }
-
-      if (!skipping) {
-        out.add(line);
-      }
-    }
-
-    return out.join('\n').trim();
+  static String _normalizeForDedup(String text) {
+    final lowered = text.toLowerCase();
+    return lowered.replaceAll(RegExp(r'\s+'), ' ').trim();
   }
 
   static _LegacyParsedInput? _parseLegacyCombinedInput(String source) {
@@ -205,4 +265,11 @@ class _LegacyParsedInput {
     required this.prefixText,
     required this.files,
   });
+}
+
+class _PlanSectionExtraction {
+  final List<String> sections;
+  final String remainingText;
+
+  const _PlanSectionExtraction({required this.sections, required this.remainingText});
 }

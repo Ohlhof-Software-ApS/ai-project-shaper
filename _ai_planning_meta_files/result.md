@@ -1,170 +1,143 @@
-## Review Summary
-I reviewed the provided project context by tracing the full planning path from UI entry points to provider payload assembly, then through orchestration follow-up calls and human-review pause/resume behavior. I also cross-checked the included test coverage that specifically targets structured payload rollout and provider alignment.
+# Acceptance Criteria Review Report
 
-### How I reviewed
-- **Planning entry points:**
-  - `lib/modules/code_assistant_page/code_assistant_page.dart`
-    - `_planFromPrompt()`
-    - file-picker "Plan implementation" flow (`EditorFilePickerButton` callback)
-- **Structured context normalization/building:**
-  - `lib/modules/code_assistant_page/utils/structured_input_normalizer.dart`
-  - `lib/modules/code_assistant_page/utils/structured_payload_context_builder.dart`
-  - `lib/modules/code_assistant_page/models/project_snapshot_context.dart`
-  - `lib/modules/code_assistant_page/utils/project_snapshot_builder.dart`
-- **Provider payload assembly:**
-  - OpenAI: `lib/modules/code_assistant_page/ai_assistant/open_ai_impl/open_ai_request_payload.dart`
-  - Gemini: `lib/modules/code_assistant_page/ai_assistant/gemini_data_source_impl/gemini_request_payload.dart`
-- **Conversation-history scoping & call sites:**
-  - `openai_data_source.dart`, `gemini_data_source.dart` (`_resolveStructuredContext` + `allowConversationHistory` usage)
-  - `workflow_orchestrator.dart`
-- **Instruction templates:**
-  - OpenAI: `coding_ai_requests_payloads.dart`
-  - Gemini: `gemini_payloads.dart`
-- **Human-review UI + orchestration pause/resume:**
-  - `visual_review_dialog.dart`
-  - `code_assistant_page.dart`
-  - `utils/workflow_orchestrator.dart`
-  - `widgets/job_tile.dart`
-  - `utils/global_job_starter.dart`
-- **Relevant tests present in context:**
-  - `payload_context_rollout_test.dart`
-  - `plan_provider_contract_alignment_test.dart`
-  - OpenAI/Gemini structured payload tests
-  - Orchestrator conversation-scope tests
+## Overall verdict
+✅ **All listed acceptance criteria are implemented in the provided snapshot.**
+
+No remediation tasks are required at this time.
 
 ---
 
-## Acceptance Criteria Evaluation
+## Criterion-by-criterion assessment
 
-### 1) Planning payload includes discrete file entries + separate contextual sections, including `PLAN REQUEST` when prompt starts with `//PLAN`
-**Status: ✅ Met**
+1. **Plan prompts from text field preserve multiline formatting**  
+   ✅ **Met**  
+   - `AiCodeAssistantPage._planFromPrompt` passes raw `_controller.text` into detached-plan handling (no newline flattening).
+   - `StructuredInputNormalizer.asDetachedPlanRequestSection(...)` preserves multiline content (`\n` normalization only, no single-line collapse).
+   - Outbound payload builders (`OpenAiRequestPayload`, `GeminiRequestPayload`) keep text content as-is in `input_text`/`parts` entries.
 
-- `StructuredInputNormalizer.normalize(...)` detaches `//PLAN` requests via `_tryDetachPlanRequest(...)` and injects a `## PLAN REQUEST` section into structured context notes.
-- `StructuredPayloadContextBuilder.build(...)` outputs:
-  - `projectFiles` (discrete file list)
-  - `contextSections` (note/tests/assets/coreSnapshot fallback as separate entries)
-- Both provider payload builders then attach:
-  - file entries one-by-one (`projectFiles`)
-  - contextual entries one-by-one (`contextSections`)
+2. **Detached plain-text plan request is separate context and can coexist with //PLAN + history**  
+   ✅ **Met**  
+   - `StructuredInputNormalizer.normalize(...)` extracts `## PLAN REQUEST` blocks and merges them into structured context note sections.
+   - `StructuredPayloadContextBuilder` emits plan request as dedicated context section while still attaching project files and conversation history.
+   - `OpenAiDataSource.planImplementation(...)` and `GeminiDataSource.planImplementation(...)` both pass structured files + sections + history together.
 
-Relevant files:
-- `structured_input_normalizer.dart`
-- `structured_payload_context_builder.dart`
-- `open_ai_request_payload.dart`
-- `gemini_request_payload.dart`
+3. **OpenAI/Gemini plan instructions semantically aligned (detached request + strict index mapping)**  
+   ✅ **Met**  
+   - OpenAI: `CreateImplementationPlanRequestPayload` and `ReviewImplementationRequestPayload` include detached request handling and strict `tasks[i]` ↔ `fileNameToAddTheTaskTo[i]` contract language.
+   - Gemini: `GeminiPayloads.createImplementationPlan(...)` and `GeminiPayloads.reviewImplementation(...)` mirror the same semantics.
+   - Validation coverage exists in tests (`plan_provider_contract_alignment_test.dart`).
 
----
+4. **Template registry as single source of truth for QA runtime templates**  
+   ✅ **Met**  
+   - `QaRuntimeTemplateRegistry.templates()` centrally enumerates template source + target paths.
+   - Constants from `constants.dart` are reused for key targets.
 
-### 2) OpenAI and Gemini payload assembly are logically equivalent for structured input, stable order, no null/empty noise
-**Status: ✅ Met**
+5. **`QaRuntimeInstaller` idempotent; unchanged files skipped**  
+   ✅ **Met**  
+   - `QaRuntimeInstaller.installRuntime(...)` compares source/target hashes and marks unchanged files as `skipped`.
+   - Re-runs avoid duplication and unnecessary rewrites.
 
-- Both providers consume the same normalized output from `StructuredPayloadContextBuilder`.
-- **Stable ordering:**
-  - `projectFiles` are sorted by file path in `_normalizeFiles(...)`.
-  - section order is deterministic: note → tests → assets → core snapshot fallback.
-- **Noise suppression:** empty/whitespace sections are trimmed and skipped in both payload builders.
-- Tests included in context explicitly check cross-provider structured mapping expectations.
+6. **Installer writes `.ai_shaper_qa_runtime.json` with version/timestamp/hash/summary**  
+   ✅ **Met**  
+   - Manifest includes runtime version, timestamps, run id, digest, per-file hash map, and summary counts.
 
-Relevant files:
-- `structured_payload_context_builder.dart`
-- `open_ai_request_payload.dart`
-- `gemini_request_payload.dart`
-- `test/.../payload_context_rollout_test.dart`
+7. **Installer returns structured per-file outcomes and is persistable/serializable**  
+   ✅ **Met**  
+   - `QaRuntimeInstallReport` + `QaRuntimeInstallEntry` provide structured outcomes (`created/updated/skipped/failed`).
+   - `QaRuntimeInstallResult` persists both markdown and JSON artifacts.
 
----
+8. **`ai_semantic_dump.dart` deterministic JSON dump + state hash utility**  
+   ✅ **Met**  
+   - `AiSemanticNode` includes required fields: `id/type/text/enabled/tappable/textInput/bounds`.
+   - Deterministic ordering via sort by id and stable hash generation via `_stableHash(...)`.
 
-### 3) Conversation history included only in initial plan generation, excluded from follow-up auto-loop update/review/task-apply
-**Status: ✅ Met**
+9. **Action parser strictly validates malformed AI output safely (no hard-crash loop)**  
+   ✅ **Met**  
+   - `AiAction.fromJson(...)` performs strict validation.
+   - `AiActionDecision.fromPlannerResponse(...)` catches parse/validation failures and emits safe fallback action (`wait`) with parse diagnostics.
+   - Runtime loop logs planner decision events, including parse error metadata.
 
-- Plan calls pass history:
-  - `code_assistant_page.dart` both plan flows call `planImplementation(..., conversationHistoryJson: ...)`.
-- Follow-up loop does **not** pass history:
-  - `WorkflowOrchestrator.runAutoPlanCycle(...)` calls `continueCode(...)` and `reviewImplementation(...)` without history.
-- Data sources enforce scope with `allowConversationHistory`:
-  - `planImplementation` uses `allowConversationHistory: true`
-  - `continueCode`, `reviewImplementation`, `evaluateCode`, QA follow-ups use `false`
+10. **Bounded waits/retries; no infinite deadlock on overlays/loaders/toasts**  
+   ✅ **Met**  
+   - `AiWaits` functions use explicit time budgets/timeouts.
+   - `AiActionExecutor` retries are bounded (`maxRetries`) and uses bounded blocker waits.
 
-Relevant files:
-- `code_assistant_page.dart`
-- `workflow_orchestrator.dart`
-- `openai_data_source.dart`
-- `gemini_data_source.dart`
+11. **Exploratory loop has hard termination guards and explicit exit reasons**  
+   ✅ **Met**  
+   - `AiLoopGuard` enforces max duration, max steps, repeated-state threshold.
+   - `ai_integration_test.dart` records explicit termination reasons (`maxDuration`, `maxSteps`, repeated state, finish actions, etc.).
 
----
+12. **Each iteration captures screenshot metadata + semantic snapshot + structured action history**  
+   ✅ **Met**  
+   - Iteration captures semantic dump (`AiSemanticDump.capture(...)`), screenshot via `VisualCheck.capture(...)` with metadata, and appends structured action history/timeline entries.
 
-### 4) Safe fallback when structured snapshot unavailable (no runtime failure/malformed payload)
-**Status: ✅ Met**
+13. **Driver/VisualCheck metadata compatibility; deterministic traceable screenshot names**  
+   ✅ **Met**  
+   - `VisualCheck` embeds metadata using delimiter protocol.
+   - Driver template decodes metadata and emits `AI_SHAPER_SCREENSHOT:` payload with path/name/session/args.
+   - Screenshot naming is deterministic by session + step + counter.
 
-- `_planFromPrompt()` wraps snapshot build in try/catch and continues if unavailable.
-- When missing, planning still proceeds with detached plan request + safe text input path.
-- Provider payload builders gracefully handle null/empty structured parts.
+14. **Host orchestrator installs runtime templates before exploratory execution**  
+   ✅ **Met**  
+   - `QaWorkflowOrchestrator.runAgenticQaFlow(...)` performs install phase first and aborts if install fails.
 
-Relevant files:
-- `code_assistant_page.dart` (`_planFromPrompt`)
-- `structured_input_normalizer.dart`
-- `open_ai_request_payload.dart`
-- `gemini_request_payload.dart`
+15. **Robust parsing of runtime events/screenshots from logs with malformed-line tolerance**  
+   ✅ **Met**  
+   - `_tryParseMarkerJson(...)` safely ignores malformed marker lines.
+   - Screenshot payload handling validates missing/invalid data paths without crashing flow.
 
----
+16. **Generated QA artifacts include markdown + JSON with metadata/timeline/findings/screenshots**  
+   ✅ **Met**  
+   - `QaAgenticReportResult.filesToPersist()` writes `report.md`, `report.json`, raw log, and auto-fix payload JSON.
+   - Report model includes run metadata, timeline, screenshot reviews, suspected causes.
 
-### 5) Plan-from-prompt and file-picker plan flow use same structured attachment strategy + same history scoping
-**Status: ✅ Met**
+17. **Failure trigger payload generated and can invoke fix orchestration (toggle-controlled)**  
+   ✅ **Met**  
+   - Auto-fix trigger object is generated machine-readably.
+   - `runAgenticQaFlow(...)` executes existing QA update loop when toggle enabled and trigger indicates failure.
 
-- Both flows call `ds.planImplementation(...)` with:
-  - `ProjectSnapshotContext`
-  - optional `conversationHistoryJson`
-- Both rely on the same downstream normalization/build pipeline.
+18. **Agentic QA flow visible/usable in main UI with phase progress/status**  
+   ✅ **Met**  
+   - Main UI (`AiCodeAssistantPage`) exposes "Run Agentic QA" and auto-fix toggle.
+   - Phase updates are surfaced via `_agenticQaStatus` with install/run/report/fix lifecycle messages.
 
-Relevant files:
-- `code_assistant_page.dart` (`_planFromPrompt`, file-picker callback)
-- `structured_input_normalizer.dart`
-- `structured_payload_context_builder.dart`
+19. **No implementation-plan changes for host `test/` or root `integration_test/`**  
+   ✅ **Met (for planning flow guardrails)**  
+   - `PlanHostScopeGuard` blocks plan task application into root `test/` and `integration_test/`.
+   - Enforcement is wired in auto-loop/resume/manual task-apply paths (`WorkflowOrchestrator`, `JobResultViewer`).
 
----
-
-### 6) Provider planning/review instruction templates enforce aligned `tasks` + `fileNameToAddTheTaskTo` indexing and consistent structured-context interpretation
-**Status: ✅ Met**
-
-- OpenAI plan/review instructions explicitly require strict index alignment and same/identical lengths.
-- Gemini plan/review instructions include matching constraints.
-- Cross-provider contract tests included.
-
-Relevant files:
-- `open_ai_impl/coding_ai_requests_payloads.dart`
-- `gemini_data_source_impl/gemini_payloads.dart`
-- `test/.../plan_provider_contract_alignment_test.dart`
-
----
-
-### 7) User-facing “Visual Review” wording changed to “Human Review” in planning loop UI (controls/dialog/status/job labels)
-**Status: ✅ Met**
-
-- Dialog title/body now uses Human Review wording.
-- Planning loop toggle label uses human-review wording.
-- Job label for `JobType.visualReview` is `Human Review`.
-
-Relevant files:
-- `widgets/visual_review_dialog.dart`
-- `code_assistant_page.dart`
-- `utils/job_models.dart`
+20. **Runbook file exists as `.dart` comments and matches implemented flow**  
+   ✅ **Met**  
+   - Runbook files exist under `lib/qa_runtime_templates/docs/*.dart` as comment-only operational guides.
+   - They reference actual command/flow names (`Run Agentic QA`, `runAgenticQaFlow`, installer/runtime steps).
 
 ---
 
-### 8) Human-review pause/resume still works in orchestration loop
-**Status: ✅ Met**
-
-- Orchestrator creates a waiting review job and blocks on a `Completer`.
-- Pending UI action registration/execution resumes the job when user continues.
-- `JobTile` waiting-state tap triggers continuation via `GlobalJobStarter.executePendingUI(...)`.
-
-Relevant files:
-- `utils/workflow_orchestrator.dart`
-- `utils/global_job_starter.dart`
-- `widgets/job_tile.dart`
-
----
-
-## Final Verdict
-**All listed acceptance criteria are fully met in the provided context.**
-
-No coding adjustments are required based on this review.
+## Referenced implementation hotspots
+- Plan prompt + detached request handling:  
+  `lib/modules/code_assistant_page/code_assistant_page.dart`  
+  `lib/modules/code_assistant_page/utils/structured_input_normalizer.dart`  
+  `lib/modules/code_assistant_page/utils/structured_payload_context_builder.dart`
+- Provider payload/instruction alignment:  
+  `lib/modules/code_assistant_page/ai_assistant/open_ai_impl/coding_ai_requests_payloads.dart`  
+  `lib/modules/code_assistant_page/ai_assistant/gemini_data_source_impl/gemini_payloads.dart`
+- QA runtime registry/installer/report/manifest:  
+  `lib/modules/code_assistant_page/utils/qa_runtime_template_registry.dart`  
+  `lib/modules/code_assistant_page/utils/qa_runtime_installer.dart`  
+  `lib/modules/code_assistant_page/utils/qa_runtime_install_report.dart`
+- Runtime loop + parser + waits + semantic dump:  
+  `lib/qa_runtime_templates/ai_integration_test.dart`  
+  `lib/qa_runtime_templates/helper/ai_action_models.dart`  
+  `lib/qa_runtime_templates/helper/ai_action_executor.dart`  
+  `lib/qa_runtime_templates/helper/ai_waits.dart`  
+  `lib/qa_runtime_templates/helper/ai_semantic_dump.dart`
+- Host orchestration + UI status:  
+  `lib/modules/code_assistant_page/utils/qa_workflow_orchestrator.dart`  
+  `lib/modules/code_assistant_page/code_assistant_page.dart`
+- Host planning scope guard (`test/` + `integration_test/` block):  
+  `lib/modules/code_assistant_page/utils/plan_host_scope_guard.dart`  
+  `lib/modules/code_assistant_page/utils/workflow_orchestrator.dart`  
+  `lib/modules/code_assistant_page/widgets/job_result_viewer.dart`
+- Runbooks:  
+  `lib/qa_runtime_templates/docs/agentic_qa_runbook.dart`  
+  `lib/qa_runtime_templates/docs/qa_runtime_runbook.dart`

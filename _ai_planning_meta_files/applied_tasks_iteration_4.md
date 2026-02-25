@@ -1,10 +1,12 @@
 # Applied tasks report
 
-- Applied tasks: 2
+- Applied tasks: 1
 - Created files: 0
 
+## Failures
+- Failed to add task to "integration_test/": FileSystemException: Cannot open file, path = '/Users/frankohlhof/Development/internal/ai_project_shaper/integration_test/' (OS Error: Is a directory, errno = 21)
+- Failed to add task to "test/": FileSystemException: Cannot open file, path = '/Users/frankohlhof/Development/internal/ai_project_shaper/test/' (OS Error: Is a directory, errno = 21)
+
 ## Details by file
-- test/modules/code_assistant_page/ai_assistant/openai_structured_payload_mapping_test.dart
-  - Add OpenAI regression tests that capture outbound request JSON from `OpenAiDataSource` using a mock `http.Client` and assert structured context + conversation scoping behavior. Cover at minimum: (1) `planImplementation` with `ProjectSnapshotContext(coreFiles + testsSnapshot + assetsSnapshot + note)` and `conversationHistoryJson` produces `input` where history messages are separate top-level messages and each attached file is a distinct `input_text` content entry; (2) `continueCode`, `reviewImplementation`, `reviewTests`, `implementTests`, `planQaUpdates`, and `reviewTestImplementation` include structured file/section entries but do **not** include conversation-history messages unless explicitly supported; (3) null/empty structured context does not throw and still yields valid payload shape. Include explicit assertions for per-file entry count, section presence (`## TESTS SNAPSHOT`, `## ASSETS LIST`, note), and that history leakage into non-plan jobs fails the test.
-- test/modules/code_assistant_page/ai_assistant/gemini_structured_payload_mapping_test.dart
-  - Add Gemini regression tests with a fake/in-memory `GeminiApiClient` that captures `payload` passed to `generateContent(...)` and returns minimal valid JSON candidates. Assert: (1) `planImplementation` includes one `parts` entry per attached file plus separate entries for note/tests/assets and optional history section; (2) `continueCode`, `reviewImplementation`, `reviewTests`, `implementTests`, `planQaUpdates`, and `reviewTestImplementation` include structured file/section parts but no conversation-history part; (3) fallback behavior when `ProjectSnapshotContext` is null remains safe. Also add a negative assertion that if any non-plan payload includes `## CONVERSATION HISTORY` unexpectedly, tests fail (this enforces the scoping boundary).
+- docs/qa_agentic_runbook.md
+  - Add a runbook file that mirrors actual implementation flow names and phases (`Run Agentic QA`, runtime install, exploratory run, report generation, auto-fix loop), including prerequisites, command examples, produced artifact locations, and troubleshooting notes for running against another local target project.

@@ -29,6 +29,16 @@ class StructuredPayloadContextParts {
 class StructuredPayloadContextBuilder {
   StructuredPayloadContextBuilder._();
 
+  /// Keep PLAN REQUEST extraction resilient for long user prompts that may
+  /// contain arbitrary markdown headings inside the request body.
+  ///
+  /// We only terminate a PLAN REQUEST section at known framework headings,
+  /// or at end-of-note.
+  static final RegExp _planSectionExp = RegExp(
+    r'^##\s*PLAN REQUEST\b[\s\S]*?(?=^##\s*(?:PROJECT SNAPSHOT NOTE|PROJECT SNAPSHOT|TESTS SNAPSHOT|ASSETS LIST|PLAN REQUEST)\b|\z)',
+    multiLine: true,
+  );
+
   static StructuredPayloadContextParts build({
     required ProjectSnapshotContext? projectSnapshotContext,
     String? conversationHistoryJson,
@@ -59,9 +69,13 @@ class StructuredPayloadContextBuilder {
 
     final sections = <String>[];
 
-    final note = (context.note ?? '').trim();
-    if (note.isNotEmpty) {
-      sections.add('## PROJECT SNAPSHOT NOTE\n$note');
+    final noteSplit = _extractPlanSectionsFromNote(context.note);
+    if (noteSplit.noteWithoutPlan.trim().isNotEmpty) {
+      sections.add('## PROJECT SNAPSHOT NOTE\n${noteSplit.noteWithoutPlan.trim()}');
+    }
+
+    if (noteSplit.planSections.isNotEmpty) {
+      sections.addAll(noteSplit.planSections);
     }
 
     final tests = (context.testsSnapshot ?? '').trim();
@@ -80,6 +94,59 @@ class StructuredPayloadContextBuilder {
     }
 
     return sections.isEmpty ? null : sections;
+  }
+
+  static _NotePlanSections _extractPlanSectionsFromNote(String? rawNote) {
+    final note = (rawNote ?? '').trim();
+    if (note.isEmpty) {
+      return const _NotePlanSections(noteWithoutPlan: '', planSections: <String>[]);
+    }
+
+    final matches = _planSectionExp.allMatches(note).toList(growable: false);
+    if (matches.isEmpty) {
+      return _NotePlanSections(noteWithoutPlan: note, planSections: const <String>[]);
+    }
+
+    final nonPlanBuffer = StringBuffer();
+    final planSections = <String>[];
+    int cursor = 0;
+
+    for (final match in matches) {
+      if (match.start > cursor) {
+        nonPlanBuffer.write(note.substring(cursor, match.start));
+      }
+
+      final section = (match.group(0) ?? '').trimRight();
+      if (section.trim().isNotEmpty) {
+        planSections.add(section);
+      }
+
+      cursor = match.end;
+    }
+
+    if (cursor < note.length) {
+      nonPlanBuffer.write(note.substring(cursor));
+    }
+
+    return _NotePlanSections(
+      noteWithoutPlan: nonPlanBuffer.toString().trim(),
+      planSections: _dedupePlanSections(planSections),
+    );
+  }
+
+  static List<String> _dedupePlanSections(List<String> sections) {
+    final out = <String>[];
+    final seen = <String>{};
+
+    for (final section in sections) {
+      final key = section.toLowerCase().replaceAll(RegExp(r'\s+'), ' ').trim();
+      if (key.isEmpty) continue;
+      if (seen.add(key)) {
+        out.add(section);
+      }
+    }
+
+    return out;
   }
 
   static List<Map<String, dynamic>>? _parseConversationHistory(String? conversationHistoryJson) {
@@ -162,4 +229,11 @@ class StructuredPayloadContextBuilder {
 
     return 'user';
   }
+}
+
+class _NotePlanSections {
+  final String noteWithoutPlan;
+  final List<String> planSections;
+
+  const _NotePlanSections({required this.noteWithoutPlan, required this.planSections});
 }

@@ -144,7 +144,7 @@ extension JobTypeX on JobType {
       case JobType.qaUpdate:
         return 'Run Update Tests';
       case JobType.qaRun:
-        return 'Run Tests';
+        return 'Run Tests / Agentic QA';
     }
   }
 
@@ -197,7 +197,47 @@ extension JobTypeX on JobType {
       case JobType.qaUpdate:
         return Icons.update;
       case JobType.qaRun:
-        return Icons.play_arrow;
+        return Icons.science_outlined;
+    }
+  }
+}
+
+extension JobStatusX on JobStatus {
+  String get label {
+    switch (this) {
+      case JobStatus.queued:
+        return 'Queued';
+      case JobStatus.running:
+        return 'Running';
+      case JobStatus.saving:
+        return 'Saving';
+      case JobStatus.success:
+        return 'Success';
+      case JobStatus.error:
+        return 'Error';
+      case JobStatus.cancelled:
+        return 'Cancelled';
+      case JobStatus.waiting:
+        return 'Waiting for input';
+    }
+  }
+
+  IconData get icon {
+    switch (this) {
+      case JobStatus.queued:
+        return Icons.schedule;
+      case JobStatus.running:
+        return Icons.autorenew;
+      case JobStatus.saving:
+        return Icons.save;
+      case JobStatus.success:
+        return Icons.check_circle;
+      case JobStatus.error:
+        return Icons.error_outline;
+      case JobStatus.cancelled:
+        return Icons.cancel;
+      case JobStatus.waiting:
+        return Icons.pending_actions;
     }
   }
 }

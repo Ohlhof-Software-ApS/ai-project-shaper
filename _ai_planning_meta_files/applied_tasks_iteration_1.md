@@ -1,24 +1,65 @@
 # Applied tasks report
 
-- Applied tasks: 9
-- Created files: 1
-  - lib/modules/code_assistant_page/utils/structured_payload_context_builder.dart
+- Applied tasks: 23
+- Created files: 14
+  - lib/modules/code_assistant_page/utils/qa_runtime_template_registry.dart
+  - lib/modules/code_assistant_page/utils/qa_runtime_install_report.dart
+  - lib/modules/code_assistant_page/utils/qa_runtime_manifest_hash.dart
+  - lib/modules/code_assistant_page/utils/qa_runtime_installer.dart
+  - integration_test/helper/visual_check.dart
+  - integration_test/helper/ai_semantic_dump.dart
+  - integration_test/helper/ai_action_models.dart
+  - integration_test/helper/ai_waits.dart
+  - integration_test/helper/ai_loop_guard.dart
+  - integration_test/helper/ai_prompt_builder.dart
+  - integration_test/helper/ai_action_executor.dart
+  - integration_test/ai_integration_test.dart
+  - lib/modules/code_assistant_page/utils/qa_agentic_report_builder.dart
+  - docs/qa_runtime_runbook.txt
 
 ## Details by file
-- lib/modules/code_assistant_page/utils/structured_payload_context_builder.dart
-  - Create a shared structured-context helper that converts `ProjectSnapshotContext` into provider-ready pieces (discrete per-file entries + separate contextual sections + optional history messages) with explicit switches for when history is allowed. Keep output deterministic and null-safe.
-- lib/modules/code_assistant_page/ai_assistant/open_ai_impl/openai_data_source.dart
-  - Refactor OpenAI data-source methods to consume the new shared helper so all structured calls use one consistent assembly path; keep conversation history enabled only for plan-generation and generic-assistant flows, and explicitly disabled for follow-up implementation/review flows.
-- lib/modules/code_assistant_page/ai_assistant/gemini_data_source_impl/gemini_data_source.dart
-  - Refactor Gemini data-source methods to consume the same shared helper pattern and enforce the same history boundary rule as OpenAI (plan-only for planning flow, disabled for follow-up implementation/review flows).
-- lib/modules/code_assistant_page/utils/structured_input_normalizer.dart
-  - Update plan-request normalization so any `//PLAN ...` input is always detached into a dedicated `PLAN REQUEST` section entry and merged safely with existing snapshot notes without losing prior note content.
 - lib/modules/code_assistant_page/code_assistant_page.dart
-  - Adjust `Plan implementation from prompt` triggers so both prompt-based and file-picker-based planning paths consistently provide structured context entries (including detached plan request) and pass selected conversation history only into the initial plan job.
-  - Reword workflow/job labels and prompts from “Visual Review” to “Human Review” across orchestrator/job metadata/UI toggles, ensuring the pause/resume step still works exactly as before and remains integrated in the auto-run loop.
+  - Refactor `_planFromPrompt` and file-picker based plan kickoff so user text is passed as full multiline plain text (no `replaceAll('\n', ' ')`), and include it as a dedicated detached plan request entry alongside conversation/history/project snapshot context.
+  - Add host UI flow wiring for the new agentic QA command: trigger installer+run from selected target project, surface runtime/install/report progress, and expose optional auto-fix toggle in the main assistant page.
+- lib/modules/code_assistant_page/utils/structured_input_normalizer.dart
+  - Enhance structured normalization to preserve and merge explicit `PLAN REQUEST` sections idempotently (no accidental duplication), while still supporting legacy `//PLAN` comment detection and coexistence with plain user request text.
 - lib/modules/code_assistant_page/ai_assistant/open_ai_impl/coding_ai_requests_payloads.dart
-  - Align OpenAI planning/review instruction text with the new unified contract language: explicit index alignment rules, structured multi-entry context handling, and clearer scope wording for implementation planning quality.
+  - Update OpenAI implementation-plan payload instructions to explicitly state that a detached plain-text plan request entry is authoritative and must be handled in addition to inline `//PLAN` comments from files.
 - lib/modules/code_assistant_page/ai_assistant/gemini_data_source_impl/gemini_payloads.dart
-  - Align Gemini planning/review instruction text to the same contract semantics as OpenAI so both providers expect the same field behavior and planning-output discipline.
-- lib/modules/code_assistant_page/widgets/visual_review_dialog.dart
-  - Reword user-facing dialog copy from “Visual Review” to “Human Review” while preserving interaction behavior and image/context editing flow.
+  - Update Gemini implementation-plan payload instructions to mirror OpenAI behavior for detached plain-text plan request handling and index-aligned planning output constraints.
+- lib/modules/code_assistant_page/utils/qa_runtime_template_registry.dart
+  - Create a central QA runtime template registry (runtime version + source template path -> target project path mapping) so installer logic is declarative and easy to evolve.
+- lib/modules/code_assistant_page/utils/qa_runtime_install_report.dart
+  - Add structured installer report models (created/updated/skipped/failed entries + summary fields) and JSON serialization for persistence and UI consumption.
+- lib/modules/code_assistant_page/utils/qa_runtime_manifest_hash.dart
+  - Implement deterministic file hashing/manfiest digest helpers (dependency-light, local utility) for idempotence checks and runtime version tracking.
+- lib/modules/code_assistant_page/utils/qa_runtime_installer.dart
+  - Implement `QaRuntimeInstaller` service that validates target root, ensures folders, copies/replaces template files, computes hashes, writes `.ai_shaper_qa_runtime.json`, and returns a structured install report; ensure safe repeated runs.
+- test_driver/ai_shaper_driver.dart
+  - Implement template driver `ai_shaper_driver.dart` with robust screenshot event channel parsing, deterministic payload emission, and compatibility with VisualCheck metadata tunneling.
+- integration_test/helper/visual_check.dart
+  - Implement template `visual_check.dart` that enforces deterministic screenshot naming (step-aware), metadata packaging, and safe capture API used by the exploratory test loop.
+- integration_test/helper/ai_semantic_dump.dart
+  - Implement template `ai_semantic_dump.dart` producing deterministic actionable-node JSON entries (`id`, widget type, visible label/text, enabled, tappable, textInput, bounds) and a stable state hash helper.
+- integration_test/helper/ai_action_models.dart
+  - Implement template `ai_action_models.dart` defining strict action schema (`tap`, `enter_text`, `scroll`, `back`, `wait`, `assert_visible`, `finish_success`, `finish_bug`) with resilient parsing/validation and safe fallback object.
+- integration_test/helper/ai_waits.dart
+  - Implement template `ai_waits.dart` with bounded reliability-first wait helpers (`waitUntilVisible`, `waitForNoTransientBlockers`, `pumpWithBudget`) suitable for long exploratory sessions.
+- integration_test/helper/ai_loop_guard.dart
+  - Implement template `ai_loop_guard.dart` enforcing `maxDuration`, `maxSteps`, and repeated-state guard thresholds with explicit termination reasons and guard-state serialization.
+- integration_test/helper/ai_prompt_builder.dart
+  - Implement template `ai_prompt_builder.dart` to generate compact planner input from current semantic dump, scenario/goal, and compressed action history while preserving enough context for reliable action selection.
+- integration_test/helper/ai_action_executor.dart
+  - Implement template `ai_action_executor.dart` with retry-capable action execution, guarded waits, malformed action fallback behavior, transient overlay handling, and structured per-step execution result logs.
+- integration_test/ai_integration_test.dart
+  - Implement template `ai_integration_test.dart` exploratory loop (up to ~1h, bounded steps) that on each iteration captures screenshot + semantic dump + action history, requests next action via strict JSON contract, executes action, and hard-stops on explicit finish/guard conditions.
+- lib/modules/code_assistant_page/utils/qa_agentic_report_builder.dart
+  - Add host-side QA report builder generating both markdown and machine-readable JSON artifacts containing run metadata, action timeline, screenshot references, pass/fail findings, suspected causes, and auto-fix trigger payload content.
+- lib/modules/code_assistant_page/utils/job_models.dart
+  - Extend job types/status labels/icons for explicit runtime-install + agentic exploratory QA run visibility in the job timeline and downstream orchestration readability.
+- lib/modules/code_assistant_page/utils/qa_workflow_orchestrator.dart
+  - Refactor `QaWorkflowOrchestrator` to add end-to-end agentic QA flow: run installer first, execute injected exploratory test, stream/parse runtime events, perform screenshot reviews, persist QA artifacts, and auto-invoke plan/fix orchestration when failures are detected.
+- lib/constants.dart
+  - Add shared constants for runtime template root, runtime manifest filename, and event/log markers used by installer/orchestrator/driver parsing so behavior stays consistent across modules.
+- docs/qa_runtime_runbook.txt
+  - Add a concise local runbook documenting setup, required config/env/dart-defines, installer invocation, exploratory run execution, artifact locations, and auto-fix handoff flow.

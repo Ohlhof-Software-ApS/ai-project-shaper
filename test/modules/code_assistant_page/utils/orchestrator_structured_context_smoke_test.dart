@@ -67,10 +67,8 @@ void main() {
     // Guardrail: summary job should still be scheduled.
     expect(manager.jobs.any((j) => j.type == JobType.gitSummary), isTrue);
 
-    final flowTypes = manager.jobs
-        .where((j) => j.parentId == planJob.id)
-        .map((j) => j.type)
-        .toList(growable: false);
+    final flowTypes =
+        manager.jobs.where((j) => j.parentId == planJob.id).map((j) => j.type).toList(growable: false);
 
     expect(flowTypes.contains(JobType.taskApply), isTrue);
     expect(flowTypes.contains(JobType.update), isTrue);
@@ -202,9 +200,7 @@ class _RecordingWorkflowAiDataSource implements AiDataSource {
 
   @override
   Future<ImageRatingResult> rateImage(
-          {required String imageBase64,
-          required String requirements,
-          List<ContextImage>? contextImages}) =>
+          {required String imageBase64, required String requirements, List<ContextImage>? contextImages}) =>
       throw UnimplementedError();
 
   @override
@@ -225,7 +221,7 @@ class _RecordingWorkflowAiDataSource implements AiDataSource {
       throw UnimplementedError();
 
   @override
-  Future<CodePlanResult> reviewScreenshot(String base64Image, String contextArgs) =>
+  Future<ScreenshotReviewResult> reviewScreenshot(String base64Image, String contextArgs) =>
       throw UnimplementedError();
 
   @override

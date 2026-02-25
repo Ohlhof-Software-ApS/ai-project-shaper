@@ -31,7 +31,8 @@ void main() {
     }
   }
 
-  test('planning entry may include history, non-plan auto-loop steps do not re-use plan API/history', () async {
+  test('planning entry may include history, non-plan auto-loop steps do not re-use plan API/history',
+      () async {
     final tempRoot = await Directory.systemTemp.createTemp('workflow_scope_');
     await Directory('${tempRoot.path}/lib').create(recursive: true);
     await File('${tempRoot.path}/lib/main.dart').writeAsString('void main() {}');
@@ -184,9 +185,7 @@ class _ScopeRecordingAiDataSource implements AiDataSource {
   Future<Rating> rateInput(String prompt, {List<ContextImage>? contextImages}) => throw UnimplementedError();
   @override
   Future<ImageRatingResult> rateImage(
-          {required String imageBase64,
-          required String requirements,
-          List<ContextImage>? contextImages}) =>
+          {required String imageBase64, required String requirements, List<ContextImage>? contextImages}) =>
       throw UnimplementedError();
   @override
   Future<List<String>> searchForInspiration(String description, {List<ContextImage>? contextImages}) =>
@@ -202,7 +201,7 @@ class _ScopeRecordingAiDataSource implements AiDataSource {
           {required String prompt, required String imagePromptBase64, List<ContextImage>? contextImages}) =>
       throw UnimplementedError();
   @override
-  Future<CodePlanResult> reviewScreenshot(String base64Image, String contextArgs) =>
+  Future<ScreenshotReviewResult> reviewScreenshot(String base64Image, String contextArgs) =>
       throw UnimplementedError();
   @override
   Future<CodePlanResult> reviewTestImplementation(String input, String acceptanceCriteria,

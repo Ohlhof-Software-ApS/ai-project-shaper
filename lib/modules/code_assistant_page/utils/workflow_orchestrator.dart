@@ -13,6 +13,7 @@ import 'package:ai_project_shaper/modules/code_assistant_page/models/context_ima
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/global_job_starter.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/job_manager.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/job_models.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/utils/plan_host_scope_guard.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/project_snapshot_builder.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/task_applicator.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/widgets/visual_review_dialog.dart';
@@ -64,16 +65,46 @@ class WorkflowOrchestrator {
 
         if (currentTasks.isEmpty) break;
 
+        // Hard guard for implementation-plan flow:
+        // reject tasks targeting project-root test/ and integration_test/.
+        final guarded = PlanHostScopeGuard.filterPlanTasks(
+          tasks: currentTasks,
+          fileNames: currentFiles,
+          projectRoot: root,
+        );
+
+        if (guarded.hasBlocked) {
+          print(
+              '[PlanGuard][auto-loop][iter $iteration] skipped ${guarded.blocked.length} task(s) targeting disallowed host-scope paths.');
+          for (final b in guarded.blocked) {
+            final raw = b.rawFileName.trim().isEmpty ? '(missing file label)' : b.rawFileName;
+            print('  - #${b.index + 1}: $raw -> ${b.normalizedRelativePath} | ${b.reason}');
+          }
+        }
+
         final applyJob = await _startWithRetries(
           type: JobType.taskApply,
           prompt: 'Apply ${currentTasks.length} tasks as //TODO comments to the project.',
           generator: (_) async {
-            final report =
-                await TaskApplicator.apply(tasks: currentTasks, fileNames: currentFiles, rootPath: root);
+            final report = await TaskApplicator.apply(
+              tasks: guarded.allowedTasks,
+              fileNames: guarded.allowedFileNames,
+              rootPath: root,
+            );
+
+            final md = StringBuffer()..writeln(report.toMarkdown());
+            if (guarded.hasBlocked) {
+              md
+                ..writeln()
+                ..writeln(guarded.blockedAsMarkdown(
+                    heading: 'Host-scope guard (implementation-plan auto-loop)'));
+            }
+
             return SimpleTextResult(
-                fileName: 'applied_tasks_iteration_$iteration.md',
-                content: report.toMarkdown(),
-                commitMessage: 'applied task iteration $iteration');
+              fileName: 'applied_tasks_iteration_$iteration.md',
+              content: md.toString(),
+              commitMessage: 'applied task iteration $iteration',
+            );
           },
           root: root,
           titleSuffix: 'apply • iter $iteration',
@@ -83,6 +114,13 @@ class WorkflowOrchestrator {
         );
         if (applyJob == null || applyJob.status != JobStatus.success) {
           cycleFailed = true;
+          break;
+        }
+
+        // All tasks were blocked by host-scope guard. Stop the loop gracefully.
+        if (!guarded.hasAllowed) {
+          print(
+              '[PlanGuard][auto-loop][iter $iteration] no eligible tasks remain after guard filtering; stopping auto-loop.');
           break;
         }
 
@@ -439,15 +477,45 @@ class WorkflowOrchestrator {
       final files = List<String>.from(r.fileNameToAddTheTaskTo);
       if (tasks.isEmpty) return;
 
+      final guarded = PlanHostScopeGuard.filterPlanTasks(
+        tasks: tasks,
+        fileNames: files,
+        projectRoot: root,
+      );
+
+      if (guarded.hasBlocked) {
+        print(
+            '[PlanGuard][resume] skipped ${guarded.blocked.length} task(s) targeting disallowed host-scope paths.');
+        for (final b in guarded.blocked) {
+          final raw = b.rawFileName.trim().isEmpty ? '(missing file label)' : b.rawFileName;
+          print('  - #${b.index + 1}: $raw -> ${b.normalizedRelativePath} | ${b.reason}');
+        }
+      }
+
       final applyJob = await _startWithRetries(
         type: JobType.taskApply,
         prompt: 'Apply ${tasks.length} tasks as //TODO comments to the project.',
         generator: (_) async {
-          final report = await TaskApplicator.apply(tasks: tasks, fileNames: files, rootPath: root);
+          final report = await TaskApplicator.apply(
+            tasks: guarded.allowedTasks,
+            fileNames: guarded.allowedFileNames,
+            rootPath: root,
+          );
+
+          final md = StringBuffer()..writeln(report.toMarkdown());
+          if (guarded.hasBlocked) {
+            md
+              ..writeln()
+              ..writeln(guarded.blockedAsMarkdown(
+                heading: 'Host-scope guard (implementation-plan resume)',
+              ));
+          }
+
           return SimpleTextResult(
-              fileName: 'applied_tasks_resume.md',
-              content: report.toMarkdown(),
-              commitMessage: 'applied tasks');
+            fileName: 'applied_tasks_resume.md',
+            content: md.toString(),
+            commitMessage: 'applied tasks',
+          );
         },
         root: root,
         titleSuffix: 'apply (resume)',
@@ -456,6 +524,11 @@ class WorkflowOrchestrator {
         iteration: (lastJob.iteration ?? 0) + 1,
       );
       if (applyJob == null || applyJob.status != JobStatus.success) return;
+
+      if (!guarded.hasAllowed) {
+        print('[PlanGuard][resume] no eligible tasks remain after guard filtering; stop resume chain.');
+        return;
+      }
 
       final updateSnapshot = await ProjectSnapshotBuilder.buildProjectSnapshotContext(rootPath: root);
       final upd = await _startWithRetries(

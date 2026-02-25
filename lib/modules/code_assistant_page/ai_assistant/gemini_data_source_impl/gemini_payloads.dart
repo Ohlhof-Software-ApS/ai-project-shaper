@@ -72,13 +72,14 @@ class GeminiPayloads {
         '''You are given project context that may include one or more code files, either as a single text block or multiple discrete entries. Treat every provided entry as one coherent project snapshot.
 
 In this context you may find //PLAN comments requesting implementation planning. There can also be an explicit detached plan request from the user.
-The detached request can appear in main input and/or in a dedicated context section named "PLAN REQUEST". Treat both as authoritative user intent.
 
-Optional conversation history may be attached for this planning step only. Use it to improve intent understanding.
+Detached plain-text plan request handling (authoritative):
+- A detached request can appear in the main input and/or in a dedicated context section named "PLAN REQUEST".
+- Detached plain-text plan requests are authoritative and MUST be handled in addition to inline //PLAN comments from files.
+- Optional conversation history may be attached for this planning step only. Use it to disambiguate intent.
 
 Scope rules:
 - Plan only implementation work for the main project codebase.
-- Do not plan automated test work unless explicitly requested.
 - Avoid suggesting changes in test/integration_test folders for this planning flow.
 
 Output contract (strict):

@@ -20,6 +20,7 @@ import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_da
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_evaluation_result.dart';
 import 'package:ai_project_shaper/modules/editor_browser/presentation/pages/editor_file_picker_modal_page.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/global_job_starter.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/utils/plan_host_scope_guard.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/project_snapshot_builder.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/task_applicator.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/simple_text_result.dart';
@@ -959,26 +960,64 @@ class _JobResultViewerState extends State<JobResultViewer> {
   Future<void> _onApplyAllTasks() async {
     if (_planTasks.isEmpty) return;
 
-    final prompt = 'Apply ${_planTasks.length} tasks as //TODO comments to the project.';
     final root = _currentJob.basePathSnapshot;
+    final guarded = PlanHostScopeGuard.filterPlanTasks(
+      tasks: _planTasks,
+      fileNames: _planFileNames,
+      projectRoot: root,
+    );
+
+    final prompt = 'Apply ${_planTasks.length} tasks as //TODO comments to the project.';
+
+    if (guarded.hasBlocked) {
+      print(
+          '[PlanGuard][manual-bulk] skipped ${guarded.blocked.length} task(s) targeting disallowed host-scope paths.');
+      for (final b in guarded.blocked) {
+        final raw = b.rawFileName.trim().isEmpty ? '(missing file label)' : b.rawFileName;
+        print('  - #${b.index + 1}: $raw -> ${b.normalizedRelativePath} | ${b.reason}');
+      }
+    }
 
     GlobalJobStarter.instance.startSubJob(
       type: JobType.taskApply,
       prompt: prompt,
       generator: (_) async {
         final report = await TaskApplicator.apply(
-          tasks: _planTasks,
-          fileNames: _planFileNames,
+          tasks: guarded.allowedTasks,
+          fileNames: guarded.allowedFileNames,
           rootPath: root,
         );
+
+        final md = StringBuffer()..writeln(report.toMarkdown());
+        if (guarded.hasBlocked) {
+          md
+            ..writeln()
+            ..writeln(guarded.blockedAsMarkdown(
+              heading: 'Host-scope guard (manual apply from plan results)',
+            ));
+        }
+
         return SimpleTextResult(
-            fileName: 'applied_tasks_plan.md', content: report.toMarkdown(), commitMessage: prompt);
+          fileName: 'applied_tasks_plan.md',
+          content: md.toString(),
+          commitMessage: prompt,
+        );
       },
       titleSuffix: 'apply manual',
       parentId: _currentJob.id,
       groupId: _currentJob.id,
       iteration: null,
     );
+
+    if (!guarded.hasAllowed) {
+      _showSnack('No eligible plan tasks to apply. ${guarded.blocked.length} task(s) skipped by host guard.');
+      return;
+    }
+
+    if (guarded.hasBlocked) {
+      _showSnack('Started apply tasks job (${guarded.blocked.length} task(s) skipped by host guard).');
+      return;
+    }
 
     _showSnack('Started apply tasks job');
   }
@@ -1234,6 +1273,20 @@ class _JobResultViewerState extends State<JobResultViewer> {
   }
 
   Future<void> _handleAddTask(_TaskItem item) async {
+    if (item.source == _TaskSource.plan) {
+      final initialDecision = PlanHostScopeGuard.inspectTargetPath(
+        item.fileLabel,
+        projectRoot: _currentJob.basePathSnapshot,
+      );
+      if (initialDecision.isBlocked) {
+        _showPlanGuardBlockedMessage(
+          decision: initialDecision,
+          rawTarget: item.fileLabel,
+        );
+        return;
+      }
+    }
+
     String? resolvedPath = await _pathResolver.locateFilePathSmart(item.fileLabel);
 
     if (resolvedPath == null) {
@@ -1251,6 +1304,21 @@ class _JobResultViewerState extends State<JobResultViewer> {
           res.editedRelativePath,
           projectRoot: _currentJob.basePathSnapshot,
         );
+
+        if (item.source == _TaskSource.plan) {
+          final createDecision = PlanHostScopeGuard.inspectTargetPath(
+            projectRel,
+            projectRoot: _currentJob.basePathSnapshot,
+          );
+          if (createDecision.isBlocked) {
+            _showPlanGuardBlockedMessage(
+              decision: createDecision,
+              rawTarget: projectRel,
+            );
+            return;
+          }
+        }
+
         final abs = _pathResolver.absPath(projectRel);
         try {
           await File(abs).parent.create(recursive: true);
@@ -1272,6 +1340,20 @@ class _JobResultViewerState extends State<JobResultViewer> {
       }
     }
 
+    if (item.source == _TaskSource.plan) {
+      final finalDecision = PlanHostScopeGuard.inspectTargetPath(
+        resolvedPath!,
+        projectRoot: _currentJob.basePathSnapshot,
+      );
+      if (finalDecision.isBlocked) {
+        _showPlanGuardBlockedMessage(
+          decision: finalDecision,
+          rawTarget: resolvedPath,
+        );
+        return;
+      }
+    }
+
     try {
       await _appendTodoToFile(resolvedPath!, item.task);
       final key = _encodeTaskKey(item);
@@ -1282,6 +1364,16 @@ class _JobResultViewerState extends State<JobResultViewer> {
     } catch (e) {
       _showSnack('Failed to add task: $e');
     }
+  }
+
+  void _showPlanGuardBlockedMessage({
+    required PlanTaskPathDecision decision,
+    required String rawTarget,
+  }) {
+    final raw = rawTarget.trim().isEmpty ? '(missing file label)' : rawTarget.trim();
+    final msg = 'Skipped plan task: "$raw" -> "${decision.normalizedRelativePath}" is blocked by host guard.';
+    print('[PlanGuard][manual-single] $msg Reason: ${decision.reason}');
+    _showSnack(msg);
   }
 
   Future<void> _appendTodoToFile(String absolutePath, String task) async {

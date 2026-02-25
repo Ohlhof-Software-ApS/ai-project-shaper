@@ -14,11 +14,14 @@ import 'package:ai_project_shaper/modules/code_assistant_page/utils/job_manager.
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/job_models.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/project_config.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/project_snapshot_builder.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/utils/qa_agentic_report_builder.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/utils/qa_runtime_install_report.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/utils/qa_runtime_installer.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/task_applicator.dart';
 import 'package:ai_project_shaper/modules/git/git_client.dart';
 import 'package:ai_project_shaper/modules/git/git_workflow_context.dart';
 
-/// Orchestrates the QA flow separated into Update Loop and Execution Loop.
+/// Orchestrates QA flows: update loop, execution loop, and the new agentic flow.
 class QaWorkflowOrchestrator {
   final AiCodeJobManager manager;
   final AiDataSource aiDataSource;
@@ -121,6 +124,482 @@ class QaWorkflowOrchestrator {
         await _git.run(['checkout', integrationBranch], workingDirectory: rootPath);
       }
     }
+  }
+
+  // --- Agentic QA Flow ---
+  Future<void> runAgenticQaFlow(
+    GenerationJob parentJob, {
+    bool autoFix = false,
+    String? scenario,
+    String? goal,
+    void Function(String phase, String message)? onPhaseUpdate,
+  }) async {
+    _emitPhase(onPhaseUpdate, 'init', 'Preparing agentic QA branch.');
+
+    final branchInfo = await _initializeGitBranch(prefix: 'qa-agentic');
+    final qaBranch = branchInfo.workingBranch;
+    final integrationBranch = branchInfo.integrationBranch;
+
+    if (qaBranch == null) {
+      _emitPhase(onPhaseUpdate, 'error', 'Failed to initialize Agentic QA branch.');
+      print('Failed to initialize Agentic QA branch. Aborting.');
+      return;
+    }
+
+    _emitPhase(onPhaseUpdate, 'branch_ready', 'Using working branch: $qaBranch');
+
+    try {
+      _emitPhase(onPhaseUpdate, 'install_start', 'Installing QA runtime templates.');
+
+      final installJob = manager.startJob(
+        type: JobType.taskApply,
+        prompt: 'Install QA runtime templates into target project',
+        generator: (_) async {
+          final installer = QaRuntimeInstaller();
+          final report = await installer.installRuntime(targetProjectRoot: rootPath);
+          return QaRuntimeInstallResult(
+            report: report,
+            commitMessage: 'Install QA runtime templates',
+          );
+        },
+        basePathSnapshot: rootPath,
+        titleSuffix: 'runtime install',
+        parentId: parentJob.id,
+        groupId: parentJob.id,
+      );
+
+      await _waitForCompletion(installJob);
+      if (installJob.status != JobStatus.success) {
+        _emitPhase(onPhaseUpdate, 'install_failed', 'Runtime template install failed.');
+        print('Agentic QA aborted: runtime install failed.');
+        return;
+      }
+
+      _emitPhase(onPhaseUpdate, 'install_done', 'Runtime templates installed.');
+      await _gitCommit(qaBranch, 'QA: Runtime Installer');
+
+      final sessionId = PersistantFileHelper.timestampYYYYMMddHHmmsss(DateTime.now());
+      _emitPhase(onPhaseUpdate, 'run_start', 'Starting exploratory runtime (session: $sessionId).');
+
+      final runJob = manager.startJob(
+        type: JobType.qaRun,
+        prompt: 'Run agentic exploratory QA',
+        generator: (_) => _executeAgenticRun(
+          sessionId: sessionId,
+          scenario: scenario,
+          goal: goal,
+          autoFixEnabled: autoFix,
+        ),
+        basePathSnapshot: rootPath,
+        titleSuffix: 'agentic exploratory',
+        parentId: parentJob.id,
+        groupId: parentJob.id,
+      );
+
+      await _waitForCompletion(runJob);
+
+      QaAgenticRunReport? report;
+      if (runJob.result is QaAgenticReportResult) {
+        report = (runJob.result as QaAgenticReportResult).report;
+
+        _emitPhase(onPhaseUpdate, 'run_done',
+            report.passed ? 'Exploratory run passed.' : 'Exploratory run reported issues.');
+        _emitPhase(onPhaseUpdate, 'report_start', 'Persisting agentic QA summary artifacts.');
+
+        final reportJob = manager.startJob(
+          type: JobType.gitSummary,
+          prompt: 'Persist compact agentic QA summary',
+          generator: (_) async {
+            return SimpleTextResult(
+              fileName: '$kPlanningMetaDir/qa_agentic_${report!.metadata.sessionId}/summary.md',
+              content: report.toMarkdown(),
+              commitMessage: 'Agentic QA summary',
+            );
+          },
+          basePathSnapshot: rootPath,
+          titleSuffix: 'agentic report',
+          parentId: parentJob.id,
+          groupId: parentJob.id,
+        );
+        await _waitForCompletion(reportJob);
+        _emitPhase(onPhaseUpdate, 'report_done', 'Agentic QA summary persisted.');
+      }
+
+      if (autoFix && report != null && report.autoFixTrigger.shouldTrigger) {
+        _emitPhase(onPhaseUpdate, 'autofix_start', 'Auto-fix trigger detected. Running QA update loop.');
+
+        final triggerJob = manager.startJob(
+          type: JobType.qaUpdate,
+          prompt: 'Agentic QA failures detected. Triggering auto-fix orchestration.',
+          generator: (_) async {
+            return SimpleTextResult(
+              fileName: '$kPlanningMetaDir/qa_agentic_${report!.metadata.sessionId}/auto_fix_trigger.md',
+              content: report.autoFixTrigger.toJson().toString(),
+              commitMessage: 'Agentic QA auto-fix trigger',
+            );
+          },
+          basePathSnapshot: rootPath,
+          titleSuffix: 'auto-fix trigger',
+          parentId: parentJob.id,
+          groupId: parentJob.id,
+        );
+        await _waitForCompletion(triggerJob);
+
+        final autoFixLog = StringBuffer()
+          ..writeln('# Agentic QA Auto-fix')
+          ..writeln('Triggered: ${DateTime.now()}')
+          ..writeln('Reason: ${report.autoFixTrigger.reason}')
+          ..writeln()
+          ..writeln('Suspected causes:')
+          ..writeln(report.suspectedCauses.map((e) => '- $e').join('\n'));
+
+        await _runImprovementLoop(parentJob, qaBranch, autoFixLog);
+        _emitPhase(onPhaseUpdate, 'autofix_done', 'Auto-fix loop completed.');
+      }
+
+      await _gitCommit(qaBranch, 'QA: Agentic exploratory run artifacts');
+      if (integrationBranch != null) {
+        _emitPhase(onPhaseUpdate, 'merge_start', 'Merging results into $integrationBranch');
+        await _mergeBack(qaBranch, integrationBranch);
+      }
+
+      _emitPhase(onPhaseUpdate, 'done', 'Agentic QA flow completed.');
+    } catch (e) {
+      _emitPhase(onPhaseUpdate, 'error', 'Agentic QA flow failed: $e');
+      print('Agentic QA flow failed: $e');
+      if (integrationBranch != null) {
+        await _git.run(['checkout', integrationBranch], workingDirectory: rootPath);
+      }
+    }
+  }
+
+  Future<QaAgenticReportResult> _executeAgenticRun({
+    required String sessionId,
+    String? scenario,
+    String? goal,
+    required bool autoFixEnabled,
+  }) async {
+    final startedAt = DateTime.now();
+    final timeline = <QaAgenticTimelineEvent>[];
+    final reviews = <QaAgenticScreenshotReview>[];
+    final suspectedCauses = <String>[];
+    final rawLog = StringBuffer();
+
+    final driverFile = File('$rootPath/$kQaRuntimeDriverTargetRelativePath');
+    final targetFile = File('$rootPath/$kQaRuntimeExploratoryTestTargetRelativePath');
+
+    if (!await driverFile.exists() || !await targetFile.exists()) {
+      if (!await driverFile.exists()) {
+        suspectedCauses.add('Missing driver file: ${driverFile.path}');
+      }
+      if (!await targetFile.exists()) {
+        suspectedCauses.add('Missing exploratory test file: ${targetFile.path}');
+      }
+
+      final metadata = QaAgenticRunMetadata(
+        sessionId: sessionId,
+        targetRoot: rootPath,
+        scenario: (scenario ?? '').trim(),
+        goal: (goal ?? '').trim(),
+        deviceId: kTargetDeviceId,
+        deviceName: kTargetDeviceName,
+        startedAt: startedAt,
+        finishedAt: DateTime.now(),
+        exitCode: 1,
+      );
+
+      final report = QaAgenticReportBuilder.build(
+        metadata: metadata,
+        passed: false,
+        timeline: timeline,
+        screenshotReviews: reviews,
+        suspectedCauses: suspectedCauses,
+        autoFixTrigger: QaAutoFixTriggerPayload(
+          shouldTrigger: autoFixEnabled,
+          reason: 'Runtime files missing before run.',
+          payload: {
+            'driverPath': driverFile.path,
+            'targetPath': targetFile.path,
+            'sessionId': sessionId,
+          },
+        ),
+      );
+
+      return QaAgenticReportBuilder.toResult(
+        report: report,
+        rawExecutionLog: rawLog.toString(),
+        commitMessage: 'Agentic QA failed (missing runtime files)',
+      );
+    }
+
+    final useFvm = await Directory('$rootPath/.fvm').exists();
+    final executable = useFvm ? 'fvm' : 'flutter';
+    final args = <String>[
+      if (useFvm) 'flutter',
+      'drive',
+      '-d',
+      kTargetDeviceId,
+      '--driver=${driverFile.path}',
+      '--target=${targetFile.path}',
+      '--dart-define=AI_SHAPER_QA_SESSION_ID=${_sanitizeDefineValue(sessionId)}',
+      if ((scenario ?? '').trim().isNotEmpty)
+        '--dart-define=AI_SHAPER_QA_SCENARIO=${_sanitizeDefineValue(scenario!)}',
+      if ((goal ?? '').trim().isNotEmpty) '--dart-define=AI_SHAPER_QA_GOAL=${_sanitizeDefineValue(goal!)}',
+    ];
+
+    timeline.add(QaAgenticTimelineEvent(
+      timestamp: DateTime.now(),
+      type: 'run_start',
+      message: 'Starting exploratory runtime',
+      data: {
+        'sessionId': sessionId,
+        'executable': executable,
+        'args': args,
+      },
+    ));
+
+    final pendingReviews = <Future<void>>[];
+
+    final process = await Process.start(
+      executable,
+      args,
+      workingDirectory: rootPath,
+      runInShell: true,
+    );
+
+    void handleLine(String line, {required bool isStdErr}) {
+      rawLog.writeln(isStdErr ? '[STDERR] $line' : line);
+
+      final markerEvent = _tryParseMarkerJson(line, kQaRuntimeEventMarker);
+      if (markerEvent != null) {
+        timeline.add(QaAgenticTimelineEvent(
+          timestamp: DateTime.now(),
+          type: markerEvent['type']?.toString() ?? 'runtime_event',
+          message: markerEvent['message']?.toString() ?? 'runtime event',
+          data: Map<String, dynamic>.from(markerEvent),
+        ));
+      }
+
+      final markerReport = _tryParseMarkerJson(line, kQaRuntimeReportMarker);
+      if (markerReport != null) {
+        timeline.add(QaAgenticTimelineEvent(
+          timestamp: DateTime.now(),
+          type: 'runtime_report',
+          message: 'Runtime report marker emitted',
+          data: markerReport,
+        ));
+      }
+
+      final screenshotPayload = _tryParseMarkerJson(line, kQaRuntimeScreenshotMarker);
+      if (screenshotPayload != null) {
+        pendingReviews.add(_handleRuntimeScreenshotPayload(
+          sessionId: sessionId,
+          payload: screenshotPayload,
+          timeline: timeline,
+          outReviews: reviews,
+        ));
+      }
+
+      if (isStdErr && line.trim().isNotEmpty) {
+        timeline.add(QaAgenticTimelineEvent(
+          timestamp: DateTime.now(),
+          type: 'stderr',
+          message: line,
+        ));
+      }
+    }
+
+    final stdoutFuture = process.stdout
+        .transform(utf8.decoder)
+        .transform(const LineSplitter())
+        .forEach((line) => handleLine(line, isStdErr: false));
+
+    final stderrFuture = process.stderr
+        .transform(utf8.decoder)
+        .transform(const LineSplitter())
+        .forEach((line) => handleLine(line, isStdErr: true));
+
+    final exitCode = await process.exitCode;
+    await Future.wait([stdoutFuture, stderrFuture]);
+
+    if (pendingReviews.isNotEmpty) {
+      await Future.wait(pendingReviews);
+    }
+
+    final hasFailedReview = reviews.any((r) => r.passed == false);
+    final explicitBugFinish = timeline.any((e) => e.type == 'finish_bug');
+    final passed = exitCode == 0 && !hasFailedReview && !explicitBugFinish;
+
+    if (!passed) {
+      if (exitCode != 0) {
+        suspectedCauses.add('Process exit code was $exitCode');
+      }
+      for (final r in reviews.where((e) => e.passed == false)) {
+        if (r.summary.trim().isNotEmpty) {
+          suspectedCauses.add('Screenshot fail ${r.path}: ${r.summary}');
+        } else if ((r.errorMessage ?? '').isNotEmpty) {
+          suspectedCauses.add('Screenshot review error ${r.path}: ${r.errorMessage}');
+        }
+      }
+      if (explicitBugFinish) {
+        suspectedCauses.add('Runtime loop emitted explicit finish_bug event.');
+      }
+      if (suspectedCauses.isEmpty) {
+        suspectedCauses.add('Unknown failure condition in agentic run.');
+      }
+    }
+
+    final autoFixTrigger = QaAutoFixTriggerPayload(
+      shouldTrigger: autoFixEnabled && !passed,
+      reason: passed ? 'Run passed. Auto-fix not required.' : 'Exploratory run detected failures.',
+      payload: {
+        'sessionId': sessionId,
+        'exitCode': exitCode,
+        'failedReviewCount': reviews.where((e) => e.passed == false).length,
+        'scenario': scenario,
+        'goal': goal,
+      },
+    );
+
+    final metadata = QaAgenticRunMetadata(
+      sessionId: sessionId,
+      targetRoot: rootPath,
+      scenario: (scenario ?? '').trim(),
+      goal: (goal ?? '').trim(),
+      deviceId: kTargetDeviceId,
+      deviceName: kTargetDeviceName,
+      startedAt: startedAt,
+      finishedAt: DateTime.now(),
+      exitCode: exitCode,
+    );
+
+    final report = QaAgenticReportBuilder.build(
+      metadata: metadata,
+      passed: passed,
+      timeline: timeline,
+      screenshotReviews: reviews,
+      suspectedCauses: suspectedCauses,
+      autoFixTrigger: autoFixTrigger,
+    );
+
+    return QaAgenticReportBuilder.toResult(
+      report: report,
+      rawExecutionLog: rawLog.toString(),
+      commitMessage: passed ? 'Agentic QA passed' : 'Agentic QA found issues',
+    );
+  }
+
+  Future<void> _handleRuntimeScreenshotPayload({
+    required String sessionId,
+    required Map<String, dynamic> payload,
+    required List<QaAgenticTimelineEvent> timeline,
+    required List<QaAgenticScreenshotReview> outReviews,
+  }) async {
+    final path = (payload['path'] ?? '').toString().trim();
+    final args = payload['args'];
+    final payloadSession = (payload['sessionId'] ?? '').toString().trim();
+    final reviewInstruction = _extractReviewInstruction(args);
+
+    if (payloadSession.isNotEmpty && payloadSession != sessionId) {
+      timeline.add(QaAgenticTimelineEvent(
+        timestamp: DateTime.now(),
+        type: 'session_mismatch',
+        message: 'Screenshot payload session mismatch',
+        data: {
+          'expected': sessionId,
+          'actual': payloadSession,
+          'path': path,
+        },
+      ));
+    }
+
+    if (path.isEmpty) {
+      outReviews.add(const QaAgenticScreenshotReview(
+        path: '',
+        reviewInstruction: '',
+        summary: 'Missing screenshot path in payload',
+        passed: false,
+      ));
+      return;
+    }
+
+    final file = File(path);
+    if (!await file.exists()) {
+      outReviews.add(QaAgenticScreenshotReview(
+        path: path,
+        reviewInstruction: reviewInstruction,
+        summary: 'Screenshot file does not exist',
+        passed: false,
+      ));
+      return;
+    }
+
+    try {
+      final bytes = await file.readAsBytes();
+      final b64 = base64Encode(bytes);
+      final review = await aiDataSource.reviewScreenshot(b64, reviewInstruction);
+
+      outReviews.add(QaAgenticScreenshotReview(
+        path: path,
+        reviewInstruction: reviewInstruction,
+        score: review.score,
+        passed: review.passed,
+        summary: review.summary,
+      ));
+
+      timeline.add(QaAgenticTimelineEvent(
+        timestamp: DateTime.now(),
+        type: 'screenshot_review',
+        message: 'Reviewed screenshot $path',
+        data: {
+          'score': review.score,
+          'passed': review.passed,
+          'sessionId': payloadSession.isEmpty ? sessionId : payloadSession,
+        },
+      ));
+    } catch (e) {
+      outReviews.add(QaAgenticScreenshotReview(
+        path: path,
+        reviewInstruction: reviewInstruction,
+        summary: 'Screenshot review failed',
+        passed: false,
+        errorMessage: e.toString(),
+      ));
+    }
+  }
+
+  String _extractReviewInstruction(dynamic args) {
+    if (args is Map) {
+      final map = Map<String, dynamic>.from(args);
+      final direct = (map['review_instruction'] ?? '').toString().trim();
+      if (direct.isNotEmpty) return direct;
+      return jsonEncode(map);
+    }
+    if (args is String) {
+      final trimmed = args.trim();
+      if (trimmed.isNotEmpty) return trimmed;
+    }
+    return 'Review screenshot against intended current step state.';
+  }
+
+  Map<String, dynamic>? _tryParseMarkerJson(String line, String marker) {
+    final idx = line.indexOf(marker);
+    if (idx < 0) return null;
+
+    final jsonPart = line.substring(idx + marker.length).trim();
+    if (jsonPart.isEmpty) return null;
+
+    try {
+      final decoded = jsonDecode(jsonPart);
+      if (decoded is Map<String, dynamic>) {
+        return decoded;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  String _sanitizeDefineValue(String input) {
+    return input.replaceAll('\n', ' ').replaceAll('\r', ' ').trim();
   }
 
   Future<GitBranchInfo> _initializeGitBranch({required String prefix}) async {
@@ -381,8 +860,9 @@ class QaWorkflowOrchestrator {
             print('[QA-Driver] $line');
             logBuffer.writeln(line);
 
-            if (line.contains('AI_SHAPER_SCREENSHOT:')) {
-              final jsonPart = line.substring(line.indexOf('AI_SHAPER_SCREENSHOT:') + 21);
+            if (line.contains(kQaRuntimeScreenshotMarker)) {
+              final jsonPart = line.substring(line.indexOf(kQaRuntimeScreenshotMarker) +
+                  kQaRuntimeScreenshotMarker.length);
               try {
                 final data = jsonDecode(jsonPart);
                 final path = data['path'].toString();
@@ -417,7 +897,6 @@ class QaWorkflowOrchestrator {
           await stderrSub.cancel();
         }
 
-        print('after for tests block');
         if (pendingReviews.isNotEmpty) {
           logBuffer.writeln('Waiting for ${pendingReviews.length} screenshot reviews to complete...');
           await Future.wait(pendingReviews);
@@ -540,7 +1019,7 @@ Future<void> main() async {
       };
       
       // Print to stdout so the parent process can read it
-      print('AI_SHAPER_SCREENSHOT:\${jsonEncode(payload)}');
+      print('$kQaRuntimeScreenshotMarker\${jsonEncode(payload)}');
       
       return true;
     },
@@ -581,5 +1060,11 @@ class VisualCheck {
   }
 }
 ''';
+  }
+
+  void _emitPhase(void Function(String phase, String message)? onPhaseUpdate, String phase, String message) {
+    if (onPhaseUpdate != null) {
+      onPhaseUpdate(phase, message);
+    }
   }
 }

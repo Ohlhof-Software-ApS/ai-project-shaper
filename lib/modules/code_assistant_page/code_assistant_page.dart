@@ -1,5 +1,4 @@
-//PLAN we recently updated the way we feed code files into AI (currently the OpenAiDataSource and it's payloads are more advanced than gemini counterpart) which is by having individual entries in the payload for each file instead of all in one big String. This runs successfully for the Ask Generic Assistant (and OpenAiDataSource, Gemini untested comes later) but needs to be rolled out to every other function, orchestration and data source function to work unified. Also some payload instructions need to be adjusted as well. The goal is to unify and make the project cleaner overall. The second part of the plan is to update the way 'Plan implementation from prompt' button function works by following the same pattern how we attach conversations and/or code text files to payloads by simply giving it it;s own entry in the payload.
-//PLAN second plan: Make the conversation history also available for the plan job of the 'plan implementation' orchestrated flow which outputs the CodePlanResult (but make it not available for the subsequent job of continue code and reviews) if selected.
+//PLAN The functionality following 'Plan implementation from prompt' has been created by AI, but does not work as originally intended. Kicking off the plan implementation loop from the text field means having multi line freedom of describing changes. Can also be pages long detailed description of what to do. Currently this get's somewhere mixed and lost when a long description get's added, probably because the way it's implemented the the multiline long input does not when being normalized into a single line //PLAN comment. The goal is to make fully plain text 'prompt' text inputs being added as a text_input to the payload (json) to be sent to the API, just like we attach conversations or the code files. Expectation is: my 2 page long input get's put into the api call along side conversation or code files (if either is selected). Using //PLAN comments is still a valid approach to kick the flow off as they can be better written in the exact file where changes are needed. So both should work with the API (instruction to the plan task should make it clear it can include //PLAN comments but also an extra text user input object, probably prefixed by an introduction like 'This is the user plan request').
 import 'dart:convert';
 import 'dart:io';
 
@@ -11,6 +10,7 @@ import 'package:ai_project_shaper/modules/code_assistant_page/models/project_sna
 import 'package:ai_project_shaper/modules/code_assistant_page/services/code_file_import_service.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/conversation_manager.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/project_snapshot_builder.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/utils/structured_input_normalizer.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/widgets/conversations_selector.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/widgets/visual_review_dialog.dart';
 import 'package:ai_project_shaper/modules/editor_browser/data/utils/marker_comment_cleaner.dart';
@@ -189,6 +189,8 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
   bool _visualReviewEnabled = true;
   bool _grantProjectAccess = false;
   bool _useGoogleSearch = false;
+  bool _agenticQaAutoFix = false;
+  String? _agenticQaStatus;
 
   int _imagesPerScene = 3;
   int _numberOfScenes = 20;
@@ -389,8 +391,8 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
         case JobType.qaFlow:
         case JobType.qaUpdate:
         case JobType.qaRun:
-          generator = (_) async =>
-              SimpleTextResult(fileName: 'qa_started.md', content: 'QA Flow Started', commitMessage: 'Qa Flow started');
+          generator = (_) async => SimpleTextResult(
+              fileName: 'qa_started.md', content: 'QA Flow Started', commitMessage: 'Qa Flow started');
           break;
       }
     }
@@ -692,20 +694,117 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
     await orch.runExecutionLoop(qaJob);
   }
 
+  Future<void> _runAgenticQaFlow() async {
+    final git = const GitClient();
+
+    setState(() {
+      _agenticQaStatus = 'Preparing agentic QA run...';
+    });
+
+    try {
+      final b =
+          await git.run(['rev-parse', '--abbrev-ref', 'HEAD'], workingDirectory: currentGlobalEditorRootPath);
+      if (b.isSuccess) {
+        final currentBranch = b.stdout.trim();
+        if (currentBranch.isNotEmpty && currentBranch != 'dev') {
+          try {
+            await _handleDevBranchLogic(git, currentBranch);
+            await git.run(['checkout', 'dev'], workingDirectory: currentGlobalEditorRootPath);
+          } catch (e) {
+            if (mounted) {
+              setState(() => _agenticQaStatus = 'Aborted: $e');
+              ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('QA aborted: $e')));
+            }
+            return;
+          }
+        }
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _agenticQaStatus = 'Git pre-check failed: $e');
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error checking git: $e')));
+      }
+      return;
+    }
+
+    final qaJob = _startJob(JobType.qaRun, 'Starting Agentic QA flow...');
+    final orch = QaWorkflowOrchestrator(
+      manager: _jobManager,
+      aiDataSource: AiSourceFactory.preferred(),
+      rootPath: currentGlobalEditorRootPath,
+    );
+
+    final parsed = _parseAgenticQaInput(_controller.text);
+
+    await orch.runAgenticQaFlow(
+      qaJob,
+      autoFix: _agenticQaAutoFix,
+      scenario: parsed.scenario,
+      goal: parsed.goal,
+      onPhaseUpdate: (phase, message) {
+        if (!mounted) return;
+        setState(() {
+          _agenticQaStatus = '[${phase.toUpperCase()}] $message';
+        });
+      },
+    );
+
+    if (mounted) {
+      setState(() {
+        _agenticQaStatus = 'Agentic QA flow finished.';
+      });
+    }
+  }
+
+  String _buildDetachedPlanRequestSection(String rawInput) {
+    return StructuredInputNormalizer.asDetachedPlanRequestSection(rawInput);
+  }
+
+  ({String scenario, String goal}) _parseAgenticQaInput(String raw) {
+    final normalized = raw.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
+    final lines = normalized.split('\n');
+
+    final scenarioLines = <String>[];
+    String goal = '';
+
+    for (final line in lines) {
+      final trimmed = line.trim();
+      if (trimmed.toLowerCase().startsWith('goal:')) {
+        final g = trimmed.substring('goal:'.length).trim();
+        if (g.isNotEmpty) {
+          goal = g;
+        }
+        continue;
+      }
+      scenarioLines.add(line);
+    }
+
+    var scenario = scenarioLines.join('\n').trim();
+    if (scenario.isEmpty) {
+      scenario = 'Explore the app end-to-end and capture critical visual/functional issues.';
+    }
+
+    if (goal.isEmpty) {
+      goal = 'Detect blocking defects and finish when exploration coverage is sufficient.';
+    }
+
+    return (scenario: scenario, goal: goal);
+  }
+
   Future<void> _planFromPrompt() async {
-    final promptRaw = _controller.text.trim();
-    if (promptRaw.isEmpty) {
+    final promptRaw = _controller.text;
+    if (promptRaw.trim().isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Please enter a plan prompt.')),
       );
       return;
     }
 
-    final prompt = promptRaw.replaceAll('\n', ' ').trim();
-    final userPlanPrompt = '//PLAN $prompt';
+    final detachedPlanRequest = _buildDetachedPlanRequestSection(promptRaw);
 
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Preparing structured project context...'), duration: Duration(seconds: 1)),
+      const SnackBar(
+          content: Text('Preparing structured project context...'), duration: Duration(seconds: 1)),
     );
 
     try {
@@ -726,7 +825,8 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
       if (snapshotContext == null && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('Structured snapshot unavailable. Planning will run with detached PLAN REQUEST only.'),
+            content:
+                Text('Structured snapshot unavailable. Planning will run with detached PLAN REQUEST only.'),
             duration: Duration(seconds: 2),
           ),
         );
@@ -734,7 +834,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
 
       final conversationHistoryJson = await _buildSelectedConversationHistoryJsonForPlan();
 
-      final branch = _sanitizeAiBranchName('plan-${_firstWords(prompt, 3).replaceAll(' ', '-')}');
+      final branch = _sanitizeAiBranchName('plan-${_firstWords(promptRaw.trim(), 3).replaceAll(' ', '-')}');
       final git = const GitClient();
       String? baseBranch;
       String? baseCommit;
@@ -782,11 +882,11 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
 
       final job = _startJob(
         JobType.plan,
-        userPlanPrompt,
+        detachedPlanRequest,
         overrideGenerator: (_) async {
           final AiDataSource ds = AiSourceFactory.preferred();
           return ds.planImplementation(
-            userPlanPrompt,
+            detachedPlanRequest,
             contextImages: currentContext,
             projectSnapshotContext: snapshotContext,
             conversationHistoryJson: conversationHistoryJson,
@@ -1239,32 +1339,35 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                       final conversationHistoryJson =
                                           await _buildSelectedConversationHistoryJsonForPlan();
 
-                                      final assetsSnapshot = await ProjectSnapshotBuilder.buildAssetListSnapshot(
+                                      final assetsSnapshot =
+                                          await ProjectSnapshotBuilder.buildAssetListSnapshot(
                                         rootPath: currentGlobalEditorRootPath,
                                       );
 
                                       final selectedFilesContext = ProjectSnapshotContext(
-                                        coreFiles: result.structuredFiles.isEmpty ? null : result.structuredFiles,
-                                        coreSnapshot: result.structuredFiles.isEmpty && result.prompt.trim().isNotEmpty
-                                            ? result.prompt
-                                            : null,
+                                        coreFiles:
+                                            result.structuredFiles.isEmpty ? null : result.structuredFiles,
+                                        coreSnapshot:
+                                            result.structuredFiles.isEmpty && result.prompt.trim().isNotEmpty
+                                                ? result.prompt
+                                                : null,
                                         assetsSnapshot: assetsSnapshot.trim().isEmpty ? null : assetsSnapshot,
                                         note: 'Attached context contains files selected via file picker.',
                                       );
 
-                                      final promptFromInput = _controller.text.trim();
-                                      final structuredPlanPrompt = promptFromInput.isEmpty
-                                          ? '//PLAN Create an implementation plan from the attached selected files. Focus on pending //PLAN comments and implied implementation tasks.'
-                                          : '//PLAN ${promptFromInput.replaceAll('\n', ' ').trim()}';
+                                      final promptFromInput = _controller.text;
+                                      final detachedPlanRequest = promptFromInput.trim().isEmpty
+                                          ? '## PLAN REQUEST\nCreate an implementation plan from the attached selected files. Focus on pending //PLAN comments and implied implementation tasks.'
+                                          : _buildDetachedPlanRequestSection(promptFromInput);
 
                                       final job = _startJob(
                                         JobType.plan,
-                                        structuredPlanPrompt,
+                                        detachedPlanRequest,
                                         overrideGenerator: (_) async {
                                           final AiDataSource ds = AiSourceFactory.preferred();
 
                                           return ds.planImplementation(
-                                            structuredPlanPrompt,
+                                            detachedPlanRequest,
                                             contextImages: currentContext,
                                             projectSnapshotContext: selectedFilesContext,
                                             conversationHistoryJson: conversationHistoryJson,
@@ -1555,6 +1658,38 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                       ],
                                     ),
                                   ),
+                                  const SizedBox(height: 8),
+                                  Row(
+                                    children: [
+                                      Checkbox(
+                                        value: _agenticQaAutoFix,
+                                        onChanged: (v) => setState(() => _agenticQaAutoFix = v ?? false),
+                                      ),
+                                      const Expanded(child: Text('Agentic QA auto-fix')),
+                                    ],
+                                  ),
+                                  ElevatedButton(
+                                    style: ElevatedButton.styleFrom(
+                                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                                      backgroundColor: Theme.of(context).colorScheme.tertiaryContainer,
+                                      foregroundColor: Theme.of(context).colorScheme.onTertiaryContainer,
+                                    ),
+                                    onPressed: _runAgenticQaFlow,
+                                    child: Row(
+                                      children: [
+                                        const Icon(Icons.science_outlined),
+                                        SizedBox(width: 8),
+                                        Text('Run Agentic QA')
+                                      ],
+                                    ),
+                                  ),
+                                  if ((_agenticQaStatus ?? '').trim().isNotEmpty) ...[
+                                    const SizedBox(height: 6),
+                                    Text(
+                                      _agenticQaStatus!,
+                                      style: Theme.of(context).textTheme.bodySmall,
+                                    ),
+                                  ],
                                 ],
                               ),
                             ),

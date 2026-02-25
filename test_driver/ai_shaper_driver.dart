@@ -59,3 +59,4 @@ Future<void> main() async {
     },
   );
 }
+//TODO Implement template driver `ai_shaper_driver.dart` with robust screenshot event channel parsing, deterministic payload emission, and compatibility with VisualCheck metadata tunneling.
