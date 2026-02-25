@@ -1,4 +1,5 @@
 //PLAN we recently updated the way we feed code files into AI (currently the OpenAiDataSource and it's payloads are more advanced than gemini counterpart) which is by having individual entries in the payload for each file instead of all in one big String. This runs successfully for the Ask Generic Assistant (and OpenAiDataSource, Gemini untested comes later) but needs to be rolled out to every other function, orchestration and data source function to work unified. Also some payload instructions need to be adjusted as well. The goal is to unify and make the project cleaner overall. The second part of the plan is to update the way 'Plan implementation from prompt' button function works by following the same pattern how we attach conversations and/or code text files to payloads by simply giving it it;s own entry in the payload.
+//PLAN second plan: Make the conversation history also available for the plan job of the 'plan implementation' orchestrated flow which outputs the CodePlanResult (but make it not available for the subsequent job of continue code and reviews) if selected.
 import 'dart:convert';
 import 'dart:io';
 
