@@ -1,9 +1,10 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:ai_project_shaper/qa_runtime_templates/helper/ai_runtime_project_snapshot_builder.dart';
+
 import 'ai_prompt_builder.dart';
 import 'ai_runtime_next_action_payload.dart';
-import 'ai_runtime_project_snapshot_builder.dart';
 import 'ai_runtime_settings.dart';
 
 class AiRuntimeOpenAiDataSource {
