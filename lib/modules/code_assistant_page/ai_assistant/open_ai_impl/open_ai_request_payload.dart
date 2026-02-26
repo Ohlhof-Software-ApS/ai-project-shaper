@@ -167,6 +167,7 @@ abstract class OpenAiRequestPayload implements BaseRequestPayload {
     for (final raw in history) {
       final roleRaw = (raw['role'] ?? 'user').toString().toLowerCase().trim();
       final role = roleRaw == 'assistant' ? 'assistant' : 'user';
+      final textType = roleRaw == 'assistant' ? 'output_text' : 'input_text';
 
       final parts = <Map<String, dynamic>>[];
       final dynamic content = raw['content'];
@@ -174,19 +175,19 @@ abstract class OpenAiRequestPayload implements BaseRequestPayload {
       if (content is String) {
         final text = content.trim();
         if (text.isNotEmpty) {
-          parts.add({'type': 'input_text', 'text': text});
+          parts.add({'type': textType, 'text': text});
         }
       } else if (content is Map) {
         final text = (content['text'] ?? '').toString().trim();
         if (text.isNotEmpty) {
-          parts.add({'type': 'input_text', 'text': text});
+          parts.add({'type': textType, 'text': text});
         }
       } else if (content is List) {
         for (final item in content) {
           if (item is String) {
             final text = item.trim();
             if (text.isNotEmpty) {
-              parts.add({'type': 'input_text', 'text': text});
+              parts.add({'type': textType, 'text': text});
             }
             continue;
           }
@@ -197,7 +198,7 @@ abstract class OpenAiRequestPayload implements BaseRequestPayload {
 
           // Normalize to input_text to keep conversation transport uniform
           // and compatible across all resumed/seeded prompts.
-          parts.add({'type': 'input_text', 'text': text});
+          parts.add({'type': textType, 'text': text});
         }
       }
 

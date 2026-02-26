@@ -1,3 +1,5 @@
 # Job Failed
 
-**Error:** FormatException: Invalid group (?m)^[ \t]*//beginning of new file\. file name: .*$
+**Error:** AiApiException(400): Invalid value: 'input_text'. Supported values are: 'output_text' and 'refusal'.
+
+**Status Code:** 400
