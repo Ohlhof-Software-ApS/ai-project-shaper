@@ -46,9 +46,12 @@ void main() {
     final timeline = <Map<String, dynamic>>[];
     final screenshotReviews = <Map<String, dynamic>>[];
 
+    final ineffectiveActionCounts = <String, int>{};
+
     bool passed = false;
     String terminationReason = '';
     int fallbackDecisionCount = 0;
+    int stateUnchangedAfterActionCount = 0;
 
     app.main();
     await AiWaits.pumpWithBudget(tester, totalBudget: const Duration(seconds: 3));
@@ -151,6 +154,12 @@ void main() {
         'score': reviewPayload.score,
       });
 
+      _emitEvent('planner_request_start', {
+        'sessionId': sessionId,
+        'step': stepIndex,
+        'state_hash': dump.stateHash,
+      });
+
       final decisionPayload = await runtimeDataSource.requestNextAction(
         input: RuntimePlannerTurnInput(
           scenario: scenario,
@@ -161,6 +170,13 @@ void main() {
         ),
       );
 
+      _emitEvent('planner_request_done', {
+        'sessionId': sessionId,
+        'step': stepIndex,
+        'parse_error': decisionPayload.parseError,
+        'parse_message': decisionPayload.parseMessage,
+      });
+
       final decision = decisionPayload.toAiActionDecision();
       if (decisionPayload.parseError) {
         fallbackDecisionCount += 1;
@@ -169,6 +185,12 @@ void main() {
           'step': stepIndex,
           'message': decisionPayload.parseMessage,
           'diagnostics': decisionPayload.parseDiagnostics,
+        });
+        _emitEvent('fallback_used', {
+          'sessionId': sessionId,
+          'step': stepIndex,
+          'source': 'planner_parse',
+          'message': decisionPayload.parseMessage,
         });
       }
 
@@ -180,12 +202,47 @@ void main() {
 
       final exec = await executor.execute(decision.action, stepIndex: stepIndex);
 
+      _emitResolutionLifecycleEvents(
+        sessionId: sessionId,
+        stepIndex: stepIndex,
+        action: decision.action,
+        execData: exec.data,
+      );
+
+      if (exec.data['used_fallback'] == true) {
+        _emitEvent('fallback_used', {
+          'sessionId': sessionId,
+          'step': stepIndex,
+          'source': 'executor_resolution',
+          'message': 'Executor used deterministic fallback target strategy.',
+          'resolution': exec.data,
+        });
+      }
+
+      final postDump = await AiSemanticDump.capture(tester);
+      final stateChanged = postDump.stateHash != dump.stateHash;
+      final nodeCountChanged = postDump.nodes.length != dump.nodes.length;
+      final transitionMeaningful = stateChanged || nodeCountChanged;
+
+      _emitEvent('post_action_state', {
+        'sessionId': sessionId,
+        'step': stepIndex,
+        'pre_state_hash': dump.stateHash,
+        'post_state_hash': postDump.stateHash,
+        'state_changed': stateChanged,
+        'node_count_before': dump.nodes.length,
+        'node_count_after': postDump.nodes.length,
+        'transition_meaningful': transitionMeaningful,
+      });
+
       final historyItem = {
         'step': stepIndex,
         'action': decision.action.type.name,
         'target_id': decision.action.targetId,
         'success': exec.success,
         'summary': exec.summary,
+        'state_changed': stateChanged,
+        'transition_meaningful': transitionMeaningful,
       };
       actionHistory.add(historyItem);
       timeline.add(historyItem);
@@ -194,7 +251,43 @@ void main() {
         'sessionId': sessionId,
         'step': stepIndex,
         ...exec.toJson(),
+        'state_changed': stateChanged,
+        'transition_meaningful': transitionMeaningful,
+        'pre_state_hash': dump.stateHash,
+        'post_state_hash': postDump.stateHash,
       });
+
+      if (_expectsProgress(decision.action.type) && exec.success) {
+        final ineffectiveKey = _ineffectiveActionKey(decision.action, exec.data);
+
+        if (!transitionMeaningful) {
+          final nextCount = (ineffectiveActionCounts[ineffectiveKey] ?? 0) + 1;
+          ineffectiveActionCounts[ineffectiveKey] = nextCount;
+          stateUnchangedAfterActionCount += 1;
+
+          _emitEvent('state_unchanged_after_action', {
+            'sessionId': sessionId,
+            'step': stepIndex,
+            'key': ineffectiveKey,
+            'count': nextCount,
+            'threshold': 3,
+          });
+
+          if (nextCount >= 3) {
+            passed = false;
+            terminationReason = 'repeated_ineffective_action';
+            _emitEvent('finish_bug', {
+              'sessionId': sessionId,
+              'step': stepIndex,
+              'reason':
+                  'Repeated ineffective actions for key "$ineffectiveKey" with unchanged UI state.',
+            });
+            break;
+          }
+        } else {
+          ineffectiveActionCounts.remove(ineffectiveKey);
+        }
+      }
 
       if (decision.action.type == AiActionType.finishBug) {
         passed = false;
@@ -243,6 +336,8 @@ void main() {
       'timelineCount': timeline.length,
       'actionHistoryCount': actionHistory.length,
       'fallbackDecisionCount': fallbackDecisionCount,
+      'stateUnchangedAfterActionCount': stateUnchangedAfterActionCount,
+      'trackedIneffectiveKeys': ineffectiveActionCounts.length,
       'provider': runtimeSettings.provider.name,
       'effectiveProvider': runtimeSettings.effectiveProvider.name,
       'model': runtimeSettings.effectiveModel,
@@ -259,8 +354,8 @@ void main() {
 
     final reportDir = Directory('${dirPath}integration_test/qa_runtime_reports');
     await reportDir.create(recursive: true);
-    final reportFile = File(
-        '${reportDir.path}/qa_runtime_report_${sessionId}_${DateTime.now().microsecondsSinceEpoch}.json');
+    final reportFile =
+        File('${reportDir.path}/qa_runtime_report_${sessionId}_${DateTime.now().microsecondsSinceEpoch}.json');
     await reportFile.writeAsString(const JsonEncoder.withIndent('  ').convert(report));
 
     // ignore: avoid_print
@@ -276,4 +371,79 @@ void _emitEvent(String type, Map<String, dynamic> payload) {
   };
   // ignore: avoid_print
   print('$_eventMarker${jsonEncode(data)}');
+}
+
+void _emitResolutionLifecycleEvents({
+  required String sessionId,
+  required int stepIndex,
+  required AiAction action,
+  required Map<String, dynamic> execData,
+}) {
+  final attemptsRaw = execData['resolution_attempts'];
+  if (attemptsRaw is List) {
+    for (final attempt in attemptsRaw) {
+      if (attempt is! Map) continue;
+      final map = Map<String, dynamic>.from(attempt as Map);
+      _emitEvent('action_resolution_attempt', {
+        'sessionId': sessionId,
+        'step': stepIndex,
+        'action': action.type.name,
+        'strategy': map['strategy'],
+        'success': map['success'] == true,
+        'detail': map['detail'],
+        'target': map['target'],
+      });
+    }
+  }
+
+  if (!_actionUsesResolution(action.type)) return;
+
+  final resolvedTarget = (execData['resolved_target'] ?? '').toString().trim();
+  final strategy = (execData['resolution_strategy'] ?? '').toString().trim();
+
+  if (resolvedTarget.isNotEmpty) {
+    _emitEvent('action_resolution_success', {
+      'sessionId': sessionId,
+      'step': stepIndex,
+      'action': action.type.name,
+      'strategy': strategy,
+      'resolved_target': resolvedTarget,
+    });
+    return;
+  }
+
+  _emitEvent('action_resolution_failure', {
+    'sessionId': sessionId,
+    'step': stepIndex,
+    'action': action.type.name,
+    'strategy': strategy,
+    'resolved_target': resolvedTarget,
+    'failure': execData['failure'],
+  });
+}
+
+bool _actionUsesResolution(AiActionType type) {
+  return type == AiActionType.tap ||
+      type == AiActionType.enterText ||
+      type == AiActionType.assertVisible;
+}
+
+bool _expectsProgress(AiActionType type) {
+  return type == AiActionType.tap ||
+      type == AiActionType.enterText ||
+      type == AiActionType.scroll ||
+      type == AiActionType.back;
+}
+
+String _ineffectiveActionKey(AiAction action, Map<String, dynamic> execData) {
+  final resolvedTarget = (execData['resolved_target'] ?? '').toString().trim();
+  final strategy = (execData['resolution_strategy'] ?? '').toString().trim();
+
+  final fallbackTarget = (action.targetId ?? action.target?.value ?? '').toString().trim();
+  final targetToken = resolvedTarget.isNotEmpty
+      ? resolvedTarget
+      : (fallbackTarget.isNotEmpty ? fallbackTarget : 'unknown_target');
+  final strategyToken = strategy.isNotEmpty ? strategy : 'unknown_strategy';
+
+  return '${action.type.name}|$strategyToken|$targetToken';
 }

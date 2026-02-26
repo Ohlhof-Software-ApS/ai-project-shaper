@@ -22,12 +22,17 @@ class QaRuntimeTemplateSpec {
 class QaRuntimeTemplateRegistry {
   QaRuntimeTemplateRegistry._();
 
-  /// 1.5.0
-  /// - OpenAI-only temporary runtime routing
-  /// - runtime-internal screenshot-review call path + event payload consumption
-  /// - per-call runtime project snapshot helper for OpenAI payload mirroring
-  /// - installer manifest list expanded with runtime snapshot helper dependency
-  static const String runtimeVersion = '1.5.0';
+  /// 1.6.0
+  /// - Introduces runtime action target-locator contract (`target.strategy/value/x/y`)
+  ///   while preserving legacy `target_id` compatibility.
+  /// - Hardens parser compatibility guarantees for old/new planner outputs with
+  ///   richer diagnostics and deterministic fallback payload handling.
+  /// - Upgrades executor to deterministic target-resolution chain with telemetry
+  ///   (`semantic_id -> by_key -> by_type -> by_text -> by_tooltip -> coordinates`).
+  /// - Adds runtime progress verification and observability lifecycle events:
+  ///   `planner_request_start/done`, `action_resolution_attempt/success/failure`,
+  ///   `fallback_used`, and `state_unchanged_after_action`.
+  static const String runtimeVersion = '1.6.0';
 
   /// Single source of truth for where runtime template sources live in this tool.
   static const String templateSourceRootRelativePath = kQaRuntimeTemplateSourceRootRelativePath;
@@ -137,7 +142,7 @@ Future<void> main() async {
         mergedArgs.addAll(args);
       }
 
-      finalName = finalName.replaceAll(RegExp(r'[^a-zA-Z0-9_\\-]'), '_');
+      finalName = finalName.replaceAll(RegExp(r'[^a-zA-Z0-9_\-]'), '_');
       if (finalName.trim().isEmpty) {
         finalName = 'screenshot';
       }

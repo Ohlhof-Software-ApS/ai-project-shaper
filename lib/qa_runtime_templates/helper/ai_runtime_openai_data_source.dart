@@ -193,6 +193,17 @@ class AiRuntimeOpenAiDataSource {
                 'type': 'object',
                 'properties': {
                   'action': {'type': 'string'},
+                  'target': {
+                    'type': 'object',
+                    'properties': {
+                      'strategy': {'type': 'string'},
+                      'value': {'type': 'string'},
+                      'x': {'type': 'number'},
+                      'y': {'type': 'number'},
+                    },
+                    'required': ['strategy'],
+                    'additionalProperties': false,
+                  },
                   'target_id': {'type': 'string'},
                   'input_text': {'type': 'string'},
                   'fallback_strategy': {'type': 'string'},
@@ -200,15 +211,7 @@ class AiRuntimeOpenAiDataSource {
                   'duration_ms': {'type': 'number'},
                   'reason': {'type': 'string'},
                 },
-                'required': [
-                  'action',
-                  'target_id',
-                  'input_text',
-                  'fallback_strategy',
-                  'direction',
-                  'duration_ms',
-                  'reason'
-                ],
+                'required': ['action'],
                 'additionalProperties': false,
               },
             },
@@ -285,7 +288,6 @@ Return strict JSON with score (0..100), passed_int (0|1), summary.
     // - one `input_text` entry per file
     // - each entry text:
     //   //beginning of new file. file name: <path>\n\n<content>
-    // Any drift breaks parity between runtime and host/provider behavior.
     return AiRuntimeProjectSnapshotBuilder.buildOpenAiFileEntries(
       projectRoot: Directory.current.path,
     );
@@ -342,10 +344,14 @@ Return strict JSON with score (0..100), passed_int (0|1), summary.
   }
 
   static const String _systemInstruction =
-      'You are a strict mobile exploratory QA planner. Decide ONE next action only. '
-      'Return structured JSON. Keep thought_process short and actionable. '
-      'Prefer semantic target_id for interactions. '
-      'Use finish_bug for critical blockers and finish_success when exploration is sufficiently complete.';
+      'You are a strict mobile exploratory QA planner. Decide ONE next action only and return strict JSON. '
+      'Use the target locator contract: target.strategy in '
+      '[semantic_id, by_key, by_type, by_text, by_tooltip, coordinates]. '
+      'For non-coordinate strategies provide target.value. '
+      'For coordinates provide target.x and target.y. '
+      'For compatibility, also provide target_id when target.strategy=semantic_id. '
+      'Keep thought_process concise and actionable. '
+      'Use finish_bug for critical blockers and finish_success only when exploration is sufficiently complete.';
 
   static const String _reviewSystemInstruction =
       'You are a strict QA screenshot reviewer operating inside exploratory runtime. '

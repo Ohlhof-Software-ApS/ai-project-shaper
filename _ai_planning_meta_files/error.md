@@ -1,5 +1,5 @@
 # Job Failed
 
-**Error:** AiApiException(400): Invalid value: 'input_text'. Supported values are: 'output_text' and 'refusal'.
+**Error:** AiApiException(520): error code: 520
 
-**Status Code:** 400
+**Status Code:** 520

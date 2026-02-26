@@ -2,6 +2,14 @@ import 'dart:convert';
 
 const Set<String> _allowedScrollDirections = {'up', 'down', 'left', 'right'};
 const Set<String> _allowedEnterTextFallbackStrategies = {'first_text_input'};
+const Set<String> _allowedTargetStrategies = {
+  'semantic_id',
+  'by_key',
+  'by_type',
+  'by_text',
+  'by_tooltip',
+  'coordinates',
+};
 
 enum AiActionType {
   tap,
@@ -13,6 +21,15 @@ enum AiActionType {
   finishSuccess,
   finishBug,
   unknown,
+}
+
+enum AiTargetStrategy {
+  semanticId,
+  byKey,
+  byType,
+  byText,
+  byTooltip,
+  coordinates,
 }
 
 AiActionType _parseType(String raw) {
@@ -43,9 +60,128 @@ AiActionType _parseType(String raw) {
   }
 }
 
+AiTargetStrategy _parseTargetStrategy(String raw) {
+  switch (raw.trim().toLowerCase()) {
+    case 'semantic_id':
+      return AiTargetStrategy.semanticId;
+    case 'by_key':
+      return AiTargetStrategy.byKey;
+    case 'by_type':
+      return AiTargetStrategy.byType;
+    case 'by_text':
+      return AiTargetStrategy.byText;
+    case 'by_tooltip':
+      return AiTargetStrategy.byTooltip;
+    case 'coordinates':
+      return AiTargetStrategy.coordinates;
+    default:
+      throw FormatException('Unsupported target strategy: $raw');
+  }
+}
+
+String _targetStrategyToWire(AiTargetStrategy strategy) {
+  switch (strategy) {
+    case AiTargetStrategy.semanticId:
+      return 'semantic_id';
+    case AiTargetStrategy.byKey:
+      return 'by_key';
+    case AiTargetStrategy.byType:
+      return 'by_type';
+    case AiTargetStrategy.byText:
+      return 'by_text';
+    case AiTargetStrategy.byTooltip:
+      return 'by_tooltip';
+    case AiTargetStrategy.coordinates:
+      return 'coordinates';
+  }
+}
+
+String _actionTypeToWire(AiActionType type) {
+  switch (type) {
+    case AiActionType.tap:
+      return 'tap';
+    case AiActionType.enterText:
+      return 'enter_text';
+    case AiActionType.scroll:
+      return 'scroll';
+    case AiActionType.back:
+      return 'back';
+    case AiActionType.wait:
+      return 'wait';
+    case AiActionType.assertVisible:
+      return 'assert_visible';
+    case AiActionType.finishSuccess:
+      return 'finish_success';
+    case AiActionType.finishBug:
+      return 'finish_bug';
+    case AiActionType.unknown:
+      return 'unknown';
+  }
+}
+
+class AiActionTarget {
+  final AiTargetStrategy strategy;
+  final String? value;
+  final double? x;
+  final double? y;
+
+  const AiActionTarget({
+    required this.strategy,
+    this.value,
+    this.x,
+    this.y,
+  });
+
+  factory AiActionTarget.fromJson(Map<String, dynamic> map) {
+    final strategyRaw = (map['strategy'] ?? '').toString().trim().toLowerCase();
+    if (!_allowedTargetStrategies.contains(strategyRaw)) {
+      throw FormatException('target.strategy must be one of ${_allowedTargetStrategies.join(', ')}');
+    }
+
+    final strategy = _parseTargetStrategy(strategyRaw);
+    final value = _asNullableTrimmed(map['value']);
+    final x = _asNullableDouble(map['x']);
+    final y = _asNullableDouble(map['y']);
+
+    if (strategy == AiTargetStrategy.coordinates) {
+      if (x == null || y == null) {
+        throw const FormatException('target.coordinates requires numeric x and y');
+      }
+    } else {
+      if ((value ?? '').isEmpty) {
+        throw FormatException('target.value is required for strategy ${_targetStrategyToWire(strategy)}');
+      }
+    }
+
+    return AiActionTarget(
+      strategy: strategy,
+      value: value,
+      x: x,
+      y: y,
+    );
+  }
+
+  String? get semanticId => strategy == AiTargetStrategy.semanticId ? value : null;
+
+  Map<String, dynamic> toJson() {
+    return {
+      'strategy': _targetStrategyToWire(strategy),
+      'value': value,
+      'x': x,
+      'y': y,
+    };
+  }
+}
+
 class AiAction {
   final AiActionType type;
+
+  /// New contract target-locator object.
+  final AiActionTarget? target;
+
+  /// Legacy compatibility field. Kept so existing planner outputs continue to work.
   final String? targetId;
+
   final String? inputText;
   final String? fallbackStrategy;
   final String direction;
@@ -55,6 +191,7 @@ class AiAction {
 
   const AiAction({
     required this.type,
+    this.target,
     this.targetId,
     this.inputText,
     this.fallbackStrategy,
@@ -79,15 +216,39 @@ class AiAction {
     var direction = (map['direction'] ?? 'down').toString().toLowerCase().trim();
     if (direction.isEmpty) direction = 'down';
 
-    final target = (map['target_id'] ?? '').toString().trim();
-    final input = (map['input_text'] ?? '').toString();
-    final fallback = (map['fallback_strategy'] ?? '').toString().toLowerCase().trim();
+    final legacyTargetId = _asNullableTrimmed(map['target_id']);
+    final input = _asNullableTrimmed(map['input_text']);
+    final fallback = _asNullableTrimmed(map['fallback_strategy'])?.toLowerCase();
+
+    AiActionTarget? target;
+    final dynamic rawTarget = map['target'];
+    if (rawTarget is Map<String, dynamic>) {
+      target = AiActionTarget.fromJson(Map<String, dynamic>.from(rawTarget));
+    } else if (rawTarget is Map) {
+      target = AiActionTarget.fromJson(Map<String, dynamic>.from(rawTarget));
+    }
+
+    // Backward compatibility bridge: no target object but legacy target_id exists.
+    if (target == null && (legacyTargetId ?? '').isNotEmpty) {
+      target = AiActionTarget(
+        strategy: AiTargetStrategy.semanticId,
+        value: legacyTargetId,
+      );
+    }
+
+    // Keep target_id mirror populated when semantic target is available.
+    final normalizedTargetId = (() {
+      if ((legacyTargetId ?? '').isNotEmpty) return legacyTargetId;
+      final semantic = target?.semanticId;
+      return (semantic ?? '').isEmpty ? null : semantic;
+    })();
 
     final action = AiAction(
       type: type,
-      targetId: target.isEmpty ? null : target,
-      inputText: input.trim().isEmpty ? null : input,
-      fallbackStrategy: fallback.isEmpty ? null : fallback,
+      target: target,
+      targetId: normalizedTargetId,
+      inputText: input,
+      fallbackStrategy: fallback,
       direction: direction,
       durationMs: duration,
       reason: (map['reason'] ?? '').toString(),
@@ -112,20 +273,34 @@ class AiAction {
   }
 
   String? _validateStrict() {
-    final hasTarget = (targetId ?? '').trim().isNotEmpty;
-    final hasText = (inputText ?? '').trim().isNotEmpty;
+    final hasTargetLocator = target != null;
+    final hasLegacyTarget = (targetId ?? '').trim().isNotEmpty;
+    final hasInputText = (inputText ?? '').trim().isNotEmpty;
     final hasFallback = (fallbackStrategy ?? '').trim().isNotEmpty;
+
+    if (hasFallback && type != AiActionType.enterText) {
+      return 'fallback_strategy is only valid for enter_text';
+    }
+
+    if (type == AiActionType.scroll && !_allowedScrollDirections.contains(direction)) {
+      return 'scroll direction must be one of ${_allowedScrollDirections.join(', ')}';
+    }
 
     switch (type) {
       case AiActionType.tap:
-        if (!hasTarget) return 'tap requires non-empty target_id';
-        if (hasText) return 'tap must not include input_text';
+      case AiActionType.assertVisible:
+        if (!hasTargetLocator && !hasLegacyTarget) {
+          return '${_actionTypeToWire(type)} requires target or target_id';
+        }
+        if (hasInputText) {
+          return '${_actionTypeToWire(type)} must not include input_text';
+        }
         return null;
 
       case AiActionType.enterText:
-        if (!hasText) return 'enter_text requires non-empty input_text';
-        if (!hasTarget && !hasFallback) {
-          return 'enter_text requires target_id or fallback_strategy';
+        if (!hasInputText) return 'enter_text requires non-empty input_text';
+        if (!hasTargetLocator && !hasLegacyTarget && !hasFallback) {
+          return 'enter_text requires target/target_id or fallback_strategy';
         }
         if (hasFallback && !_allowedEnterTextFallbackStrategies.contains(fallbackStrategy)) {
           return 'Unsupported fallback_strategy for enter_text: $fallbackStrategy';
@@ -133,32 +308,17 @@ class AiAction {
         return null;
 
       case AiActionType.scroll:
-        if (!_allowedScrollDirections.contains(direction)) {
-          return 'scroll direction must be one of ${_allowedScrollDirections.join(', ')}';
+        if (hasTargetLocator || hasLegacyTarget || hasInputText) {
+          return 'scroll must not include target/target_id/input_text';
         }
-        if (hasText) return 'scroll must not include input_text';
         return null;
 
       case AiActionType.back:
-        if (hasTarget || hasText) return 'back must not include target_id/input_text';
-        return null;
-
       case AiActionType.wait:
-        if (hasTarget || hasText) return 'wait must not include target_id/input_text';
-        if (durationMs < 50 || durationMs > 15000) {
-          return 'wait duration_ms must be within [50, 15000]';
-        }
-        return null;
-
-      case AiActionType.assertVisible:
-        if (!hasTarget) return 'assert_visible requires non-empty target_id';
-        if (hasText) return 'assert_visible must not include input_text';
-        return null;
-
       case AiActionType.finishSuccess:
       case AiActionType.finishBug:
-        if (hasTarget || hasText) {
-          return '${type.name} must not include target_id/input_text';
+        if (hasTargetLocator || hasLegacyTarget || hasInputText) {
+          return '${_actionTypeToWire(type)} must not include target/target_id/input_text';
         }
         return null;
 
@@ -168,7 +328,8 @@ class AiAction {
   }
 
   Map<String, dynamic> toJson() => {
-        'action': type.name,
+        'action': _actionTypeToWire(type),
+        'target': target?.toJson(),
         'target_id': targetId,
         'input_text': inputText,
         'fallback_strategy': fallbackStrategy,
@@ -269,4 +430,15 @@ String _truncate(String value, {int maxChars = 1200}) {
   final trimmed = value.trim();
   if (trimmed.length <= maxChars) return trimmed;
   return '${trimmed.substring(0, maxChars)}...';
+}
+
+String? _asNullableTrimmed(dynamic value) {
+  final text = (value ?? '').toString().trim();
+  return text.isEmpty ? null : text;
+}
+
+double? _asNullableDouble(dynamic value) {
+  if (value is num) return value.toDouble();
+  if (value is String) return double.tryParse(value.trim());
+  return null;
 }

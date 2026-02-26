@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'ai_prompt_builder.dart';
 import 'ai_runtime_next_action_payload.dart';
+import 'ai_runtime_project_snapshot_builder.dart';
 import 'ai_runtime_settings.dart';
 
 class AiRuntimeGeminiDataSource {
@@ -30,7 +31,8 @@ class AiRuntimeGeminiDataSource {
     );
 
     try {
-      final body = await _post(plannerPrompt);
+      final payload = await _buildPayload(plannerPrompt);
+      final body = await _post(payload);
       final jsonOut = _extractFirstJson(body);
 
       if (jsonOut == null) {
@@ -44,7 +46,7 @@ class AiRuntimeGeminiDataSource {
         );
       }
 
-      final payload = RuntimeNextActionPayload.fromModelJson(
+      final parsed = RuntimeNextActionPayload.fromModelJson(
         jsonOut,
         diagnostics: {
           'provider': 'gemini',
@@ -52,15 +54,15 @@ class AiRuntimeGeminiDataSource {
         },
       );
 
-      if (payload.parseError) {
+      if (parsed.parseError) {
         return heuristicFallbackForInput(
           input: input,
-          reason: payload.parseMessage ?? 'Gemini payload parse error',
-          diagnostics: payload.parseDiagnostics,
+          reason: parsed.parseMessage ?? 'Gemini payload parse error',
+          diagnostics: parsed.parseDiagnostics,
         );
       }
 
-      return payload;
+      return parsed;
     } catch (e) {
       return heuristicFallbackForInput(
         input: input,
@@ -77,7 +79,7 @@ class AiRuntimeGeminiDataSource {
     required RuntimeScreenshotReviewInput input,
   }) async {
     // Gemini runtime execution path is intentionally dormant in temporary
-    // OpenAI-only mode. Keep this method for future re-enable.
+    // OpenAI-only mode. Kept for future re-enable.
     return heuristicScreenshotReviewFallback(
       input: input,
       reason: 'Gemini runtime screenshot review is temporarily disabled.',
@@ -88,16 +90,16 @@ class AiRuntimeGeminiDataSource {
     );
   }
 
-  Future<Map<String, dynamic>> _post(String plannerPrompt) async {
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
+  Future<Map<String, dynamic>> _post(Map<String, dynamic> payload) async {
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 45);
     try {
       final uri = _buildUri();
-      final req = await client.postUrl(uri).timeout(const Duration(seconds: 15));
+      final req = await client.postUrl(uri);
       req.headers.contentType = ContentType.json;
       req.headers.set('x-goog-api-key', settings.geminiApiKey);
-      req.write(jsonEncode(_buildPayload(plannerPrompt)));
+      req.write(jsonEncode(payload));
 
-      final res = await req.close().timeout(const Duration(seconds: 45));
+      final res = await req.close().timeout(const Duration(minutes: 3));
       final text = await utf8.decoder.bind(res).join();
 
       if (res.statusCode < 200 || res.statusCode >= 300) {
@@ -124,7 +126,11 @@ class AiRuntimeGeminiDataSource {
     return Uri.parse('$normalized/models/${settings.effectiveModel}:generateContent');
   }
 
-  Map<String, dynamic> _buildPayload(String plannerPrompt) {
+  Future<Map<String, dynamic>> _buildPayload(String plannerPrompt) async {
+    final snapshotParts = await AiRuntimeProjectSnapshotBuilder.buildGeminiTextParts(
+      projectRoot: Directory.current.path,
+    );
+
     return {
       'system_instruction': {
         'parts': [
@@ -135,7 +141,8 @@ class AiRuntimeGeminiDataSource {
         {
           'role': 'user',
           'parts': [
-            {'text': plannerPrompt}
+            {'text': plannerPrompt},
+            ...snapshotParts,
           ]
         }
       ],
@@ -150,6 +157,16 @@ class AiRuntimeGeminiDataSource {
               'type': 'object',
               'properties': {
                 'action': {'type': 'string'},
+                'target': {
+                  'type': 'object',
+                  'properties': {
+                    'strategy': {'type': 'string'},
+                    'value': {'type': 'string'},
+                    'x': {'type': 'number'},
+                    'y': {'type': 'number'},
+                  },
+                  'required': ['strategy'],
+                },
                 'target_id': {'type': 'string'},
                 'input_text': {'type': 'string'},
                 'fallback_strategy': {'type': 'string'},
@@ -209,8 +226,10 @@ class AiRuntimeGeminiDataSource {
   }
 
   static const String _systemInstruction =
-      'You are a strict mobile exploratory QA planner. Decide ONE next action only. '
-      'Return structured JSON. Keep thought_process short and actionable. '
-      'Prefer semantic target_id for interactions. '
+      'You are a strict mobile exploratory QA planner. Decide ONE next action only and return strict JSON. '
+      'Use the target locator contract with action.target.strategy in '
+      '[semantic_id, by_key, by_type, by_text, by_tooltip, coordinates]. '
+      'For non-coordinate strategies provide target.value; for coordinates provide target.x/target.y. '
+      'For compatibility also set target_id when strategy=semantic_id. '
       'Use finish_bug for critical blockers and finish_success when exploration is sufficiently complete.';
 }

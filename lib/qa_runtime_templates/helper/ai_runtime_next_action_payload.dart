@@ -13,6 +13,14 @@ const Set<String> _allowedActionNames = {
 
 const Set<String> _allowedScrollDirections = {'up', 'down', 'left', 'right'};
 const Set<String> _allowedFallbackStrategies = {'first_text_input'};
+const Set<String> _allowedTargetStrategies = {
+  'semantic_id',
+  'by_key',
+  'by_type',
+  'by_text',
+  'by_tooltip',
+  'coordinates',
+};
 
 class RuntimePlannerTurnInput {
   final String scenario;
@@ -54,9 +62,114 @@ class RuntimeScreenshotReviewInput {
   });
 }
 
+enum RuntimeTargetStrategy {
+  semanticId,
+  byKey,
+  byType,
+  byText,
+  byTooltip,
+  coordinates,
+}
+
+RuntimeTargetStrategy _parseRuntimeTargetStrategy(String raw) {
+  switch (raw.trim().toLowerCase()) {
+    case 'semantic_id':
+      return RuntimeTargetStrategy.semanticId;
+    case 'by_key':
+      return RuntimeTargetStrategy.byKey;
+    case 'by_type':
+      return RuntimeTargetStrategy.byType;
+    case 'by_text':
+      return RuntimeTargetStrategy.byText;
+    case 'by_tooltip':
+      return RuntimeTargetStrategy.byTooltip;
+    case 'coordinates':
+      return RuntimeTargetStrategy.coordinates;
+    default:
+      throw FormatException('Unsupported target strategy: $raw');
+  }
+}
+
+String _runtimeTargetStrategyWire(RuntimeTargetStrategy strategy) {
+  switch (strategy) {
+    case RuntimeTargetStrategy.semanticId:
+      return 'semantic_id';
+    case RuntimeTargetStrategy.byKey:
+      return 'by_key';
+    case RuntimeTargetStrategy.byType:
+      return 'by_type';
+    case RuntimeTargetStrategy.byText:
+      return 'by_text';
+    case RuntimeTargetStrategy.byTooltip:
+      return 'by_tooltip';
+    case RuntimeTargetStrategy.coordinates:
+      return 'coordinates';
+  }
+}
+
+class RuntimeTargetLocator {
+  final RuntimeTargetStrategy strategy;
+  final String? value;
+  final double? x;
+  final double? y;
+
+  const RuntimeTargetLocator({
+    required this.strategy,
+    this.value,
+    this.x,
+    this.y,
+  });
+
+  factory RuntimeTargetLocator.fromJson(Map<String, dynamic> json) {
+    final strategyRaw = (json['strategy'] ?? '').toString().trim().toLowerCase();
+    if (!_allowedTargetStrategies.contains(strategyRaw)) {
+      throw FormatException('target.strategy must be one of ${_allowedTargetStrategies.join(', ')}');
+    }
+
+    final strategy = _parseRuntimeTargetStrategy(strategyRaw);
+    final value = _asNullableTrimmed(json['value']);
+    final x = _asNullableDouble(json['x']);
+    final y = _asNullableDouble(json['y']);
+
+    if (strategy == RuntimeTargetStrategy.coordinates) {
+      if (x == null || y == null) {
+        throw const FormatException('target.coordinates requires numeric x and y');
+      }
+    } else {
+      if ((value ?? '').isEmpty) {
+        throw FormatException('target.value is required for strategy $strategyRaw');
+      }
+    }
+
+    return RuntimeTargetLocator(
+      strategy: strategy,
+      value: value,
+      x: x,
+      y: y,
+    );
+  }
+
+  String? get semanticId => strategy == RuntimeTargetStrategy.semanticId ? value : null;
+
+  Map<String, dynamic> toJson() {
+    return {
+      'strategy': _runtimeTargetStrategyWire(strategy),
+      'value': value,
+      'x': x,
+      'y': y,
+    };
+  }
+}
+
 class RuntimePlannerAction {
   final String action;
+
+  /// New target contract.
+  final RuntimeTargetLocator? target;
+
+  /// Legacy compatibility field.
   final String? targetId;
+
   final String? inputText;
   final String? fallbackStrategy;
   final String direction;
@@ -65,6 +178,7 @@ class RuntimePlannerAction {
 
   const RuntimePlannerAction({
     required this.action,
+    this.target,
     this.targetId,
     this.inputText,
     this.fallbackStrategy,
@@ -82,6 +196,7 @@ class RuntimePlannerAction {
 
     return RuntimePlannerAction(
       action: normalized['action']!.toString(),
+      target: normalized['target'] as RuntimeTargetLocator?,
       targetId: _asNullableTrimmed(normalized['target_id']),
       inputText: _asNullableTrimmed(normalized['input_text']),
       fallbackStrategy: _asNullableTrimmed(normalized['fallback_strategy']),
@@ -94,6 +209,7 @@ class RuntimePlannerAction {
   Map<String, dynamic> toJson() {
     return {
       'action': action,
+      'target': target?.toJson(),
       'target_id': targetId,
       'input_text': inputText,
       'fallback_strategy': fallbackStrategy,
@@ -103,7 +219,18 @@ class RuntimePlannerAction {
     };
   }
 
-  Map<String, dynamic> toAiActionJson() => toJson();
+  Map<String, dynamic> toAiActionJson() {
+    return {
+      'action': action,
+      'target': target?.toJson(),
+      'target_id': targetId,
+      'input_text': inputText,
+      'fallback_strategy': fallbackStrategy,
+      'direction': direction,
+      'duration_ms': durationMs,
+      'reason': reason,
+    };
+  }
 
   static Map<String, dynamic> _normalize(Map<String, dynamic> raw) {
     final actionRaw = (raw['action'] ?? raw['type'] ?? '').toString().trim().toLowerCase();
@@ -115,9 +242,34 @@ class RuntimePlannerAction {
     if (durationRaw is String) duration = int.tryParse(durationRaw.trim()) ?? duration;
     duration = duration.clamp(50, 15000);
 
+    RuntimeTargetLocator? target;
+    final rawTarget = raw['target'];
+    if (rawTarget is Map<String, dynamic>) {
+      target = RuntimeTargetLocator.fromJson(Map<String, dynamic>.from(rawTarget));
+    } else if (rawTarget is Map) {
+      target = RuntimeTargetLocator.fromJson(Map<String, dynamic>.from(rawTarget));
+    }
+
+    final legacyTargetId = _asNullableTrimmed(raw['target_id']);
+
+    // Backward-compatible bridge: legacy target_id => semantic_id locator.
+    if (target == null && (legacyTargetId ?? '').isNotEmpty) {
+      target = RuntimeTargetLocator(
+        strategy: RuntimeTargetStrategy.semanticId,
+        value: legacyTargetId,
+      );
+    }
+
+    final normalizedTargetId = (() {
+      if ((legacyTargetId ?? '').isNotEmpty) return legacyTargetId;
+      final semantic = target?.semanticId;
+      return (semantic ?? '').isEmpty ? null : semantic;
+    })();
+
     return {
       'action': actionRaw,
-      'target_id': _asNullableTrimmed(raw['target_id']),
+      'target': target,
+      'target_id': normalizedTargetId,
       'input_text': _asNullableTrimmed(raw['input_text']),
       'fallback_strategy': _asNullableTrimmed(raw['fallback_strategy'])?.toLowerCase(),
       'direction': directionRaw,
@@ -128,51 +280,63 @@ class RuntimePlannerAction {
 
   static String? _validate(Map<String, dynamic> normalized) {
     final action = normalized['action']!.toString();
+    final target = normalized['target'] as RuntimeTargetLocator?;
     final targetId = _asNullableTrimmed(normalized['target_id']);
     final inputText = _asNullableTrimmed(normalized['input_text']);
     final fallback = _asNullableTrimmed(normalized['fallback_strategy']);
     final direction = normalized['direction']!.toString();
 
+    final hasTargetLocator = target != null;
+    final hasLegacyTarget = (targetId ?? '').isNotEmpty;
+    final hasInputText = (inputText ?? '').isNotEmpty;
+    final hasFallback = (fallback ?? '').isNotEmpty;
+
     if (!_allowedActionNames.contains(action)) {
       return 'Unsupported action "$action".';
+    }
+
+    if (hasFallback && !_allowedFallbackStrategies.contains(fallback)) {
+      return 'Unsupported fallback_strategy: $fallback';
     }
 
     switch (action) {
       case 'tap':
       case 'assert_visible':
-        if ((targetId ?? '').isEmpty) {
-          return '$action requires non-empty target_id.';
+        if (!hasTargetLocator && !hasLegacyTarget) {
+          return '$action requires target or target_id.';
         }
-        if ((inputText ?? '').isNotEmpty) {
+        if (hasInputText) {
           return '$action must not include input_text.';
         }
         break;
+
       case 'enter_text':
-        if ((inputText ?? '').isEmpty) {
+        if (!hasInputText) {
           return 'enter_text requires non-empty input_text.';
         }
-        final hasTarget = (targetId ?? '').isNotEmpty;
-        final hasFallback = (fallback ?? '').isNotEmpty;
-        if (!hasTarget && !hasFallback) {
-          return 'enter_text requires target_id or fallback_strategy.';
-        }
-        if (hasFallback && !_allowedFallbackStrategies.contains(fallback)) {
-          return 'Unsupported fallback_strategy: $fallback';
+        if (!hasTargetLocator && !hasLegacyTarget && !hasFallback) {
+          return 'enter_text requires target/target_id or fallback_strategy.';
         }
         break;
+
       case 'scroll':
         if (!_allowedScrollDirections.contains(direction)) {
           return 'scroll direction must be one of ${_allowedScrollDirections.join(', ')}';
         }
+        if (hasTargetLocator || hasLegacyTarget || hasInputText) {
+          return 'scroll must not include target/target_id/input_text.';
+        }
         break;
+
       case 'back':
       case 'wait':
       case 'finish_success':
       case 'finish_bug':
-        if ((targetId ?? '').isNotEmpty || (inputText ?? '').isNotEmpty) {
-          return '$action must not include target_id/input_text.';
+        if (hasTargetLocator || hasLegacyTarget || hasInputText || hasFallback) {
+          return '$action must not include target/target_id/input_text/fallback_strategy.';
         }
         break;
+
       default:
         break;
     }
@@ -239,6 +403,8 @@ class RuntimeNextActionPayload {
         parseDiagnostics: {
           ...?diagnostics,
           'response': modelJson,
+          'stage': 'model_json_parse',
+          'error': e.toString(),
         },
       );
     }
@@ -275,7 +441,11 @@ class RuntimeNextActionPayload {
         action: AiAction.safeFallback(reason: e.toString()),
         parseError: true,
         parseMessage: e.toString(),
-        parseDiagnostics: parseDiagnostics,
+        parseDiagnostics: {
+          ...?parseDiagnostics,
+          'stage': 'to_ai_action_decision',
+          'error': e.toString(),
+        },
       );
     }
   }
@@ -339,6 +509,8 @@ class RuntimeScreenshotReviewPayload {
         parseDiagnostics: {
           ...?diagnostics,
           'response': modelJson,
+          'stage': 'screenshot_review_parse',
+          'error': e.toString(),
         },
       );
     }
@@ -422,9 +594,14 @@ RuntimePlannerAction _heuristicFallbackAction(RuntimePlannerTurnInput? input) {
   );
 
   if (tappable.isNotEmpty) {
+    final targetId = tappable['id'].toString();
     return RuntimePlannerAction(
       action: 'tap',
-      targetId: tappable['id'].toString(),
+      target: RuntimeTargetLocator(
+        strategy: RuntimeTargetStrategy.semanticId,
+        value: targetId,
+      ),
+      targetId: targetId,
       reason: 'Fallback tap first tappable node.',
     );
   }
@@ -447,6 +624,12 @@ RuntimePlannerAction _heuristicFallbackAction(RuntimePlannerTurnInput? input) {
 String? _asNullableTrimmed(dynamic value) {
   final text = (value ?? '').toString().trim();
   return text.isEmpty ? null : text;
+}
+
+double? _asNullableDouble(dynamic value) {
+  if (value is num) return value.toDouble();
+  if (value is String) return double.tryParse(value.trim());
+  return null;
 }
 
 bool? _parseBoolLike(dynamic value) {
