@@ -22,7 +22,7 @@ abstract class OpenAiRequestPayload implements BaseRequestPayload {
   /// Optional: project files to be attached as discrete text entries.
   final List<ProjectFile>? projectFiles;
 
-  /// Optional: dedicated contextual sections (tests snapshot, assets list, note, etc.)
+  /// Optional: dedicated contextual sections (tests/assets/note/etc.)
   /// added as separate input entries rather than concatenating everything into [input].
   final List<String>? contextSections;
 
@@ -69,7 +69,13 @@ abstract class OpenAiRequestPayload implements BaseRequestPayload {
       }
     }
 
-    // Structured project files (one discrete entry per file)
+    // IMPORTANT (single source of truth):
+    // This is the canonical structured file attachment contract for OpenAI payloads
+    // across the app. Runtime/helper implementations MUST mirror this exact shape:
+    // - one `input_text` item per file
+    // - text body formatted as:
+    //   //beginning of new file. file name: <path>\n\n<file content>
+    // Any deviation breaks provider-parity and deterministic context behavior.
     if (projectFiles != null && projectFiles!.isNotEmpty) {
       for (final file in projectFiles!) {
         contentItems.add({

@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'ai_prompt_builder.dart';
 import 'ai_runtime_next_action_payload.dart';
+import 'ai_runtime_project_snapshot_builder.dart';
 import 'ai_runtime_settings.dart';
 
 class AiRuntimeOpenAiDataSource {
@@ -30,7 +31,8 @@ class AiRuntimeOpenAiDataSource {
     );
 
     try {
-      final body = await _post(plannerPrompt);
+      final payload = await _buildNextActionRequestPayload(plannerPrompt);
+      final body = await _post(payload);
       final jsonOut = _extractFirstJson(body);
 
       if (jsonOut == null) {
@@ -44,7 +46,7 @@ class AiRuntimeOpenAiDataSource {
         );
       }
 
-      final payload = RuntimeNextActionPayload.fromModelJson(
+      final parsed = RuntimeNextActionPayload.fromModelJson(
         jsonOut,
         diagnostics: {
           'provider': 'openai',
@@ -52,15 +54,15 @@ class AiRuntimeOpenAiDataSource {
         },
       );
 
-      if (payload.parseError) {
+      if (parsed.parseError) {
         return heuristicFallbackForInput(
           input: input,
-          reason: payload.parseMessage ?? 'OpenAI payload parse error',
-          diagnostics: payload.parseDiagnostics,
+          reason: parsed.parseMessage ?? 'OpenAI payload parse error',
+          diagnostics: parsed.parseDiagnostics,
         );
       }
 
-      return payload;
+      return parsed;
     } catch (e) {
       return heuristicFallbackForInput(
         input: input,
@@ -73,7 +75,67 @@ class AiRuntimeOpenAiDataSource {
     }
   }
 
-  Future<Map<String, dynamic>> _post(String plannerPrompt) async {
+  Future<RuntimeScreenshotReviewPayload> requestScreenshotReview({
+    required RuntimeScreenshotReviewInput input,
+  }) async {
+    if (!settings.hasOpenAiApiKey) {
+      return heuristicScreenshotReviewFallback(
+        input: input,
+        reason: 'OpenAI API key missing at runtime.',
+        diagnostics: settings.toDebugJson(),
+      );
+    }
+
+    try {
+      final payload = await _buildScreenshotReviewRequestPayload(input);
+      final body = await _post(payload);
+      final jsonOut = _extractFirstJson(body);
+
+      if (jsonOut == null) {
+        return heuristicScreenshotReviewFallback(
+          input: input,
+          reason: 'OpenAI screenshot review response did not contain structured JSON.',
+          diagnostics: {
+            'provider': 'openai',
+            'response_excerpt': _truncate(jsonEncode(body)),
+            'step': input.stepIndex,
+            'screenshotName': input.screenshotName,
+          },
+        );
+      }
+
+      final parsed = RuntimeScreenshotReviewPayload.fromModelJson(
+        jsonOut,
+        diagnostics: {
+          'provider': 'openai',
+          'step': input.stepIndex,
+          'screenshotName': input.screenshotName,
+        },
+      );
+
+      if (parsed.parseError) {
+        return heuristicScreenshotReviewFallback(
+          input: input,
+          reason: parsed.parseMessage ?? 'OpenAI screenshot review parse error',
+          diagnostics: parsed.parseDiagnostics,
+        );
+      }
+
+      return parsed;
+    } catch (e) {
+      return heuristicScreenshotReviewFallback(
+        input: input,
+        reason: 'OpenAI screenshot review call failed: $e',
+        diagnostics: {
+          'provider': 'openai',
+          'step': input.stepIndex,
+          'screenshotName': input.screenshotName,
+        },
+      );
+    }
+  }
+
+  Future<Map<String, dynamic>> _post(Map<String, dynamic> payload) async {
     final client = HttpClient();
     try {
       final uri = Uri.parse(settings.openAiEndpoint);
@@ -81,7 +143,7 @@ class AiRuntimeOpenAiDataSource {
       req.headers.set(HttpHeaders.authorizationHeader, 'Bearer ${settings.openAiApiKey}');
       req.headers.contentType = ContentType.json;
 
-      req.write(jsonEncode(_buildPayload(plannerPrompt)));
+      req.write(jsonEncode(payload));
 
       final res = await req.close();
       final text = await utf8.decoder.bind(res).join();
@@ -100,7 +162,9 @@ class AiRuntimeOpenAiDataSource {
     }
   }
 
-  Map<String, dynamic> _buildPayload(String plannerPrompt) {
+  Future<Map<String, dynamic>> _buildNextActionRequestPayload(String plannerPrompt) async {
+    final snapshotEntries = await _buildFreshProjectSnapshotEntries();
+
     return {
       'model': settings.effectiveModel,
       'instructions': _systemInstruction,
@@ -108,7 +172,8 @@ class AiRuntimeOpenAiDataSource {
         {
           'role': 'user',
           'content': [
-            {'type': 'input_text', 'text': plannerPrompt}
+            {'type': 'input_text', 'text': plannerPrompt},
+            ...snapshotEntries,
           ],
         }
       ],
@@ -153,6 +218,83 @@ class AiRuntimeOpenAiDataSource {
         },
       },
     };
+  }
+
+  Future<Map<String, dynamic>> _buildScreenshotReviewRequestPayload(
+    RuntimeScreenshotReviewInput input,
+  ) async {
+    final snapshotEntries = await _buildFreshProjectSnapshotEntries();
+    final imageUrl = _asDataUrl(input.imageBase64, input.mimeType);
+
+    final reviewPrompt = '''
+Review the provided app screenshot from exploratory runtime step ${input.stepIndex}.
+
+Scenario:
+${input.scenario.trim().isEmpty ? '(none)' : input.scenario}
+
+Goal:
+${input.goal.trim().isEmpty ? '(none)' : input.goal}
+
+Screenshot name: ${input.screenshotName}
+Review instruction:
+${input.reviewInstruction.trim().isEmpty ? 'Check for obvious UI/functionality issues visible in this state.' : input.reviewInstruction}
+
+Return strict JSON with score (0..100), passed_int (0|1), summary.
+''';
+
+    return {
+      'model': settings.effectiveModel,
+      'instructions': _reviewSystemInstruction,
+      'input': [
+        {
+          'role': 'user',
+          'content': [
+            {'type': 'input_text', 'text': reviewPrompt.trim()},
+            {'type': 'input_image', 'image_url': imageUrl},
+            ...snapshotEntries,
+          ],
+        }
+      ],
+      'max_output_tokens': settings.maxOutputTokens,
+      'reasoning': {'effort': settings.openAiReasoningEffort},
+      'text': {
+        'verbosity': settings.openAiVerbosity,
+        'format': {
+          'type': 'json_schema',
+          'name': 'qa_runtime_screenshot_review',
+          'strict': true,
+          'schema': {
+            'type': 'object',
+            'properties': {
+              'thought_process': {'type': 'string'},
+              'score': {'type': 'number'},
+              'passed_int': {'type': 'number'},
+              'summary': {'type': 'string'},
+            },
+            'required': ['thought_process', 'score', 'passed_int', 'summary'],
+            'additionalProperties': false,
+          },
+        },
+      },
+    };
+  }
+
+  Future<List<Map<String, dynamic>>> _buildFreshProjectSnapshotEntries() async {
+    // IMPORTANT: This runtime attachment format MUST mirror the regular app
+    // OpenAI payload contract exactly:
+    // - one `input_text` entry per file
+    // - each entry text:
+    //   //beginning of new file. file name: <path>\n\n<content>
+    // Any drift breaks parity between runtime and host/provider behavior.
+    return AiRuntimeProjectSnapshotBuilder.buildOpenAiFileEntries(
+      projectRoot: Directory.current.path,
+    );
+  }
+
+  String _asDataUrl(String b64, String mimeType) {
+    final t = b64.trim();
+    if (t.startsWith('data:')) return t;
+    return 'data:$mimeType;base64,$t';
   }
 
   Map<String, dynamic>? _extractFirstJson(Map<String, dynamic> response) {
@@ -204,4 +346,9 @@ class AiRuntimeOpenAiDataSource {
       'Return structured JSON. Keep thought_process short and actionable. '
       'Prefer semantic target_id for interactions. '
       'Use finish_bug for critical blockers and finish_success when exploration is sufficiently complete.';
+
+  static const String _reviewSystemInstruction =
+      'You are a strict QA screenshot reviewer operating inside exploratory runtime. '
+      'Score the screenshot from 0..100 where <50 means fail. '
+      'Return concise evidence-based summary and passed_int (1 for score>=50 else 0).';
 }

@@ -2,6 +2,18 @@ import 'dart:convert';
 
 import 'package:integration_test/integration_test.dart';
 
+class VisualCaptureResult {
+  final String name;
+  final List<int> bytes;
+  final Map<String, dynamic> metadata;
+
+  const VisualCaptureResult({
+    required this.name,
+    required this.bytes,
+    required this.metadata,
+  });
+}
+
 class VisualCheck {
   static const String metadataDelimiter = '___META___';
 
@@ -12,6 +24,21 @@ class VisualCheck {
   VisualCheck(this.binding) : sessionId = _resolveSessionId();
 
   Future<String> capture(
+    String name, {
+    required int stepIndex,
+    String reviewInstruction = '',
+    Map<String, dynamic>? metadata,
+  }) async {
+    final result = await captureWithBytes(
+      name,
+      stepIndex: stepIndex,
+      reviewInstruction: reviewInstruction,
+      metadata: metadata,
+    );
+    return result.name;
+  }
+
+  Future<VisualCaptureResult> captureWithBytes(
     String name, {
     required int stepIndex,
     String reviewInstruction = '',
@@ -31,8 +58,15 @@ class VisualCheck {
     };
 
     final tunnelName = '$shotName$metadataDelimiter${jsonEncode(payload)}';
-    await binding.takeScreenshot(tunnelName);
-    return shotName;
+    final raw = await binding.takeScreenshot(tunnelName);
+
+    final bytes = raw is List<int> ? List<int>.from(raw) : <int>[];
+
+    return VisualCaptureResult(
+      name: shotName,
+      bytes: bytes,
+      metadata: payload,
+    );
   }
 
   static String _resolveSessionId() {

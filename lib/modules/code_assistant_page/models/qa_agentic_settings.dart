@@ -143,8 +143,12 @@ class QaAgenticSettings {
     final tokens = maxOutputTokens.clamp(256, 131072);
     final openAi = _normOrNull(openAiEndpointOverride);
     final gemini = _normOrNull(geminiEndpointOverride);
+
+    // Temporary runtime mode: force OpenAI-only execution semantics.
+    // We intentionally keep Gemini fields in the model as dormant config for
+    // future re-enable, but runtime routing is locked to OpenAI for now.
     return QaAgenticSettings(
-      providerOverride: providerOverride,
+      providerOverride: QaAgenticProviderOverride.openai,
       model: model.trim(),
       verbosity: verbosity,
       maxOutputTokens: tokens,
@@ -191,11 +195,14 @@ class QaAgenticSettings {
   }) {
     final n = normalized();
 
+    // IMPORTANT (temporary mode): Runtime define emission is OpenAI-only.
+    // Gemini settings stay in this model for future re-enable, but we do not
+    // emit Gemini provider/endpoint/key defines to runtime right now.
     final map = <String, String>{
       'AI_SHAPER_QA_SESSION_ID': sessionId.trim(),
       'AI_SHAPER_QA_SCENARIO': scenario,
       'AI_SHAPER_QA_GOAL': goal,
-      'AI_SHAPER_QA_PROVIDER': n.providerOverride.defineValue,
+      'AI_SHAPER_QA_PROVIDER': QaAgenticProviderOverride.openai.defineValue,
       'AI_SHAPER_QA_MODEL': n.model,
       'AI_SHAPER_QA_VERBOSITY': n.verbosity.defineValue,
       'AI_SHAPER_QA_MAX_OUTPUT_TOKENS': n.maxOutputTokens.toString(),
@@ -205,16 +212,14 @@ class QaAgenticSettings {
     if ((n.openAiEndpointOverride ?? '').trim().isNotEmpty) {
       map['AI_SHAPER_QA_OPENAI_ENDPOINT'] = n.openAiEndpointOverride!.trim();
     }
-    if ((n.geminiEndpointOverride ?? '').trim().isNotEmpty) {
-      map['AI_SHAPER_QA_GEMINI_ENDPOINT'] = n.geminiEndpointOverride!.trim();
-    }
 
     if ((openAiApiKey ?? '').trim().isNotEmpty) {
       map['AI_SHAPER_QA_OPENAI_API_KEY'] = openAiApiKey!.trim();
     }
-    if ((geminiApiKey ?? '').trim().isNotEmpty) {
-      map['AI_SHAPER_QA_GEMINI_API_KEY'] = geminiApiKey!.trim();
-    }
+
+    // intentionally ignored (dormant for future re-enable):
+    // - n.geminiEndpointOverride
+    // - geminiApiKey
 
     return map;
   }

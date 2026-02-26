@@ -73,6 +73,21 @@ class AiRuntimeGeminiDataSource {
     }
   }
 
+  Future<RuntimeScreenshotReviewPayload> requestScreenshotReview({
+    required RuntimeScreenshotReviewInput input,
+  }) async {
+    // Gemini runtime execution path is intentionally dormant in temporary
+    // OpenAI-only mode. Keep this method for future re-enable.
+    return heuristicScreenshotReviewFallback(
+      input: input,
+      reason: 'Gemini runtime screenshot review is temporarily disabled.',
+      diagnostics: {
+        'provider': 'gemini',
+        'runtime_mode': 'openai_only_temporary',
+      },
+    );
+  }
+
   Future<Map<String, dynamic>> _post(String plannerPrompt) async {
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
     try {

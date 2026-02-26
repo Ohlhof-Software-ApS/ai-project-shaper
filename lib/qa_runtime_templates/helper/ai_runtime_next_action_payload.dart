@@ -30,6 +30,30 @@ class RuntimePlannerTurnInput {
   });
 }
 
+class RuntimeScreenshotReviewInput {
+  final String scenario;
+  final String goal;
+  final int stepIndex;
+  final String screenshotName;
+  final String reviewInstruction;
+  final String imageBase64;
+  final String mimeType;
+  final List<Map<String, dynamic>> semanticNodes;
+  final List<Map<String, dynamic>> actionHistory;
+
+  const RuntimeScreenshotReviewInput({
+    required this.scenario,
+    required this.goal,
+    required this.stepIndex,
+    required this.screenshotName,
+    required this.reviewInstruction,
+    required this.imageBase64,
+    this.mimeType = 'image/png',
+    this.semanticNodes = const [],
+    this.actionHistory = const [],
+  });
+}
+
 class RuntimePlannerAction {
   final String action;
   final String? targetId;
@@ -267,6 +291,88 @@ class RuntimeNextActionPayload {
   }
 }
 
+class RuntimeScreenshotReviewPayload {
+  final int score; // 0..100
+  final bool passed;
+  final String summary;
+  final String thoughtProcess;
+  final bool parseError;
+  final String? parseMessage;
+  final Map<String, dynamic>? parseDiagnostics;
+
+  const RuntimeScreenshotReviewPayload({
+    required this.score,
+    required this.passed,
+    required this.summary,
+    this.thoughtProcess = '',
+    this.parseError = false,
+    this.parseMessage,
+    this.parseDiagnostics,
+  });
+
+  factory RuntimeScreenshotReviewPayload.fromModelJson(
+    Map<String, dynamic> modelJson, {
+    Map<String, dynamic>? diagnostics,
+  }) {
+    try {
+      final thought = (modelJson['thought_process'] ?? modelJson['thought'] ?? '').toString();
+      final score = _parseIntLike(modelJson['score']);
+      final passed = _parseBoolLike(modelJson['passed']) ??
+          ((_parseIntLike(modelJson['passed_int']) ?? 0) == 1 ? true : null);
+      final summary = (modelJson['summary'] ?? '').toString().trim();
+
+      if (score == null || passed == null || summary.isEmpty) {
+        throw FormatException('Missing required screenshot review fields.');
+      }
+
+      final clampedScore = score.clamp(0, 100);
+
+      return RuntimeScreenshotReviewPayload(
+        score: clampedScore,
+        passed: passed,
+        summary: summary,
+        thoughtProcess: thought,
+      );
+    } catch (e) {
+      return RuntimeScreenshotReviewPayload.safeFallback(
+        reason: 'Failed to parse runtime screenshot review response: $e',
+        parseDiagnostics: {
+          ...?diagnostics,
+          'response': modelJson,
+        },
+      );
+    }
+  }
+
+  factory RuntimeScreenshotReviewPayload.safeFallback({
+    required String reason,
+    Map<String, dynamic>? parseDiagnostics,
+  }) {
+    return RuntimeScreenshotReviewPayload(
+      score: 0,
+      passed: false,
+      summary: 'Runtime screenshot review fallback: $reason',
+      thoughtProcess: 'Fallback due to screenshot review parse/provider issue.',
+      parseError: true,
+      parseMessage: reason,
+      parseDiagnostics: parseDiagnostics,
+    );
+  }
+
+  Map<String, dynamic> toJson() {
+    return {
+      'score': score,
+      'passed': passed,
+      'passed_int': passed ? 1 : 0,
+      'summary': summary,
+      'thought_process': thoughtProcess,
+      'parse_error': parseError,
+      'parse_message': parseMessage,
+      if (parseDiagnostics != null) 'parse_diagnostics': parseDiagnostics,
+    };
+  }
+}
+
 RuntimeNextActionPayload heuristicFallbackForInput({
   required RuntimePlannerTurnInput input,
   required String reason,
@@ -276,6 +382,21 @@ RuntimeNextActionPayload heuristicFallbackForInput({
     reason: reason,
     input: input,
     parseDiagnostics: diagnostics,
+  );
+}
+
+RuntimeScreenshotReviewPayload heuristicScreenshotReviewFallback({
+  required RuntimeScreenshotReviewInput input,
+  required String reason,
+  Map<String, dynamic>? diagnostics,
+}) {
+  return RuntimeScreenshotReviewPayload.safeFallback(
+    reason: reason,
+    parseDiagnostics: {
+      ...?diagnostics,
+      'step': input.stepIndex,
+      'screenshotName': input.screenshotName,
+    },
   );
 }
 
@@ -326,4 +447,21 @@ RuntimePlannerAction _heuristicFallbackAction(RuntimePlannerTurnInput? input) {
 String? _asNullableTrimmed(dynamic value) {
   final text = (value ?? '').toString().trim();
   return text.isEmpty ? null : text;
+}
+
+bool? _parseBoolLike(dynamic value) {
+  if (value is bool) return value;
+  if (value is num) return value.toInt() == 1;
+  if (value is String) {
+    final lower = value.trim().toLowerCase();
+    if (lower == 'true' || lower == '1') return true;
+    if (lower == 'false' || lower == '0') return false;
+  }
+  return null;
+}
+
+int? _parseIntLike(dynamic value) {
+  if (value is num) return value.toInt();
+  if (value is String) return int.tryParse(value.trim());
+  return null;
 }

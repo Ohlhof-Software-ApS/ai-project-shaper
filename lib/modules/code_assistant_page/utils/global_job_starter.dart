@@ -1,4 +1,4 @@
-//beginning of new file. file name: /Users/frankohlhof/Development/internal/ai_project_shaper/lib/modules/code_assistant_page/utils/global_job_starter.dart
+
 
 import 'dart:async';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/image_result.dart';
@@ -168,6 +168,19 @@ class GlobalJobStarter {
 
     // poll
     while (true) {
+      // If job has been removed from manager, treat it as terminal cancellation and
+      // disable future auto-resume for this group.
+      final stillTracked = m.jobs.any((j) => j.id == job.id);
+      if (!stillTracked) {
+        _disableAutoResumeForGroup(job.groupId);
+        return;
+      }
+
+      if (job.isCancelled || job.status == JobStatus.cancelled) {
+        _disableAutoResumeForGroup(job.groupId);
+        return;
+      }
+
       if (job.status == JobStatus.success ||
           job.status == JobStatus.error ||
           job.status == JobStatus.cancelled) {
@@ -177,7 +190,12 @@ class GlobalJobStarter {
     }
 
     // Per-group gating: only auto-resume if the plan group was registered for it.
-    if (job.status != JobStatus.success) return;
+    if (job.status != JobStatus.success) {
+      if (job.status == JobStatus.cancelled || job.isCancelled) {
+        _disableAutoResumeForGroup(job.groupId);
+      }
+      return;
+    }
     if (job.groupId == null) return;
     if (!_autoResumeGroups.contains(job.groupId)) return;
     if (job.type != JobType.update && job.type != JobType.review && job.type != JobType.taskApply) return;
@@ -187,5 +205,10 @@ class GlobalJobStarter {
     final ds = AiSourceFactory.preferred();
     final orchestrator = WorkflowOrchestrator(manager: m, aiDataSource: ds);
     await orchestrator.resumeFromJob(job);
+  }
+
+  void _disableAutoResumeForGroup(String? groupId) {
+    if (groupId == null || groupId.trim().isEmpty) return;
+    _autoResumeGroups.remove(groupId);
   }
 }

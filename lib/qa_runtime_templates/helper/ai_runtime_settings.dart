@@ -151,32 +151,15 @@ class AiRuntimeSettings {
   bool get hasOpenAiApiKey => openAiApiKey.isNotEmpty;
   bool get hasGeminiApiKey => geminiApiKey.isNotEmpty;
 
-  RuntimeAiProvider get effectiveProvider {
-    if (provider == RuntimeAiProvider.openai) {
-      if (hasOpenAiApiKey) return RuntimeAiProvider.openai;
-      if (hasGeminiApiKey) return RuntimeAiProvider.gemini;
-      return RuntimeAiProvider.openai;
-    }
-    if (provider == RuntimeAiProvider.gemini) {
-      if (hasGeminiApiKey) return RuntimeAiProvider.gemini;
-      if (hasOpenAiApiKey) return RuntimeAiProvider.openai;
-      return RuntimeAiProvider.gemini;
-    }
-
-    if (hasGeminiApiKey) return RuntimeAiProvider.gemini;
-    if (hasOpenAiApiKey) return RuntimeAiProvider.openai;
-    return RuntimeAiProvider.openai;
-  }
+  /// Temporary runtime mode lock.
+  ///
+  /// Gemini enums/constants remain in code for future re-enable, but runtime
+  /// decisioning is currently constrained to OpenAI-only execution semantics.
+  RuntimeAiProvider get effectiveProvider => RuntimeAiProvider.openai;
 
   String get effectiveModel {
     if (model.trim().isNotEmpty) return model.trim();
-    switch (effectiveProvider) {
-      case RuntimeAiProvider.gemini:
-        return 'gemini-2.5-pro';
-      case RuntimeAiProvider.openai:
-      case RuntimeAiProvider.auto:
-        return 'gpt-5-mini';
-    }
+    return 'gpt-5-mini';
   }
 
   String get openAiReasoningEffort {
@@ -208,6 +191,7 @@ class AiRuntimeSettings {
       'goalLength': goal.length,
       'provider': provider.name,
       'effectiveProvider': effectiveProvider.name,
+      'runtimeProviderLock': 'openai_only_temporary',
       'model': effectiveModel,
       'verbosity': verbosity.name,
       'maxOutputTokens': maxOutputTokens,

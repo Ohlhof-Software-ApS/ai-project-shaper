@@ -50,10 +50,23 @@ class WorkflowOrchestrator {
 
     try {
       while (iteration <= maxIterations) {
+        // If user removed/cancelled the root plan job, exit cleanly.
+        final hasPlanJob = manager.jobs.any((j) => j.id == planJob.id);
+        if (!hasPlanJob) {
+          print('Orchestration aborted: plan job was removed/cancelled by user.');
+          break;
+        }
+
         final currentPlanJob = manager.jobs.firstWhere(
           (j) => j.id == planJob.id,
           orElse: () => planJob,
         );
+
+        if (currentPlanJob.status == JobStatus.cancelled || currentPlanJob.isCancelled) {
+          print('Orchestration aborted: plan job is cancelled.');
+          break;
+        }
+
         if (currentPlanJob.result is! CodePlanResult) {
           print('Orchestration aborted: Plan job result is no longer valid.');
           break;
@@ -454,7 +467,7 @@ class WorkflowOrchestrator {
 
     if (lastJob.type == JobType.update) {
       final reviewSnapshot = await ProjectSnapshotBuilder.buildProjectSnapshotContext(rootPath: root);
-      await _startWithRetries(
+      final reviewJob = await _startWithRetries(
         type: JobType.review,
         prompt: 'Review project vs acceptance criteria',
         generator: (_) => aiDataSource.reviewImplementation(
@@ -468,6 +481,7 @@ class WorkflowOrchestrator {
         groupId: planJob.id,
         iteration: (lastJob.iteration ?? 0) + 1,
       );
+      if (reviewJob?.status == JobStatus.cancelled) return;
       return;
     }
 
@@ -591,7 +605,14 @@ class WorkflowOrchestrator {
         iteration: iteration,
       );
       await _waitForCompletion(job);
+
       if (job.status == JobStatus.success) return job;
+
+      // Terminal on user cancellation: do not schedule any retry attempt.
+      if (job.status == JobStatus.cancelled || job.isCancelled) {
+        return job;
+      }
+
       await Future.delayed(const Duration(milliseconds: 600));
     }
     return null;

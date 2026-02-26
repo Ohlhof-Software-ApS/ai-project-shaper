@@ -198,7 +198,8 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
   List<ContextImage> _contextImages = [];
   List<ConversationSummary> _conversationRefs = [];
 
-  QaAgenticSettings _agenticQaSettings = const QaAgenticSettings();
+  QaAgenticSettings _agenticQaSettings =
+      const QaAgenticSettings(providerOverride: QaAgenticProviderOverride.openai);
 
   @override
   void initState() {
@@ -217,14 +218,18 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
   }
 
   Future<void> _openAgenticRuntimeSettingsDialog() async {
-    var provider = _agenticQaSettings.providerOverride;
-    var verbosity = _agenticQaSettings.verbosity;
-    var thinking = _agenticQaSettings.thinkingLevel;
+    const providerLocked = QaAgenticProviderOverride.openai;
 
-    final modelCtrl = TextEditingController(text: _agenticQaSettings.model);
-    final maxTokensCtrl = TextEditingController(text: _agenticQaSettings.maxOutputTokens.toString());
-    final openAiEndpointCtrl = TextEditingController(text: _agenticQaSettings.openAiEndpointOverride ?? '');
-    final geminiEndpointCtrl = TextEditingController(text: _agenticQaSettings.geminiEndpointOverride ?? '');
+    final normalized = _agenticQaSettings.normalized();
+    var verbosity = normalized.verbosity;
+    var thinking = normalized.thinkingLevel;
+
+    final modelCtrl = TextEditingController(text: normalized.model);
+    final maxTokensCtrl = TextEditingController(text: normalized.maxOutputTokens.toString());
+    final openAiEndpointCtrl = TextEditingController(text: normalized.openAiEndpointOverride ?? '');
+
+    // Keep dormant Gemini endpoint value untouched while Gemini UI wiring is hidden in temporary mode.
+    final dormantGeminiEndpoint = _agenticQaSettings.geminiEndpointOverride;
 
     final result = await showDialog<QaAgenticSettings>(
       context: context,
@@ -239,25 +244,39 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      DropdownButtonFormField<QaAgenticProviderOverride>(
-                        value: provider,
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: Theme.of(context).colorScheme.primaryContainer.withOpacity(0.45),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: Theme.of(context).colorScheme.primary.withOpacity(0.25),
+                          ),
+                        ),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Icon(Icons.lock_outline, size: 18),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                'Temporary runtime mode: Agentic QA settings are locked to OpenAI. '
+                                'Gemini options remain in code for future re-enable but are hidden in this dialog.',
+                                style: Theme.of(context).textTheme.bodySmall,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      TextFormField(
+                        initialValue: providerLocked.label,
+                        readOnly: true,
                         decoration: const InputDecoration(
-                          labelText: 'Provider override',
+                          labelText: 'Provider',
                           border: OutlineInputBorder(),
                           isDense: true,
                         ),
-                        items: QaAgenticProviderOverride.values
-                            .map(
-                              (p) => DropdownMenuItem(
-                                value: p,
-                                child: Text(p.label),
-                              ),
-                            )
-                            .toList(growable: false),
-                        onChanged: (v) {
-                          if (v == null) return;
-                          setLocalState(() => provider = v);
-                        },
                       ),
                       const SizedBox(height: 10),
                       TextField(
@@ -337,15 +356,6 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                           isDense: true,
                         ),
                       ),
-                      const SizedBox(height: 10),
-                      TextField(
-                        controller: geminiEndpointCtrl,
-                        decoration: const InputDecoration(
-                          labelText: 'Gemini endpoint override (optional)',
-                          border: OutlineInputBorder(),
-                          isDense: true,
-                        ),
-                      ),
                     ],
                   ),
                 ),
@@ -359,13 +369,13 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                   onPressed: () {
                     final parsedTokens = int.tryParse(maxTokensCtrl.text.trim());
                     final next = QaAgenticSettings(
-                      providerOverride: provider,
+                      providerOverride: providerLocked,
                       model: modelCtrl.text,
                       verbosity: verbosity,
-                      maxOutputTokens: parsedTokens ?? _agenticQaSettings.maxOutputTokens,
+                      maxOutputTokens: parsedTokens ?? normalized.maxOutputTokens,
                       thinkingLevel: thinking,
                       openAiEndpointOverride: openAiEndpointCtrl.text,
-                      geminiEndpointOverride: geminiEndpointCtrl.text,
+                      geminiEndpointOverride: dormantGeminiEndpoint,
                     ).normalized();
                     Navigator.of(ctx).pop(next);
                   },
@@ -381,7 +391,6 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
     modelCtrl.dispose();
     maxTokensCtrl.dispose();
     openAiEndpointCtrl.dispose();
-    geminiEndpointCtrl.dispose();
 
     if (result != null && mounted) {
       setState(() {
@@ -1113,6 +1122,8 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
 
   @override
   Widget build(BuildContext context) {
+    final normalizedRuntimeSettings = _agenticQaSettings.normalized();
+
     return Scaffold(
       appBar: AppBar(
         backgroundColor: Theme.of(context).colorScheme.secondaryContainer,
@@ -1863,17 +1874,17 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                         children: [
                                           Chip(
                                               label: Text(
-                                                  'Provider: ${_agenticQaSettings.providerOverride.label}')),
+                                                  'Provider: ${normalizedRuntimeSettings.providerOverride.label}')),
                                           Chip(
                                               label: Text(
-                                                  'Model: ${_agenticQaSettings.model.trim().isEmpty ? 'default' : _agenticQaSettings.model.trim()}')),
-                                          Chip(label: Text('Tokens: ${_agenticQaSettings.maxOutputTokens}')),
+                                                  'Model: ${normalizedRuntimeSettings.model.trim().isEmpty ? 'default' : normalizedRuntimeSettings.model.trim()}')),
+                                          Chip(label: Text('Tokens: ${normalizedRuntimeSettings.maxOutputTokens}')),
                                           Chip(
                                               label: Text(
-                                                  'Verbosity: ${_agenticQaSettings.verbosity.label}')),
+                                                  'Verbosity: ${normalizedRuntimeSettings.verbosity.label}')),
                                           Chip(
                                               label: Text(
-                                                  'Thinking: ${_agenticQaSettings.thinkingLevel.label}')),
+                                                  'Thinking: ${normalizedRuntimeSettings.thinkingLevel.label}')),
                                           ActionChip(
                                             avatar: const Icon(Icons.tune, size: 16),
                                             label: const Text('Runtime settings'),

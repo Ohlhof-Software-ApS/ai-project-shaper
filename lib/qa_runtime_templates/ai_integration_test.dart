@@ -39,11 +39,12 @@ void main() {
       ),
     );
 
-    final plannerDataSource = AiRuntimeAiDataSourceFactory.create(runtimeSettings);
+    final runtimeDataSource = AiRuntimeAiDataSourceFactory.create(runtimeSettings);
 
     final executor = AiActionExecutor(tester: tester);
     final actionHistory = <Map<String, dynamic>>[];
     final timeline = <Map<String, dynamic>>[];
+    final screenshotReviews = <Map<String, dynamic>>[];
 
     bool passed = false;
     String terminationReason = '';
@@ -83,7 +84,7 @@ void main() {
       }
 
       final stepIndex = guard.state.stepCount;
-      final screenshotName = await visualCheck.capture(
+      final capture = await visualCheck.captureWithBytes(
         'explore',
         stepIndex: stepIndex,
         reviewInstruction:
@@ -97,10 +98,60 @@ void main() {
       _emitEvent('screenshot_captured', {
         'sessionId': sessionId,
         'step': stepIndex,
-        'name': screenshotName,
+        'name': capture.name,
       });
 
-      final decisionPayload = await plannerDataSource.requestNextAction(
+      RuntimeScreenshotReviewPayload reviewPayload;
+      if (capture.bytes.isEmpty) {
+        reviewPayload = RuntimeScreenshotReviewPayload.safeFallback(
+          reason: 'Runtime capture returned no bytes for screenshot review.',
+          parseDiagnostics: {
+            'step': stepIndex,
+            'name': capture.name,
+          },
+        );
+      } else {
+        reviewPayload = await runtimeDataSource.requestScreenshotReview(
+          input: RuntimeScreenshotReviewInput(
+            scenario: scenario,
+            goal: goal,
+            stepIndex: stepIndex,
+            screenshotName: capture.name,
+            reviewInstruction:
+                'Exploratory QA step $stepIndex. Verify current screen consistency and obvious UI defects.',
+            imageBase64: base64Encode(capture.bytes),
+            semanticNodes: dump.nodes.map((e) => e.toJson()).toList(growable: false),
+            actionHistory: actionHistory,
+          ),
+        );
+      }
+
+      final reviewEvent = {
+        'sessionId': sessionId,
+        'step': stepIndex,
+        'name': capture.name,
+        'score': reviewPayload.score,
+        'passed': reviewPayload.passed,
+        'summary': reviewPayload.summary,
+        'reviewInstruction':
+            'Exploratory QA step $stepIndex. Verify current screen consistency and obvious UI defects.',
+        'parse_error': reviewPayload.parseError,
+        'parse_message': reviewPayload.parseMessage,
+      };
+
+      screenshotReviews.add(reviewEvent);
+      _emitEvent('screenshot_review', reviewEvent);
+
+      actionHistory.add({
+        'step': stepIndex,
+        'action': 'screenshot_review',
+        'target_id': capture.name,
+        'success': reviewPayload.passed,
+        'summary': reviewPayload.summary,
+        'score': reviewPayload.score,
+      });
+
+      final decisionPayload = await runtimeDataSource.requestNextAction(
         input: RuntimePlannerTurnInput(
           scenario: scenario,
           goal: goal,
@@ -176,6 +227,14 @@ void main() {
       await AiWaits.pumpWithBudget(tester, totalBudget: const Duration(milliseconds: 220));
     }
 
+    final hasFailedScreenshotReview = screenshotReviews.any((e) => e['passed'] == false);
+    if (hasFailedScreenshotReview && passed) {
+      passed = false;
+      if (terminationReason.trim().isEmpty) {
+        terminationReason = 'screenshot_review_failed';
+      }
+    }
+
     final report = {
       'sessionId': sessionId,
       'passed': passed,
@@ -187,6 +246,9 @@ void main() {
       'provider': runtimeSettings.provider.name,
       'effectiveProvider': runtimeSettings.effectiveProvider.name,
       'model': runtimeSettings.effectiveModel,
+      'screenshotReviewCount': screenshotReviews.length,
+      'failedScreenshotReviewCount': screenshotReviews.where((e) => e['passed'] == false).length,
+      'screenshotReviews': screenshotReviews,
       'finishedAt': DateTime.now().toIso8601String(),
     };
 

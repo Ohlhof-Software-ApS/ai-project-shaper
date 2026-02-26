@@ -298,6 +298,9 @@ class QaWorkflowOrchestrator {
     final suspectedCauses = <String>[];
     final rawLog = StringBuffer();
 
+    final capturedScreenshotsByName = <String, Map<String, dynamic>>{};
+    final reviewsByKey = <String, QaAgenticScreenshotReview>{};
+
     final driverFile = File('$rootPath/$kQaRuntimeDriverTargetRelativePath');
     final targetFile = File('$rootPath/$kQaRuntimeExploratoryTestTargetRelativePath');
 
@@ -376,8 +379,6 @@ class QaWorkflowOrchestrator {
       },
     ));
 
-    final pendingReviews = <Future<void>>[];
-
     final process = await Process.start(
       executable,
       args,
@@ -396,6 +397,18 @@ class QaWorkflowOrchestrator {
           message: markerEvent['message']?.toString() ?? 'runtime event',
           data: Map<String, dynamic>.from(markerEvent),
         ));
+
+        final eventType = (markerEvent['type'] ?? '').toString().toLowerCase().trim();
+        if (eventType == 'screenshot_review') {
+          final parsed = _parseRuntimeScreenshotReviewEvent(
+            event: markerEvent,
+            capturedScreenshotsByName: capturedScreenshotsByName,
+            defaultSessionId: sessionId,
+          );
+          if (parsed != null) {
+            reviewsByKey[parsed.key] = parsed.review;
+          }
+        }
       }
 
       final markerReport = _tryParseMarkerJson(line, kQaRuntimeReportMarker);
@@ -410,11 +423,42 @@ class QaWorkflowOrchestrator {
 
       final screenshotPayload = _tryParseMarkerJson(line, kQaRuntimeScreenshotMarker);
       if (screenshotPayload != null) {
-        pendingReviews.add(_handleRuntimeScreenshotPayload(
-          sessionId: sessionId,
-          payload: screenshotPayload,
-          timeline: timeline,
-          outReviews: reviews,
+        final path = (screenshotPayload['path'] ?? '').toString().trim();
+        final name = (screenshotPayload['name'] ?? '').toString().trim();
+        final payloadSession = (screenshotPayload['sessionId'] ?? '').toString().trim();
+        final reviewInstruction = _extractReviewInstruction(screenshotPayload['args']);
+
+        if (payloadSession.isNotEmpty && payloadSession != sessionId) {
+          timeline.add(QaAgenticTimelineEvent(
+            timestamp: DateTime.now(),
+            type: 'session_mismatch',
+            message: 'Screenshot payload session mismatch',
+            data: {
+              'expected': sessionId,
+              'actual': payloadSession,
+              'path': path,
+              'name': name,
+            },
+          ));
+        }
+
+        if (name.isNotEmpty) {
+          capturedScreenshotsByName[name] = {
+            'path': path,
+            'reviewInstruction': reviewInstruction,
+            'sessionId': payloadSession.isEmpty ? sessionId : payloadSession,
+          };
+        }
+
+        timeline.add(QaAgenticTimelineEvent(
+          timestamp: DateTime.now(),
+          type: 'screenshot_saved',
+          message: 'Runtime screenshot persisted by driver',
+          data: {
+            'sessionId': payloadSession.isEmpty ? sessionId : payloadSession,
+            'path': path,
+            'name': name,
+          },
         ));
       }
 
@@ -440,8 +484,8 @@ class QaWorkflowOrchestrator {
     final exitCode = await process.exitCode;
     await Future.wait([stdoutFuture, stderrFuture]);
 
-    if (pendingReviews.isNotEmpty) {
-      await Future.wait(pendingReviews);
+    if (reviewsByKey.isNotEmpty) {
+      reviews.addAll(reviewsByKey.values);
     }
 
     final hasFailedReview = reviews.any((r) => r.passed == false);
@@ -507,83 +551,69 @@ class QaWorkflowOrchestrator {
     );
   }
 
-  Future<void> _handleRuntimeScreenshotPayload({
-    required String sessionId,
-    required Map<String, dynamic> payload,
-    required List<QaAgenticTimelineEvent> timeline,
-    required List<QaAgenticScreenshotReview> outReviews,
-  }) async {
-    final path = (payload['path'] ?? '').toString().trim();
-    final args = payload['args'];
-    final payloadSession = (payload['sessionId'] ?? '').toString().trim();
-    final reviewInstruction = _extractReviewInstruction(args);
+  _ParsedRuntimeScreenshotReview? _parseRuntimeScreenshotReviewEvent({
+    required Map<String, dynamic> event,
+    required Map<String, Map<String, dynamic>> capturedScreenshotsByName,
+    required String defaultSessionId,
+  }) {
+    final name = (event['name'] ?? '').toString().trim();
+    final linked = name.isNotEmpty ? capturedScreenshotsByName[name] : null;
 
-    if (payloadSession.isNotEmpty && payloadSession != sessionId) {
-      timeline.add(QaAgenticTimelineEvent(
-        timestamp: DateTime.now(),
-        type: 'session_mismatch',
-        message: 'Screenshot payload session mismatch',
-        data: {
-          'expected': sessionId,
-          'actual': payloadSession,
-          'path': path,
-        },
-      ));
+    final path = ((event['path'] ?? linked?['path'] ?? '')).toString().trim();
+    final reviewInstruction =
+        ((event['reviewInstruction'] ?? linked?['reviewInstruction'] ?? '')).toString().trim();
+
+    final score = _parseIntLike(event['score']);
+    final passed = _parseBoolLike(event['passed']) ??
+        ((_parseIntLike(event['passed_int']) ?? -1) == 1 ? true : null);
+
+    var summary = (event['summary'] ?? '').toString().trim();
+    var errorMessage = (event['errorMessage'] ?? '').toString().trim();
+
+    final parseError = event['parse_error'] == true;
+    final parseMessage = (event['parse_message'] ?? '').toString().trim();
+
+    if (parseError && parseMessage.isNotEmpty && errorMessage.isEmpty) {
+      errorMessage = parseMessage;
     }
 
-    if (path.isEmpty) {
-      outReviews.add(const QaAgenticScreenshotReview(
-        path: '',
-        reviewInstruction: '',
-        summary: 'Missing screenshot path in payload',
-        passed: false,
-      ));
-      return;
+    if (summary.isEmpty && errorMessage.isNotEmpty) {
+      summary = 'Runtime screenshot review failed.';
     }
 
-    final file = File(path);
-    if (!await file.exists()) {
-      outReviews.add(QaAgenticScreenshotReview(
-        path: path,
-        reviewInstruction: reviewInstruction,
-        summary: 'Screenshot file does not exist',
-        passed: false,
-      ));
-      return;
+    final review = QaAgenticScreenshotReview(
+      path: path,
+      reviewInstruction: reviewInstruction,
+      score: score,
+      passed: passed,
+      summary: summary.isEmpty ? 'No runtime screenshot review summary provided.' : summary,
+      errorMessage: errorMessage.isEmpty ? null : errorMessage,
+    );
+
+    final key = name.isNotEmpty
+        ? name
+        : (path.isNotEmpty
+            ? path
+            : 'review_${defaultSessionId}_${DateTime.now().microsecondsSinceEpoch}');
+
+    return _ParsedRuntimeScreenshotReview(key: key, review: review);
+  }
+
+  bool? _parseBoolLike(dynamic value) {
+    if (value is bool) return value;
+    if (value is num) return value.toInt() == 1;
+    if (value is String) {
+      final lower = value.trim().toLowerCase();
+      if (lower == 'true' || lower == '1') return true;
+      if (lower == 'false' || lower == '0') return false;
     }
+    return null;
+  }
 
-    try {
-      final bytes = await file.readAsBytes();
-      final b64 = base64Encode(bytes);
-      final review = await aiDataSource.reviewScreenshot(b64, reviewInstruction);
-
-      outReviews.add(QaAgenticScreenshotReview(
-        path: path,
-        reviewInstruction: reviewInstruction,
-        score: review.score,
-        passed: review.passed,
-        summary: review.summary,
-      ));
-
-      timeline.add(QaAgenticTimelineEvent(
-        timestamp: DateTime.now(),
-        type: 'screenshot_review',
-        message: 'Reviewed screenshot $path',
-        data: {
-          'score': review.score,
-          'passed': review.passed,
-          'sessionId': payloadSession.isEmpty ? sessionId : payloadSession,
-        },
-      ));
-    } catch (e) {
-      outReviews.add(QaAgenticScreenshotReview(
-        path: path,
-        reviewInstruction: reviewInstruction,
-        summary: 'Screenshot review failed',
-        passed: false,
-        errorMessage: e.toString(),
-      ));
-    }
+  int? _parseIntLike(dynamic value) {
+    if (value is num) return value.toInt();
+    if (value is String) return int.tryParse(value.trim());
+    return null;
   }
 
   String _extractReviewInstruction(dynamic args) {
@@ -1129,4 +1159,11 @@ class VisualCheck {
       onPhaseUpdate(phase, message);
     }
   }
+}
+
+class _ParsedRuntimeScreenshotReview {
+  final String key;
+  final QaAgenticScreenshotReview review;
+
+  const _ParsedRuntimeScreenshotReview({required this.key, required this.review});
 }

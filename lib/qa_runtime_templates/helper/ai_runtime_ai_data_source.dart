@@ -7,13 +7,21 @@ typedef RuntimePlannerRequester = Future<RuntimeNextActionPayload> Function({
   required RuntimePlannerTurnInput input,
 });
 
+typedef RuntimeScreenshotReviewer = Future<RuntimeScreenshotReviewPayload> Function({
+  required RuntimeScreenshotReviewInput input,
+});
+
 class AiRuntimeAiDataSource {
   final RuntimePlannerRequester _requester;
+  final RuntimeScreenshotReviewer _reviewer;
 
-  const AiRuntimeAiDataSource._(this._requester);
+  const AiRuntimeAiDataSource._(this._requester, this._reviewer);
 
-  factory AiRuntimeAiDataSource.fromRequester(RuntimePlannerRequester requester) {
-    return AiRuntimeAiDataSource._(requester);
+  factory AiRuntimeAiDataSource.fromRequester({
+    required RuntimePlannerRequester requester,
+    required RuntimeScreenshotReviewer reviewer,
+  }) {
+    return AiRuntimeAiDataSource._(requester, reviewer);
   }
 
   Future<RuntimeNextActionPayload> requestNextAction({
@@ -21,46 +29,49 @@ class AiRuntimeAiDataSource {
   }) {
     return _requester(input: input);
   }
+
+  Future<RuntimeScreenshotReviewPayload> requestScreenshotReview({
+    required RuntimeScreenshotReviewInput input,
+  }) {
+    return _reviewer(input: input);
+  }
 }
 
 class AiRuntimeAiDataSourceFactory {
   AiRuntimeAiDataSourceFactory._();
 
-  static AiRuntimeAiDataSource create(AiRuntimeSettings settings) {
-    final effectiveProvider = settings.effectiveProvider;
+  static const bool _geminiRuntimeExecutionEnabled = false;
 
-    if (effectiveProvider == RuntimeAiProvider.gemini) {
-      if (settings.hasGeminiApiKey) {
-        final ds = AiRuntimeGeminiDataSource(settings: settings);
-        return AiRuntimeAiDataSource.fromRequester(ds.requestNextAction);
-      }
-      if (settings.hasOpenAiApiKey) {
-        final ds = AiRuntimeOpenAiDataSource(settings: settings);
-        return AiRuntimeAiDataSource.fromRequester(ds.requestNextAction);
-      }
+  static AiRuntimeAiDataSource create(AiRuntimeSettings settings) {
+    // Temporary mode: OpenAI-only runtime execution wiring.
+    if (settings.hasOpenAiApiKey) {
+      final ds = AiRuntimeOpenAiDataSource(settings: settings);
       return AiRuntimeAiDataSource.fromRequester(
-        ({required RuntimePlannerTurnInput input}) async => heuristicFallbackForInput(
-          input: input,
-          reason: 'No API key available for Gemini/OpenAI runtime planner.',
-          diagnostics: settings.toDebugJson(),
-        ),
+        requester: ds.requestNextAction,
+        reviewer: ds.requestScreenshotReview,
       );
     }
 
-    // OpenAI (or auto defaulting to OpenAI)
-    if (settings.hasOpenAiApiKey) {
-      final ds = AiRuntimeOpenAiDataSource(settings: settings);
-      return AiRuntimeAiDataSource.fromRequester(ds.requestNextAction);
-    }
-    if (settings.hasGeminiApiKey) {
+    // Keep Gemini references dormant for future re-enable, but do not route
+    // runtime execution through Gemini while temporary lock is active.
+    if (_geminiRuntimeExecutionEnabled && settings.hasGeminiApiKey) {
       final ds = AiRuntimeGeminiDataSource(settings: settings);
-      return AiRuntimeAiDataSource.fromRequester(ds.requestNextAction);
+      return AiRuntimeAiDataSource.fromRequester(
+        requester: ds.requestNextAction,
+        reviewer: ds.requestScreenshotReview,
+      );
     }
 
     return AiRuntimeAiDataSource.fromRequester(
-      ({required RuntimePlannerTurnInput input}) async => heuristicFallbackForInput(
+      requester: ({required RuntimePlannerTurnInput input}) async => heuristicFallbackForInput(
         input: input,
-        reason: 'No API key available for OpenAI/Gemini runtime planner.',
+        reason: 'No OpenAI API key available for runtime planner.',
+        diagnostics: settings.toDebugJson(),
+      ),
+      reviewer: ({required RuntimeScreenshotReviewInput input}) async =>
+          heuristicScreenshotReviewFallback(
+        input: input,
+        reason: 'No OpenAI API key available for runtime screenshot review.',
         diagnostics: settings.toDebugJson(),
       ),
     );

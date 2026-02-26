@@ -22,11 +22,12 @@ class QaRuntimeTemplateSpec {
 class QaRuntimeTemplateRegistry {
   QaRuntimeTemplateRegistry._();
 
-  /// 1.4.0
-  /// - direct provider runtime planner support (OpenAI/Gemini)
-  /// - runtime settings + strict next-action payload contract templates
-  /// - installer manifest list expanded to include all runtime AI helper dependencies
-  static const String runtimeVersion = '1.4.0';
+  /// 1.5.0
+  /// - OpenAI-only temporary runtime routing
+  /// - runtime-internal screenshot-review call path + event payload consumption
+  /// - per-call runtime project snapshot helper for OpenAI payload mirroring
+  /// - installer manifest list expanded with runtime snapshot helper dependency
+  static const String runtimeVersion = '1.5.0';
 
   /// Single source of truth for where runtime template sources live in this tool.
   static const String templateSourceRootRelativePath = kQaRuntimeTemplateSourceRootRelativePath;
@@ -72,6 +73,10 @@ class QaRuntimeTemplateRegistry {
       const QaRuntimeTemplateSpec.fromSource(
         sourceRelativePath: 'helper/ai_runtime_next_action_payload.dart',
         targetRelativePath: 'integration_test/helper/ai_runtime_next_action_payload.dart',
+      ),
+      const QaRuntimeTemplateSpec.fromSource(
+        sourceRelativePath: 'helper/ai_runtime_project_snapshot_builder.dart',
+        targetRelativePath: 'integration_test/helper/ai_runtime_project_snapshot_builder.dart',
       ),
       const QaRuntimeTemplateSpec.fromSource(
         sourceRelativePath: 'helper/ai_runtime_ai_data_source.dart',

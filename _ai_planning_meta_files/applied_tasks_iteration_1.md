@@ -1,35 +1,32 @@
 # Applied tasks report
 
-- Applied tasks: 11
-- Created files: 6
-  - lib/modules/code_assistant_page/models/qa_agentic_settings.dart
-  - lib/qa_runtime_templates/helper/ai_runtime_settings.dart
-  - lib/qa_runtime_templates/helper/ai_runtime_next_action_payload.dart
-  - lib/qa_runtime_templates/helper/ai_runtime_ai_data_source.dart
-  - lib/qa_runtime_templates/helper/ai_runtime_openai_data_source.dart
-  - lib/qa_runtime_templates/helper/ai_runtime_gemini_data_source.dart
+- Applied tasks: 12
+- Created files: 1
+  - lib/qa_runtime_templates/helper/ai_runtime_project_snapshot_builder.dart
 
 ## Details by file
-- lib/modules/code_assistant_page/utils/qa_runtime_installer.dart
-  - Change runtime template source resolution to always use `kAiShaperProjectRootPath` as default installer source root, keep target writes under selected target project, and hard-fail with actionable error messages when template source folder/files are missing. Ensure installer behavior remains deterministic and independent from current target selection state.
-- lib/modules/code_assistant_page/utils/qa_workflow_orchestrator.dart
-  - Refactor agentic run orchestration to: (a) create installer with `templateProjectRoot: kAiShaperProjectRootPath`, (b) enforce Flutter-only target guard (`pubspec.yaml` existence) before install/run, and (c) inject provider/runtime defines (provider id, endpoints, model, verbosity, max tokens, thinking level, API key values when known) into the `flutter drive` command for the target runtime.
-- lib/modules/code_assistant_page/models/qa_agentic_settings.dart
-  - Add a dedicated `QaAgenticSettings` model to represent runtime-configurable AI options (provider override if needed, model, verbosity, max output tokens, thinking level/effort, endpoint overrides) with sane defaults and serialization helpers for orchestration define mapping.
-- lib/modules/code_assistant_page/code_assistant_page.dart
-  - Extend Agentic QA controls in `AiCodeAssistantPage` with a compact settings UI for the new runtime fields (verbosity, max tokens, thinking level, model, optional endpoint override), bind them to local state/model, and pass settings into `runAgenticQaFlow` so orchestration uses user-selected runtime config.
-- lib/modules/code_assistant_page/utils/qa_runtime_template_registry.dart
-  - Update runtime template registry version and manifest list to include all new runtime AI helper template files (settings/payload/interface/openai/gemini), guaranteeing full install of direct-provider planner runtime dependencies into target projects.
-- lib/qa_runtime_templates/ai_integration_test.dart
-  - Refactor `qa_runtime_templates/ai_integration_test.dart` to remove backend planner dependency and directly request next action via runtime AI data source abstraction each loop iteration. Keep loop guard, semantic dump, action execution, screenshot marker emissions, and final report marker behavior intact.
-- lib/qa_runtime_templates/helper/ai_runtime_settings.dart
-  - Add runtime define parser/helper for target project execution (`ai_runtime_settings.dart`) that reads and validates injected values (provider, endpoint, model, verbosity, max tokens, thinking level, api key, scenario/goal/session) and exposes a strongly-typed config consumed by the runtime planner.
-- lib/qa_runtime_templates/helper/ai_runtime_next_action_payload.dart
-  - Create a dedicated next-action payload contract (`ai_runtime_next_action_payload.dart`) with strict allowed action set and parsing/validation helpers so runtime decision IO stays structured and aligned with the main app’s robust payload discipline.
-- lib/qa_runtime_templates/helper/ai_runtime_ai_data_source.dart
-  - Implement runtime shared AI planner interface/factory (`ai_runtime_ai_data_source.dart`) that chooses OpenAI vs Gemini by injected provider setting, normalizes decision responses into the action contract object, and provides safe fallback diagnostics handling.
+- lib/qa_runtime_templates/helper/ai_runtime_project_snapshot_builder.dart
+  - Add a lightweight runtime snapshot builder that walks the target project root at runtime, filters out obvious dev/metadata paths, reads text files safely, and emits deterministic per-file entries formatted exactly like regular OpenAI file entries (`input_text` with `//beginning of new file. file name: ...` + file content).
 - lib/qa_runtime_templates/helper/ai_runtime_openai_data_source.dart
-  - Implement OpenAI runtime planner data source (`ai_runtime_openai_data_source.dart`) using the same proven call/payload pattern as this repository’s OpenAI integration (Responses API style, strict json schema output request, structured extraction logic), and map output into next-action payload contract.
-- lib/qa_runtime_templates/helper/ai_runtime_gemini_data_source.dart
-  - Implement Gemini runtime planner data source (`ai_runtime_gemini_data_source.dart`) using the same proven call/payload pattern as this repository’s Gemini integration (`generateContent`, system instruction + json schema config, first-json extraction strategy), and map output into next-action payload contract.
+  - Refactor runtime OpenAI request construction so **every** agentic runtime OpenAI call (next-action and screenshot-review) injects a freshly built full project snapshot as individual file text entries on each call; add an in-code `IMPORTANT` note stating this format must mirror the regular app OpenAI payload contract exactly.
+- lib/qa_runtime_templates/helper/ai_runtime_ai_data_source.dart
+  - Extend the runtime AI datasource abstraction/factory to support both next-action and screenshot-review requests from the runtime path while routing execution through OpenAI-only runtime wiring (Gemini runtime execution path disabled, references retained).
+- lib/qa_runtime_templates/ai_integration_test.dart
+  - Update the runtime loop to use the runtime datasource screenshot-review call path (instead of relying on host-side review), capture/propagate review outputs in runtime events/report payloads, and keep next-action planning + screenshot-review inside the copied runtime flow.
+- lib/qa_runtime_templates/helper/ai_runtime_settings.dart
+  - Normalize runtime provider behavior to OpenAI-only for this temporary phase by forcing effective runtime provider/model resolution accordingly, while keeping Gemini constants/enums present but marked as temporarily disabled in runtime decisioning.
+- lib/modules/code_assistant_page/utils/qa_runtime_template_registry.dart
+  - Register/copy the new runtime snapshot helper (and any updated runtime helper dependencies) in the QA runtime template registry and bump runtime manifest/version metadata so target projects receive the new runtime-only snapshot behavior consistently.
+- lib/modules/code_assistant_page/utils/qa_workflow_orchestrator.dart
+  - Adjust agentic orchestration parsing/consumption so runtime-emitted screenshot-review results are consumed directly and host orchestration no longer performs its own AI screenshot-review HTTP call for this runtime path, preventing runtime behavior from leaking into regular provider flows.
+- lib/modules/code_assistant_page/code_assistant_page.dart
+  - Restrict the Agentic QA runtime settings UI picker so only OpenAI is selectable during this temporary mode; hide/disable Gemini selection and Gemini endpoint runtime wiring inputs in that dialog path.
+- lib/modules/code_assistant_page/models/qa_agentic_settings.dart
+  - Constrain agentic runtime define-map emission to OpenAI-only execution semantics (provider define and runtime fields), while preserving Gemini fields in the settings model as dormant for future re-enable.
+- lib/modules/code_assistant_page/ai_assistant/open_ai_impl/open_ai_request_payload.dart
+  - Insert a clear `IMPORTANT` source-of-truth comment in the regular OpenAI payload implementation documenting it as the single canonical format/behavior definition for structured file attachments that runtime code must mirror.
+- lib/modules/code_assistant_page/utils/workflow_orchestrator.dart
+  - Make implementation-loop retry logic treat `JobStatus.cancelled` as terminal (no retry attempt scheduling) and ensure auto-loop exits cleanly without enqueueing follow-up apply/update/review jobs after user cancellation.
+- lib/modules/code_assistant_page/utils/global_job_starter.dart
+  - Harden auto-resume/watch logic so cancelled/removed jobs can never trigger resume/requeue behavior for plan groups; clear or ignore auto-resume eligibility when cancellation is detected.
 
