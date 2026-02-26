@@ -1,0 +1,145 @@
+{
+  "runtimeVersion": "1.4.0",
+  "installedAt": "2026-02-26T16:18:41.274929",
+  "startedAt": "2026-02-26T16:18:41.114853",
+  "finishedAt": "2026-02-26T16:18:41.274929",
+  "runId": "1772119121114853",
+  "targetRoot": "/Users/frankohlhof/Development/internal/ai_project_shaper",
+  "manifestDigest": "3a811e1bb1c804a9",
+  "summary": {
+    "created": 13,
+    "updated": 1,
+    "skipped": 0,
+    "failed": 0
+  },
+  "files": {
+    "integration_test/ai_integration_test.dart": "-4aa6117ad8cea0c9",
+    "integration_test/helper/ai_prompt_builder.dart": "-4562a2045fbe29eb",
+    "integration_test/helper/ai_loop_guard.dart": "190804e3c6f10040",
+    "integration_test/helper/visual_check.dart": "0c57f0125320a62f",
+    "integration_test/helper/ai_semantic_dump.dart": "-10d49480fc1a9fd5",
+    "integration_test/helper/ai_action_models.dart": "-39569993e83a9409",
+    "integration_test/helper/ai_action_executor.dart": "-7f82da9a3782ccc",
+    "integration_test/helper/ai_waits.dart": "1d0893c2b28fb920",
+    "integration_test/helper/ai_runtime_settings.dart": "-4e3655ce07f77afe",
+    "integration_test/helper/ai_runtime_next_action_payload.dart": "-7e05ac32c3e1816d",
+    "integration_test/helper/ai_runtime_ai_data_source.dart": "600c0c5153c1d384",
+    "integration_test/helper/ai_runtime_openai_data_source.dart": "-5a02f3fdc9016b9f",
+    "integration_test/helper/ai_runtime_gemini_data_source.dart": "0f032b83eb6855c3",
+    "test_driver/ai_shaper_driver.dart": "3b19d79fb30bcd74"
+  },
+  "outcomes": [
+    {
+      "targetRelativePath": "integration_test/ai_integration_test.dart",
+      "sourceDescriptor": "/Users/frankohlhof/Development/internal/ai_project_shaper/lib/qa_runtime_templates/ai_integration_test.dart",
+      "status": "created",
+      "previousHash": null,
+      "nextHash": "-4aa6117ad8cea0c9",
+      "message": null
+    },
+    {
+      "targetRelativePath": "integration_test/helper/ai_prompt_builder.dart",
+      "sourceDescriptor": "/Users/frankohlhof/Development/internal/ai_project_shaper/lib/qa_runtime_templates/helper/ai_prompt_builder.dart",
+      "status": "created",
+      "previousHash": null,
+      "nextHash": "-4562a2045fbe29eb",
+      "message": null
+    },
+    {
+      "targetRelativePath": "integration_test/helper/ai_loop_guard.dart",
+      "sourceDescriptor": "/Users/frankohlhof/Development/internal/ai_project_shaper/lib/qa_runtime_templates/helper/ai_loop_guard.dart",
+      "status": "created",
+      "previousHash": null,
+      "nextHash": "190804e3c6f10040",
+      "message": null
+    },
+    {
+      "targetRelativePath": "integration_test/helper/visual_check.dart",
+      "sourceDescriptor": "/Users/frankohlhof/Development/internal/ai_project_shaper/lib/qa_runtime_templates/helper/visual_check.dart",
+      "status": "created",
+      "previousHash": null,
+      "nextHash": "0c57f0125320a62f",
+      "message": null
+    },
+    {
+      "targetRelativePath": "integration_test/helper/ai_semantic_dump.dart",
+      "sourceDescriptor": "/Users/frankohlhof/Development/internal/ai_project_shaper/lib/qa_runtime_templates/helper/ai_semantic_dump.dart",
+      "status": "created",
+      "previousHash": null,
+      "nextHash": "-10d49480fc1a9fd5",
+      "message": null
+    },
+    {
+      "targetRelativePath": "integration_test/helper/ai_action_models.dart",
+      "sourceDescriptor": "/Users/frankohlhof/Development/internal/ai_project_shaper/lib/qa_runtime_templates/helper/ai_action_models.dart",
+      "status": "created",
+      "previousHash": null,
+      "nextHash": "-39569993e83a9409",
+      "message": null
+    },
+    {
+      "targetRelativePath": "integration_test/helper/ai_action_executor.dart",
+      "sourceDescriptor": "/Users/frankohlhof/Development/internal/ai_project_shaper/lib/qa_runtime_templates/helper/ai_action_executor.dart",
+      "status": "created",
+      "previousHash": null,
+      "nextHash": "-7f82da9a3782ccc",
+      "message": null
+    },
+    {
+      "targetRelativePath": "integration_test/helper/ai_waits.dart",
+      "sourceDescriptor": "/Users/frankohlhof/Development/internal/ai_project_shaper/lib/qa_runtime_templates/helper/ai_waits.dart",
+      "status": "created",
+      "previousHash": null,
+      "nextHash": "1d0893c2b28fb920",
+      "message": null
+    },
+    {
+      "targetRelativePath": "integration_test/helper/ai_runtime_settings.dart",
+      "sourceDescriptor": "/Users/frankohlhof/Development/internal/ai_project_shaper/lib/qa_runtime_templates/helper/ai_runtime_settings.dart",
+      "status": "created",
+      "previousHash": null,
+      "nextHash": "-4e3655ce07f77afe",
+      "message": null
+    },
+    {
+      "targetRelativePath": "integration_test/helper/ai_runtime_next_action_payload.dart",
+      "sourceDescriptor": "/Users/frankohlhof/Development/internal/ai_project_shaper/lib/qa_runtime_templates/helper/ai_runtime_next_action_payload.dart",
+      "status": "created",
+      "previousHash": null,
+      "nextHash": "-7e05ac32c3e1816d",
+      "message": null
+    },
+    {
+      "targetRelativePath": "integration_test/helper/ai_runtime_ai_data_source.dart",
+      "sourceDescriptor": "/Users/frankohlhof/Development/internal/ai_project_shaper/lib/qa_runtime_templates/helper/ai_runtime_ai_data_source.dart",
+      "status": "created",
+      "previousHash": null,
+      "nextHash": "600c0c5153c1d384",
+      "message": null
+    },
+    {
+      "targetRelativePath": "integration_test/helper/ai_runtime_openai_data_source.dart",
+      "sourceDescriptor": "/Users/frankohlhof/Development/internal/ai_project_shaper/lib/qa_runtime_templates/helper/ai_runtime_openai_data_source.dart",
+      "status": "created",
+      "previousHash": null,
+      "nextHash": "-5a02f3fdc9016b9f",
+      "message": null
+    },
+    {
+      "targetRelativePath": "integration_test/helper/ai_runtime_gemini_data_source.dart",
+      "sourceDescriptor": "/Users/frankohlhof/Development/internal/ai_project_shaper/lib/qa_runtime_templates/helper/ai_runtime_gemini_data_source.dart",
+      "status": "created",
+      "previousHash": null,
+      "nextHash": "0f032b83eb6855c3",
+      "message": null
+    },
+    {
+      "targetRelativePath": "test_driver/ai_shaper_driver.dart",
+      "sourceDescriptor": "inline:test_driver/ai_shaper_driver.dart",
+      "status": "updated",
+      "previousHash": "-3f572a845ae36fc9",
+      "nextHash": "3b19d79fb30bcd74",
+      "message": null
+    }
+  ]
+}

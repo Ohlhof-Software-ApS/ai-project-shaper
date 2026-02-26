@@ -1,18 +1,22 @@
 import 'dart:convert';
 import 'dart:io';
-import 'package:integration_test/integration_test_driver_extended.dart';
+
 import 'package:flutter_driver/flutter_driver.dart';
+import 'package:integration_test/integration_test_driver_extended.dart';
 
 Future<void> main() async {
-  print('🚗 QA_TOOL_DRIVER: Engine Starting...');
   final driver = await FlutterDriver.connect();
+
+  final sessionDefine = const String.fromEnvironment('AI_SHAPER_QA_SESSION_ID', defaultValue: '');
+  final sessionId = _slug(sessionDefine.trim().isEmpty
+      ? DateTime.now().microsecondsSinceEpoch.toString()
+      : sessionDefine.trim());
 
   await integrationDriver(
     driver: driver,
     onScreenshot: (String name, List<int> bytes, [Map<String, Object?>? args]) async {
-      // --- DECODER LOGIC START ---
       String finalName = name;
-      Map<String, dynamic> finalArgs = args != null ? Map.from(args) : {};
+      final mergedArgs = <String, dynamic>{};
       const delimiter = '___META___';
 
       if (name.contains(delimiter)) {
@@ -20,41 +24,50 @@ Future<void> main() async {
         finalName = parts.first;
         if (parts.length > 1) {
           try {
-            // The rest is the json payload
-            final jsonPart = parts.sublist(1).join(delimiter);
-            final decodedMetadata = jsonDecode(jsonPart);
-            if (decodedMetadata is Map<String, dynamic>) {
-              finalArgs.addAll(decodedMetadata);
-              print('✅ QA_TOOL: Metadata extracted for $finalName');
+            final decoded = jsonDecode(parts.sublist(1).join(delimiter));
+            if (decoded is Map<String, dynamic>) {
+              mergedArgs.addAll(decoded);
             }
-          } catch (e) {
-            print('⚠️ QA_TOOL: Failed to decode metadata: $e');
-          }
+          } catch (_) {}
         }
       }
-      // --- DECODER LOGIC END ---
 
-      // 1. Save image to disk using the clean name
-      final dirName = 'qa_202602181334713';
-      final dir = Directory('/Users/frankohlhof/Development/internal/ai_project_shaper/screenshots/$dirName');
-      if (!await dir.exists()) {
-        await dir.create(recursive: true);
+      if (args != null) {
+        mergedArgs.addAll(args);
       }
 
-      final filePath = '${dir.path}/$finalName.png';
-      final file = File(filePath);
-      await file.writeAsBytes(bytes);
+      finalName = finalName.replaceAll(RegExp(r'[^a-zA-Z0-9_\-]'), '_');
+      if (finalName.trim().isEmpty) {
+        finalName = 'screenshot';
+      }
 
-      // 2. Print special token with the RESTORED args
+      final outDir = Directory('${Directory.current.path}/screenshots/qa_runtime/$sessionId');
+      if (!await outDir.exists()) {
+        await outDir.create(recursive: true);
+      }
+
+      final outPath = '${outDir.path}/$finalName.png';
+      await File(outPath).writeAsBytes(bytes);
+
       final payload = {
-        'path': filePath,
-        'args': finalArgs,
+        'path': outPath,
+        'name': finalName,
+        'sessionId': sessionId,
+        'args': mergedArgs,
       };
 
-      // Print to stdout so the parent process can read it
+      // ignore: avoid_print
       print('AI_SHAPER_SCREENSHOT:${jsonEncode(payload)}');
-
       return true;
     },
   );
+}
+
+String _slug(String value) {
+  var s = value.trim().toLowerCase();
+  s = s.replaceAll(RegExp(r'[^a-z0-9]+'), '_');
+  s = s.replaceAll(RegExp(r'_+'), '_');
+  s = s.replaceAll(RegExp(r'^_+|_+$'), '');
+  if (s.isEmpty) return 'session';
+  return s;
 }
