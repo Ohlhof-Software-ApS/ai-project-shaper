@@ -190,7 +190,12 @@ void main() {
       'finishedAt': DateTime.now().toIso8601String(),
     };
 
-    final reportDir = Directory('${Directory.current.path}/integration_test/qa_runtime_reports');
+    String dirPath = Directory.current.path;
+    if (!dirPath.endsWith('/')) {
+      dirPath = '$dirPath/';
+    }
+
+    final reportDir = Directory('${dirPath}integration_test/qa_runtime_reports');
     await reportDir.create(recursive: true);
     final reportFile = File(
         '${reportDir.path}/qa_runtime_report_${sessionId}_${DateTime.now().microsecondsSinceEpoch}.json');

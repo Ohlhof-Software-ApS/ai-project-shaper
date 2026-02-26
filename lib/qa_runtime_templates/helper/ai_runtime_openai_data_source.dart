@@ -74,16 +74,16 @@ class AiRuntimeOpenAiDataSource {
   }
 
   Future<Map<String, dynamic>> _post(String plannerPrompt) async {
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
+    final client = HttpClient();
     try {
       final uri = Uri.parse(settings.openAiEndpoint);
-      final req = await client.postUrl(uri).timeout(const Duration(seconds: 15));
+      final req = await client.postUrl(uri);
       req.headers.set(HttpHeaders.authorizationHeader, 'Bearer ${settings.openAiApiKey}');
       req.headers.contentType = ContentType.json;
 
       req.write(jsonEncode(_buildPayload(plannerPrompt)));
 
-      final res = await req.close().timeout(const Duration(seconds: 45));
+      final res = await req.close();
       final text = await utf8.decoder.bind(res).join();
 
       if (res.statusCode < 200 || res.statusCode >= 300) {
@@ -135,7 +135,15 @@ class AiRuntimeOpenAiDataSource {
                   'duration_ms': {'type': 'number'},
                   'reason': {'type': 'string'},
                 },
-                'required': ['action'],
+                'required': [
+                  'action',
+                  'target_id',
+                  'input_text',
+                  'fallback_strategy',
+                  'direction',
+                  'duration_ms',
+                  'reason'
+                ],
                 'additionalProperties': false,
               },
             },
