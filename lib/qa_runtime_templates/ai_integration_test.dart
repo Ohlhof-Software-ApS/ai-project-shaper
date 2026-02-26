@@ -5,11 +5,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
-import '../main.dart' as app;
+import 'package:ai_project_shaper/main.dart' as app; //__AI_SHAPER_APP_MAIN_IMPORT__
 import 'helper/ai_action_executor.dart';
 import 'helper/ai_action_models.dart';
 import 'helper/ai_loop_guard.dart';
-import 'helper/ai_prompt_builder.dart';
+import 'helper/ai_runtime_ai_data_source.dart';
+import 'helper/ai_runtime_next_action_payload.dart';
+import 'helper/ai_runtime_settings.dart';
 import 'helper/ai_semantic_dump.dart';
 import 'helper/ai_waits.dart';
 import 'helper/visual_check.dart';
@@ -24,30 +26,20 @@ void main() {
   testWidgets('agentic exploratory QA loop', (tester) async {
     WidgetsFlutterBinding.ensureInitialized();
 
-    final scenario = const String.fromEnvironment('AI_SHAPER_QA_SCENARIO', defaultValue: '');
-    final goal = const String.fromEnvironment('AI_SHAPER_QA_GOAL', defaultValue: '');
-    final plannerUrl = const String.fromEnvironment('AI_SHAPER_QA_PLANNER_URL', defaultValue: '');
-    final sessionId = _safeSessionId(
-      const String.fromEnvironment('AI_SHAPER_QA_SESSION_ID', defaultValue: ''),
-    );
-
-    final maxSteps = int.tryParse(
-          const String.fromEnvironment('AI_SHAPER_QA_MAX_STEPS', defaultValue: '90'),
-        ) ??
-        90;
-
-    final maxMinutes = int.tryParse(
-          const String.fromEnvironment('AI_SHAPER_QA_MAX_DURATION_MINUTES', defaultValue: '60'),
-        ) ??
-        60;
+    final runtimeSettings = AiRuntimeSettings.fromEnvironment();
+    final scenario = runtimeSettings.scenario;
+    final goal = runtimeSettings.goal;
+    final sessionId = runtimeSettings.sessionId;
 
     final guard = AiLoopGuard(
       config: AiLoopGuardConfig(
-        maxSteps: maxSteps,
-        maxDuration: Duration(minutes: maxMinutes),
+        maxSteps: runtimeSettings.maxSteps,
+        maxDuration: Duration(minutes: runtimeSettings.maxDurationMinutes),
         repeatedStateThreshold: 6,
       ),
     );
+
+    final plannerDataSource = AiRuntimeAiDataSourceFactory.create(runtimeSettings);
 
     final executor = AiActionExecutor(tester: tester);
     final actionHistory = <Map<String, dynamic>>[];
@@ -55,6 +47,7 @@ void main() {
 
     bool passed = false;
     String terminationReason = '';
+    int fallbackDecisionCount = 0;
 
     app.main();
     await AiWaits.pumpWithBudget(tester, totalBudget: const Duration(seconds: 3));
@@ -63,9 +56,16 @@ void main() {
       'sessionId': sessionId,
       'scenario': scenario,
       'goal': goal,
-      'plannerUrlConfigured': plannerUrl.trim().isNotEmpty,
-      'maxSteps': maxSteps,
-      'maxMinutes': maxMinutes,
+      'provider': runtimeSettings.provider.name,
+      'effectiveProvider': runtimeSettings.effectiveProvider.name,
+      'model': runtimeSettings.effectiveModel,
+      'verbosity': runtimeSettings.verbosity.name,
+      'maxOutputTokens': runtimeSettings.maxOutputTokens,
+      'thinkingLevel': runtimeSettings.thinkingLevel.name,
+      'maxSteps': runtimeSettings.maxSteps,
+      'maxDurationMinutes': runtimeSettings.maxDurationMinutes,
+      'hasOpenAiApiKey': runtimeSettings.hasOpenAiApiKey,
+      'hasGeminiApiKey': runtimeSettings.hasGeminiApiKey,
     });
 
     while (true) {
@@ -100,21 +100,26 @@ void main() {
         'name': screenshotName,
       });
 
-      final plannerInput = AiPromptBuilder.buildPlannerInput(
-        scenario: scenario,
-        goal: goal,
-        semanticNodes: dump.nodes.map((e) => e.toJson()).toList(growable: false),
-        actionHistory: actionHistory,
-        stepIndex: stepIndex,
+      final decisionPayload = await plannerDataSource.requestNextAction(
+        input: RuntimePlannerTurnInput(
+          scenario: scenario,
+          goal: goal,
+          stepIndex: stepIndex,
+          semanticNodes: dump.nodes.map((e) => e.toJson()).toList(growable: false),
+          actionHistory: actionHistory,
+        ),
       );
 
-      final decision = await _requestNextAction(
-        plannerUrl: plannerUrl,
-        plannerInput: plannerInput,
-        semanticNodes: dump.nodes.map((e) => e.toJson()).toList(growable: false),
-        actionHistory: actionHistory,
-        stepIndex: stepIndex,
-      );
+      final decision = decisionPayload.toAiActionDecision();
+      if (decisionPayload.parseError) {
+        fallbackDecisionCount += 1;
+        _emitEvent('planner_fallback', {
+          'sessionId': sessionId,
+          'step': stepIndex,
+          'message': decisionPayload.parseMessage,
+          'diagnostics': decisionPayload.parseDiagnostics,
+        });
+      }
 
       _emitEvent('planner_decision', {
         'sessionId': sessionId,
@@ -178,6 +183,10 @@ void main() {
       'guardState': guard.state.toJson(),
       'timelineCount': timeline.length,
       'actionHistoryCount': actionHistory.length,
+      'fallbackDecisionCount': fallbackDecisionCount,
+      'provider': runtimeSettings.provider.name,
+      'effectiveProvider': runtimeSettings.effectiveProvider.name,
+      'model': runtimeSettings.effectiveModel,
       'finishedAt': DateTime.now().toIso8601String(),
     };
 
@@ -192,87 +201,6 @@ void main() {
   });
 }
 
-Future<AiActionDecision> _requestNextAction({
-  required String plannerUrl,
-  required String plannerInput,
-  required List<Map<String, dynamic>> semanticNodes,
-  required List<Map<String, dynamic>> actionHistory,
-  required int stepIndex,
-}) async {
-  if (plannerUrl.trim().isEmpty) {
-    return _fallbackDecision(semanticNodes: semanticNodes, stepIndex: stepIndex);
-  }
-
-  try {
-    final client = HttpClient();
-    final req = await client.postUrl(Uri.parse(plannerUrl)).timeout(const Duration(seconds: 15));
-    req.headers.contentType = ContentType.json;
-    req.write(jsonEncode({
-      'step': stepIndex,
-      'prompt': plannerInput,
-      'semanticNodes': semanticNodes,
-      'actionHistory': actionHistory,
-    }));
-
-    final res = await req.close().timeout(const Duration(seconds: 25));
-    final text = await utf8.decoder.bind(res).join();
-    return AiActionDecision.fromPlannerResponse(text);
-  } catch (_) {
-    return _fallbackDecision(semanticNodes: semanticNodes, stepIndex: stepIndex);
-  }
-}
-
-AiActionDecision _fallbackDecision({
-  required List<Map<String, dynamic>> semanticNodes,
-  required int stepIndex,
-}) {
-  if (stepIndex >= 24) {
-    return AiActionDecision(
-      thoughtProcess: 'Reached fallback step budget.',
-      action: const AiAction(
-        type: AiActionType.finishSuccess,
-        reason: 'Fallback exploration budget reached.',
-      ),
-    );
-  }
-
-  final tappable = semanticNodes.firstWhere(
-    (n) => n['tappable'] == true,
-    orElse: () => const {},
-  );
-
-  if (tappable.isNotEmpty && (tappable['id'] ?? '').toString().isNotEmpty) {
-    return AiActionDecision(
-      thoughtProcess: 'No planner endpoint configured; fallback taps first tappable node.',
-      action: AiAction(
-        type: AiActionType.tap,
-        targetId: tappable['id'].toString(),
-        reason: 'Fallback tap',
-      ),
-    );
-  }
-
-  if (stepIndex % 4 == 0) {
-    return const AiActionDecision(
-      thoughtProcess: 'No tappable node found; fallback scroll.',
-      action: AiAction(
-        type: AiActionType.scroll,
-        direction: 'down',
-        reason: 'Fallback scroll',
-      ),
-    );
-  }
-
-  return const AiActionDecision(
-    thoughtProcess: 'No action candidates; fallback wait.',
-    action: AiAction(
-      type: AiActionType.wait,
-      durationMs: 700,
-      reason: 'Fallback wait',
-    ),
-  );
-}
-
 void _emitEvent(String type, Map<String, dynamic> payload) {
   final data = {
     'timestamp': DateTime.now().toIso8601String(),
@@ -281,16 +209,4 @@ void _emitEvent(String type, Map<String, dynamic> payload) {
   };
   // ignore: avoid_print
   print('$_eventMarker${jsonEncode(data)}');
-}
-
-String _safeSessionId(String raw) {
-  var s = raw.trim().toLowerCase();
-  if (s.isEmpty) {
-    s = DateTime.now().microsecondsSinceEpoch.toString();
-  }
-  s = s.replaceAll(RegExp(r'[^a-z0-9]+'), '_');
-  s = s.replaceAll(RegExp(r'_+'), '_');
-  s = s.replaceAll(RegExp(r'^_+|_+\$'), '');
-  if (s.isEmpty) return 'session';
-  return s;
 }

@@ -9,8 +9,12 @@ import 'package:ai_project_shaper/modules/code_assistant_page/utils/qa_runtime_t
 class QaRuntimeInstaller {
   final String templateProjectRoot;
 
+  static const String _appMainImportMarker = '__AI_SHAPER_APP_MAIN_IMPORT__';
+
   QaRuntimeInstaller({String? templateProjectRoot})
-      : templateProjectRoot = (templateProjectRoot ?? currentGlobalEditorRootPath).trim();
+      : templateProjectRoot = (templateProjectRoot != null && templateProjectRoot.trim().isNotEmpty)
+            ? templateProjectRoot.trim()
+            : kAiShaperProjectRootPath;
 
   Future<QaRuntimeInstallReport> installRuntime({required String targetProjectRoot}) async {
     final startedAt = DateTime.now();
@@ -23,6 +27,8 @@ class QaRuntimeInstaller {
     }
 
     final sourceRoot = await _resolveSourceRoot();
+    await _validateTemplateSources(sourceRoot);
+
     final pathToHash = <String, String>{};
 
     for (final spec in QaRuntimeTemplateRegistry.templates()) {
@@ -50,16 +56,17 @@ class QaRuntimeInstaller {
       } else {
         final sourceFile = File('${sourceRoot.path}/${spec.sourceRelativePath}').absolute;
         sourceDescriptor = sourceFile.path;
-        if (!await sourceFile.exists()) {
-          entries.add(QaRuntimeInstallEntry(
-            targetRelativePath: targetRel,
-            sourceDescriptor: sourceDescriptor,
-            status: QaRuntimeInstallEntryStatus.failed,
-            message: 'Template source missing',
-          ));
-          continue;
+
+        if (spec.sourceRelativePath == 'ai_integration_test.dart') {
+          final rawTemplate = await sourceFile.readAsString();
+          final rewritten = _rewriteAiIntegrationTestImport(
+            rawTemplate: rawTemplate,
+            targetProjectRoot: targetRootDir.path,
+          );
+          sourceBytes = utf8.encode(rewritten);
+        } else {
+          sourceBytes = await sourceFile.readAsBytes();
         }
-        sourceBytes = await sourceFile.readAsBytes();
       }
 
       final nextHash = QaRuntimeManifestHash.hashBytes(sourceBytes);
@@ -169,12 +176,103 @@ class QaRuntimeInstaller {
 
     throw StateError(
       'QA runtime template source folder is missing.\n'
+      'Configured tool root: $templateProjectRoot\n'
       'Expected folder: ${preferred.path}\n'
       'Runtime templates are resolved exclusively from '
       '"${QaRuntimeTemplateRegistry.templateSourceRootRelativePath}" under the tool root.\n'
-      'Fix: create/restore this folder and place runtime template files there.\n'
-      'Legacy fallback to "$kQaRuntimeTemplateRootRelativePath" is intentionally disabled.',
+      'Fix: restore this folder and all required template files before running agentic QA.',
     );
+  }
+
+  Future<void> _validateTemplateSources(Directory sourceRoot) async {
+    final missing = <String>[];
+    for (final spec in QaRuntimeTemplateRegistry.templates()) {
+      if (spec.isInline) continue;
+      final sourceFile = File('${sourceRoot.path}/${spec.sourceRelativePath}').absolute;
+      if (!await sourceFile.exists()) {
+        missing.add(spec.sourceRelativePath);
+      }
+    }
+
+    if (missing.isEmpty) return;
+
+    throw StateError(
+      'QA runtime template file(s) missing under ${sourceRoot.path}:\n'
+      '${missing.map((e) => '- $e').join('\n')}\n'
+      'Runtime install aborted to avoid partial/non-deterministic deployment.\n'
+      'Fix: restore missing template files and retry.',
+    );
+  }
+
+  String _rewriteAiIntegrationTestImport({
+    required String rawTemplate,
+    required String targetProjectRoot,
+  }) {
+    final targetImport = _resolveTargetAppImport(targetProjectRoot);
+
+    final normalized = rawTemplate.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
+    final lines = normalized.split('\n');
+
+    for (int i = 0; i < lines.length; i++) {
+      if (lines[i].contains(_appMainImportMarker)) {
+        lines[i] = targetImport;
+        return lines.join('\n');
+      }
+    }
+
+    // Backward-compatible safety replacements in case older templates are present.
+    return normalized
+        .replaceFirst(
+          RegExp(r'''import\s+'package:ai_project_shaper/main\.dart'\s+as\s+app;\s*'''),
+          '$targetImport\n',
+        )
+        .replaceFirst(
+          RegExp(r'''import\s+'\.\./main\.dart'\s+as\s+app;\s*'''),
+          '$targetImport\n',
+        )
+        .replaceFirst(
+          RegExp(r'''import\s+'\.\./lib/main\.dart'\s+as\s+app;\s*'''),
+          '$targetImport\n',
+        );
+  }
+
+  String _resolveTargetAppImport(String targetProjectRoot) {
+    final packageName = _readPackageName(targetProjectRoot);
+    if (packageName != null && packageName.isNotEmpty) {
+      return "import 'package:$packageName/main.dart' as app;";
+    }
+    return "import '../lib/main.dart' as app;";
+  }
+
+  String? _readPackageName(String targetProjectRoot) {
+    try {
+      final pubspec = File('$targetProjectRoot/pubspec.yaml');
+      if (!pubspec.existsSync()) return null;
+
+      final lines = pubspec.readAsLinesSync();
+      for (final rawLine in lines) {
+        final line = rawLine.trim();
+        if (line.isEmpty || line.startsWith('#')) continue;
+        if (!line.startsWith('name:')) continue;
+
+        var value = line.substring('name:'.length).trim();
+        if (value.isEmpty) return null;
+
+        if ((value.startsWith("'") && value.endsWith("'")) ||
+            (value.startsWith('"') && value.endsWith('"'))) {
+          if (value.length >= 2) {
+            value = value.substring(1, value.length - 1).trim();
+          }
+        }
+
+        final isValid = RegExp(r'^[a-z][a-z0-9_]*$').hasMatch(value);
+        return isValid ? value : null;
+      }
+    } catch (_) {
+      return null;
+    }
+
+    return null;
   }
 
   static String _sanitizeRelative(String path) {

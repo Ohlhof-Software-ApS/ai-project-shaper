@@ -1,5 +1,7 @@
 String currentGlobalEditorRootPath = '/Users/frankohlhof/Development/internal/ai_project_shaper';
 
+const String kAiShaperProjectRootPath = '/Users/frankohlhof/Development/internal/ai_project_shaper';
+
 const String kAiProjectsFolderPath = '/Users/frankohlhof/Development/ai_projects';
 
 const String kScreenshotFolderPath = '/Users/frankohlhof/Development/screenshots';
@@ -30,9 +32,9 @@ const String kQaRuntimeTemplateRootRelativePath = 'integration_test';
 
 /// Single source of truth for QA runtime template source files.
 ///
-/// Runtime templates are authored under this non-host-test folder to avoid
-/// coupling source authoring to host-scope `integration_test/` constraints.
-const String kQaRuntimeTemplateSourceRootRelativePath = 'qa_runtime_templates';
+/// Runtime templates are authored under `lib/qa_runtime_templates` in this tool
+/// project and copied into target projects by the runtime installer.
+const String kQaRuntimeTemplateSourceRootRelativePath = 'lib/qa_runtime_templates';
 
 /// Runtime manifest written into target projects after installer runs.
 const String kQaRuntimeManifestFileName = '.ai_shaper_qa_runtime.json';

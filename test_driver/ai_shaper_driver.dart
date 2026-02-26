@@ -10,7 +10,6 @@ Future<void> main() async {
   await integrationDriver(
     driver: driver,
     onScreenshot: (String name, List<int> bytes, [Map<String, Object?>? args]) async {
-      
       // --- DECODER LOGIC START ---
       String finalName = name;
       Map<String, dynamic> finalArgs = args != null ? Map.from(args) : {};
@@ -41,22 +40,21 @@ Future<void> main() async {
       if (!await dir.exists()) {
         await dir.create(recursive: true);
       }
-      
+
       final filePath = '${dir.path}/$finalName.png';
       final file = File(filePath);
       await file.writeAsBytes(bytes);
-      
+
       // 2. Print special token with the RESTORED args
       final payload = {
         'path': filePath,
         'args': finalArgs,
       };
-      
+
       // Print to stdout so the parent process can read it
       print('AI_SHAPER_SCREENSHOT:${jsonEncode(payload)}');
-      
+
       return true;
     },
   );
 }
-//TODO Implement template driver `ai_shaper_driver.dart` with robust screenshot event channel parsing, deterministic payload emission, and compatibility with VisualCheck metadata tunneling.

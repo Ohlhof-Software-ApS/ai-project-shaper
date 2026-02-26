@@ -10,6 +10,7 @@ import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_da
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistant_file_helper.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/screenshot_review_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/simple_text_result.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/models/qa_agentic_settings.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/job_manager.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/job_models.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/project_config.dart';
@@ -132,6 +133,7 @@ class QaWorkflowOrchestrator {
     bool autoFix = false,
     String? scenario,
     String? goal,
+    QaAgenticSettings? runtimeSettings,
     void Function(String phase, String message)? onPhaseUpdate,
   }) async {
     _emitPhase(onPhaseUpdate, 'init', 'Preparing agentic QA branch.');
@@ -148,6 +150,15 @@ class QaWorkflowOrchestrator {
 
     _emitPhase(onPhaseUpdate, 'branch_ready', 'Using working branch: $qaBranch');
 
+    if (!await _isFlutterTargetProject()) {
+      final msg = 'Target project is not a Flutter project (missing pubspec.yaml). Agentic QA aborted.';
+      _emitPhase(onPhaseUpdate, 'error', msg);
+      print(msg);
+      return;
+    }
+
+    final resolvedRuntimeSettings = (runtimeSettings ?? const QaAgenticSettings()).normalized();
+
     try {
       _emitPhase(onPhaseUpdate, 'install_start', 'Installing QA runtime templates.');
 
@@ -155,7 +166,7 @@ class QaWorkflowOrchestrator {
         type: JobType.taskApply,
         prompt: 'Install QA runtime templates into target project',
         generator: (_) async {
-          final installer = QaRuntimeInstaller();
+          final installer = QaRuntimeInstaller(templateProjectRoot: kAiShaperProjectRootPath);
           final report = await installer.installRuntime(targetProjectRoot: rootPath);
           return QaRuntimeInstallResult(
             report: report,
@@ -189,6 +200,7 @@ class QaWorkflowOrchestrator {
           scenario: scenario,
           goal: goal,
           autoFixEnabled: autoFix,
+          runtimeSettings: resolvedRuntimeSettings,
         ),
         basePathSnapshot: rootPath,
         titleSuffix: 'agentic exploratory',
@@ -278,6 +290,7 @@ class QaWorkflowOrchestrator {
     String? scenario,
     String? goal,
     required bool autoFixEnabled,
+    required QaAgenticSettings runtimeSettings,
   }) async {
     final startedAt = DateTime.now();
     final timeline = <QaAgenticTimelineEvent>[];
@@ -334,6 +347,7 @@ class QaWorkflowOrchestrator {
 
     final useFvm = await Directory('$rootPath/.fvm').exists();
     final executable = useFvm ? 'fvm' : 'flutter';
+
     final args = <String>[
       if (useFvm) 'flutter',
       'drive',
@@ -341,11 +355,15 @@ class QaWorkflowOrchestrator {
       kTargetDeviceId,
       '--driver=${driverFile.path}',
       '--target=${targetFile.path}',
-      '--dart-define=AI_SHAPER_QA_SESSION_ID=${_sanitizeDefineValue(sessionId)}',
-      if ((scenario ?? '').trim().isNotEmpty)
-        '--dart-define=AI_SHAPER_QA_SCENARIO=${_sanitizeDefineValue(scenario!)}',
-      if ((goal ?? '').trim().isNotEmpty) '--dart-define=AI_SHAPER_QA_GOAL=${_sanitizeDefineValue(goal!)}',
+      ..._buildRuntimeDefineArgs(
+        sessionId: sessionId,
+        scenario: (scenario ?? '').trim(),
+        goal: (goal ?? '').trim(),
+        settings: runtimeSettings,
+      ),
     ];
+
+    final redactedArgs = args.map(_redactSensitiveArg).toList(growable: false);
 
     timeline.add(QaAgenticTimelineEvent(
       timestamp: DateTime.now(),
@@ -354,7 +372,7 @@ class QaWorkflowOrchestrator {
       data: {
         'sessionId': sessionId,
         'executable': executable,
-        'args': args,
+        'args': redactedArgs,
       },
     ));
 
@@ -600,6 +618,50 @@ class QaWorkflowOrchestrator {
 
   String _sanitizeDefineValue(String input) {
     return input.replaceAll('\n', ' ').replaceAll('\r', ' ').trim();
+  }
+
+  String _redactSensitiveArg(String arg) {
+    if (arg.startsWith('--dart-define=AI_SHAPER_QA_OPENAI_API_KEY=')) {
+      return '--dart-define=AI_SHAPER_QA_OPENAI_API_KEY=[REDACTED]';
+    }
+    if (arg.startsWith('--dart-define=AI_SHAPER_QA_GEMINI_API_KEY=')) {
+      return '--dart-define=AI_SHAPER_QA_GEMINI_API_KEY=[REDACTED]';
+    }
+    return arg;
+  }
+
+  String? _knownApiKeyOrNull(String raw) {
+    final value = raw.trim();
+    if (value.isEmpty) return null;
+    if (value == kUnknown) return null;
+    return value;
+  }
+
+  List<String> _buildRuntimeDefineArgs({
+    required String sessionId,
+    required String scenario,
+    required String goal,
+    required QaAgenticSettings settings,
+  }) {
+    final defineMap = settings.toRuntimeDefineMap(
+      sessionId: sessionId,
+      scenario: scenario,
+      goal: goal,
+      openAiApiKey: _knownApiKeyOrNull(kOpenAiApiKey),
+      geminiApiKey: _knownApiKeyOrNull(kGeminiApiKey),
+    );
+
+    final args = <String>[];
+    for (final entry in defineMap.entries) {
+      final value = _sanitizeDefineValue(entry.value);
+      args.add('--dart-define=${entry.key}=$value');
+    }
+    return args;
+  }
+
+  Future<bool> _isFlutterTargetProject() async {
+    final pubspec = File('$rootPath/pubspec.yaml');
+    return pubspec.exists();
   }
 
   Future<GitBranchInfo> _initializeGitBranch({required String prefix}) async {

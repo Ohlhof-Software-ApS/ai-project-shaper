@@ -1,8 +1,7 @@
 import 'dart:convert';
-import 'dart:ui' as ui;
 
 import 'package:flutter/rendering.dart';
-import 'package:flutter/semantics.dart' as ui;
+import 'package:flutter/semantics.dart' as sem;
 import 'package:flutter_test/flutter_test.dart';
 
 class AiSemanticNode {
@@ -98,14 +97,14 @@ class AiSemanticDump {
     final data = _tryGetSemanticsData(node);
 
     if (data != null) {
-      final hidden = _hasFlag(data, ui.SemanticsFlag.isHidden);
-      final hasEnabledState = _hasFlag(data, ui.SemanticsFlag.hasEnabledState);
-      final enabled = !hidden && (!hasEnabledState || _hasFlag(data, ui.SemanticsFlag.isEnabled));
+      final hidden = _hasFlag(data, sem.SemanticsFlag.isHidden);
+      final hasEnabledState = _hasFlag(data, sem.SemanticsFlag.hasEnabledState);
+      final enabled = !hidden && (!hasEnabledState || _hasFlag(data, sem.SemanticsFlag.isEnabled));
 
       final tappable =
-          _hasAction(data, ui.SemanticsAction.tap) || _hasAction(data, ui.SemanticsAction.longPress);
+          _hasAction(data, sem.SemanticsAction.tap) || _hasAction(data, sem.SemanticsAction.longPress);
       final textInput =
-          _hasAction(data, ui.SemanticsAction.setText) || _hasAction(data, ui.SemanticsAction.setSelection);
+          _hasAction(data, sem.SemanticsAction.setText) || _hasAction(data, sem.SemanticsAction.setSelection);
 
       final text = _composeText(data.label, data.value, data.hint);
 
@@ -141,7 +140,7 @@ class AiSemanticDump {
     });
   }
 
-  static ui.SemanticsData? _tryGetSemanticsData(SemanticsNode node) {
+  static sem.SemanticsData? _tryGetSemanticsData(SemanticsNode node) {
     try {
       return node.getSemanticsData();
     } catch (_) {
@@ -149,11 +148,11 @@ class AiSemanticDump {
     }
   }
 
-  static bool _hasAction(ui.SemanticsData data, ui.SemanticsAction action) {
+  static bool _hasAction(sem.SemanticsData data, sem.SemanticsAction action) {
     return (data.actions & action.index) != 0;
   }
 
-  static bool _hasFlag(ui.SemanticsData data, ui.SemanticsFlag flag) {
+  static bool _hasFlag(sem.SemanticsData data, sem.SemanticsFlag flag) {
     return (data.flags & flag.index) != 0;
   }
 

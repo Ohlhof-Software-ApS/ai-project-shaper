@@ -22,10 +22,11 @@ class QaRuntimeTemplateSpec {
 class QaRuntimeTemplateRegistry {
   QaRuntimeTemplateRegistry._();
 
-  /// 1.3.0
-  /// - semantic runtime helper compatibility update
-  /// - runbook documentation refresh
-  static const String runtimeVersion = '1.3.0';
+  /// 1.4.0
+  /// - direct provider runtime planner support (OpenAI/Gemini)
+  /// - runtime settings + strict next-action payload contract templates
+  /// - installer manifest list expanded to include all runtime AI helper dependencies
+  static const String runtimeVersion = '1.4.0';
 
   /// Single source of truth for where runtime template sources live in this tool.
   static const String templateSourceRootRelativePath = kQaRuntimeTemplateSourceRootRelativePath;
@@ -63,6 +64,26 @@ class QaRuntimeTemplateRegistry {
       const QaRuntimeTemplateSpec.fromSource(
         sourceRelativePath: 'helper/ai_waits.dart',
         targetRelativePath: 'integration_test/helper/ai_waits.dart',
+      ),
+      const QaRuntimeTemplateSpec.fromSource(
+        sourceRelativePath: 'helper/ai_runtime_settings.dart',
+        targetRelativePath: 'integration_test/helper/ai_runtime_settings.dart',
+      ),
+      const QaRuntimeTemplateSpec.fromSource(
+        sourceRelativePath: 'helper/ai_runtime_next_action_payload.dart',
+        targetRelativePath: 'integration_test/helper/ai_runtime_next_action_payload.dart',
+      ),
+      const QaRuntimeTemplateSpec.fromSource(
+        sourceRelativePath: 'helper/ai_runtime_ai_data_source.dart',
+        targetRelativePath: 'integration_test/helper/ai_runtime_ai_data_source.dart',
+      ),
+      const QaRuntimeTemplateSpec.fromSource(
+        sourceRelativePath: 'helper/ai_runtime_openai_data_source.dart',
+        targetRelativePath: 'integration_test/helper/ai_runtime_openai_data_source.dart',
+      ),
+      const QaRuntimeTemplateSpec.fromSource(
+        sourceRelativePath: 'helper/ai_runtime_gemini_data_source.dart',
+        targetRelativePath: 'integration_test/helper/ai_runtime_gemini_data_source.dart',
       ),
       QaRuntimeTemplateSpec.inline(
         targetRelativePath: kQaRuntimeDriverTargetRelativePath,

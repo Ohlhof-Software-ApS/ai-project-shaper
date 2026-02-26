@@ -1,4 +1,3 @@
-//PLAN The functionality following 'Plan implementation from prompt' has been created by AI, but does not work as originally intended. Kicking off the plan implementation loop from the text field means having multi line freedom of describing changes. Can also be pages long detailed description of what to do. Currently this get's somewhere mixed and lost when a long description get's added, probably because the way it's implemented the the multiline long input does not when being normalized into a single line //PLAN comment. The goal is to make fully plain text 'prompt' text inputs being added as a text_input to the payload (json) to be sent to the API, just like we attach conversations or the code files. Expectation is: my 2 page long input get's put into the api call along side conversation or code files (if either is selected). Using //PLAN comments is still a valid approach to kick the flow off as they can be better written in the exact file where changes are needed. So both should work with the API (instruction to the plan task should make it clear it can include //PLAN comments but also an extra text user input object, probably prefixed by an introduction like 'This is the user plan request').
 import 'dart:convert';
 import 'dart:io';
 
@@ -7,6 +6,7 @@ import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_da
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistable_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/models/conversation.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/models/project_snapshot_context.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/models/qa_agentic_settings.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/services/code_file_import_service.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/conversation_manager.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/project_snapshot_builder.dart';
@@ -48,7 +48,7 @@ import 'utils/project_config.dart';
 import 'ai_assistant/ai_source_factory.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/models/context_image.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/widgets/context_images_selector.dart';
-import 'utils/qa_workflow_orchestrator.dart'; // Import QA orchestrator
+import 'utils/qa_workflow_orchestrator.dart';
 
 /// Page: prompt input + multiple generation buttons; supports parallel jobs with a job list.
 class AiCodeAssistantPage extends StatefulWidget {
@@ -198,6 +198,8 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
   List<ContextImage> _contextImages = [];
   List<ConversationSummary> _conversationRefs = [];
 
+  QaAgenticSettings _agenticQaSettings = const QaAgenticSettings();
+
   @override
   void initState() {
     super.initState();
@@ -212,6 +214,180 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
     _jobManager.dispose();
     GlobalJobStarter.instance.detach(_jobManager);
     super.dispose();
+  }
+
+  Future<void> _openAgenticRuntimeSettingsDialog() async {
+    var provider = _agenticQaSettings.providerOverride;
+    var verbosity = _agenticQaSettings.verbosity;
+    var thinking = _agenticQaSettings.thinkingLevel;
+
+    final modelCtrl = TextEditingController(text: _agenticQaSettings.model);
+    final maxTokensCtrl = TextEditingController(text: _agenticQaSettings.maxOutputTokens.toString());
+    final openAiEndpointCtrl = TextEditingController(text: _agenticQaSettings.openAiEndpointOverride ?? '');
+    final geminiEndpointCtrl = TextEditingController(text: _agenticQaSettings.geminiEndpointOverride ?? '');
+
+    final result = await showDialog<QaAgenticSettings>(
+      context: context,
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (context, setLocalState) {
+            return AlertDialog(
+              title: const Text('Agentic QA Runtime Settings'),
+              content: SizedBox(
+                width: 620,
+                child: SingleChildScrollView(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      DropdownButtonFormField<QaAgenticProviderOverride>(
+                        value: provider,
+                        decoration: const InputDecoration(
+                          labelText: 'Provider override',
+                          border: OutlineInputBorder(),
+                          isDense: true,
+                        ),
+                        items: QaAgenticProviderOverride.values
+                            .map(
+                              (p) => DropdownMenuItem(
+                                value: p,
+                                child: Text(p.label),
+                              ),
+                            )
+                            .toList(growable: false),
+                        onChanged: (v) {
+                          if (v == null) return;
+                          setLocalState(() => provider = v);
+                        },
+                      ),
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: modelCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Model (optional, leave empty for runtime default)',
+                          border: OutlineInputBorder(),
+                          isDense: true,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: DropdownButtonFormField<QaAgenticVerbosity>(
+                              value: verbosity,
+                              decoration: const InputDecoration(
+                                labelText: 'Verbosity',
+                                border: OutlineInputBorder(),
+                                isDense: true,
+                              ),
+                              items: QaAgenticVerbosity.values
+                                  .map(
+                                    (v) => DropdownMenuItem(
+                                      value: v,
+                                      child: Text(v.label),
+                                    ),
+                                  )
+                                  .toList(growable: false),
+                              onChanged: (v) {
+                                if (v == null) return;
+                                setLocalState(() => verbosity = v);
+                              },
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: DropdownButtonFormField<QaAgenticThinkingLevel>(
+                              value: thinking,
+                              decoration: const InputDecoration(
+                                labelText: 'Thinking level',
+                                border: OutlineInputBorder(),
+                                isDense: true,
+                              ),
+                              items: QaAgenticThinkingLevel.values
+                                  .map(
+                                    (t) => DropdownMenuItem(
+                                      value: t,
+                                      child: Text(t.label),
+                                    ),
+                                  )
+                                  .toList(growable: false),
+                              onChanged: (v) {
+                                if (v == null) return;
+                                setLocalState(() => thinking = v);
+                              },
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: maxTokensCtrl,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(
+                          labelText: 'Max output tokens',
+                          border: OutlineInputBorder(),
+                          isDense: true,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: openAiEndpointCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'OpenAI endpoint override (optional)',
+                          border: OutlineInputBorder(),
+                          isDense: true,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: geminiEndpointCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Gemini endpoint override (optional)',
+                          border: OutlineInputBorder(),
+                          isDense: true,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(ctx).pop(),
+                  child: const Text('Cancel'),
+                ),
+                ElevatedButton(
+                  onPressed: () {
+                    final parsedTokens = int.tryParse(maxTokensCtrl.text.trim());
+                    final next = QaAgenticSettings(
+                      providerOverride: provider,
+                      model: modelCtrl.text,
+                      verbosity: verbosity,
+                      maxOutputTokens: parsedTokens ?? _agenticQaSettings.maxOutputTokens,
+                      thinkingLevel: thinking,
+                      openAiEndpointOverride: openAiEndpointCtrl.text,
+                      geminiEndpointOverride: geminiEndpointCtrl.text,
+                    ).normalized();
+                    Navigator.of(ctx).pop(next);
+                  },
+                  child: const Text('Save'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+
+    modelCtrl.dispose();
+    maxTokensCtrl.dispose();
+    openAiEndpointCtrl.dispose();
+    geminiEndpointCtrl.dispose();
+
+    if (result != null && mounted) {
+      setState(() {
+        _agenticQaSettings = result;
+      });
+    }
   }
 
   void _addContextImages(List<String> paths) async {
@@ -696,9 +872,11 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
 
   Future<void> _runAgenticQaFlow() async {
     final git = const GitClient();
+    final runtimeSettings = _agenticQaSettings.normalized();
 
     setState(() {
-      _agenticQaStatus = 'Preparing agentic QA run...';
+      _agenticQaStatus =
+          'Preparing agentic QA run (${runtimeSettings.providerOverride.label}, ${runtimeSettings.verbosity.label})...';
     });
 
     try {
@@ -741,6 +919,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
       autoFix: _agenticQaAutoFix,
       scenario: parsed.scenario,
       goal: parsed.goal,
+      runtimeSettings: runtimeSettings,
       onPhaseUpdate: (phase, message) {
         if (!mounted) return;
         setState(() {
@@ -1262,56 +1441,67 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  EditorFilePickerButton(
-                                    label: 'Plan implementation',
-                                    iconData: Icons.rule_folder_outlined,
-                                    onFilesPicked: (List<String> filePaths) async {
-                                      final result = await CodeFileImportService.buildPromptFromPickedFiles(
-                                        context: context,
-                                        initialFilePaths: filePaths,
-                                      );
+                              child: SingleChildScrollView(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                                  children: [
+                                    EditorFilePickerButton(
+                                      label: 'Plan implementation',
+                                      iconData: Icons.rule_folder_outlined,
+                                      onFilesPicked: (List<String> filePaths) async {
+                                        final result = await CodeFileImportService.buildPromptFromPickedFiles(
+                                          context: context,
+                                          initialFilePaths: filePaths,
+                                        );
 
-                                      final branch = _sanitizeAiBranchName(null);
+                                        final branch = _sanitizeAiBranchName(null);
 
-                                      final git = const GitClient();
-                                      String? baseBranch;
-                                      String? baseCommit;
-                                      try {
-                                        final b = await git.run(['rev-parse', '--abbrev-ref', 'HEAD'],
-                                            workingDirectory: currentGlobalEditorRootPath);
-                                        if (b.isSuccess) baseBranch = b.stdout.trim();
-                                        final c = await git.run(['rev-parse', 'HEAD'],
-                                            workingDirectory: currentGlobalEditorRootPath);
-                                        if (c.isSuccess) baseCommit = c.stdout.trim();
-                                      } catch (_) {}
-
-                                      String? integrationBranch;
-                                      if ((baseBranch ?? '').isNotEmpty) {
+                                        final git = const GitClient();
+                                        String? baseBranch;
+                                        String? baseCommit;
                                         try {
-                                          if (baseBranch == 'dev') {
-                                            integrationBranch = 'dev';
-                                          } else {
-                                            await _handleDevBranchLogic(git, baseBranch!);
-                                            integrationBranch = 'dev';
-                                          }
+                                          final b = await git.run(['rev-parse', '--abbrev-ref', 'HEAD'],
+                                              workingDirectory: currentGlobalEditorRootPath);
+                                          if (b.isSuccess) baseBranch = b.stdout.trim();
+                                          final c = await git.run(['rev-parse', 'HEAD'],
+                                              workingDirectory: currentGlobalEditorRootPath);
+                                          if (c.isSuccess) baseCommit = c.stdout.trim();
                                         } catch (_) {}
-                                      }
 
-                                      try {
-                                        final co = await git.run(['checkout', '-b', branch],
-                                            workingDirectory: currentGlobalEditorRootPath);
-                                        if (co.isSuccess) {
-                                          GitWorkflowContext.instance.setAllForRoot(
-                                            currentGlobalEditorRootPath,
-                                            workingBranch: branch,
-                                            baseBranch: baseBranch ?? '',
-                                            baseCommit: baseCommit ?? '',
-                                            integrationBranch: integrationBranch,
-                                          );
-                                        } else {
+                                        String? integrationBranch;
+                                        if ((baseBranch ?? '').isNotEmpty) {
+                                          try {
+                                            if (baseBranch == 'dev') {
+                                              integrationBranch = 'dev';
+                                            } else {
+                                              await _handleDevBranchLogic(git, baseBranch!);
+                                              integrationBranch = 'dev';
+                                            }
+                                          } catch (_) {}
+                                        }
+
+                                        try {
+                                          final co = await git.run(['checkout', '-b', branch],
+                                              workingDirectory: currentGlobalEditorRootPath);
+                                          if (co.isSuccess) {
+                                            GitWorkflowContext.instance.setAllForRoot(
+                                              currentGlobalEditorRootPath,
+                                              workingBranch: branch,
+                                              baseBranch: baseBranch ?? '',
+                                              baseCommit: baseCommit ?? '',
+                                              integrationBranch: integrationBranch,
+                                            );
+                                          } else {
+                                            if ((baseBranch ?? '').isNotEmpty &&
+                                                (baseCommit ?? '').isNotEmpty) {
+                                              GitWorkflowContext.instance.setPlanBaseForRoot(
+                                                currentGlobalEditorRootPath,
+                                                baseBranch: baseBranch!,
+                                                baseCommit: baseCommit!,
+                                              );
+                                            }
+                                          }
+                                        } catch (_) {
                                           if ((baseBranch ?? '').isNotEmpty &&
                                               (baseCommit ?? '').isNotEmpty) {
                                             GitWorkflowContext.instance.setPlanBaseForRoot(
@@ -1321,376 +1511,402 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                             );
                                           }
                                         }
-                                      } catch (_) {
-                                        if ((baseBranch ?? '').isNotEmpty && (baseCommit ?? '').isNotEmpty) {
-                                          GitWorkflowContext.instance.setPlanBaseForRoot(
-                                            currentGlobalEditorRootPath,
-                                            baseBranch: baseBranch!,
-                                            baseCommit: baseCommit!,
+
+                                        await ProjectConfigProvider.setCurrentForRoot(
+                                            currentGlobalEditorRootPath);
+
+                                        final currentContext = List<ContextImage>.from(_contextImages);
+
+                                        final conversationHistoryJson =
+                                            await _buildSelectedConversationHistoryJsonForPlan();
+
+                                        final assetsSnapshot =
+                                            await ProjectSnapshotBuilder.buildAssetListSnapshot(
+                                          rootPath: currentGlobalEditorRootPath,
+                                        );
+
+                                        final selectedFilesContext = ProjectSnapshotContext(
+                                          coreFiles:
+                                              result.structuredFiles.isEmpty ? null : result.structuredFiles,
+                                          coreSnapshot: result.structuredFiles.isEmpty &&
+                                                  result.prompt.trim().isNotEmpty
+                                              ? result.prompt
+                                              : null,
+                                          assetsSnapshot:
+                                              assetsSnapshot.trim().isEmpty ? null : assetsSnapshot,
+                                          note: 'Attached context contains files selected via file picker.',
+                                        );
+
+                                        final promptFromInput = _controller.text;
+                                        final detachedPlanRequest = promptFromInput.trim().isEmpty
+                                            ? '## PLAN REQUEST\nCreate an implementation plan from the attached selected files. Focus on pending //PLAN comments and implied implementation tasks.'
+                                            : _buildDetachedPlanRequestSection(promptFromInput);
+
+                                        final job = _startJob(
+                                          JobType.plan,
+                                          detachedPlanRequest,
+                                          overrideGenerator: (_) async {
+                                            final AiDataSource ds = AiSourceFactory.preferred();
+
+                                            return ds.planImplementation(
+                                              detachedPlanRequest,
+                                              contextImages: currentContext,
+                                              projectSnapshotContext: selectedFilesContext,
+                                              conversationHistoryJson: conversationHistoryJson,
+                                            );
+                                          },
+                                        );
+
+                                        await _awaitJob(job);
+                                        if (!mounted) return;
+
+                                        if (job.status == JobStatus.success &&
+                                            job.result is CodePlanResult &&
+                                            _alwaysAutoRun) {
+                                          await GlobalJobStarter.instance.runPlanWorkflowAuto(
+                                            job,
+                                            maxIterations: 10,
+                                            globalContextImages: _contextImages,
+                                            onVisualReview: _onVisualReviewRequest,
+                                            isVisualReviewEnabled: () => _visualReviewEnabled,
                                           );
                                         }
-                                      }
-
-                                      await ProjectConfigProvider.setCurrentForRoot(
-                                          currentGlobalEditorRootPath);
-
-                                      final currentContext = List<ContextImage>.from(_contextImages);
-
-                                      final conversationHistoryJson =
-                                          await _buildSelectedConversationHistoryJsonForPlan();
-
-                                      final assetsSnapshot =
-                                          await ProjectSnapshotBuilder.buildAssetListSnapshot(
-                                        rootPath: currentGlobalEditorRootPath,
-                                      );
-
-                                      final selectedFilesContext = ProjectSnapshotContext(
-                                        coreFiles:
-                                            result.structuredFiles.isEmpty ? null : result.structuredFiles,
-                                        coreSnapshot:
-                                            result.structuredFiles.isEmpty && result.prompt.trim().isNotEmpty
-                                                ? result.prompt
-                                                : null,
-                                        assetsSnapshot: assetsSnapshot.trim().isEmpty ? null : assetsSnapshot,
-                                        note: 'Attached context contains files selected via file picker.',
-                                      );
-
-                                      final promptFromInput = _controller.text;
-                                      final detachedPlanRequest = promptFromInput.trim().isEmpty
-                                          ? '## PLAN REQUEST\nCreate an implementation plan from the attached selected files. Focus on pending //PLAN comments and implied implementation tasks.'
-                                          : _buildDetachedPlanRequestSection(promptFromInput);
-
-                                      final job = _startJob(
-                                        JobType.plan,
-                                        detachedPlanRequest,
-                                        overrideGenerator: (_) async {
-                                          final AiDataSource ds = AiSourceFactory.preferred();
-
-                                          return ds.planImplementation(
-                                            detachedPlanRequest,
-                                            contextImages: currentContext,
-                                            projectSnapshotContext: selectedFilesContext,
-                                            conversationHistoryJson: conversationHistoryJson,
-                                          );
-                                        },
-                                      );
-
-                                      await _awaitJob(job);
-                                      if (!mounted) return;
-
-                                      if (job.status == JobStatus.success &&
-                                          job.result is CodePlanResult &&
-                                          _alwaysAutoRun) {
-                                        await GlobalJobStarter.instance.runPlanWorkflowAuto(
-                                          job,
-                                          maxIterations: 10,
-                                          globalContextImages: _contextImages,
-                                          onVisualReview: _onVisualReviewRequest,
-                                          isVisualReviewEnabled: () => _visualReviewEnabled,
-                                        );
-                                      }
-                                    },
-                                  ),
-                                  Align(
-                                    alignment: Alignment.centerLeft,
-                                    child: Row(
+                                      },
+                                    ),
+                                    Align(
+                                      alignment: Alignment.centerLeft,
+                                      child: Row(
+                                        children: [
+                                          Checkbox(
+                                            value: _alwaysAutoRun,
+                                            onChanged: (v) =>
+                                                setState(() => _alwaysAutoRun = v ?? _alwaysAutoRun),
+                                          ),
+                                          const Text('always auto-run'),
+                                        ],
+                                      ),
+                                    ),
+                                    Align(
+                                      alignment: Alignment.centerLeft,
+                                      child: Row(
+                                        children: [
+                                          Checkbox(
+                                            value: _visualReviewEnabled,
+                                            onChanged: (v) => setState(
+                                                () => _visualReviewEnabled = v ?? _visualReviewEnabled),
+                                          ),
+                                          const Text('human review'),
+                                        ],
+                                      ),
+                                    ),
+                                    const SizedBox(height: 8),
+                                    Align(
+                                      alignment: Alignment.centerLeft,
+                                      child: Text('Artwork Pipeline',
+                                          style: Theme.of(context).textTheme.titleSmall),
+                                    ),
+                                    Row(
                                       children: [
-                                        Checkbox(
-                                          value: _alwaysAutoRun,
+                                        Expanded(
+                                            child: Text('Image Gen AI',
+                                                style: Theme.of(context).textTheme.bodySmall)),
+                                        ValueListenableBuilder<AiProvider>(
+                                          valueListenable: AiSourceFactory.imageProviderNotifier,
+                                          builder: (context, provider, _) {
+                                            return DropdownButton<AiProvider>(
+                                              value: provider,
+                                              isDense: true,
+                                              items: AiProvider.values.map((p) {
+                                                final label = AiSourceFactory.providerLabel(p);
+                                                final avail = AiSourceFactory.isAvailable(p);
+                                                return DropdownMenuItem<AiProvider>(
+                                                  value: p,
+                                                  enabled: avail,
+                                                  child: Text(avail ? label : '$label (N/A)'),
+                                                );
+                                              }).toList(),
+                                              onChanged: (val) {
+                                                if (val != null) {
+                                                  AiSourceFactory.setImagePreferredProvider(val);
+                                                }
+                                              },
+                                            );
+                                          },
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 8),
+                                    Row(
+                                      children: [
+                                        Expanded(
+                                            child: Text('Images/scene',
+                                                style: Theme.of(context).textTheme.bodySmall)),
+                                        DropdownButton<int>(
+                                          value: _imagesPerScene,
+                                          items: List.generate(5, (i) => i + 1)
+                                              .map((v) => DropdownMenuItem(value: v, child: Text('$v')))
+                                              .toList(),
                                           onChanged: (v) =>
-                                              setState(() => _alwaysAutoRun = v ?? _alwaysAutoRun),
+                                              setState(() => _imagesPerScene = v ?? _imagesPerScene),
                                         ),
-                                        const Text('always auto-run'),
                                       ],
                                     ),
-                                  ),
-                                  Align(
-                                    alignment: Alignment.centerLeft,
-                                    child: Row(
+                                    Row(
                                       children: [
-                                        Checkbox(
-                                          value: _visualReviewEnabled,
-                                          onChanged: (v) => setState(
-                                              () => _visualReviewEnabled = v ?? _visualReviewEnabled),
+                                        Expanded(
+                                          child: Text(
+                                            'Scenes',
+                                            style: Theme.of(context).textTheme.bodySmall,
+                                          ),
                                         ),
-                                        const Text('human review'),
+                                        DropdownButton<int>(
+                                          value: _numberOfScenes,
+                                          items: List.generate(100, (i) => i + 1)
+                                              .map((v) => DropdownMenuItem(value: v, child: Text('$v')))
+                                              .toList(),
+                                          onChanged: (v) =>
+                                              setState(() => _numberOfScenes = v ?? _numberOfScenes),
+                                        ),
                                       ],
                                     ),
-                                  ),
-                                  const SizedBox(height: 8),
-                                  Align(
-                                    alignment: Alignment.centerLeft,
-                                    child: Text('Artwork Pipeline',
-                                        style: Theme.of(context).textTheme.titleSmall),
-                                  ),
-                                  Row(
-                                    children: [
-                                      Expanded(
-                                          child: Text('Image Gen AI',
-                                              style: Theme.of(context).textTheme.bodySmall)),
-                                      ValueListenableBuilder<AiProvider>(
-                                        valueListenable: AiSourceFactory.imageProviderNotifier,
-                                        builder: (context, provider, _) {
-                                          return DropdownButton<AiProvider>(
-                                            value: provider,
-                                            isDense: true,
-                                            items: AiProvider.values.map((p) {
-                                              final label = AiSourceFactory.providerLabel(p);
-                                              final avail = AiSourceFactory.isAvailable(p);
-                                              return DropdownMenuItem<AiProvider>(
-                                                value: p,
-                                                enabled: avail,
-                                                child: Text(avail ? label : '$label (N/A)'),
-                                              );
-                                            }).toList(),
-                                            onChanged: (val) {
-                                              if (val != null) {
-                                                AiSourceFactory.setImagePreferredProvider(val);
-                                              }
+                                    const SizedBox(height: 8),
+                                    _actionButton(
+                                      icon: Icons.hub,
+                                      label: 'Run Artwork Pipeline',
+                                      onPressed: _runArtworkPipeline,
+                                      isBusy: false,
+                                    ),
+                                    const SizedBox(height: 8),
+                                    _actionButton(
+                                      icon: Icons.image_outlined,
+                                      label: 'Create Image(s)',
+                                      onPressed: () async {
+                                        final raw = _controller.text.trim();
+                                        if (raw.isEmpty) {
+                                          ScaffoldMessenger.of(context).showSnackBar(
+                                            const SnackBar(content: Text('Please enter a prompt.')),
+                                          );
+                                          return;
+                                        }
+
+                                        final cap = ImageBatchInputParser.splitAndCap(raw);
+                                        if (cap.items.isEmpty) return;
+
+                                        final items = cap.items;
+                                        final truncated = cap.truncatedCount;
+
+                                        if (truncated > 0) {
+                                          ScaffoldMessenger.of(context).showSnackBar(
+                                            SnackBar(
+                                                content: Text(
+                                                    'Only the first ${ImageBatchInputParser.maxBatch} items will be processed; $truncated items were ignored.')),
+                                          );
+                                        }
+
+                                        final styleFolderName = _selectedArtworkContext.isNeutral
+                                            ? 'no specific style'
+                                            : _selectedArtworkContext.name;
+                                        final styleTitleSuffix = _selectedArtworkContext.isNeutral
+                                            ? null
+                                            : _selectedArtworkContext.name;
+
+                                        final currentContext = List<ContextImage>.from(_contextImages);
+
+                                        if (items.length <= 1) {
+                                          final prompt = PromptBuilder.composeImagePrompt(
+                                            raw,
+                                            _selectedArtworkContext,
+                                          );
+
+                                          _startJob(
+                                            JobType.imageCreate,
+                                            raw,
+                                            titleSuffix: styleTitleSuffix,
+                                            overrideGenerator: (p) async {
+                                              final res = await widget.onCreateImage(p, currentContext);
+                                              res.styleFolderName = styleFolderName;
+                                              final base = _slugFromText(_firstWords(raw, 6));
+                                              if (base.trim().isNotEmpty) res.baseFileName = base;
+                                              return res;
                                             },
                                           );
-                                        },
-                                      ),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 8),
-                                  Row(
-                                    children: [
-                                      Expanded(
-                                          child: Text('Images/scene',
-                                              style: Theme.of(context).textTheme.bodySmall)),
-                                      DropdownButton<int>(
-                                        value: _imagesPerScene,
-                                        items: List.generate(5, (i) => i + 1)
-                                            .map((v) => DropdownMenuItem(value: v, child: Text('$v')))
-                                            .toList(),
-                                        onChanged: (v) =>
-                                            setState(() => _imagesPerScene = v ?? _imagesPerScene),
-                                      ),
-                                    ],
-                                  ),
-                                  Row(
-                                    children: [
-                                      Expanded(
-                                        child: Text(
-                                          'Scenes',
-                                          style: Theme.of(context).textTheme.bodySmall,
-                                        ),
-                                      ),
-                                      DropdownButton<int>(
-                                        value: _numberOfScenes,
-                                        items: List.generate(100, (i) => i + 1)
-                                            .map((v) => DropdownMenuItem(value: v, child: Text('$v')))
-                                            .toList(),
-                                        onChanged: (v) =>
-                                            setState(() => _numberOfScenes = v ?? _numberOfScenes),
-                                      ),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 8),
-                                  _actionButton(
-                                    icon: Icons.hub,
-                                    label: 'Run Artwork Pipeline',
-                                    onPressed: _runArtworkPipeline,
-                                    isBusy: false,
-                                  ),
-                                  const SizedBox(height: 8),
-                                  _actionButton(
-                                    icon: Icons.image_outlined,
-                                    label: 'Create Image(s)',
-                                    onPressed: () async {
-                                      final raw = _controller.text.trim();
-                                      if (raw.isEmpty) {
-                                        ScaffoldMessenger.of(context).showSnackBar(
-                                          const SnackBar(content: Text('Please enter a prompt.')),
+                                          return;
+                                        }
+
+                                        final started = DateTime.now();
+                                        int totalJobs = 0;
+                                        for (final it in items) totalJobs += (it.n <= 0 ? 1 : it.n);
+
+                                        final summary = StringBuffer()
+                                          ..writeln('# Image Batch Summary')
+                                          ..writeln('- preset/style: $styleFolderName')
+                                          ..writeln('- started: $started')
+                                          ..writeln('- batch items: ${items.length}')
+                                          ..writeln('- total image jobs: $totalJobs')
+                                          ..writeln()
+                                          ..writeln('## Items')
+                                          ..writeln();
+
+                                        for (int i = 0; i < items.length; i++) {
+                                          final it = items[i];
+                                          final preview = it.prompt.trim();
+                                          final head =
+                                              preview.length > 50 ? preview.substring(0, 50) + '…' : preview;
+                                          final name = (it.name ?? '').trim();
+                                          summary.writeln(
+                                              '- ${i + 1}. ${name.isEmpty ? head : '$name - $head'} (n=${it.n})');
+                                        }
+
+                                        final parentJob = _jobManager.startJob(
+                                          type: JobType.imageBatch,
+                                          prompt: raw,
+                                          generator: (_) async => SimpleTextResult(
+                                              fileName: 'batch_summary.md',
+                                              content: summary.toString(),
+                                              commitMessage: 'added image batch files'),
+                                          basePathSnapshot: currentGlobalEditorRootPath,
+                                          titleSuffix: styleTitleSuffix,
                                         );
-                                        return;
-                                      }
 
-                                      final cap = ImageBatchInputParser.splitAndCap(raw);
-                                      if (cap.items.isEmpty) return;
+                                        for (int i = 0; i < items.length; i++) {
+                                          final it = items[i];
+                                          final composed = PromptBuilder.composeImagePrompt(
+                                              it.prompt, _selectedArtworkContext);
+                                          final n = it.n <= 0 ? 1 : it.n;
+                                          for (int k = 1; k <= n; k++) {
+                                            final runIndexWithinItem = k;
+                                            GlobalJobStarter.instance.startSubJob(
+                                              type: JobType.imageCreate,
+                                              prompt: composed,
+                                              generator: (p) async {
+                                                final res = await widget.onCreateImage(p, currentContext);
+                                                res.styleFolderName = styleFolderName;
+                                                final baseName = (it.name ?? '').trim().isNotEmpty
+                                                    ? it.name!.trim()
+                                                    : _slugFromText(_firstWords(it.prompt, 6));
+                                                if (baseName.isNotEmpty) res.baseFileName = baseName;
+                                                res.batchIndex = runIndexWithinItem;
+                                                res.batchSize = n;
+                                                return res;
+                                              },
+                                              titleSuffix: styleTitleSuffix == null
+                                                  ? 'item ${i + 1} • image $k'
+                                                  : '${styleTitleSuffix!} • item ${i + 1} • image $k',
+                                              parentId: parentJob.id,
+                                              groupId: parentJob.id,
+                                              iteration: i + 1,
+                                            );
+                                          }
+                                        }
 
-                                      final items = cap.items;
-                                      final truncated = cap.truncatedCount;
-
-                                      if (truncated > 0) {
+                                        if (!mounted) return;
                                         ScaffoldMessenger.of(context).showSnackBar(
                                           SnackBar(
                                               content: Text(
-                                                  'Only the first ${ImageBatchInputParser.maxBatch} items will be processed; $truncated items were ignored.')),
+                                                  'Scheduled $totalJobs image jobs for ${items.length} prompts.')),
                                         );
-                                      }
-
-                                      final styleFolderName = _selectedArtworkContext.isNeutral
-                                          ? 'no specific style'
-                                          : _selectedArtworkContext.name;
-                                      final styleTitleSuffix = _selectedArtworkContext.isNeutral
-                                          ? null
-                                          : _selectedArtworkContext.name;
-
-                                      final currentContext = List<ContextImage>.from(_contextImages);
-
-                                      if (items.length <= 1) {
-                                        final prompt = PromptBuilder.composeImagePrompt(
-                                          raw,
-                                          _selectedArtworkContext,
-                                        );
-
-                                        _startJob(
-                                          JobType.imageCreate,
-                                          raw,
-                                          titleSuffix: styleTitleSuffix,
-                                          overrideGenerator: (p) async {
-                                            final res = await widget.onCreateImage(p, currentContext);
-                                            res.styleFolderName = styleFolderName;
-                                            final base = _slugFromText(_firstWords(raw, 6));
-                                            if (base.trim().isNotEmpty) res.baseFileName = base;
-                                            return res;
-                                          },
-                                        );
-                                        return;
-                                      }
-
-                                      final started = DateTime.now();
-                                      int totalJobs = 0;
-                                      for (final it in items) totalJobs += (it.n <= 0 ? 1 : it.n);
-
-                                      final summary = StringBuffer()
-                                        ..writeln('# Image Batch Summary')
-                                        ..writeln('- preset/style: $styleFolderName')
-                                        ..writeln('- started: $started')
-                                        ..writeln('- batch items: ${items.length}')
-                                        ..writeln('- total image jobs: $totalJobs')
-                                        ..writeln()
-                                        ..writeln('## Items')
-                                        ..writeln();
-
-                                      for (int i = 0; i < items.length; i++) {
-                                        final it = items[i];
-                                        final preview = it.prompt.trim();
-                                        final head =
-                                            preview.length > 50 ? preview.substring(0, 50) + '…' : preview;
-                                        final name = (it.name ?? '').trim();
-                                        summary.writeln(
-                                            '- ${i + 1}. ${name.isEmpty ? head : '$name - $head'} (n=${it.n})');
-                                      }
-
-                                      final parentJob = _jobManager.startJob(
-                                        type: JobType.imageBatch,
-                                        prompt: raw,
-                                        generator: (_) async => SimpleTextResult(
-                                            fileName: 'batch_summary.md',
-                                            content: summary.toString(),
-                                            commitMessage: 'added image batch files'),
-                                        basePathSnapshot: currentGlobalEditorRootPath,
-                                        titleSuffix: styleTitleSuffix,
-                                      );
-
-                                      for (int i = 0; i < items.length; i++) {
-                                        final it = items[i];
-                                        final composed = PromptBuilder.composeImagePrompt(
-                                            it.prompt, _selectedArtworkContext);
-                                        final n = it.n <= 0 ? 1 : it.n;
-                                        for (int k = 1; k <= n; k++) {
-                                          final runIndexWithinItem = k;
-                                          GlobalJobStarter.instance.startSubJob(
-                                            type: JobType.imageCreate,
-                                            prompt: composed,
-                                            generator: (p) async {
-                                              final res = await widget.onCreateImage(p, currentContext);
-                                              res.styleFolderName = styleFolderName;
-                                              final baseName = (it.name ?? '').trim().isNotEmpty
-                                                  ? it.name!.trim()
-                                                  : _slugFromText(_firstWords(it.prompt, 6));
-                                              if (baseName.isNotEmpty) res.baseFileName = baseName;
-                                              res.batchIndex = runIndexWithinItem;
-                                              res.batchSize = n;
-                                              return res;
-                                            },
-                                            titleSuffix: styleTitleSuffix == null
-                                                ? 'item ${i + 1} • image $k'
-                                                : '${styleTitleSuffix!} • item ${i + 1} • image $k',
-                                            parentId: parentJob.id,
-                                            groupId: parentJob.id,
-                                            iteration: i + 1,
-                                          );
-                                        }
-                                      }
-
-                                      if (!mounted) return;
-                                      ScaffoldMessenger.of(context).showSnackBar(
-                                        SnackBar(
-                                            content: Text(
-                                                'Scheduled $totalJobs image jobs for ${items.length} prompts.')),
-                                      );
-                                    },
-                                    isBusy: false,
-                                  ),
-                                  SizedBox(height: 8),
-                                  ElevatedButton(
-                                    style: ElevatedButton.styleFrom(
-                                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                                      backgroundColor: Theme.of(context).colorScheme.secondaryContainer,
-                                      foregroundColor: Theme.of(context).colorScheme.onSecondaryContainer,
+                                      },
+                                      isBusy: false,
                                     ),
-                                    onPressed: _runQaUpdateLoop,
-                                    child: Row(
-                                      children: [
-                                        const Icon(Icons.update),
-                                        SizedBox(width: 8),
-                                        Text('Run Update Tests')
-                                      ],
-                                    ),
-                                  ),
-                                  SizedBox(height: 8),
-                                  ElevatedButton(
-                                    style: ElevatedButton.styleFrom(
-                                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                                      backgroundColor: Theme.of(context).colorScheme.primaryContainer,
-                                      foregroundColor: Theme.of(context).colorScheme.onPrimaryContainer,
-                                    ),
-                                    onPressed: _runQaExecutionLoop,
-                                    child: Row(
-                                      children: [
-                                        const Icon(Icons.play_arrow),
-                                        SizedBox(width: 8),
-                                        Text('Run Tests')
-                                      ],
-                                    ),
-                                  ),
-                                  const SizedBox(height: 8),
-                                  Row(
-                                    children: [
-                                      Checkbox(
-                                        value: _agenticQaAutoFix,
-                                        onChanged: (v) => setState(() => _agenticQaAutoFix = v ?? false),
+                                    SizedBox(height: 8),
+                                    ElevatedButton(
+                                      style: ElevatedButton.styleFrom(
+                                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                                        backgroundColor: Theme.of(context).colorScheme.secondaryContainer,
+                                        foregroundColor: Theme.of(context).colorScheme.onSecondaryContainer,
                                       ),
-                                      const Expanded(child: Text('Agentic QA auto-fix')),
-                                    ],
-                                  ),
-                                  ElevatedButton(
-                                    style: ElevatedButton.styleFrom(
-                                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                                      backgroundColor: Theme.of(context).colorScheme.tertiaryContainer,
-                                      foregroundColor: Theme.of(context).colorScheme.onTertiaryContainer,
+                                      onPressed: _runQaUpdateLoop,
+                                      child: Row(
+                                        children: [
+                                          const Icon(Icons.update),
+                                          SizedBox(width: 8),
+                                          Text('Run Update Tests')
+                                        ],
+                                      ),
                                     ),
-                                    onPressed: _runAgenticQaFlow,
-                                    child: Row(
+                                    SizedBox(height: 8),
+                                    ElevatedButton(
+                                      style: ElevatedButton.styleFrom(
+                                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                                        backgroundColor: Theme.of(context).colorScheme.primaryContainer,
+                                        foregroundColor: Theme.of(context).colorScheme.onPrimaryContainer,
+                                      ),
+                                      onPressed: _runQaExecutionLoop,
+                                      child: Row(
+                                        children: [
+                                          const Icon(Icons.play_arrow),
+                                          SizedBox(width: 8),
+                                          Text('Run Tests')
+                                        ],
+                                      ),
+                                    ),
+                                    const SizedBox(height: 8),
+                                    Row(
                                       children: [
-                                        const Icon(Icons.science_outlined),
-                                        SizedBox(width: 8),
-                                        Text('Run Agentic QA')
+                                        Checkbox(
+                                          value: _agenticQaAutoFix,
+                                          onChanged: (v) => setState(() => _agenticQaAutoFix = v ?? false),
+                                        ),
+                                        const Expanded(child: Text('Agentic QA auto-fix')),
                                       ],
                                     ),
-                                  ),
-                                  if ((_agenticQaStatus ?? '').trim().isNotEmpty) ...[
-                                    const SizedBox(height: 6),
-                                    Text(
-                                      _agenticQaStatus!,
-                                      style: Theme.of(context).textTheme.bodySmall,
+                                    Container(
+                                      padding: const EdgeInsets.all(8),
+                                      decoration: BoxDecoration(
+                                        border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
+                                        borderRadius: BorderRadius.circular(8),
+                                        color: Theme.of(context).colorScheme.surfaceVariant.withOpacity(0.2),
+                                      ),
+                                      child: Wrap(
+                                        spacing: 6,
+                                        runSpacing: 6,
+                                        children: [
+                                          Chip(
+                                              label: Text(
+                                                  'Provider: ${_agenticQaSettings.providerOverride.label}')),
+                                          Chip(
+                                              label: Text(
+                                                  'Model: ${_agenticQaSettings.model.trim().isEmpty ? 'default' : _agenticQaSettings.model.trim()}')),
+                                          Chip(label: Text('Tokens: ${_agenticQaSettings.maxOutputTokens}')),
+                                          Chip(
+                                              label: Text(
+                                                  'Verbosity: ${_agenticQaSettings.verbosity.label}')),
+                                          Chip(
+                                              label: Text(
+                                                  'Thinking: ${_agenticQaSettings.thinkingLevel.label}')),
+                                          ActionChip(
+                                            avatar: const Icon(Icons.tune, size: 16),
+                                            label: const Text('Runtime settings'),
+                                            onPressed: _openAgenticRuntimeSettingsDialog,
+                                          ),
+                                        ],
+                                      ),
                                     ),
+                                    const SizedBox(height: 8),
+                                    ElevatedButton(
+                                      style: ElevatedButton.styleFrom(
+                                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                                        backgroundColor: Theme.of(context).colorScheme.tertiaryContainer,
+                                        foregroundColor: Theme.of(context).colorScheme.onTertiaryContainer,
+                                      ),
+                                      onPressed: _runAgenticQaFlow,
+                                      child: Row(
+                                        children: [
+                                          const Icon(Icons.science_outlined),
+                                          SizedBox(width: 8),
+                                          Text('Run Agentic QA')
+                                        ],
+                                      ),
+                                    ),
+                                    if ((_agenticQaStatus ?? '').trim().isNotEmpty) ...[
+                                      const SizedBox(height: 6),
+                                      Text(
+                                        _agenticQaStatus!,
+                                        style: Theme.of(context).textTheme.bodySmall,
+                                      ),
+                                    ],
                                   ],
-                                ],
+                                ),
                               ),
                             ),
                             SizedBox(width: 50),
