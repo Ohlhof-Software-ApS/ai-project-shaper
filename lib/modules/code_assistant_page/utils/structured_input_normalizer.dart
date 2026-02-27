@@ -51,7 +51,6 @@ class StructuredInputNormalizer {
     ProjectSnapshotContext? projectSnapshotContext,
   }) {
     final existing = projectSnapshotContext;
-    final trimmedInput = input.trim();
 
     // 1) Extract explicit PLAN REQUEST sections from input and merge idempotently.
     final explicitExtraction = _extractPlanSectionsFromText(input);
@@ -111,7 +110,8 @@ class StructuredInputNormalizer {
       note: noteParts.join('\n\n'),
     );
 
-    final normalizedInput = parsed.prefixText.isNotEmpty ? parsed.prefixText : 'Use attached project context.';
+    final normalizedInput =
+        parsed.prefixText.isNotEmpty ? parsed.prefixText : 'Use attached project context.';
 
     return StructuredInputNormalizationResult(
       input: normalizedInput,
@@ -175,7 +175,8 @@ class StructuredInputNormalizer {
     required ProjectSnapshotContext? existingContext,
     required List<String> planSections,
   }) {
-    final incoming = planSections.map((e) => e.trimRight()).where((e) => e.trim().isNotEmpty).toList(growable: false);
+    final incoming =
+        planSections.map((e) => e.trimRight()).where((e) => e.trim().isNotEmpty).toList(growable: false);
 
     final existingNote = (existingContext?.note ?? '').trim();
     final existingPlanSections = _extractPlanSectionsFromText(existingNote).sections;
