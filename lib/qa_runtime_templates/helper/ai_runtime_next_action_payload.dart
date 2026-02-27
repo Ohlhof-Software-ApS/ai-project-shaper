@@ -250,7 +250,34 @@ class RuntimePlannerAction {
       target = RuntimeTargetLocator.fromJson(Map<String, dynamic>.from(rawTarget));
     }
 
+    // Legacy target fields compatibility:
+    // - target_id only
+    // - target_strategy + target_value (+ target_x/target_y)
     final legacyTargetId = _asNullableTrimmed(raw['target_id']);
+    final legacyTargetStrategy = _asNullableTrimmed(raw['target_strategy'])?.toLowerCase();
+    final legacyTargetValue = _asNullableTrimmed(raw['target_value']);
+    final legacyTargetX = _asNullableDouble(raw['target_x'] ?? raw['x']);
+    final legacyTargetY = _asNullableDouble(raw['target_y'] ?? raw['y']);
+
+    if (target == null && (legacyTargetStrategy ?? '').isNotEmpty) {
+      final strategy = legacyTargetStrategy!;
+      if (_allowedTargetStrategies.contains(strategy)) {
+        if (strategy == 'coordinates') {
+          if (legacyTargetX != null && legacyTargetY != null) {
+            target = RuntimeTargetLocator(
+              strategy: RuntimeTargetStrategy.coordinates,
+              x: legacyTargetX,
+              y: legacyTargetY,
+            );
+          }
+        } else if ((legacyTargetValue ?? '').isNotEmpty) {
+          target = RuntimeTargetLocator(
+            strategy: _parseRuntimeTargetStrategy(strategy),
+            value: legacyTargetValue,
+          );
+        }
+      }
+    }
 
     // Backward-compatible bridge: legacy target_id => semantic_id locator.
     if (target == null && (legacyTargetId ?? '').isNotEmpty) {

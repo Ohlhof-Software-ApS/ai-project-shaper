@@ -21,6 +21,11 @@ class RuntimeSnapshotFileEntry {
 ///
 /// Both OpenAI and Gemini payloads derive from the same canonical file list so
 /// provider context parity remains stable across runtime turns.
+///
+/// IMPORTANT:
+/// - No size-based truncation is applied for allowed text files.
+/// - Planner/runtime turns receive full per-file project context (subject to
+///   extension/path filters and successful text decoding).
 class AiRuntimeProjectSnapshotBuilder {
   AiRuntimeProjectSnapshotBuilder._();
 
@@ -63,9 +68,6 @@ class AiRuntimeProjectSnapshotBuilder {
     '/screenshots/qa_runtime/',
   ];
 
-  static const int _maxFileBytes = 512 * 1024;
-  static const int _maxTotalBytes = 4 * 1024 * 1024;
-
   static Future<List<RuntimeSnapshotFileEntry>> buildCanonicalFileEntries({String? projectRoot}) async {
     final collected = await _collectSnapshot(projectRoot: projectRoot);
     return collected.entries;
@@ -86,7 +88,7 @@ class AiRuntimeProjectSnapshotBuilder {
       out.add({
         'type': 'input_text',
         'text':
-            '## PROJECT SNAPSHOT NOTE\nRuntime snapshot omitted ${collected.omittedCount} file(s) to stay within safe payload limits.',
+            '## PROJECT SNAPSHOT NOTE\nRuntime snapshot omitted ${collected.omittedCount} file(s) due to read/decode failures.',
       });
     }
 
@@ -115,7 +117,6 @@ class AiRuntimeProjectSnapshotBuilder {
     final stack = <Directory>[rootDir];
     final visited = <String>{};
 
-    int runningBytes = 0;
     int omittedCount = 0;
 
     while (stack.isNotEmpty) {
@@ -138,28 +139,13 @@ class AiRuntimeProjectSnapshotBuilder {
           if (_shouldExcludeFile(path, rootPath)) continue;
           if (!_isAllowedTextFile(path)) continue;
 
-          final file = File(path);
-          final stat = await file.stat();
-          if (stat.size <= 0 || stat.size > _maxFileBytes) {
-            omittedCount += 1;
-            continue;
-          }
-
           String content;
           try {
-            content = await file.readAsString();
+            content = await File(path).readAsString();
           } catch (_) {
             omittedCount += 1;
             continue;
           }
-
-          final contentBytes = utf8.encode(content).length;
-          if ((runningBytes + contentBytes) > _maxTotalBytes) {
-            omittedCount += 1;
-            continue;
-          }
-
-          runningBytes += contentBytes;
 
           final rel = _relativeToRoot(path, rootPath);
           filesByRelativePath[rel] = content;

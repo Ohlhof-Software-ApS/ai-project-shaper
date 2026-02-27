@@ -17,11 +17,12 @@ import 'package:ai_project_shaper/modules/code_assistant_page/utils/plan_host_sc
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/project_snapshot_builder.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/task_applicator.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/widgets/visual_review_dialog.dart';
-import 'package:flutter/material.dart';
-import 'project_config.dart';
 import 'package:ai_project_shaper/modules/git/git_client.dart';
 import 'package:ai_project_shaper/modules/git/git_summary_service.dart';
 import 'package:ai_project_shaper/modules/git/git_workflow_context.dart';
+import 'package:flutter/material.dart';
+
+import 'project_config.dart';
 
 /// Orchestrates automatic cycles: apply tasks -> update -> review.
 class WorkflowOrchestrator {
@@ -41,19 +42,21 @@ class WorkflowOrchestrator {
     final root = planJob.basePathSnapshot;
     final groupId = planJob.id;
 
+    // Fresh orchestration request for this group.
+    GlobalJobStarter.instance.clearGroupCancellation(groupId);
+
     Set<String> lastTaskSet = <String>{};
     List<ContextImage> reviewContext = List.from(globalContextImages ?? []);
 
     int iteration = 1;
     int performedIterations = 0;
     bool cycleFailed = false;
+    bool terminatedByCancellation = false;
 
     try {
       while (iteration <= maxIterations) {
-        // If user removed/cancelled the root plan job, exit cleanly.
-        final hasPlanJob = manager.jobs.any((j) => j.id == planJob.id);
-        if (!hasPlanJob) {
-          print('Orchestration aborted: plan job was removed/cancelled by user.');
+        if (_isGroupTerminated(groupId, planJob.id)) {
+          terminatedByCancellation = true;
           break;
         }
 
@@ -61,11 +64,6 @@ class WorkflowOrchestrator {
           (j) => j.id == planJob.id,
           orElse: () => planJob,
         );
-
-        if (currentPlanJob.status == JobStatus.cancelled || currentPlanJob.isCancelled) {
-          print('Orchestration aborted: plan job is cancelled.');
-          break;
-        }
 
         if (currentPlanJob.result is! CodePlanResult) {
           print('Orchestration aborted: Plan job result is no longer valid.');
@@ -125,7 +123,13 @@ class WorkflowOrchestrator {
           groupId: groupId,
           iteration: iteration,
         );
-        if (applyJob == null || applyJob.status != JobStatus.success) {
+
+        if (applyJob == null) {
+          terminatedByCancellation = true;
+          break;
+        }
+
+        if (applyJob.status != JobStatus.success) {
           cycleFailed = true;
           break;
         }
@@ -134,6 +138,11 @@ class WorkflowOrchestrator {
         if (!guarded.hasAllowed) {
           print(
               '[PlanGuard][auto-loop][iter $iteration] no eligible tasks remain after guard filtering; stopping auto-loop.');
+          break;
+        }
+
+        if (_isGroupTerminated(groupId, planJob.id)) {
+          terminatedByCancellation = true;
           break;
         }
 
@@ -153,7 +162,13 @@ class WorkflowOrchestrator {
           groupId: groupId,
           iteration: iteration,
         );
-        if (updateJob == null || updateJob.status != JobStatus.success) {
+
+        if (updateJob == null) {
+          terminatedByCancellation = true;
+          break;
+        }
+
+        if (updateJob.status != JobStatus.success) {
           cycleFailed = true;
           break;
         }
@@ -209,15 +224,27 @@ class WorkflowOrchestrator {
           manager.notifyListeners();
 
           GlobalJobStarter.instance.registerPendingUI(humanReviewJob.id, (context) async {
+            if (GlobalJobStarter.instance.isGroupCancelled(groupId)) {
+              if (!completer.isCompleted) {
+                completer.complete(null);
+              }
+              return;
+            }
             try {
               final modifiedImages = await VisualReviewDialog.show(context, initialImages: reviewContext);
               completer.complete(modifiedImages);
             } catch (e) {
               completer.completeError(e);
             }
-          });
+          }, groupId: groupId);
 
           await _waitForCompletion(humanReviewJob);
+
+          if (_isGroupTerminated(groupId, planJob.id)) {
+            terminatedByCancellation = true;
+            break;
+          }
+
           if (humanReviewJob.status != JobStatus.success) {
             cycleFailed = true;
             break;
@@ -245,7 +272,13 @@ class WorkflowOrchestrator {
           groupId: groupId,
           iteration: iteration,
         );
-        if (reviewJob == null || reviewJob.status != JobStatus.success) {
+
+        if (reviewJob == null) {
+          terminatedByCancellation = true;
+          break;
+        }
+
+        if (reviewJob.status != JobStatus.success) {
           cycleFailed = true;
           break;
         }
@@ -289,7 +322,7 @@ class WorkflowOrchestrator {
     final integrationBranch = GitWorkflowContext.instance.getIntegrationBranchForRoot(root);
     final workingBranch = GitWorkflowContext.instance.getWorkingBranchForRoot(root);
 
-    if (!cycleFailed && integrationBranch != null && workingBranch != null) {
+    if (!cycleFailed && !terminatedByCancellation && integrationBranch != null && workingBranch != null) {
       final git = const GitClient();
       try {
         final co = await git.run(['checkout', integrationBranch], workingDirectory: root);
@@ -348,75 +381,110 @@ class WorkflowOrchestrator {
     final successfulPaths = <String>[];
 
     for (final asset in result.imageAssets) {
-      final assetName = asset.name;
-      if (assetName.trim().isEmpty) continue;
-
-      final prompt = asset.prompt.trim().isNotEmpty ? asset.prompt : assetName;
-      final ratioStr = asset.aspectRatio;
-      final ratio = _parseAspectRatio(ratioStr);
-
-      int attempt = 0;
-      bool success = false;
-
-      while (attempt < 5 && !success) {
-        attempt++;
-
-        final job = manager.startJob(
-          type: JobType.imageCreate,
-          prompt: prompt,
-          generator: (p) async {
-            final ds = AiSourceFactory.preferredImageGenerator();
-            return ds.createImage(
-              p,
-              aspectRatio: ratio,
-            );
-          },
-          basePathSnapshot: root,
-          titleSuffix: 'asset: $assetName (attempt $attempt)',
-          parentId: planJobId,
-          groupId: groupId,
-          iteration: iteration,
-        );
-
-        await _waitForCompletion(job);
-
-        if (job.status == JobStatus.success && job.result is ImageResult) {
-          final imgRes = job.result as ImageResult;
-          if (imgRes.savedFilePaths != null && imgRes.savedFilePaths!.isNotEmpty) {
-            final srcPath = imgRes.savedFilePaths!.first;
-            var targetName = assetName.trim();
-            if (!targetName.toLowerCase().endsWith('.png')) {
-              targetName += '.png';
-            }
-
-            final targetDir = Directory('$root/assets/generated_in_flow');
-            if (!await targetDir.exists()) {
-              await targetDir.create(recursive: true);
-            }
-
-            final targetFile = File('${targetDir.path}/$targetName');
-            try {
-              await File(srcPath).copy(targetFile.path);
-              successfulPaths.add(targetFile.path);
-              print('Copied generated asset to ${targetFile.path}');
-              success = true;
-            } catch (e) {
-              print('Failed to copy asset $targetName: $e');
-            }
-          }
-        }
-
-        if (!success && attempt < 5) {
-          await Future.delayed(const Duration(seconds: 3));
-        }
+      if (_isGroupTerminated(groupId, planJobId)) {
+        return successfulPaths;
       }
 
-      if (!success) {
-        print('Failed to generate asset $assetName after 5 attempts.');
+      final rawAssetName = asset.name.trim();
+      if (rawAssetName.isEmpty) continue;
+
+      final prompt = asset.prompt.trim().isNotEmpty ? asset.prompt.trim() : rawAssetName;
+      final ratio = _parseAspectRatio(asset.aspectRatio);
+
+      final imageJob = await _startWithRetries(
+        type: JobType.imageCreate,
+        prompt: prompt,
+        generator: (p) async {
+          final ds = AiSourceFactory.preferredImageGenerator();
+          return ds.createImage(
+            p,
+            aspectRatio: ratio,
+          );
+        },
+        root: root,
+        titleSuffix: 'asset: $rawAssetName',
+        parentId: planJobId,
+        groupId: groupId,
+        iteration: iteration,
+        maxAttempts: 5,
+      );
+
+      if (imageJob == null) {
+        return successfulPaths;
+      }
+
+      if (imageJob.status == JobStatus.cancelled || imageJob.isCancelled) {
+        GlobalJobStarter.instance.markGroupCancelled(groupId, reason: 'asset generation cancelled');
+        return successfulPaths;
+      }
+
+      if (imageJob.status != JobStatus.success || imageJob.result is! ImageResult) {
+        final outcome = imageJob.outcome;
+        final reason = outcome?.reasonLabel ?? imageJob.error ?? 'unknown failure';
+        final retryable = outcome?.retryable ?? false;
+        print(
+          'Failed to generate asset "$rawAssetName" after retry policy '
+          '(status=${imageJob.status.name}, retryable=$retryable, reason=$reason).',
+        );
+        continue;
+      }
+
+      final imgRes = imageJob.result as ImageResult;
+      if (imgRes.savedFilePaths == null || imgRes.savedFilePaths!.isEmpty) {
+        print('Image generation succeeded for "$rawAssetName" but produced no saved file path.');
+        continue;
+      }
+
+      final copiedPath = await _copyGeneratedAssetToInFlowDir(
+        sourcePath: imgRes.savedFilePaths!.first,
+        targetRoot: root,
+        assetName: rawAssetName,
+      );
+
+      if (copiedPath != null) {
+        successfulPaths.add(copiedPath);
+      } else {
+        print('Failed to copy generated asset "$rawAssetName" into assets/generated_in_flow.');
       }
     }
 
     return successfulPaths;
+  }
+
+  Future<String?> _copyGeneratedAssetToInFlowDir({
+    required String sourcePath,
+    required String targetRoot,
+    required String assetName,
+  }) async {
+    try {
+      final sourceFile = File(sourcePath);
+      if (!await sourceFile.exists()) {
+        print('Source generated asset does not exist: $sourcePath');
+        return null;
+      }
+
+      final safeName = PersistantFileHelper.sanitizeFileName(assetName.trim());
+      if (safeName.trim().isEmpty) {
+        print('Generated asset name is invalid after sanitization: "$assetName"');
+        return null;
+      }
+
+      final targetName = safeName.toLowerCase().endsWith('.png') ? safeName : '$safeName.png';
+
+      final targetDir = Directory('$targetRoot/assets/generated_in_flow');
+      if (!await targetDir.exists()) {
+        await targetDir.create(recursive: true);
+      }
+
+      final targetFile = File('${targetDir.path}/$targetName');
+      await sourceFile.copy(targetFile.path);
+
+      print('Copied generated asset to ${targetFile.path}');
+      return targetFile.path;
+    } catch (e) {
+      print('Error while copying generated asset "$assetName": $e');
+      return null;
+    }
   }
 
   ImageGenerationAspectRatio _parseAspectRatio(String input) {
@@ -451,6 +519,8 @@ class WorkflowOrchestrator {
 
   Future<void> resumeFromJob(GenerationJob lastJob) async {
     if (lastJob.groupId == null) return;
+    if (GlobalJobStarter.instance.isGroupCancelled(lastJob.groupId)) return;
+
     await ProjectConfigProvider.setCurrentForRoot(lastJob.basePathSnapshot);
 
     final planJob = manager.jobs.firstWhere(
@@ -481,7 +551,9 @@ class WorkflowOrchestrator {
         groupId: planJob.id,
         iteration: (lastJob.iteration ?? 0) + 1,
       );
-      if (reviewJob?.status == JobStatus.cancelled) return;
+      if (reviewJob?.status == JobStatus.cancelled) {
+        GlobalJobStarter.instance.markGroupCancelled(planJob.id, reason: 'resume review cancelled');
+      }
       return;
     }
 
@@ -587,19 +659,52 @@ class WorkflowOrchestrator {
     required String parentId,
     required String groupId,
     required int iteration,
-    int maxAttempts = 3,
+    int maxAttempts = 5,
   }) async {
     int attempt = 0;
+    final attemptStartHistory = <DateTime>[];
+
     while (attempt < maxAttempts) {
+      if (_isGroupTerminated(groupId, parentId)) {
+        GlobalJobStarter.instance.markGroupCancelled(groupId, reason: 'group terminated before retry');
+        return null;
+      }
+
       attempt += 1;
+
+      // Retry policy contract:
+      // - attempt #2: immediate retry (no wait)
+      // - attempt #3+#4+#5: evaluate the start-time delta between the
+      //   previous two attempts and wait 60s only when that delta <= 15s.
+      final previousAttemptDelta = _deltaBetweenPreviousAttemptStarts(attemptStartHistory);
+      if (attempt >= 3 &&
+          previousAttemptDelta != null &&
+          previousAttemptDelta <= const Duration(seconds: 15)) {
+        final waited = await _runVisibleBackoffWait(
+          root: root,
+          parentId: parentId,
+          groupId: groupId,
+          iteration: iteration,
+          attempt: attempt,
+          waitDuration: const Duration(seconds: 60),
+        );
+        if (!waited) {
+          GlobalJobStarter.instance.markGroupCancelled(groupId, reason: 'backoff wait interrupted/cancelled');
+          return null;
+        }
+      }
+
       await ProjectConfigProvider.setCurrentForRoot(root);
+
+      final attemptStart = DateTime.now();
+      attemptStartHistory.add(attemptStart);
 
       final job = manager.startJob(
         type: type,
         prompt: prompt,
         generator: generator,
         basePathSnapshot: root,
-        titleSuffix: titleSuffix,
+        titleSuffix: '$titleSuffix • attempt $attempt/$maxAttempts',
         parentId: parentId,
         groupId: groupId,
         iteration: iteration,
@@ -608,18 +713,107 @@ class WorkflowOrchestrator {
 
       if (job.status == JobStatus.success) return job;
 
-      // Terminal on user cancellation: do not schedule any retry attempt.
       if (job.status == JobStatus.cancelled || job.isCancelled) {
+        GlobalJobStarter.instance.markGroupCancelled(groupId, reason: 'job cancelled during retry flow');
         return job;
       }
 
-      await Future.delayed(const Duration(milliseconds: 600));
+      final retryable = _isRetryableFailure(job);
+      if (!retryable) {
+        return job;
+      }
+
+      if (attempt >= maxAttempts) {
+        return job;
+      }
+
+      // attempt #2 is immediate by design; loop continues with no additional wait here.
     }
+
     return null;
+  }
+
+  bool _isRetryableFailure(GenerationJob job) {
+    if (job.status != JobStatus.error) return false;
+    final outcome = job.outcome;
+    if (outcome == null) return false;
+    if (outcome.category == JobOutcomeCategory.userCancelled) return false;
+    return outcome.retryable;
+  }
+
+  Duration? _deltaBetweenPreviousAttemptStarts(List<DateTime> attemptStartHistory) {
+    if (attemptStartHistory.length < 2) return null;
+
+    final previousStart = attemptStartHistory[attemptStartHistory.length - 1];
+    final prePreviousStart = attemptStartHistory[attemptStartHistory.length - 2];
+    return previousStart.difference(prePreviousStart);
+  }
+
+  bool _isGroupTerminated(String groupId, String parentJobId) {
+    if (GlobalJobStarter.instance.isGroupCancelled(groupId)) return true;
+
+    final parentIdx = manager.jobs.indexWhere((j) => j.id == parentJobId);
+    if (parentIdx == -1) return true;
+
+    final parent = manager.jobs[parentIdx];
+    if (parent.status == JobStatus.cancelled || parent.isCancelled) return true;
+
+    return false;
+  }
+
+  Future<bool> _runVisibleBackoffWait({
+    required String root,
+    required String parentId,
+    required String groupId,
+    required int iteration,
+    required int attempt,
+    required Duration waitDuration,
+  }) async {
+    if (_isGroupTerminated(groupId, parentId)) return false;
+
+    final secs = waitDuration.inSeconds;
+    final waitJob = manager.startJob(
+      type: JobType.generic,
+      prompt: 'Retry backoff wait for $secs seconds before attempt $attempt.',
+      generator: (_) async {
+        final started = DateTime.now();
+        while (DateTime.now().difference(started) < waitDuration) {
+          if (_isGroupTerminated(groupId, parentId)) {
+            return SimpleTextResult(
+              fileName: '$kPlanningMetaDir/retry_wait_cancelled_iter_${iteration}_attempt_$attempt.md',
+              content: 'Retry backoff wait cancelled by user/group cancellation.',
+              commitMessage: 'retry wait cancelled',
+            );
+          }
+          await Future<void>.delayed(const Duration(seconds: 1));
+        }
+
+        return SimpleTextResult(
+          fileName: '$kPlanningMetaDir/retry_wait_iter_${iteration}_attempt_$attempt.md',
+          content:
+              'Applied retry backoff wait of ${waitDuration.inSeconds}s because previous attempt failed quickly (<=15s).',
+          commitMessage: 'retry backoff wait',
+        );
+      },
+      basePathSnapshot: root,
+      titleSuffix: 'retry-wait • iter $iteration • attempt $attempt',
+      parentId: parentId,
+      groupId: groupId,
+      iteration: iteration,
+    );
+
+    await _waitForCompletion(waitJob);
+
+    if (_isGroupTerminated(groupId, parentId)) return false;
+    if (waitJob.status == JobStatus.cancelled || waitJob.isCancelled) return false;
+    return true;
   }
 
   Future<void> _waitForCompletion(GenerationJob job) async {
     while (true) {
+      final stillTracked = manager.jobs.any((j) => j.id == job.id);
+      if (!stillTracked) return;
+
       if (job.status == JobStatus.success ||
           job.status == JobStatus.error ||
           job.status == JobStatus.cancelled) {

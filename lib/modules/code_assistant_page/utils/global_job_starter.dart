@@ -1,16 +1,16 @@
-
-
 import 'dart:async';
+
+import 'package:ai_project_shaper/constants.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/image_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistable_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/models/context_image.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/utils/image_finetune_mode.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/job_manager.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/job_models.dart';
-import 'package:ai_project_shaper/constants.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/utils/project_config.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/utils/workflow_orchestrator.dart';
 import 'package:flutter/widgets.dart';
-import 'image_finetune_mode.dart';
-import 'workflow_orchestrator.dart';
-import 'project_config.dart';
+
 import '../ai_assistant/ai_source_factory.dart';
 
 /// Global starter to allow starting new jobs from deeper parts of the UI (e.g. result viewers, editors)
@@ -26,8 +26,12 @@ class GlobalJobStarter {
   // Per-plan-group auto-resume registry. Only groups registered here will auto-resume.
   final Set<String> _autoResumeGroups = <String>{};
 
+  // Explicitly cancelled orchestration groups.
+  final Set<String> _cancelledGroups = <String>{};
+
   // Registry for pending UI actions that need to be triggered by user interaction (e.g., waiting jobs).
   final Map<String, Function(BuildContext)> _pendingUiActions = {};
+  final Map<String, String> _pendingUiActionGroupByJobId = <String, String>{};
 
   void attach(AiCodeJobManager manager) {
     _manager = manager;
@@ -44,27 +48,102 @@ class GlobalJobStarter {
 
   /// Register whether a plan group (identified by its root plan job id) should be eligible for auto-resume.
   void registerAutoResumeForGroup(String groupId, bool enabled) {
+    final g = groupId.trim();
+    if (g.isEmpty) return;
+
     if (enabled) {
-      _autoResumeGroups.add(groupId);
+      if (isGroupCancelled(g)) return;
+      _autoResumeGroups.add(g);
     } else {
-      _autoResumeGroups.remove(groupId);
+      _autoResumeGroups.remove(g);
     }
   }
 
+  bool isGroupCancelled(String? groupId) {
+    final g = (groupId ?? '').trim();
+    if (g.isEmpty) return false;
+    return _cancelledGroups.contains(g);
+  }
+
+  void clearGroupCancellation(String? groupId) {
+    final g = (groupId ?? '').trim();
+    if (g.isEmpty) return;
+    _cancelledGroups.remove(g);
+  }
+
+  /// Marks a group as cancelled and disables auto-resume + pending UI actions for that group.
+  void markGroupCancelled(String? groupId, {String reason = 'cancelled'}) {
+    final g = (groupId ?? '').trim();
+    if (g.isEmpty) return;
+
+    _cancelledGroups.add(g);
+    _autoResumeGroups.remove(g);
+
+    final toRemove = <String>[];
+    _pendingUiActionGroupByJobId.forEach((jobId, mappedGroup) {
+      if (mappedGroup == g) {
+        toRemove.add(jobId);
+      }
+    });
+
+    for (final jobId in toRemove) {
+      _pendingUiActions.remove(jobId);
+      _pendingUiActionGroupByJobId.remove(jobId);
+    }
+
+    final m = _manager;
+    if (m != null) {
+      bool changed = false;
+      for (final job in m.jobs) {
+        final jobGroup = (job.groupId ?? job.id).trim();
+        if (jobGroup != g) continue;
+
+        final isActive = job.status == JobStatus.queued ||
+            job.status == JobStatus.running ||
+            job.status == JobStatus.saving ||
+            job.status == JobStatus.waiting;
+        if (!isActive) continue;
+
+        job.isCancelled = true;
+        job.status = JobStatus.cancelled;
+        job.outcome = JobOutcomeDetails.userCancelled(reason: 'Group cancelled by user');
+        changed = true;
+      }
+      if (changed) {
+        m.notifyListeners();
+      }
+    }
+
+    // ignore: avoid_print
+    print('GlobalJobStarter: group "$g" marked cancelled ($reason).');
+  }
+
   /// Registers a UI action for a job that is in waiting status.
-  void registerPendingUI(String jobId, Function(BuildContext) action) {
+  void registerPendingUI(String jobId, Function(BuildContext) action, {String? groupId}) {
     _pendingUiActions[jobId] = action;
+    final g = (groupId ?? '').trim();
+    if (g.isNotEmpty) {
+      _pendingUiActionGroupByJobId[jobId] = g;
+    }
   }
 
   /// Executes and removes a pending UI action if available.
   void executePendingUI(String jobId, BuildContext context) {
+    final groupId = _pendingUiActionGroupByJobId[jobId];
+    if (isGroupCancelled(groupId)) {
+      _pendingUiActions.remove(jobId);
+      _pendingUiActionGroupByJobId.remove(jobId);
+      return;
+    }
+
     final action = _pendingUiActions.remove(jobId);
+    _pendingUiActionGroupByJobId.remove(jobId);
     if (action != null) {
       action(context);
     }
   }
 
-  /// Starts an image finetune job using BlackForestDatasourceImpl with supplied image and strength.
+  /// Starts an image finetune job using preferred provider with supplied image and strength.
   /// You can choose between creating a new image from the imagePrompt (createFromImage) or
   /// updating the same image based on new input (updateImage).
   Future<void> startImageFinetuneJob({
@@ -118,6 +197,29 @@ class GlobalJobStarter {
   }) {
     final m = _manager;
     if (m == null) return null;
+
+    final effectiveGroup = (groupId ?? '').trim();
+    if (isGroupCancelled(effectiveGroup.isEmpty ? null : effectiveGroup)) {
+      return null;
+    }
+
+    if ((parentId ?? '').trim().isNotEmpty) {
+      final parentExists = m.jobs.any((j) => j.id == parentId);
+      if (!parentExists) {
+        markGroupCancelled(effectiveGroup.isEmpty ? null : effectiveGroup,
+            reason: 'parent job missing before scheduling sub-job');
+        return null;
+      }
+
+      final parent = m.jobs.firstWhere((j) => j.id == parentId);
+      final parentCancelled = parent.status == JobStatus.cancelled || parent.isCancelled;
+      if (parentCancelled) {
+        markGroupCancelled(effectiveGroup.isEmpty ? null : effectiveGroup,
+            reason: 'parent job cancelled');
+        return null;
+      }
+    }
+
     return m.startJob(
       type: type,
       prompt: prompt,
@@ -145,7 +247,8 @@ class GlobalJobStarter {
     // Ensure project config for additional instructions
     await ProjectConfigProvider.setCurrentForRoot(currentGlobalEditorRootPath);
 
-    // Enable auto-resume only for this group when this automated run is initiated
+    // This is an explicit fresh auto-run request for this group.
+    clearGroupCancellation(planJob.id);
     registerAutoResumeForGroup(planJob.id, true);
 
     final ds = AiSourceFactory.preferred();
@@ -172,12 +275,12 @@ class GlobalJobStarter {
       // disable future auto-resume for this group.
       final stillTracked = m.jobs.any((j) => j.id == job.id);
       if (!stillTracked) {
-        _disableAutoResumeForGroup(job.groupId);
+        markGroupCancelled(job.groupId, reason: 'job removed from manager');
         return;
       }
 
       if (job.isCancelled || job.status == JobStatus.cancelled) {
-        _disableAutoResumeForGroup(job.groupId);
+        markGroupCancelled(job.groupId, reason: 'job cancelled');
         return;
       }
 
@@ -192,11 +295,12 @@ class GlobalJobStarter {
     // Per-group gating: only auto-resume if the plan group was registered for it.
     if (job.status != JobStatus.success) {
       if (job.status == JobStatus.cancelled || job.isCancelled) {
-        _disableAutoResumeForGroup(job.groupId);
+        markGroupCancelled(job.groupId, reason: 'terminal cancelled');
       }
       return;
     }
     if (job.groupId == null) return;
+    if (isGroupCancelled(job.groupId)) return;
     if (!_autoResumeGroups.contains(job.groupId)) return;
     if (job.type != JobType.update && job.type != JobType.review && job.type != JobType.taskApply) return;
 
@@ -205,10 +309,5 @@ class GlobalJobStarter {
     final ds = AiSourceFactory.preferred();
     final orchestrator = WorkflowOrchestrator(manager: m, aiDataSource: ds);
     await orchestrator.resumeFromJob(job);
-  }
-
-  void _disableAutoResumeForGroup(String? groupId) {
-    if (groupId == null || groupId.trim().isEmpty) return;
-    _autoResumeGroups.remove(groupId);
   }
 }

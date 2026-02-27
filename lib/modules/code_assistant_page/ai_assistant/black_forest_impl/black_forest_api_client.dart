@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_exceptions.dart';
@@ -47,15 +48,27 @@ class BlackForestApiClient {
     }
 
     // Endpoint to start the job. Keep this resilient to backend changes.
-    // var fluxproultra = 'v1/flux-pro-1.1-ultra';
     final fluxKontext = 'v1/flux-kontext-pro';
     final startUri = baseUri.replace(path: _joinPath(baseUri.path, fluxKontext));
 
     // 1) Start async job
-    final startJson = await _postJson(startUri, payload, timeout: requestTimeout);
+    final startJson = await _postJson(
+      startUri,
+      payload,
+      timeout: requestTimeout,
+      phase: 'start_request',
+    );
+
     final pollingUrl = _extractPollingUrl(startJson, baseUri);
     if (pollingUrl == null) {
-      throw UnexpectedResponseException(500, 'Missing polling URL in start response');
+      throw ResponseParseException(
+        'Missing polling URL in start response',
+        statusCode: 200,
+        rawResponse: jsonEncode(startJson),
+        retryable: true,
+        phase: 'start_response_parse',
+        detailsCode: 'BF_MISSING_POLLING_URL',
+      );
     }
 
     // 2) Poll for completion
@@ -68,7 +81,14 @@ class BlackForestApiClient {
     // 3) Extract image URL from nested result.sample
     final images = await _extractImages(completedJson);
     if (images.isEmpty) {
-      throw UnexpectedResponseException(500, 'Job finished but no images returned');
+      throw ResponseParseException(
+        'Job finished but no images returned',
+        statusCode: 200,
+        rawResponse: jsonEncode(completedJson),
+        retryable: true,
+        phase: 'poll_response_parse',
+        detailsCode: 'BF_NO_IMAGES_RETURNED',
+      );
     }
 
     return ImageResult(images, commitMessage: 'image from ${prompt.substring(0, 20)}...');
@@ -78,6 +98,7 @@ class BlackForestApiClient {
     Uri uri,
     Map<String, dynamic> body, {
     Duration? timeout,
+    required String phase,
   }) async {
     late http.Response res;
     try {
@@ -93,41 +114,102 @@ class BlackForestApiClient {
           )
           .timeout(timeout ?? const Duration(seconds: 30));
     } on TimeoutException {
-      throw AiApiException(408, 'Request timeout when calling ${uri.toString()}');
+      throw NetworkException(
+        'Request timeout when calling ${uri.toString()}',
+        statusCode: 408,
+        retryable: true,
+        phase: phase,
+        detailsCode: 'BF_START_TIMEOUT',
+      );
+    } on SocketException catch (e) {
+      throw NetworkException(
+        'Network error when calling ${uri.toString()}: ${e.message}',
+        statusCode: 0,
+        retryable: true,
+        phase: phase,
+        detailsCode: 'BF_START_SOCKET_EXCEPTION',
+      );
+    } on http.ClientException catch (e) {
+      throw NetworkException(
+        'HTTP client error when calling ${uri.toString()}: ${e.message}',
+        statusCode: 0,
+        retryable: true,
+        phase: phase,
+        detailsCode: 'BF_START_CLIENT_EXCEPTION',
+      );
     }
 
-    _throwOnHttpError(res.statusCode, res.body);
+    _throwOnHttpError(res.statusCode, res.body, phase: phase);
 
     try {
       return jsonDecode(res.body) as Map<String, dynamic>;
     } catch (_) {
-      throw UnexpectedResponseException(res.statusCode, 'Invalid JSON in response');
+      throw ResponseParseException(
+        'Invalid JSON in response',
+        statusCode: res.statusCode,
+        rawResponse: res.body,
+        retryable: true,
+        phase: 'start_response_parse',
+        detailsCode: 'BF_START_INVALID_JSON',
+      );
     }
   }
 
   Future<Map<String, dynamic>> _getJson(
     Uri uri, {
     Duration? timeout,
+    required String phase,
   }) async {
     late http.Response res;
     try {
-      res = await client.get(
-        uri,
-        headers: {
-          'x-key': apiKey,
-          'accept': 'application/json',
-        },
-      ).timeout(timeout ?? const Duration(seconds: 30));
+      res = await client
+          .get(
+            uri,
+            headers: {
+              'x-key': apiKey,
+              'accept': 'application/json',
+            },
+          )
+          .timeout(timeout ?? const Duration(seconds: 30));
     } on TimeoutException {
-      throw AiApiException(408, 'Request timeout when calling ${uri.toString()}');
+      throw NetworkException(
+        'Request timeout when calling ${uri.toString()}',
+        statusCode: 408,
+        retryable: true,
+        phase: phase,
+        detailsCode: 'BF_POLL_TIMEOUT',
+      );
+    } on SocketException catch (e) {
+      throw NetworkException(
+        'Network error when calling ${uri.toString()}: ${e.message}',
+        statusCode: 0,
+        retryable: true,
+        phase: phase,
+        detailsCode: 'BF_POLL_SOCKET_EXCEPTION',
+      );
+    } on http.ClientException catch (e) {
+      throw NetworkException(
+        'HTTP client error when calling ${uri.toString()}: ${e.message}',
+        statusCode: 0,
+        retryable: true,
+        phase: phase,
+        detailsCode: 'BF_POLL_CLIENT_EXCEPTION',
+      );
     }
 
-    _throwOnHttpError(res.statusCode, res.body);
+    _throwOnHttpError(res.statusCode, res.body, phase: phase);
 
     try {
       return jsonDecode(res.body) as Map<String, dynamic>;
     } catch (_) {
-      throw UnexpectedResponseException(res.statusCode, 'Invalid JSON in response');
+      throw ResponseParseException(
+        'Invalid JSON in response',
+        statusCode: res.statusCode,
+        rawResponse: res.body,
+        retryable: true,
+        phase: 'poll_response_parse',
+        detailsCode: 'BF_POLL_INVALID_JSON',
+      );
     }
   }
 
@@ -138,25 +220,41 @@ class BlackForestApiClient {
     // Use only this.client for HTTP calls.
     late http.Response res;
     try {
-      res = await client.get(
-        uri,
-        headers: {
-          'accept': 'image/*,application/octet-stream',
-        },
-      ).timeout(timeout ?? const Duration(seconds: 60));
+      res = await client
+          .get(
+            uri,
+            headers: {
+              'accept': 'image/*,application/octet-stream',
+            },
+          )
+          .timeout(timeout ?? const Duration(seconds: 60));
     } on TimeoutException {
-      throw AiApiException(408, 'Image download timeout: ${uri.toString()}');
+      throw NetworkException(
+        'Image download timeout: ${uri.toString()}',
+        statusCode: 408,
+        retryable: true,
+        phase: 'download',
+        detailsCode: 'BF_DOWNLOAD_TIMEOUT',
+      );
+    } on SocketException catch (e) {
+      throw NetworkException(
+        'Image download network error: ${e.message}',
+        statusCode: 0,
+        retryable: true,
+        phase: 'download',
+        detailsCode: 'BF_DOWNLOAD_SOCKET_EXCEPTION',
+      );
+    } on http.ClientException catch (e) {
+      throw NetworkException(
+        'Image download client error: ${e.message}',
+        statusCode: 0,
+        retryable: true,
+        phase: 'download',
+        detailsCode: 'BF_DOWNLOAD_CLIENT_EXCEPTION',
+      );
     }
 
-    if (res.statusCode == 401) {
-      throw UnauthorizedException(_safeErrorMessage(res.body));
-    }
-    if (res.statusCode == 429) {
-      throw RateLimitException(_safeErrorMessage(res.body));
-    }
-    if (res.statusCode < 200 || res.statusCode >= 300) {
-      throw UnexpectedResponseException(res.statusCode, 'Failed to download image (${uri.toString()})');
-    }
+    _throwOnHttpError(res.statusCode, res.body, phase: 'download');
 
     return res.bodyBytes;
   }
@@ -189,10 +287,16 @@ class BlackForestApiClient {
 
     while (true) {
       if (DateTime.now().difference(start) > maxWait) {
-        throw AiApiException(504, 'Polling timeout waiting for image generation');
+        throw NetworkException(
+          'Polling timeout waiting for image generation',
+          statusCode: 504,
+          retryable: true,
+          phase: 'poll',
+          detailsCode: 'BF_POLL_MAX_WAIT_TIMEOUT',
+        );
       }
 
-      final json = await _getJson(pollingUrl);
+      final json = await _getJson(pollingUrl, phase: 'poll_request');
 
       // Prefer explicit status fields
       final status = (json['status'] ?? json['state'] ?? json['phase'] ?? '').toString().toLowerCase();
@@ -201,7 +305,15 @@ class BlackForestApiClient {
       }
       if (status == 'failed' || status == 'error' || status == 'canceled' || status == 'cancelled') {
         final msg = json['error']?.toString() ?? 'generation failed';
-        throw AiApiException(500, 'Generation failed: $msg');
+        throw UnexpectedResponseException(
+          500,
+          'Generation failed: $msg',
+          rawResponse: jsonEncode(json),
+          failureCategory: AiFailureCategory.httpFailure,
+          retryable: false,
+          phase: 'poll',
+          detailsCode: 'BF_JOB_FAILED',
+        );
       }
 
       // Some providers omit explicit status and provide result directly
@@ -213,7 +325,7 @@ class BlackForestApiClient {
 
   bool _hasOutputImages(Map<String, dynamic> json) {
     // Heuristic presence checks
-    final keys = ['images', 'output', 'result', 'samples', 'image_urls'];
+    const keys = ['images', 'output', 'result', 'samples', 'image_urls'];
     for (final k in keys) {
       final v = json[k];
       if (v is List && v.isNotEmpty) return true;
@@ -229,30 +341,92 @@ class BlackForestApiClient {
     // Expect nested result.sample according to Black Forest Labs responses.
     final result = json['result'];
     if (result is! Map<String, dynamic>) {
-      throw UnexpectedResponseException(500, 'Missing result object in completed response');
+      throw ResponseParseException(
+        'Missing result object in completed response',
+        statusCode: 200,
+        rawResponse: jsonEncode(json),
+        retryable: true,
+        phase: 'poll_response_parse',
+        detailsCode: 'BF_MISSING_RESULT_OBJECT',
+      );
     }
 
     final sampleUrl = result['sample'];
     if (sampleUrl is! String || sampleUrl.trim().isEmpty) {
-      throw UnexpectedResponseException(500, 'Missing result.sample URL in completed response');
+      throw ResponseParseException(
+        'Missing result.sample URL in completed response',
+        statusCode: 200,
+        rawResponse: jsonEncode(json),
+        retryable: true,
+        phase: 'poll_response_parse',
+        detailsCode: 'BF_MISSING_RESULT_SAMPLE_URL',
+      );
     }
 
     final bytes = await _downloadImage(Uri.parse(sampleUrl));
     return [bytes];
   }
 
-  void _throwOnHttpError(int statusCode, String body) {
+  void _throwOnHttpError(int statusCode, String body, {required String phase}) {
     if (statusCode == 401) {
-      throw UnauthorizedException(_safeErrorMessage(body));
+      throw UnauthorizedException(
+        _safeErrorMessage(body),
+        rawResponse: body,
+        phase: phase,
+        detailsCode: 'BF_HTTP_401_UNAUTHORIZED',
+      );
     }
     if (statusCode == 429) {
-      throw RateLimitException(_safeErrorMessage(body));
+      throw RateLimitException(
+        _safeErrorMessage(body),
+        rawResponse: body,
+        phase: phase,
+        detailsCode: 'BF_HTTP_429_RATE_LIMIT',
+      );
     }
     if (statusCode == 400) {
-      throw BadRequestException(_safeErrorMessage(body));
+      throw BadRequestException(
+        _safeErrorMessage(body),
+        rawResponse: body,
+        phase: phase,
+        detailsCode: 'BF_HTTP_400_BAD_REQUEST',
+      );
     }
+
+    if (statusCode >= 500) {
+      throw UnexpectedResponseException(
+        statusCode,
+        _safeErrorMessage(body),
+        rawResponse: body,
+        failureCategory: AiFailureCategory.httpFailure,
+        retryable: true,
+        phase: phase,
+        detailsCode: 'BF_HTTP_${statusCode}_SERVER',
+      );
+    }
+
+    if (statusCode == 408) {
+      throw UnexpectedResponseException(
+        statusCode,
+        _safeErrorMessage(body),
+        rawResponse: body,
+        failureCategory: AiFailureCategory.httpFailure,
+        retryable: true,
+        phase: phase,
+        detailsCode: 'BF_HTTP_408_TIMEOUT',
+      );
+    }
+
     if (statusCode < 200 || statusCode >= 300) {
-      throw UnexpectedResponseException(statusCode, _safeErrorMessage(body));
+      throw UnexpectedResponseException(
+        statusCode,
+        _safeErrorMessage(body),
+        rawResponse: body,
+        failureCategory: AiFailureCategory.httpFailure,
+        retryable: false,
+        phase: phase,
+        detailsCode: 'BF_HTTP_${statusCode}_UNEXPECTED',
+      );
     }
   }
 

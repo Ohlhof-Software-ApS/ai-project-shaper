@@ -1,5 +1,6 @@
-import 'package:flutter/material.dart';
 import 'dart:convert';
+
+import 'package:flutter/material.dart';
 
 import '../utils/job_models.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/image_result.dart';
@@ -39,14 +40,14 @@ class JobTile extends StatelessWidget {
         case JobStatus.error:
           return Icon(Icons.error_outline, color: colorScheme.error);
         case JobStatus.cancelled:
-          return const Icon(Icons.cancel);
+          return const Icon(Icons.cancel, color: Colors.orange);
         case JobStatus.waiting:
           return const Icon(Icons.pending_actions, color: Colors.amber);
       }
     }
 
     final subtitleText = Text(
-      job.prompt.length > 140 ? job.prompt.substring(0, 140) + '…' : job.prompt,
+      job.prompt.length > 140 ? '${job.prompt.substring(0, 140)}…' : job.prompt,
       maxLines: 2,
       overflow: TextOverflow.ellipsis,
     );
@@ -95,7 +96,7 @@ class JobTile extends StatelessWidget {
                     child: Text(
                       res.passed ? 'PASS' : 'FAIL',
                       style: TextStyle(
-                        fontSize: 10, 
+                        fontSize: 10,
                         fontWeight: FontWeight.bold,
                         color: res.passed ? Colors.green[800] : Colors.red[800],
                       ),
@@ -123,6 +124,9 @@ class JobTile extends StatelessWidget {
     if (job.iteration != null) chipTexts.add('iter ${job.iteration}');
     chipTexts.add(job.type.label.toLowerCase());
 
+    final stateBadge = _buildStateBadge(context);
+    final failureBadges = _buildFailureBadges(context);
+
     final tile = ListTile(
       tileColor: tileColor,
       onTap: isWaiting
@@ -136,7 +140,6 @@ class JobTile extends StatelessWidget {
       ),
       leading: leadingIconFor(job.status),
       title: Row(
-        // Optimized layout: keep title compact while allowing a rich preview in subtitle
         children: [
           if (isChild) ...[
             const Text('↳ ', style: TextStyle(fontWeight: FontWeight.bold)),
@@ -144,6 +147,8 @@ class JobTile extends StatelessWidget {
           Icon(job.type.icon, size: 18),
           const SizedBox(width: 6),
           Expanded(child: Text(head.toString(), overflow: TextOverflow.ellipsis)),
+          const SizedBox(width: 8),
+          stateBadge,
           const SizedBox(width: 8),
           Text(
             _fmtTime(job.createdAt),
@@ -168,6 +173,13 @@ class JobTile extends StatelessWidget {
           subtitleText,
           if (previewRow != null) previewRow,
           const SizedBox(height: 6),
+          if (failureBadges.isNotEmpty)
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: failureBadges,
+            ),
+          if (failureBadges.isNotEmpty) const SizedBox(height: 6),
           Row(
             children: [
               Flexible(
@@ -234,6 +246,116 @@ class JobTile extends StatelessWidget {
         color: colorScheme.surface.withOpacity(0.02),
       ),
       child: tile,
+    );
+  }
+
+  Widget _buildStateBadge(BuildContext context) {
+    final theme = Theme.of(context);
+    final outcome = job.outcome;
+
+    final String label;
+    Color bg;
+    Color fg;
+
+    switch (job.status) {
+      case JobStatus.success:
+        label = 'SUCCESS';
+        bg = Colors.green.withOpacity(0.18);
+        fg = Colors.green.shade800;
+        break;
+      case JobStatus.cancelled:
+        label = 'CANCELLED';
+        bg = Colors.orange.withOpacity(0.20);
+        fg = Colors.orange.shade900;
+        break;
+      case JobStatus.error:
+        label = outcome?.category.label ?? 'FAILED';
+        bg = theme.colorScheme.errorContainer;
+        fg = theme.colorScheme.onErrorContainer;
+        break;
+      case JobStatus.waiting:
+        label = 'WAITING';
+        bg = Colors.amber.withOpacity(0.22);
+        fg = Colors.amber.shade900;
+        break;
+      case JobStatus.running:
+      case JobStatus.saving:
+      case JobStatus.queued:
+        label = job.status.label.toUpperCase();
+        bg = theme.colorScheme.secondaryContainer;
+        fg = theme.colorScheme.onSecondaryContainer;
+        break;
+    }
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Text(
+        label,
+        style: theme.textTheme.bodySmall?.copyWith(
+          fontWeight: FontWeight.w700,
+          color: fg,
+        ),
+      ),
+    );
+  }
+
+  List<Widget> _buildFailureBadges(BuildContext context) {
+    final outcome = job.outcome;
+    if (outcome == null) return const <Widget>[];
+
+    final out = <Widget>[];
+
+    if (job.status == JobStatus.cancelled) {
+      out.add(_badge(context, 'User cancelled', color: Colors.orange));
+      if ((outcome.phase ?? '').trim().isNotEmpty) {
+        out.add(_badge(context, 'phase: ${outcome.phase}', color: Colors.orange));
+      }
+      return out;
+    }
+
+    if (job.status != JobStatus.error) return out;
+
+    final reason = outcome.reasonLabel.trim();
+    if (reason.isNotEmpty) {
+      out.add(_badge(context, reason, color: Colors.red));
+    }
+
+    if (outcome.statusCode != null && !reason.contains('HTTP ${outcome.statusCode}')) {
+      out.add(_badge(context, 'HTTP ${outcome.statusCode}', color: Colors.red));
+    }
+
+    if ((outcome.detailsCode ?? '').trim().isNotEmpty) {
+      out.add(_badge(context, outcome.detailsCode!, color: Colors.red));
+    }
+
+    if ((outcome.phase ?? '').trim().isNotEmpty) {
+      out.add(_badge(context, 'phase: ${outcome.phase}', color: Colors.red));
+    }
+
+    out.add(_badge(context, outcome.retryable ? 'retryable' : 'non-retryable', color: Colors.blueGrey));
+
+    return out;
+  }
+
+  Widget _badge(BuildContext context, String text, {required Color color}) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: color.withOpacity(0.14),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: color.withOpacity(0.45)),
+      ),
+      child: Text(
+        text,
+        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+              color: color.shade700,
+              fontWeight: FontWeight.w600,
+            ),
+      ),
     );
   }
 

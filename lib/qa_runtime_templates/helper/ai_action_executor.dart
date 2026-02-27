@@ -34,6 +34,15 @@ class AiActionExecutor {
   final WidgetTester tester;
   final int maxRetries;
 
+  static const List<String> kDeterministicStrategyChain = <String>[
+    'semantic_id',
+    'by_key',
+    'by_type',
+    'by_text',
+    'by_tooltip',
+    'coordinates',
+  ];
+
   const AiActionExecutor({
     required this.tester,
     this.maxRetries = 2,
@@ -57,6 +66,8 @@ class AiActionExecutor {
           'resolution_strategy': '',
           'resolved_target': '',
           'used_fallback': false,
+          'used_strategy': '',
+          'strategy_chain': kDeterministicStrategyChain,
         },
       );
     }
@@ -74,6 +85,8 @@ class AiActionExecutor {
           'resolution_strategy': '',
           'resolved_target': '',
           'used_fallback': false,
+          'used_strategy': '',
+          'strategy_chain': kDeterministicStrategyChain,
         },
       );
     }
@@ -562,14 +575,20 @@ class AiActionExecutor {
     _ResolvedTarget? resolution,
     String? failure,
   }) {
+    final attempts = (resolution?.attempts ?? const <_ResolutionAttempt>[])
+        .map((e) => e.toJson())
+        .toList(growable: false);
+
     return {
       'step': stepIndex,
       'target_id': action.targetId,
       'resolution_strategy': resolution?.strategy ?? '',
+      'used_strategy': resolution?.strategy ?? '',
       'resolved_target': resolution?.descriptor ?? '',
-      'resolution_attempts':
-          (resolution?.attempts ?? const <_ResolutionAttempt>[]).map((e) => e.toJson()).toList(),
+      'resolution_attempts': attempts,
+      'strategy_chain': kDeterministicStrategyChain,
       'used_fallback': resolution?.usedFallback ?? false,
+      'fallback_attempt_count': attempts.where((a) => (a['strategy'] ?? '').toString().contains('fallback')).length,
       if ((failure ?? '').trim().isNotEmpty) 'failure': failure,
     };
   }

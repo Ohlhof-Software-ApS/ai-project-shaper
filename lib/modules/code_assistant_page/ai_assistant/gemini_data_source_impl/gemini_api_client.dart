@@ -38,7 +38,7 @@ class GeminiApiClient {
         'x-goog-api-key': apiKey,
       };
 
-      var body = jsonEncode(payload);
+      final body = jsonEncode(payload);
       res = await _http
           .post(
             uri,
@@ -47,25 +47,111 @@ class GeminiApiClient {
           )
           .timeout(requestTimeout);
     } on TimeoutException {
-      throw AiApiException(408, 'Request timeout contacting Gemini. Please try again.');
+      throw NetworkException(
+        'Request timeout contacting Gemini. Please try again.',
+        statusCode: 408,
+        retryable: true,
+        phase: 'request_start',
+        detailsCode: 'GEMINI_TIMEOUT',
+      );
     } on SocketException catch (e) {
-      throw AiApiException(503, 'Network error contacting Gemini: ${e.message}');
+      throw NetworkException(
+        'Network error contacting Gemini: ${e.message}',
+        statusCode: 0,
+        retryable: true,
+        phase: 'request_start',
+        detailsCode: 'GEMINI_SOCKET_EXCEPTION',
+      );
     } on http.ClientException catch (e) {
-      throw AiApiException(503, 'Network error contacting Gemini: ${e.message}');
+      throw NetworkException(
+        'HTTP client error contacting Gemini: ${e.message}',
+        statusCode: 0,
+        retryable: true,
+        phase: 'request_start',
+        detailsCode: 'GEMINI_CLIENT_EXCEPTION',
+      );
     }
 
-    if (res.statusCode == 401) throw UnauthorizedException(_safeError(res.body), rawResponse: res.body);
-    if (res.statusCode == 429) throw RateLimitException(_safeError(res.body), rawResponse: res.body);
-    if (res.statusCode == 400) throw BadRequestException(_safeError(res.body), rawResponse: res.body);
-    if (res.statusCode < 200 || res.statusCode >= 300) {
-      throw UnexpectedResponseException(res.statusCode, _safeError(res.body), rawResponse: res.body);
-    }
+    _throwOnHttpError(res.statusCode, res.body, phase: 'request');
 
     try {
       return jsonDecode(res.body) as Map<String, dynamic>;
-    } catch (_) {
-      throw UnexpectedResponseException(res.statusCode, 'Invalid JSON response from Gemini',
-          rawResponse: res.body);
+    } catch (e) {
+      throw ResponseParseException(
+        'Invalid JSON response from Gemini',
+        statusCode: res.statusCode,
+        rawResponse: res.body,
+        retryable: true,
+        phase: 'response_parse',
+        detailsCode: 'GEMINI_INVALID_JSON_RESPONSE',
+      );
+    }
+  }
+
+  void _throwOnHttpError(int statusCode, String body, {required String phase}) {
+    final msg = _safeError(body);
+
+    if (statusCode == 401) {
+      throw UnauthorizedException(
+        msg,
+        rawResponse: body,
+        phase: phase,
+        detailsCode: 'GEMINI_HTTP_401_UNAUTHORIZED',
+      );
+    }
+
+    if (statusCode == 429) {
+      throw RateLimitException(
+        msg,
+        rawResponse: body,
+        phase: phase,
+        detailsCode: 'GEMINI_HTTP_429_RATE_LIMIT',
+      );
+    }
+
+    if (statusCode == 400) {
+      throw BadRequestException(
+        msg,
+        rawResponse: body,
+        phase: phase,
+        detailsCode: 'GEMINI_HTTP_400_BAD_REQUEST',
+      );
+    }
+
+    if (statusCode == 408) {
+      throw UnexpectedResponseException(
+        statusCode,
+        msg,
+        rawResponse: body,
+        failureCategory: AiFailureCategory.httpFailure,
+        retryable: true,
+        phase: phase,
+        detailsCode: 'GEMINI_HTTP_408_TIMEOUT',
+      );
+    }
+
+    if (statusCode >= 500) {
+      throw UnexpectedResponseException(
+        statusCode,
+        msg,
+        rawResponse: body,
+        failureCategory: AiFailureCategory.httpFailure,
+        retryable: true,
+        phase: phase,
+        detailsCode: 'GEMINI_HTTP_${statusCode}_SERVER',
+      );
+    }
+
+    if (statusCode >= 400) {
+      throw UnexpectedResponseException(
+        statusCode,
+        msg,
+        rawResponse: body,
+        failureCategory: AiFailureCategory.httpFailure,
+        retryable: false,
+        phase: phase,
+        detailsCode: 'GEMINI_HTTP_${statusCode}_CLIENT',
+      );
     }
   }
 

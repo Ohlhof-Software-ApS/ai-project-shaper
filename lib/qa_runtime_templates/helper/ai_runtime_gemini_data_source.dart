@@ -54,14 +54,8 @@ class AiRuntimeGeminiDataSource {
         },
       );
 
-      if (parsed.parseError) {
-        return heuristicFallbackForInput(
-          input: input,
-          reason: parsed.parseMessage ?? 'Gemini payload parse error',
-          diagnostics: parsed.parseDiagnostics,
-        );
-      }
-
+      // Preserve full parse diagnostics payload from parser itself.
+      if (parsed.parseError) return parsed;
       return parsed;
     } catch (e) {
       return heuristicFallbackForInput(
@@ -99,7 +93,9 @@ class AiRuntimeGeminiDataSource {
       req.headers.set('x-goog-api-key', settings.geminiApiKey);
       req.write(jsonEncode(payload));
 
-      final res = await req.close().timeout(const Duration(minutes: 3));
+      // Intentionally no short hard timeout gate here:
+      // planner calls can be large-context and long-running.
+      final res = await req.close();
       final text = await utf8.decoder.bind(res).join();
 
       if (res.statusCode < 200 || res.statusCode >= 300) {

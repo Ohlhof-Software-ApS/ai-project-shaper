@@ -1,23 +1,25 @@
 # Applied tasks report
 
-- Applied tasks: 8
-- Created files: 1
-  - docs/qa_agentic_runtime_runbook.md
+- Applied tasks: 4
+- Created files: 0
 
 ## Details by file
-- lib/modules/code_assistant_page/utils/structured_payload_context_builder.dart
-  - Refactor context section assembly so detached `## PLAN REQUEST` blocks are emitted as dedicated `contextSections` entries (not only embedded inside `## PROJECT SNAPSHOT NOTE`), while preserving multiline text and coexistence with project file entries and conversation history.
-- lib/qa_runtime_templates/helper/ai_action_models.dart
-  - Add strict per-action payload validation in `AiActionDecision.fromPlannerResponse` / `AiAction.fromJson` (e.g., `tap` requires `target_id`, `enter_text` requires target or explicit fallback strategy, invalid combos become parser-level safe fallback) and propagate parse diagnostics in output JSON for robust logging.
-- lib/qa_runtime_templates/helper/ai_action_executor.dart
-  - Replace long/fragile settle behavior in scroll execution with bounded pumping/retry logic (no implicit long `pumpAndSettle` behavior); ensure each action path has deterministic max wait/exit behavior.
-- lib/qa_runtime_templates/helper/ai_waits.dart
-  - Broaden transient blocker detection to include common loader/overlay cases (e.g., progress indicators/route overlays) while keeping hard upper timeout bounds to avoid deadlock-like stalls.
-- lib/modules/code_assistant_page/utils/qa_runtime_installer.dart
-  - Remove legacy fallback to host root `integration_test` as runtime template source; if preferred template source folder is missing, fail explicitly with actionable error so source-of-truth remains unambiguous.
-- lib/constants.dart
-  - Update QA runtime template source constants/comments to eliminate legacy guidance that points to host root `integration_test` as template source, aligning code-level messaging with non-host-test scope intent.
-- docs/qa_agentic_runtime_runbook.md
-  - Add a runbook documenting end-to-end agentic QA execution for another local target project: prerequisites, runtime install phase, exploratory run phase, report artifact locations (`report.md`/`report.json`), auto-fix toggle behavior, and expected UI flow names/status phases.
+- lib/modules/code_assistant_page/utils/workflow_orchestrator.dart
+  - Replace the backoff trigger condition in `_startWithRetries` so attempts #3+#4+#5 evaluate the delta between the previous two attempts (not just the previous attempt duration). Keep attempt #2 immediate, keep visible wait job insertion, and preserve cancellation short-circuit behavior.
+- lib/modules/code_assistant_page/utils/qa_workflow_orchestrator.dart
+  - Apply the same delta-based retry trigger correction in `_startWithPolicyRetries` for QA orchestration, including the same immediate-attempt-2 and visible wait-job semantics.
+- lib/qa_runtime_templates/helper/ai_runtime_project_snapshot_builder.dart
+  - Update runtime snapshot collection so planner requests include full project per-file context entries (or an acceptance-compliant equivalent) instead of truncating by `_maxFileBytes`/`_maxTotalBytes`; keep deterministic ordering and provider-compatible per-file attachment format.
 - lib/modules/code_assistant_page/utils/qa_runtime_template_registry.dart
-  - Bump QA runtime `runtimeVersion` after template/runtime behavior adjustments so manifest/report auditing correctly reflects runtime semantics changes.
+  - After implementing the retry/backoff contract fix, increment `runtimeVersion` and update changelog text to explicitly document the delta-based backoff rule and any runtime context-attachment contract adjustments.
+
+
+## Host-scope guard (implementation-plan auto-loop)
+
+The following plan-origin tasks were skipped to protect host-scope test surfaces (`test/` and root `integration_test/`) during implementation-plan flow:
+
+- #4
+  - target: `test/modules/code_assistant_page/utils/workflow_orchestrator_retry_policy_test.dart`
+  - normalized: `test/modules/code_assistant_page/utils/workflow_orchestrator_retry_policy_test.dart`
+  - reason: Target resolves to project-root test/ which is disallowed for implementation-plan task application.
+  - task: Add regression tests covering: (a) attempt #2 no-delay, (b) attempts #3+#4+#5 backoff gate based on delta between previous two attempts, and (c) visible wait job creation when the threshold condition is met.

@@ -1,5 +1,0 @@
-/Users/frankohlhof/Development/internal/ai_project_shaper/integration_test/ai_integration_test.dart
-/Users/frankohlhof/Development/internal/ai_project_shaper/integration_test/helper/ai_action_models.dart
-/Users/frankohlhof/Development/internal/ai_project_shaper/integration_test/helper/ai_prompt_builder.dart
-/Users/frankohlhof/Development/internal/ai_project_shaper/integration_test/helper/ai_runtime_openai_data_source.dart
-/Users/frankohlhof/Development/internal/ai_project_shaper/integration_test/helper/ai_runtime_gemini_data_source.dart

@@ -1,5 +1,6 @@
-import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistable_result.dart';
 import 'package:flutter/material.dart';
+
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistable_result.dart';
 
 /// Represents a generator function used to produce a job's result.
 typedef JobGenerator = Future<PersistableResult> Function(String prompt);
@@ -41,6 +42,109 @@ enum JobStatus {
   error,
   cancelled,
   waiting,
+}
+
+/// High-level terminal outcome category used for deterministic tile rendering
+/// and retry orchestration.
+enum JobOutcomeCategory {
+  success,
+  userCancelled,
+  httpFailure,
+  networkFailure,
+  parseFailure,
+  unknownFailure,
+}
+
+extension JobOutcomeCategoryX on JobOutcomeCategory {
+  String get label {
+    switch (this) {
+      case JobOutcomeCategory.success:
+        return 'SUCCESS';
+      case JobOutcomeCategory.userCancelled:
+        return 'USER_CANCELLED';
+      case JobOutcomeCategory.httpFailure:
+        return 'HTTP_FAILURE';
+      case JobOutcomeCategory.networkFailure:
+        return 'NETWORK_FAILURE';
+      case JobOutcomeCategory.parseFailure:
+        return 'PARSE_FAILURE';
+      case JobOutcomeCategory.unknownFailure:
+        return 'UNKNOWN_FAILURE';
+    }
+  }
+
+  bool get isFailure {
+    return this == JobOutcomeCategory.httpFailure ||
+        this == JobOutcomeCategory.networkFailure ||
+        this == JobOutcomeCategory.parseFailure ||
+        this == JobOutcomeCategory.unknownFailure;
+  }
+}
+
+/// Structured terminal outcome metadata for a job.
+///
+/// This is intentionally kept simple and UI-friendly:
+/// - [reasonLabel] should be concise and human readable (e.g. HTTP 500,
+///   HTTP 200 - invalid JSON, Timeout, User cancelled).
+/// - [detailsCode] should be stable/machine-readable when available.
+class JobOutcomeDetails {
+  final JobOutcomeCategory category;
+  final bool terminal;
+  final bool retryable;
+  final int? statusCode;
+  final String reasonLabel;
+  final String? detailsCode;
+  final String? phase;
+  final String? message;
+  final Map<String, dynamic>? diagnostics;
+
+  const JobOutcomeDetails({
+    required this.category,
+    required this.terminal,
+    required this.retryable,
+    required this.reasonLabel,
+    this.statusCode,
+    this.detailsCode,
+    this.phase,
+    this.message,
+    this.diagnostics,
+  });
+
+  const JobOutcomeDetails.success()
+      : category = JobOutcomeCategory.success,
+        terminal = true,
+        retryable = false,
+        statusCode = null,
+        reasonLabel = 'Success',
+        detailsCode = 'SUCCESS',
+        phase = 'complete',
+        message = null,
+        diagnostics = null;
+
+  const JobOutcomeDetails.userCancelled({String reason = 'User cancelled'})
+      : category = JobOutcomeCategory.userCancelled,
+        terminal = true,
+        retryable = false,
+        statusCode = null,
+        reasonLabel = reason,
+        detailsCode = 'USER_CANCELLED',
+        phase = 'cancel',
+        message = null,
+        diagnostics = null;
+
+  bool get isFailure => category.isFailure;
+
+  Map<String, dynamic> toJson() => {
+        'category': category.name,
+        'terminal': terminal,
+        'retryable': retryable,
+        'statusCode': statusCode,
+        'reasonLabel': reasonLabel,
+        'detailsCode': detailsCode,
+        'phase': phase,
+        'message': message,
+        'diagnostics': diagnostics,
+      };
 }
 
 /// Immutable snapshot for display + mutable fields updated by the manager.
@@ -86,6 +190,9 @@ class GenerationJob {
   double? progress; // 0..1 when known. Null if not available.
   String? error;
   PersistableResult? result; // CodeResult or CodeUpdateResult
+
+  /// Structured terminal outcome metadata (success/cancel/failure details).
+  JobOutcomeDetails? outcome;
 
   // Cooperative cancellation flag. When true, _run() will stop and skip saving results.
   bool isCancelled = false;

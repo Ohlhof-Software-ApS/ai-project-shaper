@@ -1,12 +1,10 @@
 # Applied tasks report
 
-- Applied tasks: 1
+- Applied tasks: 2
 - Created files: 0
 
-## Failures
-- Failed to add task to "integration_test/": FileSystemException: Cannot open file, path = '/Users/frankohlhof/Development/internal/ai_project_shaper/integration_test/' (OS Error: Is a directory, errno = 21)
-- Failed to add task to "test/": FileSystemException: Cannot open file, path = '/Users/frankohlhof/Development/internal/ai_project_shaper/test/' (OS Error: Is a directory, errno = 21)
-
 ## Details by file
-- docs/qa_agentic_runbook.md
-  - Add a runbook file that mirrors actual implementation flow names and phases (`Run Agentic QA`, runtime install, exploratory run, report generation, auto-fix loop), including prerequisites, command examples, produced artifact locations, and troubleshooting notes for running against another local target project.
+- lib/modules/code_assistant_page/utils/workflow_orchestrator.dart
+  - Refactor `WorkflowOrchestrator._handleImageGenerations(...)` to use the same orchestrator retry policy as `_startWithRetries(...)`: max 5 attempts total, immediate retry attempt #2, and delta-based evaluation for attempts #3/#4/#5 with a visible ~60s waiting job when prior-attempt start delta is <=15s.
+  - Remove silent fixed-delay backoff (`Future.delayed(const Duration(seconds: 3))`) from image-asset retries and gate retries by structured retryability (`job.outcome.retryable`) while keeping cancellation terminal (no further retries once cancelled).
+

@@ -22,17 +22,20 @@ class QaRuntimeTemplateSpec {
 class QaRuntimeTemplateRegistry {
   QaRuntimeTemplateRegistry._();
 
-  /// 1.6.0
-  /// - Introduces runtime action target-locator contract (`target.strategy/value/x/y`)
-  ///   while preserving legacy `target_id` compatibility.
-  /// - Hardens parser compatibility guarantees for old/new planner outputs with
-  ///   richer diagnostics and deterministic fallback payload handling.
-  /// - Upgrades executor to deterministic target-resolution chain with telemetry
-  ///   (`semantic_id -> by_key -> by_type -> by_text -> by_tooltip -> coordinates`).
-  /// - Adds runtime progress verification and observability lifecycle events:
-  ///   `planner_request_start/done`, `action_resolution_attempt/success/failure`,
-  ///   `fallback_used`, and `state_unchanged_after_action`.
-  static const String runtimeVersion = '1.6.0';
+  /// 1.8.0
+  /// - Aligns retry/backoff behavior to a delta-based trigger contract:
+  ///   attempt #2 remains immediate; attempts #3+#4+#5 evaluate the start-time
+  ///   delta between the previous two attempts and insert a visible 60s wait
+  ///   only when that delta is <= 15s.
+  /// - Mirrors this delta-based retry contract consistently in both the main
+  ///   plan workflow orchestrator and QA orchestration retry loops.
+  /// - Updates runtime context-attachment contract: planner/runtime snapshots
+  ///   now attach the full allowed project text files as deterministic per-file
+  ///   entries (no `_maxFileBytes`/`_maxTotalBytes` truncation), while keeping
+  ///   provider-compatible marker format.
+  /// - Keeps grouped cancellation semantics terminal/non-retryable and aligned
+  ///   with host-side outcome taxonomy rendering.
+  static const String runtimeVersion = '1.8.0';
 
   /// Single source of truth for where runtime template sources live in this tool.
   static const String templateSourceRootRelativePath = kQaRuntimeTemplateSourceRootRelativePath;
@@ -147,7 +150,8 @@ Future<void> main() async {
         finalName = 'screenshot';
       }
 
-      final outDir = Directory('\${Directory.current.path}/screenshots/qa_runtime/\$sessionId');
+      final outDir = Directory('
+${Directory.current.path}/screenshots/qa_runtime/\$sessionId');
       if (!await outDir.exists()) {
         await outDir.create(recursive: true);
       }

@@ -11,6 +11,7 @@ import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_da
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/screenshot_review_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/simple_text_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/models/qa_agentic_settings.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/utils/global_job_starter.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/job_manager.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/job_models.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/project_config.dart';
@@ -49,29 +50,41 @@ class QaWorkflowOrchestrator {
     updateLog.writeln('# QA Update Session Log');
     updateLog.writeln('Date: ${DateTime.now()}');
 
+    bool cancelled = false;
+
     try {
-      await _runImprovementLoop(parentJob, qaBranch, updateLog);
+      cancelled = await _runImprovementLoop(parentJob, qaBranch, updateLog);
+
+      if (cancelled) {
+        updateLog.writeln('\nFlow cancelled by user. Summary closure was triggered.');
+      }
 
       final ts = PersistantFileHelper.timestampYYYYMMddHHmmsss(DateTime.now());
       final reverseTimestamp = _reverseString(ts);
       final summaryFileName = 'qa_update_summary_$reverseTimestamp.md';
 
-      final summaryJob = manager.startJob(
+      final summaryJob = await _startWithPolicyRetries(
+        parentJob: parentJob,
         type: JobType.generic,
         prompt: 'Summarize QA Update Session',
         generator: (_) async {
           return aiDataSource.summarizeQaUpdate(updateLog.toString(), desiredFileName: summaryFileName);
         },
-        basePathSnapshot: rootPath,
+        basePath: rootPath,
         titleSuffix: 'qa update report',
         parentId: parentJob.id,
         groupId: parentJob.id,
       );
-      await _waitForCompletion(summaryJob);
 
-      await _gitCommit(qaBranch, 'QA: Update Summary');
-      if (integrationBranch != null) {
-        await _mergeBack(qaBranch, integrationBranch);
+      if (summaryJob == null || summaryJob.status != JobStatus.success) {
+        return;
+      }
+
+      if (!cancelled) {
+        await _gitCommit(qaBranch, 'QA: Update Summary');
+        if (integrationBranch != null) {
+          await _mergeBack(qaBranch, integrationBranch);
+        }
       }
     } catch (e) {
       print('QA Update Flow Error: $e');
@@ -92,32 +105,56 @@ class QaWorkflowOrchestrator {
       return;
     }
 
+    String executionLog = '';
+    bool cancelled = false;
+
     try {
       final sessionTimestamp = PersistantFileHelper.timestampYYYYMMddHHmmsss(DateTime.now());
-      await _ensureTestDriverExists(parentJob, sessionTimestamp);
 
-      final log = await _runTestsAndReviewScreenshots(parentJob, sessionTimestamp);
+      if (_isFlowCancelled(parentJob)) {
+        cancelled = true;
+      } else {
+        await _ensureTestDriverExists(parentJob, sessionTimestamp);
+      }
+
+      if (!cancelled) {
+        executionLog = await _runTestsAndReviewScreenshots(parentJob, sessionTimestamp);
+      }
+
+      if (_isFlowCancelled(parentJob)) {
+        cancelled = true;
+      }
 
       final ts = PersistantFileHelper.timestampYYYYMMddHHmmsss(DateTime.now());
       final reverseTimestamp = _reverseString(ts);
       final summaryFileName = 'qa_execution_summary_$reverseTimestamp.md';
 
-      final summaryJob = manager.startJob(
+      final summaryPayload = cancelled
+          ? 'QA execution flow cancelled by user before completion.\n\nPartial log:\n$executionLog'
+          : executionLog;
+
+      final summaryJob = await _startWithPolicyRetries(
+        parentJob: parentJob,
         type: JobType.generic,
         prompt: 'Summarize QA Execution Session',
         generator: (_) async {
-          return aiDataSource.summarizeQa(log, desiredFileName: summaryFileName);
+          return aiDataSource.summarizeQa(summaryPayload, desiredFileName: summaryFileName);
         },
-        basePathSnapshot: rootPath,
+        basePath: rootPath,
         titleSuffix: 'qa exec report',
         parentId: parentJob.id,
         groupId: parentJob.id,
       );
-      await _waitForCompletion(summaryJob);
 
-      await _gitCommit(qaBranch, 'QA: Execution Summary');
-      if (integrationBranch != null) {
-        await _mergeBack(qaBranch, integrationBranch);
+      if (summaryJob == null || summaryJob.status != JobStatus.success) {
+        return;
+      }
+
+      if (!cancelled) {
+        await _gitCommit(qaBranch, 'QA: Execution Summary');
+        if (integrationBranch != null) {
+          await _mergeBack(qaBranch, integrationBranch);
+        }
       }
     } catch (e) {
       print('QA Execution Flow Error: $e');
@@ -160,9 +197,16 @@ class QaWorkflowOrchestrator {
     final resolvedRuntimeSettings = (runtimeSettings ?? const QaAgenticSettings()).normalized();
 
     try {
+      if (_isFlowCancelled(parentJob)) {
+        _emitPhase(onPhaseUpdate, 'done', 'Agentic QA cancelled before install.');
+        await _persistCancellationClosure(parentJob, flowName: 'agentic');
+        return;
+      }
+
       _emitPhase(onPhaseUpdate, 'install_start', 'Installing QA runtime templates.');
 
-      final installJob = manager.startJob(
+      final installJob = await _startWithPolicyRetries(
+        parentJob: parentJob,
         type: JobType.taskApply,
         prompt: 'Install QA runtime templates into target project',
         generator: (_) async {
@@ -173,26 +217,34 @@ class QaWorkflowOrchestrator {
             commitMessage: 'Install QA runtime templates',
           );
         },
-        basePathSnapshot: rootPath,
+        basePath: rootPath,
         titleSuffix: 'runtime install',
         parentId: parentJob.id,
         groupId: parentJob.id,
       );
 
-      await _waitForCompletion(installJob);
-      if (installJob.status != JobStatus.success) {
-        _emitPhase(onPhaseUpdate, 'install_failed', 'Runtime template install failed.');
-        print('Agentic QA aborted: runtime install failed.');
+      if (installJob == null || installJob.status != JobStatus.success) {
+        _emitPhase(onPhaseUpdate, 'install_failed', 'Runtime template install failed/cancelled.');
+        if (_isFlowCancelled(parentJob)) {
+          await _persistCancellationClosure(parentJob, flowName: 'agentic');
+        }
         return;
       }
 
       _emitPhase(onPhaseUpdate, 'install_done', 'Runtime templates installed.');
       await _gitCommit(qaBranch, 'QA: Runtime Installer');
 
+      if (_isFlowCancelled(parentJob)) {
+        _emitPhase(onPhaseUpdate, 'done', 'Agentic QA cancelled after install.');
+        await _persistCancellationClosure(parentJob, flowName: 'agentic');
+        return;
+      }
+
       final sessionId = PersistantFileHelper.timestampYYYYMMddHHmmsss(DateTime.now());
       _emitPhase(onPhaseUpdate, 'run_start', 'Starting exploratory runtime (session: $sessionId).');
 
-      final runJob = manager.startJob(
+      final runJob = await _startWithPolicyRetries(
+        parentJob: parentJob,
         type: JobType.qaRun,
         prompt: 'Run agentic exploratory QA',
         generator: (_) => _executeAgenticRun(
@@ -202,13 +254,19 @@ class QaWorkflowOrchestrator {
           autoFixEnabled: autoFix,
           runtimeSettings: resolvedRuntimeSettings,
         ),
-        basePathSnapshot: rootPath,
+        basePath: rootPath,
         titleSuffix: 'agentic exploratory',
         parentId: parentJob.id,
         groupId: parentJob.id,
       );
 
-      await _waitForCompletion(runJob);
+      if (runJob == null || runJob.status != JobStatus.success) {
+        if (_isFlowCancelled(parentJob)) {
+          _emitPhase(onPhaseUpdate, 'done', 'Agentic QA cancelled during exploratory run.');
+          await _persistCancellationClosure(parentJob, flowName: 'agentic');
+        }
+        return;
+      }
 
       QaAgenticRunReport? report;
       if (runJob.result is QaAgenticReportResult) {
@@ -218,7 +276,8 @@ class QaWorkflowOrchestrator {
             report.passed ? 'Exploratory run passed.' : 'Exploratory run reported issues.');
         _emitPhase(onPhaseUpdate, 'report_start', 'Persisting agentic QA summary artifacts.');
 
-        final reportJob = manager.startJob(
+        final reportJob = await _startWithPolicyRetries(
+          parentJob: parentJob,
           type: JobType.gitSummary,
           prompt: 'Persist compact agentic QA summary',
           generator: (_) async {
@@ -228,19 +287,33 @@ class QaWorkflowOrchestrator {
               commitMessage: 'Agentic QA summary',
             );
           },
-          basePathSnapshot: rootPath,
+          basePath: rootPath,
           titleSuffix: 'agentic report',
           parentId: parentJob.id,
           groupId: parentJob.id,
         );
-        await _waitForCompletion(reportJob);
+
+        if (reportJob == null || reportJob.status != JobStatus.success) {
+          if (_isFlowCancelled(parentJob)) {
+            await _persistCancellationClosure(parentJob, flowName: 'agentic');
+          }
+          return;
+        }
+
         _emitPhase(onPhaseUpdate, 'report_done', 'Agentic QA summary persisted.');
+      }
+
+      if (_isFlowCancelled(parentJob)) {
+        _emitPhase(onPhaseUpdate, 'done', 'Agentic QA cancelled after reporting.');
+        await _persistCancellationClosure(parentJob, flowName: 'agentic');
+        return;
       }
 
       if (autoFix && report != null && report.autoFixTrigger.shouldTrigger) {
         _emitPhase(onPhaseUpdate, 'autofix_start', 'Auto-fix trigger detected. Running QA update loop.');
 
-        final triggerJob = manager.startJob(
+        final triggerJob = await _startWithPolicyRetries(
+          parentJob: parentJob,
           type: JobType.qaUpdate,
           prompt: 'Agentic QA failures detected. Triggering auto-fix orchestration.',
           generator: (_) async {
@@ -250,12 +323,18 @@ class QaWorkflowOrchestrator {
               commitMessage: 'Agentic QA auto-fix trigger',
             );
           },
-          basePathSnapshot: rootPath,
+          basePath: rootPath,
           titleSuffix: 'auto-fix trigger',
           parentId: parentJob.id,
           groupId: parentJob.id,
         );
-        await _waitForCompletion(triggerJob);
+
+        if (triggerJob == null || triggerJob.status != JobStatus.success) {
+          if (_isFlowCancelled(parentJob)) {
+            await _persistCancellationClosure(parentJob, flowName: 'agentic');
+          }
+          return;
+        }
 
         final autoFixLog = StringBuffer()
           ..writeln('# Agentic QA Auto-fix')
@@ -265,12 +344,17 @@ class QaWorkflowOrchestrator {
           ..writeln('Suspected causes:')
           ..writeln(report.suspectedCauses.map((e) => '- $e').join('\n'));
 
-        await _runImprovementLoop(parentJob, qaBranch, autoFixLog);
+        final cancelled = await _runImprovementLoop(parentJob, qaBranch, autoFixLog);
+        if (cancelled) {
+          await _persistCancellationClosure(parentJob, flowName: 'agentic_autofix');
+          return;
+        }
+
         _emitPhase(onPhaseUpdate, 'autofix_done', 'Auto-fix loop completed.');
       }
 
       await _gitCommit(qaBranch, 'QA: Agentic exploratory run artifacts');
-      if (integrationBranch != null) {
+      if (integrationBranch != null && !_isFlowCancelled(parentJob)) {
         _emitPhase(onPhaseUpdate, 'merge_start', 'Merging results into $integrationBranch');
         await _mergeBack(qaBranch, integrationBranch);
       }
@@ -734,14 +818,19 @@ class QaWorkflowOrchestrator {
     return GitBranchInfo(workingBranch: qaBranch, integrationBranch: base);
   }
 
-  Future<void> _runImprovementLoop(GenerationJob parentJob, String branchName, StringBuffer log) async {
+  Future<bool> _runImprovementLoop(GenerationJob parentJob, String branchName, StringBuffer log) async {
     const maxIterations = 10;
     await ProjectConfigProvider.setCurrentForRoot(rootPath);
     final qaInstructions = ProjectConfigProvider.currentQaInstructions.join('\n');
 
+    if (_isFlowCancelled(parentJob)) {
+      return true;
+    }
+
     final initialSnapshotContext = await ProjectSnapshotBuilder.buildProjectSnapshotContext(rootPath: rootPath);
 
-    final planJob = manager.startJob(
+    final planJob = await _startWithPolicyRetries(
+      parentJob: parentJob,
       type: JobType.plan,
       prompt: 'Plan QA updates based on QA instructions.',
       generator: (_) => aiDataSource.planQaUpdates(
@@ -749,17 +838,16 @@ class QaWorkflowOrchestrator {
         qaInstructions,
         projectSnapshotContext: initialSnapshotContext,
       ),
-      basePathSnapshot: rootPath,
+      basePath: rootPath,
       titleSuffix: 'qa plan',
       parentId: parentJob.id,
       groupId: parentJob.id,
       iteration: 0,
     );
-    await _waitForCompletion(planJob);
 
-    if (planJob.status != JobStatus.success || planJob.result is! CodePlanResult) {
-      print('QA Planning job failed or invalid result. Stopping loop.');
-      return;
+    if (planJob == null || planJob.status != JobStatus.success || planJob.result is! CodePlanResult) {
+      print('QA Planning job failed/cancelled or invalid result. Stopping loop.');
+      return _isFlowCancelled(parentJob);
     }
 
     final plan = planJob.result as CodePlanResult;
@@ -767,15 +855,22 @@ class QaWorkflowOrchestrator {
     log.writeln('QA Plan generated. ACs defined. Initial tasks: ${plan.tasks.length}');
 
     if (plan.tasks.isNotEmpty) {
-      await _applyAndImplement(parentJob, branchName, log, plan.tasks, plan.fileNameToAddTheTaskTo, 0);
+      final cancelled = await _applyAndImplement(
+          parentJob, branchName, log, plan.tasks, plan.fileNameToAddTheTaskTo, 0);
+      if (cancelled) return true;
     } else {
       log.writeln('QA Plan found no initial tasks required.');
     }
 
     for (int i = 1; i <= maxIterations; i++) {
+      if (_isFlowCancelled(parentJob)) {
+        return true;
+      }
+
       final reviewSnapshotContext = await ProjectSnapshotBuilder.buildProjectSnapshotContext(rootPath: rootPath);
 
-      final reviewJob = manager.startJob(
+      final reviewJob = await _startWithPolicyRetries(
+        parentJob: parentJob,
         type: JobType.review,
         prompt: 'Review test implementation against Acceptance Criteria (Iter $i).',
         generator: (_) => aiDataSource.reviewTestImplementation(
@@ -783,17 +878,16 @@ class QaWorkflowOrchestrator {
           acceptanceCriteria,
           projectSnapshotContext: reviewSnapshotContext,
         ),
-        basePathSnapshot: rootPath,
+        basePath: rootPath,
         titleSuffix: 'qa review $i',
         parentId: parentJob.id,
         groupId: parentJob.id,
         iteration: i,
       );
-      await _waitForCompletion(reviewJob);
 
-      if (reviewJob.status != JobStatus.success || reviewJob.result is! CodePlanResult) {
-        print('Review job failed or invalid result. Stopping loop.');
-        break;
+      if (reviewJob == null || reviewJob.status != JobStatus.success || reviewJob.result is! CodePlanResult) {
+        print('Review job failed/cancelled or invalid result. Stopping loop.');
+        return _isFlowCancelled(parentJob);
       }
 
       final reviewResult = reviewJob.result as CodePlanResult;
@@ -805,14 +899,20 @@ class QaWorkflowOrchestrator {
 
       log.writeln('Iteration $i: ${reviewResult.tasks.length} tasks identified to fix deviations.');
 
-      await _applyAndImplement(
+      final cancelled = await _applyAndImplement(
           parentJob, branchName, log, reviewResult.tasks, reviewResult.fileNameToAddTheTaskTo, i);
+      if (cancelled) return true;
     }
+
+    return false;
   }
 
-  Future<void> _applyAndImplement(GenerationJob parentJob, String branchName, StringBuffer log,
+  Future<bool> _applyAndImplement(GenerationJob parentJob, String branchName, StringBuffer log,
       List<String> tasks, List<String> fileNames, int iter) async {
-    final applyJob = manager.startJob(
+    if (_isFlowCancelled(parentJob)) return true;
+
+    final applyJob = await _startWithPolicyRetries(
+      parentJob: parentJob,
       type: JobType.taskApply,
       prompt: 'Apply ${tasks.length} QA tasks (Iter $iter).',
       generator: (_) async {
@@ -822,35 +922,45 @@ class QaWorkflowOrchestrator {
             content: report.toMarkdown(),
             commitMessage: 'applied qa tasks iter $iter');
       },
-      basePathSnapshot: rootPath,
+      basePath: rootPath,
       titleSuffix: 'qa apply $iter',
       parentId: parentJob.id,
       groupId: parentJob.id,
       iteration: iter,
     );
-    await _waitForCompletion(applyJob);
 
+    if (applyJob == null || applyJob.status != JobStatus.success) {
+      return _isFlowCancelled(parentJob);
+    }
+
+    if (_isFlowCancelled(parentJob)) return true;
     await _gitCommit(branchName, 'QA: Applied tasks (Iter $iter)');
 
     final implementationSnapshot = await ProjectSnapshotBuilder.buildProjectSnapshotContext(rootPath: rootPath);
 
-    final implJob = manager.startJob(
+    final implJob = await _startWithPolicyRetries(
+      parentJob: parentJob,
       type: JobType.update,
       prompt: 'Implement QA updates (Iter $iter).',
       generator: (_) => aiDataSource.implementTests(
         'Implement QA test updates for applied TODOs using attached context.',
         projectSnapshotContext: implementationSnapshot,
       ),
-      basePathSnapshot: rootPath,
+      basePath: rootPath,
       titleSuffix: 'qa implement $iter',
       parentId: parentJob.id,
       groupId: parentJob.id,
       iteration: iter,
     );
-    await _waitForCompletion(implJob);
 
+    if (implJob == null || implJob.status != JobStatus.success) {
+      return _isFlowCancelled(parentJob);
+    }
+
+    if (_isFlowCancelled(parentJob)) return true;
     await _gitCommit(branchName, 'QA: Implemented tests (Iter $iter)');
     log.writeln('Iteration $iter: Implementation completed.');
+    return false;
   }
 
   Future<void> _gitCommit(String branch, String message) async {
@@ -881,7 +991,8 @@ class QaWorkflowOrchestrator {
   }
 
   Future<void> _ensureTestDriverExists(GenerationJob parentJob, String sessionTimestamp) async {
-    final job = manager.startJob(
+    final job = await _startWithPolicyRetries(
+      parentJob: parentJob,
       type: JobType.taskApply,
       prompt: 'Setup AI Shaper Test Driver & Infrastructure',
       generator: (_) async {
@@ -897,16 +1008,20 @@ class QaWorkflowOrchestrator {
           commitMessage: 'Setup test driver and visual check helper',
         );
       },
-      basePathSnapshot: rootPath,
+      basePath: rootPath,
       titleSuffix: 'setup infra',
       parentId: parentJob.id,
       groupId: parentJob.id,
     );
-    await _waitForCompletion(job);
+
+    if (job == null || job.status != JobStatus.success) {
+      throw StateError('Failed to setup test driver infrastructure.');
+    }
   }
 
   Future<String> _runTestsAndReviewScreenshots(GenerationJob parentJob, String sessionTimestamp) async {
-    final job = manager.startJob(
+    final job = await _startWithPolicyRetries(
+      parentJob: parentJob,
       type: JobType.generic,
       prompt: 'Run Integration Tests on $kTargetDeviceName',
       generator: (_) async {
@@ -982,7 +1097,7 @@ class QaWorkflowOrchestrator {
           });
 
           final exitCode = await process.exitCode;
-          await Future.delayed(Duration(seconds: 1));
+          await Future.delayed(const Duration(seconds: 1));
           logBuffer.writeln('Test $testName finished with exit code $exitCode\n');
 
           await stdoutSub.cancel();
@@ -1001,15 +1116,20 @@ class QaWorkflowOrchestrator {
           commitMessage: 'QA execution log',
         );
       },
-      basePathSnapshot: rootPath,
+      basePath: rootPath,
       titleSuffix: 'run tests',
       parentId: parentJob.id,
       groupId: parentJob.id,
     );
 
-    await _waitForCompletion(job);
+    if (job == null || job.status != JobStatus.success) {
+      if (_isFlowCancelled(parentJob)) {
+        return 'QA Execution cancelled by user.';
+      }
+      return 'QA Execution failed or no log generated.';
+    }
 
-    if (job.status == JobStatus.success && job.result is SimpleTextResult) {
+    if (job.result is SimpleTextResult) {
       return (job.result as SimpleTextResult).content;
     }
     return 'QA Execution failed or no log generated.';
@@ -1017,21 +1137,27 @@ class QaWorkflowOrchestrator {
 
   Future<void> _processScreenshotReview(
       GenerationJob parentJob, String b64, String args, String path, StringBuffer log) async {
-    final job = manager.startJob(
+    if (_isFlowCancelled(parentJob)) return;
+
+    final job = await _startWithPolicyRetries(
+      parentJob: parentJob,
       type: JobType.visualReview,
       prompt: 'Reviewing screenshot: $path',
       generator: (_) async {
         return aiDataSource.reviewScreenshot(b64, args);
       },
-      basePathSnapshot: rootPath,
+      basePath: rootPath,
       titleSuffix: 'screen check',
       parentId: parentJob.id,
       groupId: parentJob.id,
     );
 
-    await _waitForCompletion(job);
+    if (job == null || job.status != JobStatus.success) {
+      log.writeln('Screenshot review failed for $path');
+      return;
+    }
 
-    if (job.status == JobStatus.success && job.result is ScreenshotReviewResult) {
+    if (job.result is ScreenshotReviewResult) {
       final res = job.result as ScreenshotReviewResult;
       log.writeln('\n--- Screenshot Review: $path ---');
       log.writeln('Score: ${res.score}');
@@ -1048,6 +1174,185 @@ class QaWorkflowOrchestrator {
         job.status == JobStatus.queued || job.status == JobStatus.running || job.status == JobStatus.saving) {
       await Future.delayed(const Duration(milliseconds: 200));
     }
+  }
+
+  bool _isFlowCancelled(GenerationJob parentJob) {
+    if (GlobalJobStarter.instance.isGroupCancelled(parentJob.id)) return true;
+
+    final idx = manager.jobs.indexWhere((j) => j.id == parentJob.id);
+    if (idx == -1) return true;
+
+    final current = manager.jobs[idx];
+    return current.status == JobStatus.cancelled || current.isCancelled;
+  }
+
+  Future<void> _persistCancellationClosure(GenerationJob parentJob, {required String flowName}) async {
+    await _startWithPolicyRetries(
+      parentJob: parentJob,
+      type: JobType.generic,
+      prompt: 'Persist cancellation closure for $flowName',
+      generator: (_) async {
+        return SimpleTextResult(
+          fileName:
+              '$kPlanningMetaDir/qa_${flowName}_cancelled_${PersistantFileHelper.timestampYYYYMMddHHmmsss(DateTime.now())}.md',
+          content: 'Flow "$flowName" was cancelled by user at ${DateTime.now().toIso8601String()}.',
+          commitMessage: 'qa flow cancelled closure',
+        );
+      },
+      basePath: rootPath,
+      titleSuffix: 'cancelled closure',
+      parentId: parentJob.id,
+      groupId: parentJob.id,
+      maxAttempts: 1,
+    );
+  }
+
+  Future<GenerationJob?> _startWithPolicyRetries({
+    required GenerationJob parentJob,
+    required JobType type,
+    required String prompt,
+    required Future<PersistableResult> Function(String) generator,
+    required String basePath,
+    required String titleSuffix,
+    required String parentId,
+    required String groupId,
+    int? iteration,
+    int maxAttempts = 5,
+  }) async {
+    int attempt = 0;
+    final attemptStartHistory = <DateTime>[];
+
+    while (attempt < maxAttempts) {
+      if (_isFlowCancelled(parentJob)) {
+        GlobalJobStarter.instance.markGroupCancelled(groupId, reason: 'qa flow parent cancelled');
+        return null;
+      }
+
+      attempt += 1;
+
+      // Retry policy contract:
+      // - attempt #2: immediate retry (no wait)
+      // - attempt #3+#4+#5: evaluate the start-time delta between the
+      //   previous two attempts and insert a visible 60s wait only when
+      //   that delta is <= 15s.
+      final previousAttemptDelta = _deltaBetweenPreviousAttemptStarts(attemptStartHistory);
+      if (attempt >= 3 &&
+          previousAttemptDelta != null &&
+          previousAttemptDelta <= const Duration(seconds: 15)) {
+        final waited = await _runVisibleBackoffWait(
+          parentJob: parentJob,
+          basePath: basePath,
+          parentId: parentId,
+          groupId: groupId,
+          iteration: iteration,
+          attempt: attempt,
+          waitDuration: const Duration(seconds: 60),
+        );
+        if (!waited) {
+          GlobalJobStarter.instance.markGroupCancelled(groupId, reason: 'qa retry wait cancelled');
+          return null;
+        }
+      }
+
+      final attemptStart = DateTime.now();
+      attemptStartHistory.add(attemptStart);
+
+      final job = manager.startJob(
+        type: type,
+        prompt: prompt,
+        generator: generator,
+        basePathSnapshot: basePath,
+        titleSuffix: '$titleSuffix • attempt $attempt/$maxAttempts',
+        parentId: parentId,
+        groupId: groupId,
+        iteration: iteration,
+      );
+
+      await _waitForCompletion(job);
+
+      if (job.status == JobStatus.success) return job;
+
+      if (job.status == JobStatus.cancelled || job.isCancelled || _isFlowCancelled(parentJob)) {
+        GlobalJobStarter.instance.markGroupCancelled(groupId, reason: 'qa retry job cancelled');
+        return job;
+      }
+
+      if (!_isRetryableFailure(job)) {
+        return job;
+      }
+
+      if (attempt >= maxAttempts) {
+        return job;
+      }
+    }
+
+    return null;
+  }
+
+  bool _isRetryableFailure(GenerationJob job) {
+    if (job.status != JobStatus.error) return false;
+    final outcome = job.outcome;
+    if (outcome == null) return false;
+    if (outcome.category == JobOutcomeCategory.userCancelled) return false;
+    return outcome.retryable;
+  }
+
+  Duration? _deltaBetweenPreviousAttemptStarts(List<DateTime> attemptStartHistory) {
+    if (attemptStartHistory.length < 2) return null;
+
+    final previousStart = attemptStartHistory[attemptStartHistory.length - 1];
+    final prePreviousStart = attemptStartHistory[attemptStartHistory.length - 2];
+    return previousStart.difference(prePreviousStart);
+  }
+
+  Future<bool> _runVisibleBackoffWait({
+    required GenerationJob parentJob,
+    required String basePath,
+    required String parentId,
+    required String groupId,
+    required int? iteration,
+    required int attempt,
+    required Duration waitDuration,
+  }) async {
+    if (_isFlowCancelled(parentJob)) return false;
+
+    final secs = waitDuration.inSeconds;
+    final waitJob = manager.startJob(
+      type: JobType.generic,
+      prompt: 'QA retry backoff wait for $secs seconds before attempt $attempt',
+      generator: (_) async {
+        final started = DateTime.now();
+        while (DateTime.now().difference(started) < waitDuration) {
+          if (_isFlowCancelled(parentJob)) {
+            return SimpleTextResult(
+              fileName:
+                  '$kPlanningMetaDir/qa_retry_wait_cancelled_${iteration ?? 0}_attempt_$attempt.md',
+              content: 'QA retry wait cancelled by user/group cancellation.',
+              commitMessage: 'qa retry wait cancelled',
+            );
+          }
+          await Future<void>.delayed(const Duration(seconds: 1));
+        }
+
+        return SimpleTextResult(
+          fileName: '$kPlanningMetaDir/qa_retry_wait_${iteration ?? 0}_attempt_$attempt.md',
+          content:
+              'Applied QA retry backoff wait of ${waitDuration.inSeconds}s because previous attempt failed quickly (<=15s).',
+          commitMessage: 'qa retry backoff wait',
+        );
+      },
+      basePathSnapshot: basePath,
+      titleSuffix: 'qa retry wait • attempt $attempt',
+      parentId: parentId,
+      groupId: groupId,
+      iteration: iteration,
+    );
+
+    await _waitForCompletion(waitJob);
+
+    if (_isFlowCancelled(parentJob)) return false;
+    if (waitJob.status == JobStatus.cancelled || waitJob.isCancelled) return false;
+    return true;
   }
 
   String _reverseString(String input) {

@@ -274,6 +274,28 @@ void main() {
           });
 
           if (nextCount >= 3) {
+            final recovered = await _attemptStartScreenEscalation(
+              sessionId: sessionId,
+              stepIndex: stepIndex,
+              baselineStateHash: postDump.stateHash,
+              originalAction: decision.action,
+              ineffectiveKey: ineffectiveKey,
+              dump: postDump,
+              executor: executor,
+              actionHistory: actionHistory,
+            );
+
+            if (recovered) {
+              ineffectiveActionCounts.remove(ineffectiveKey);
+              _emitEvent('fallback_used', {
+                'sessionId': sessionId,
+                'step': stepIndex,
+                'source': 'start_screen_escalation',
+                'message': 'Escalation recovered progression after repeated ineffective action.',
+              });
+              continue;
+            }
+
             passed = false;
             terminationReason = 'repeated_ineffective_action';
             _emitEvent('finish_bug', {
@@ -446,4 +468,139 @@ String _ineffectiveActionKey(AiAction action, Map<String, dynamic> execData) {
   final strategyToken = strategy.isNotEmpty ? strategy : 'unknown_strategy';
 
   return '${action.type.name}|$strategyToken|$targetToken';
+}
+
+bool _shouldAttemptStartScreenEscalation({
+  required int stepIndex,
+  required AiAction originalAction,
+}) {
+  if (originalAction.type != AiActionType.tap) return false;
+  // Start-screen resilience window.
+  return stepIndex <= 8;
+}
+
+Future<bool> _attemptStartScreenEscalation({
+  required String sessionId,
+  required int stepIndex,
+  required String baselineStateHash,
+  required AiAction originalAction,
+  required String ineffectiveKey,
+  required AiSemanticDumpResult dump,
+  required AiActionExecutor executor,
+  required List<Map<String, dynamic>> actionHistory,
+}) async {
+  if (!_shouldAttemptStartScreenEscalation(stepIndex: stepIndex, originalAction: originalAction)) {
+    return false;
+  }
+
+  _emitEvent('start_screen_escalation_start', {
+    'sessionId': sessionId,
+    'step': stepIndex,
+    'ineffective_key': ineffectiveKey,
+    'reason': 'Repeated ineffective tap action on start-screen progression path.',
+  });
+
+  final actions = <AiAction>[];
+
+  final originalTargetId = (originalAction.targetId ?? '').trim();
+  final firstAlternativeTap = dump.nodes.firstWhere(
+    (n) => n.tappable && n.id.trim().isNotEmpty && n.id.trim() != originalTargetId,
+    orElse: () => const AiSemanticNode(
+      id: '',
+      type: '',
+      text: '',
+      enabled: false,
+      tappable: false,
+      textInput: false,
+      bounds: {},
+    ),
+  );
+
+  if (firstAlternativeTap.id.trim().isNotEmpty) {
+    actions.add(
+      AiAction.fromJson({
+        'action': 'tap',
+        'target': {'strategy': 'semantic_id', 'value': firstAlternativeTap.id},
+        'target_id': firstAlternativeTap.id,
+        'reason': 'Escalation tap on first alternative tappable semantic node.',
+      }),
+    );
+  }
+
+  actions.addAll([
+    AiAction.fromJson({
+      'action': 'tap',
+      'target': {'strategy': 'by_type', 'value': 'ElevatedButton'},
+      'reason': 'Escalation by_type ElevatedButton',
+    }),
+    AiAction.fromJson({
+      'action': 'tap',
+      'target': {'strategy': 'by_type', 'value': 'TextButton'},
+      'reason': 'Escalation by_type TextButton',
+    }),
+    AiAction.fromJson({
+      'action': 'scroll',
+      'direction': 'down',
+      'duration_ms': 700,
+      'reason': 'Escalation scroll to reveal next actionable widget.',
+    }),
+  ]);
+
+  var currentBaseline = baselineStateHash;
+
+  for (int i = 0; i < actions.length; i++) {
+    final escalationAction = actions[i];
+
+    _emitEvent('start_screen_escalation_attempt', {
+      'sessionId': sessionId,
+      'step': stepIndex,
+      'attempt': i + 1,
+      'action': escalationAction.toJson(),
+    });
+
+    final result = await executor.execute(escalationAction, stepIndex: stepIndex);
+    final after = await AiSemanticDump.capture(executor.tester);
+
+    final changed = after.stateHash != currentBaseline;
+
+    actionHistory.add({
+      'step': stepIndex,
+      'action': 'start_screen_escalation_${i + 1}',
+      'target_id': escalationAction.targetId,
+      'success': result.success,
+      'summary': result.summary,
+      'state_changed': changed,
+    });
+
+    _emitEvent(changed ? 'start_screen_escalation_success' : 'start_screen_escalation_failure', {
+      'sessionId': sessionId,
+      'step': stepIndex,
+      'attempt': i + 1,
+      'result': result.toJson(),
+      'state_changed': changed,
+      'baseline_state_hash': currentBaseline,
+      'post_state_hash': after.stateHash,
+    });
+
+    if (result.success && changed) {
+      _emitEvent('start_screen_escalation_end', {
+        'sessionId': sessionId,
+        'step': stepIndex,
+        'status': 'recovered',
+        'attempt': i + 1,
+      });
+      return true;
+    }
+
+    currentBaseline = after.stateHash;
+  }
+
+  _emitEvent('start_screen_escalation_end', {
+    'sessionId': sessionId,
+    'step': stepIndex,
+    'status': 'exhausted',
+    'attempts': actions.length,
+  });
+
+  return false;
 }

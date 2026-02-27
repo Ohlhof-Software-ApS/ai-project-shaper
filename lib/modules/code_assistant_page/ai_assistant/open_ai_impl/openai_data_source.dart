@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_data_source.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_exceptions.dart';
@@ -30,17 +32,20 @@ import 'package:http_parser/http_parser.dart';
 import '../../utils/project_config.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/models/context_image.dart';
 
-import 'dart:io';
-
 class OpenAiDataSource implements AiDataSource {
   final String apiKey;
   final http.Client _http;
   final Uri _defaultEndpoint;
+  final Duration _requestTimeout;
 
-  OpenAiDataSource(
-      {required this.apiKey, http.Client? httpClient, String baseUrl = 'https://api.openai.com/v1/responses'})
-      : _http = httpClient ?? http.Client(),
-        _defaultEndpoint = Uri.parse(baseUrl);
+  OpenAiDataSource({
+    required this.apiKey,
+    http.Client? httpClient,
+    String baseUrl = 'https://api.openai.com/v1/responses',
+    Duration requestTimeout = const Duration(minutes: 10),
+  })  : _http = httpClient ?? http.Client(),
+        _defaultEndpoint = Uri.parse(baseUrl),
+        _requestTimeout = requestTimeout;
 
   String get _addIns => ProjectConfigProvider.currentAdditional;
 
@@ -104,11 +109,14 @@ class OpenAiDataSource implements AiDataSource {
     return 'data:$mime;base64,$trimmed';
   }
 
-  UnexpectedResponseException _jsonMissing(Map<String, dynamic> resp, {String? message}) {
-    return UnexpectedResponseException(
-      200,
+  ResponseParseException _jsonMissing(Map<String, dynamic> resp, {String? message}) {
+    return ResponseParseException(
       message ?? 'Structured JSON not found in response.',
+      statusCode: 200,
       rawResponse: jsonEncode(resp),
+      retryable: true,
+      phase: 'response_parse',
+      detailsCode: 'OPENAI_MISSING_STRUCTURED_JSON',
     );
   }
 
@@ -358,7 +366,7 @@ class OpenAiDataSource implements AiDataSource {
     final uri = Uri.parse('https://api.openai.com/v1/images/edits');
 
     // 1. Create a MultipartRequest
-    var request = http.MultipartRequest('POST', uri);
+    final request = http.MultipartRequest('POST', uri);
 
     // 2. Add Headers
     // CRITICAL: Do NOT set 'Content-Type': 'multipart/form-data' manually.
@@ -377,7 +385,7 @@ class OpenAiDataSource implements AiDataSource {
     // The 'image' file is required. Must be a valid PNG.
     for (int i = 0; i < imagePaths.length; i++) {
       final imagePath = imagePaths[i];
-      var imageFile = await http.MultipartFile.fromPath(
+      final imageFile = await http.MultipartFile.fromPath(
         'image[]',
         imagePath,
         filename: 'image_name_$i',
@@ -386,40 +394,81 @@ class OpenAiDataSource implements AiDataSource {
       request.files.add(imageFile);
     }
 
+    http.StreamedResponse streamResponse;
     try {
       // 5. Send the request
-      var streamResponse = await request.send();
+      streamResponse = await request.send().timeout(_requestTimeout);
+    } on TimeoutException {
+      throw NetworkException(
+        'OpenAI image edit request timeout',
+        statusCode: 408,
+        retryable: true,
+        phase: 'request_start',
+        detailsCode: 'OPENAI_IMAGE_EDIT_TIMEOUT',
+      );
+    } on SocketException catch (e) {
+      throw NetworkException(
+        'Network error during OpenAI image edit request: ${e.message}',
+        statusCode: 0,
+        retryable: true,
+        phase: 'request_start',
+        detailsCode: 'OPENAI_IMAGE_EDIT_SOCKET_EXCEPTION',
+      );
+    } on http.ClientException catch (e) {
+      throw NetworkException(
+        'HTTP client error during OpenAI image edit request: ${e.message}',
+        statusCode: 0,
+        retryable: true,
+        phase: 'request_start',
+        detailsCode: 'OPENAI_IMAGE_EDIT_CLIENT_EXCEPTION',
+      );
+    }
 
-      // 6. Read the response
-      var response = await http.Response.fromStream(streamResponse);
+    // 6. Read the response
+    final response = await http.Response.fromStream(streamResponse);
 
-      if (response.statusCode == 200) {
-        try {
-          return jsonDecode(response.body) as Map<String, dynamic>;
-        } catch (_) {
-          throw UnexpectedResponseException(response.statusCode, 'Invalid JSON response');
-        }
-      } else {
-        print('Error: ${response.statusCode}');
-        print('Body: ${response.body}');
-        throw UnexpectedResponseException(response.statusCode, 'Invalid JSON response');
-      }
-    } catch (e) {
-      print('Exception during request: $e');
-      throw UnexpectedResponseException(400, 'request failed: $e');
+    _throwOnHttpError(response.statusCode, response.body, phase: 'request');
+
+    try {
+      return jsonDecode(response.body) as Map<String, dynamic>;
+    } catch (_) {
+      throw ResponseParseException(
+        'Invalid JSON response from OpenAI image edit endpoint',
+        statusCode: response.statusCode,
+        rawResponse: response.body,
+        retryable: true,
+        phase: 'response_parse',
+        detailsCode: 'OPENAI_IMAGE_EDIT_INVALID_JSON',
+      );
     }
   }
 
   ImageResult _parseImageResponse(Map<String, dynamic> resp) {
     final data = resp['data'];
     if (data is! List) {
-      throw UnexpectedResponseException(200, 'Image response missing data array');
+      throw ResponseParseException(
+        'Image response missing data array',
+        statusCode: 200,
+        rawResponse: jsonEncode(resp),
+        retryable: true,
+        phase: 'response_parse',
+        detailsCode: 'OPENAI_IMAGE_DATA_ARRAY_MISSING',
+      );
     }
     final List<String> b64s = [];
     for (final item in data) {
       if (item is Map && item['b64_json'] is String) b64s.add(item['b64_json'] as String);
     }
-    if (b64s.isEmpty) throw UnexpectedResponseException(200, 'No b64_json images found in response');
+    if (b64s.isEmpty) {
+      throw ResponseParseException(
+        'No b64_json images found in response',
+        statusCode: 200,
+        rawResponse: jsonEncode(resp),
+        retryable: true,
+        phase: 'response_parse',
+        detailsCode: 'OPENAI_IMAGE_B64_MISSING',
+      );
+    }
     return ImageResult.fromBase64List(b64s, rawJson: jsonEncode(resp));
   }
 
@@ -687,32 +736,118 @@ class OpenAiDataSource implements AiDataSource {
     final payloadAsJsonMap = payload.toJson();
     final uri = payload.endpointUrl.isNotEmpty ? Uri.parse(payload.endpointUrl) : _defaultEndpoint;
 
-    var jsonEncode2 = jsonEncode(payloadAsJsonMap);
-    final res = await _http.post(
-      uri,
-      headers: {'Authorization': 'Bearer $apiKey', 'Content-Type': contentType},
-      body: jsonEncode2,
-    );
+    final body = jsonEncode(payloadAsJsonMap);
+    http.Response res;
+    try {
+      res = await _http.post(
+        uri,
+        headers: {'Authorization': 'Bearer $apiKey', 'Content-Type': contentType},
+        body: body,
+      ).timeout(_requestTimeout);
+    } on TimeoutException {
+      throw NetworkException(
+        'Request timeout contacting OpenAI. Please try again.',
+        statusCode: 408,
+        retryable: true,
+        phase: 'request_start',
+        detailsCode: 'OPENAI_TIMEOUT',
+      );
+    } on SocketException catch (e) {
+      throw NetworkException(
+        'Network error contacting OpenAI: ${e.message}',
+        statusCode: 0,
+        retryable: true,
+        phase: 'request_start',
+        detailsCode: 'OPENAI_SOCKET_EXCEPTION',
+      );
+    } on http.ClientException catch (e) {
+      throw NetworkException(
+        'HTTP client error contacting OpenAI: ${e.message}',
+        statusCode: 0,
+        retryable: true,
+        phase: 'request_start',
+        detailsCode: 'OPENAI_CLIENT_EXCEPTION',
+      );
+    }
 
-    print('after post: res.body ${res.body}');
-
-    if (res.statusCode == 401) {
-      throw UnauthorizedException(_safeErrorMessage(res.body), rawResponse: res.body);
-    }
-    if (res.statusCode == 429) {
-      throw RateLimitException(_safeErrorMessage(res.body), rawResponse: res.body);
-    }
-    if (res.statusCode == 400) {
-      throw BadRequestException(_safeErrorMessage(res.body), rawResponse: res.body);
-    }
-    if (res.statusCode < 200 || res.statusCode >= 300) {
-      throw UnexpectedResponseException(res.statusCode, _safeErrorMessage(res.body), rawResponse: res.body);
-    }
+    _throwOnHttpError(res.statusCode, res.body, phase: 'request');
 
     try {
       return jsonDecode(res.body) as Map<String, dynamic>;
     } catch (_) {
-      throw UnexpectedResponseException(res.statusCode, 'Invalid JSON response', rawResponse: res.body);
+      throw ResponseParseException(
+        'Invalid JSON response from OpenAI',
+        statusCode: res.statusCode,
+        rawResponse: res.body,
+        retryable: true,
+        phase: 'response_parse',
+        detailsCode: 'OPENAI_INVALID_JSON_RESPONSE',
+      );
+    }
+  }
+
+  void _throwOnHttpError(int statusCode, String body, {required String phase}) {
+    final msg = _safeErrorMessage(body);
+
+    if (statusCode == 401) {
+      throw UnauthorizedException(
+        msg,
+        rawResponse: body,
+        phase: phase,
+        detailsCode: 'OPENAI_HTTP_401_UNAUTHORIZED',
+      );
+    }
+    if (statusCode == 429) {
+      throw RateLimitException(
+        msg,
+        rawResponse: body,
+        phase: phase,
+        detailsCode: 'OPENAI_HTTP_429_RATE_LIMIT',
+      );
+    }
+    if (statusCode == 400) {
+      throw BadRequestException(
+        msg,
+        rawResponse: body,
+        phase: phase,
+        detailsCode: 'OPENAI_HTTP_400_BAD_REQUEST',
+      );
+    }
+
+    if (statusCode == 408) {
+      throw UnexpectedResponseException(
+        statusCode,
+        msg,
+        rawResponse: body,
+        failureCategory: AiFailureCategory.httpFailure,
+        retryable: true,
+        phase: phase,
+        detailsCode: 'OPENAI_HTTP_408_TIMEOUT',
+      );
+    }
+
+    if (statusCode >= 500) {
+      throw UnexpectedResponseException(
+        statusCode,
+        msg,
+        rawResponse: body,
+        failureCategory: AiFailureCategory.httpFailure,
+        retryable: true,
+        phase: phase,
+        detailsCode: 'OPENAI_HTTP_${statusCode}_SERVER',
+      );
+    }
+
+    if (statusCode < 200 || statusCode >= 300) {
+      throw UnexpectedResponseException(
+        statusCode,
+        msg,
+        rawResponse: body,
+        failureCategory: AiFailureCategory.httpFailure,
+        retryable: false,
+        phase: phase,
+        detailsCode: 'OPENAI_HTTP_${statusCode}_CLIENT',
+      );
     }
   }
 

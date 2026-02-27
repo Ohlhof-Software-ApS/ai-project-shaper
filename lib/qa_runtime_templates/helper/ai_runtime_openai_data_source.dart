@@ -42,6 +42,7 @@ class AiRuntimeOpenAiDataSource {
           diagnostics: {
             'provider': 'openai',
             'response_excerpt': _truncate(jsonEncode(body)),
+            'response_root_keys': body.keys.toList(growable: false),
           },
         );
       }
@@ -51,17 +52,12 @@ class AiRuntimeOpenAiDataSource {
         diagnostics: {
           'provider': 'openai',
           'step': input.stepIndex,
+          'schema': 'qa_runtime_next_action',
         },
       );
 
-      if (parsed.parseError) {
-        return heuristicFallbackForInput(
-          input: input,
-          reason: parsed.parseMessage ?? 'OpenAI payload parse error',
-          diagnostics: parsed.parseDiagnostics,
-        );
-      }
-
+      // Preserve parser diagnostics directly (do not silently remap away details).
+      if (parsed.parseError) return parsed;
       return parsed;
     } catch (e) {
       return heuristicFallbackForInput(
@@ -110,17 +106,12 @@ class AiRuntimeOpenAiDataSource {
           'provider': 'openai',
           'step': input.stepIndex,
           'screenshotName': input.screenshotName,
+          'schema': 'qa_runtime_screenshot_review',
         },
       );
 
-      if (parsed.parseError) {
-        return heuristicScreenshotReviewFallback(
-          input: input,
-          reason: parsed.parseMessage ?? 'OpenAI screenshot review parse error',
-          diagnostics: parsed.parseDiagnostics,
-        );
-      }
-
+      // Preserve parser diagnostics directly (no silent no-op remapping).
+      if (parsed.parseError) return parsed;
       return parsed;
     } catch (e) {
       return heuristicScreenshotReviewFallback(
@@ -204,6 +195,7 @@ class AiRuntimeOpenAiDataSource {
                     'required': ['strategy'],
                     'additionalProperties': false,
                   },
+                  // legacy compatibility mirror field
                   'target_id': {'type': 'string'},
                   'input_text': {'type': 'string'},
                   'fallback_strategy': {'type': 'string'},

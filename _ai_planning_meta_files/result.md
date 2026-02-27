@@ -1,114 +1,127 @@
-## Acceptance Criteria Review
+## Acceptance Criteria Review Report
 
-### 1) Legacy + new planner action payload parsing (`target_id` and `target` object)
-**Verdict: ✅ Pass (template runtime), ⚠️ partial repository-wide due stale mirror files**
+I reviewed the provided snapshot against all listed acceptance criteria.
 
-- **Template runtime (source of truth) is compliant**:
-  - `lib/qa_runtime_templates/helper/ai_runtime_next_action_payload.dart`
-    - `RuntimePlannerAction` supports both new `target` object and legacy `target_id` (bridge logic in `_normalize`).
-  - `lib/qa_runtime_templates/helper/ai_action_models.dart`
-    - `AiActionTarget` + `AiAction.fromJson` support new target object and legacy fallback.
-- **But** legacy runtime copies under `integration_test/helper/*` still use older `target_id`-only contracts.
+### 1) Explicit distinction between user cancellation and request/server failure in runtime states + UI labels
+**Verdict: ✅ Met**
+- Runtime model distinguishes cancellation vs failure categories:
+  - `lib/modules/code_assistant_page/utils/job_models.dart` (`JobOutcomeCategory.userCancelled` vs failure categories)
+  - `lib/modules/code_assistant_page/utils/job_manager.dart` (`_markCancelled`, `_buildOutcomeFromThrown`)
+- UI tile rendering shows differentiated state badges and details:
+  - `lib/modules/code_assistant_page/widgets/job_tile.dart` (`_buildStateBadge`, `_buildFailureBadges`)
 
----
+### 2) Failed job tiles show specific reason detail (HTTP/status/parse labels)
+**Verdict: ✅ Met**
+- Reason labeling includes HTTP status and parse-failure label:
+  - `lib/modules/code_assistant_page/utils/job_manager.dart` (`_reasonLabelFromAiException`, FormatException mapping to `HTTP 200 - invalid JSON`)
+- Tile badges expose reason/status/details/phase/retryability:
+  - `lib/modules/code_assistant_page/widgets/job_tile.dart` (`_buildFailureBadges`)
 
-### 2) Invalid payloads produce explicit parse diagnostics + deterministic safe fallback
-**Verdict: ✅ Pass**
+### 3) Retryable HTTP/network/parse failures retried up to 4 retries (5 total attempts)
+**Verdict: ✅ Met**
+- Main orchestration retry policy:
+  - `lib/modules/code_assistant_page/utils/workflow_orchestrator.dart` (`_startWithRetries`, default `maxAttempts = 5`)
+- QA orchestration retry policy:
+  - `lib/modules/code_assistant_page/utils/qa_workflow_orchestrator.dart` (`_startWithPolicyRetries`, default `maxAttempts = 5`)
 
-- `RuntimeNextActionPayload.safeFallback(...)` and `fromModelJson(...)` set:
-  - `parse_error`
-  - `parse_message`
-  - `parse_diagnostics`
-- Deterministic fallback action path exists (`_heuristicFallbackAction`) and is emitted as structured runtime events.
-- References:
-  - `lib/qa_runtime_templates/helper/ai_runtime_next_action_payload.dart`
-  - `lib/qa_runtime_templates/ai_integration_test.dart` (`planner_request_done`, `planner_fallback`, `fallback_used` events)
+### 4) Retry attempt #2 is immediate (no delay)
+**Verdict: ✅ Met**
+- Backoff wait only begins from attempt `>= 3`:
+  - `workflow_orchestrator.dart` / `qa_workflow_orchestrator.dart` retry loops
 
----
+### 5) Attempts #3+#4+#5 use delta(previous two attempts) and wait ~60s when delta <= 15s
+**Verdict: ✅ Met**
+- Delta logic implemented against previous two attempt start times:
+  - `workflow_orchestrator.dart` (`_deltaBetweenPreviousAttemptStarts`)
+  - `qa_workflow_orchestrator.dart` (`_deltaBetweenPreviousAttemptStarts`)
+- Visible ~60s wait inserted conditionally:
+  - `_runVisibleBackoffWait(... waitDuration: Duration(seconds: 60))`
 
-### 3) Instructions/schemas expose target strategies + enforce single-action structured JSON (OpenAI + Gemini)
-**Verdict: ⚠️ Partial**
+### 6) Waiting behavior is visible in job list (no silent sleep)
+**Verdict: ✅ Met**
+- Backoff uses explicit scheduled jobs (`JobType.generic`) with wait prompts/titles:
+  - `workflow_orchestrator.dart` / `qa_workflow_orchestrator.dart` (`_runVisibleBackoffWait`)
+- Thus backoff appears as user-visible runtime jobs.
 
-- **Compliant in template source**:
+### 7) User cancellation is terminal, non-retryable, halts grouped orchestration, with closure behavior
+**Verdict: ✅ Met**
+- Group cancellation propagation:
+  - `lib/modules/code_assistant_page/utils/global_job_starter.dart` (`markGroupCancelled`, group-wide active job cancellation)
+  - `lib/modules/code_assistant_page/utils/job_manager.dart` (`removeJob` sibling/group cancellation)
+- Retry suppression for cancellation:
+  - `_isRetryableFailure` checks `userCancelled`
+- Closure/summarization on QA flow cancellation:
+  - `qa_workflow_orchestrator.dart` (`_persistCancellationClosure`, cancellation summary paths)
+
+### 8) Runtime planner parsing supports legacy `target_id` and new `target` object
+**Verdict: ✅ Met**
+- Action parser bridges legacy/new target formats:
+  - `lib/qa_runtime_templates/helper/ai_action_models.dart` (`AiAction.fromJson`)
+  - `lib/qa_runtime_templates/helper/ai_runtime_next_action_payload.dart` (`RuntimePlannerAction._normalize`)
+
+### 9) Invalid planner payloads produce explicit diagnostics + deterministic safe fallback
+**Verdict: ✅ Met**
+- Structured parse diagnostics (`parse_error`, message, diagnostics) and safe fallback paths:
+  - `ai_runtime_next_action_payload.dart` (`RuntimeNextActionPayload.safeFallback`, `fromModelJson`)
+  - `ai_action_models.dart` (`AiActionDecision.fromPlannerResponse` fallback)
+- Runtime loop emits parse/fallback telemetry:
+  - `lib/qa_runtime_templates/ai_integration_test.dart`
+
+### 10) Planner instructions/schemas document allowed target strategies and single-action JSON; OpenAI+Gemini include target object + legacy compatibility
+**Verdict: ✅ Met**
+- Contract documented in planner prompt:
   - `lib/qa_runtime_templates/helper/ai_prompt_builder.dart`
+- OpenAI schema includes `action.target` + `target_id`:
   - `lib/qa_runtime_templates/helper/ai_runtime_openai_data_source.dart`
+- Gemini schema includes `action.target` + `target_id`:
   - `lib/qa_runtime_templates/helper/ai_runtime_gemini_data_source.dart`
-  - Includes `target.strategy/value/x/y` and legacy `target_id` compatibility.
-- **Not aligned in legacy mirror runtime files** (`integration_test/helper/*`), which still document/schema around `target_id`-only.
 
----
+### 11) Planner requests include scenario, goal, step, history, semantic context, and full per-file project context each loop
+**Verdict: ✅ Met**
+- Loop input includes scenario/goal/step/history/semantic nodes:
+  - `lib/qa_runtime_templates/ai_integration_test.dart` (`RuntimePlannerTurnInput`)
+- Per-turn provider payload includes full per-file attachments:
+  - `ai_runtime_openai_data_source.dart` / `ai_runtime_gemini_data_source.dart`
+  - `ai_runtime_project_snapshot_builder.dart` (deterministic per-file entries, no truncation contract note)
 
-### 4) Planner requests include scenario/goal/step/history/semantic context + full per-file project context every loop
-**Verdict: ✅ Pass**
+### 12) Executor strategy chain is deterministic and telemetry records attempts + used strategy
+**Verdict: ✅ Met**
+- Strategy order implemented exactly:
+  - `lib/qa_runtime_templates/helper/ai_action_executor.dart` (`semantic_id -> by_key -> by_type -> by_text -> by_tooltip -> coordinates`)
+- Attempt-level telemetry included in executor data and emitted:
+  - `ai_action_executor.dart` + `ai_integration_test.dart` (`_emitResolutionLifecycleEvents`)
 
-- Runtime loop sends scenario, goal, step index, semantic nodes, action history:
-  - `lib/qa_runtime_templates/ai_integration_test.dart`
-- Provider payloads attach full project snapshot as per-file entries on each step:
-  - `lib/qa_runtime_templates/helper/ai_runtime_openai_data_source.dart`
-  - `lib/qa_runtime_templates/helper/ai_runtime_gemini_data_source.dart`
-  - `lib/qa_runtime_templates/helper/ai_runtime_project_snapshot_builder.dart`
+### 13) Start-screen progression resilience with deterministic escalation
+**Verdict: ✅ Met**
+- Repeated ineffective tap escalation path implemented:
+  - `lib/qa_runtime_templates/ai_integration_test.dart` (`_attemptStartScreenEscalation`)
+- Includes alternative semantic tap, type-based tap attempts, and scroll fallback.
 
----
+### 14) Structured observability events for planner/action-resolution lifecycle incl. failures/fallbacks, preserving markers
+**Verdict: ✅ Met**
+- Event markers preserved:
+  - `AI_SHAPER_RUNTIME_EVENT`, `AI_SHAPER_RUNTIME_REPORT`, screenshot marker handling
+- Lifecycle/failure/fallback events are emitted in runtime loop:
+  - `ai_integration_test.dart`
 
-### 5) Executor strategy chain order + deterministic fallback attempts + used strategy telemetry
-**Verdict: ✅ Pass**
+### 15) Repeated unchanged post-action state detected and escalated deterministically
+**Verdict: ✅ Met**
+- Post-action state hash comparison + per-action ineffective counter:
+  - `ai_integration_test.dart` (`ineffectiveActionCounts`, threshold handling)
+- Escalates to recovery attempts, then deterministic `finish_bug` path.
 
-- Chain implemented exactly in order:
-  - `semantic_id → by_key → by_type → by_text → by_tooltip → coordinates`
-  - File: `lib/qa_runtime_templates/helper/ai_action_executor.dart` (`_resolveTarget`)
-- Attempt-by-attempt telemetry recorded (`resolution_attempts`, `resolution_strategy`, `used_fallback`).
+### 16) Reliability-first long planner calls (no aggressive short timeout truncation)
+**Verdict: ✅ Met**
+- Runtime OpenAI planner call does not introduce short hard response timeout:
+  - `ai_runtime_openai_data_source.dart`
+- Gemini runtime path likewise avoids short response timeout gate (only connection timeout configured).
 
----
-
-### 6) Start-screen progression reliability via finder-based fallback strategies
-**Verdict: ✅ Pass (capability present)**
-
-- Finder-based strategies (`by_type`, `by_key`, `by_text`, `by_tooltip`) are executable when semantic center-tap is ineffective.
-- Combined with repeated-ineffective-action escalation, this avoids infinite ineffective tap behavior.
-- References:
-  - `lib/qa_runtime_templates/helper/ai_action_executor.dart`
-  - `lib/qa_runtime_templates/ai_integration_test.dart`
-
----
-
-### 7) Structured observability events for planner + action resolution lifecycles, including failures/fallbacks
-**Verdict: ✅ Pass**
-
-- Events include planner lifecycle and resolution lifecycle:
-  - `planner_request_start/done`, `planner_fallback`, `fallback_used`
-  - `action_resolution_attempt/success/failure`
-  - `state_unchanged_after_action`, `finish_bug`, `finish_success`
-- Existing markers preserved:
-  - `AI_SHAPER_RUNTIME_EVENT:` and `AI_SHAPER_RUNTIME_REPORT:`
-- File: `lib/qa_runtime_templates/ai_integration_test.dart`
-
----
-
-### 8) Repeated unchanged post-action state detection and escalation (no silent ineffective loop)
-**Verdict: ✅ Pass**
-
-- Repeated unchanged state for same action-target key is tracked and escalated to failure after threshold.
-- File: `lib/qa_runtime_templates/ai_integration_test.dart` (`ineffectiveActionCounts`, `state_unchanged_after_action`, forced `finish_bug`)
-
----
-
-### 9) Reliability-first long AI calls (no aggressive short timeout gates)
-**Verdict: ⚠️ Partial**
-
-- Active template OpenAI runtime path does **not** impose aggressive short call timeout.
-- However legacy mirror Gemini runtime has short hard timeouts (`15s` connect, `45s` response) that can prematurely abort long valid calls if those files are used.
-- File: `integration_test/helper/ai_runtime_gemini_data_source.dart`
-
----
-
-### 10) `qa_runtime_template_registry.dart` runtime version increment + accurate changelog
-**Verdict: ✅ Pass**
-
-- Runtime version incremented and documented with contract/runtime behavior updates:
+### 17) `qa_runtime_template_registry.dart` version increment + changelog aligned with behavior changes
+**Verdict: ✅ Met**
+- Runtime version present and changelog updated:
   - `lib/modules/code_assistant_page/utils/qa_runtime_template_registry.dart`
-  - `runtimeVersion = '1.6.0'` with relevant notes.
+  - `runtimeVersion = '1.8.0'` with notes covering retry/backoff delta logic, context attachment contract, and cancellation semantics.
 
 ---
-
-## Summary
-Core implementation in `lib/qa_runtime_templates` is largely compliant and well-aligned with the new runtime contract. The main compliance risk is **drift between template source-of-truth and legacy runtime mirror files under `integration_test/helper`**. Those mirror files still contain older schema/prompt contracts and shorter Gemini timeouts.
+## Overall Conclusion
+All listed acceptance criteria are implemented in the provided snapshot.
