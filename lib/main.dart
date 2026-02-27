@@ -1,5 +1,5 @@
-import 'package:ai_project_shaper/constants.dart';
-import 'package:ai_project_shaper/modules/code_assistant_page/code_assistant_page.dart';
+import 'package:ai_project_shaper/read_only/constants.dart';
+import 'package:ai_project_shaper/read_only/modules/code_assistant_page/code_assistant_page.dart';
 import 'package:flutter/material.dart';
 
 void main() {
