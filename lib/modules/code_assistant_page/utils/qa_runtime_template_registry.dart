@@ -145,13 +145,13 @@ Future<void> main() async {
         mergedArgs.addAll(args);
       }
 
-      finalName = finalName.replaceAll(RegExp(r'[^a-zA-Z0-9_\-]'), '_');
+      finalName = finalName.replaceAll(RegExp(r'[^a-zA-Z0-9_\\-]'), '_');
       if (finalName.trim().isEmpty) {
         finalName = 'screenshot';
       }
 
       final outDir = Directory('
-${Directory.current.path}/screenshots/qa_runtime/\$sessionId');
+\${Directory.current.path}/screenshots/qa_runtime/\$sessionId');
       if (!await outDir.exists()) {
         await outDir.create(recursive: true);
       }

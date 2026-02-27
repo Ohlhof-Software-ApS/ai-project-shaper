@@ -147,6 +147,7 @@ class UnexpectedResponseException extends AiApiException {
               (statusCode >= 400 ? AiFailureCategory.httpFailure : AiFailureCategory.unknownFailure),
           retryable: retryable ?? (statusCode >= 500 || statusCode == 408 || statusCode == 429),
           phase: phase,
-          detailsCode: detailsCode ?? (statusCode > 0 ? 'HTTP_$statusCode_UNEXPECTED' : 'UNEXPECTED_RESPONSE'),
+          detailsCode:
+              detailsCode ?? (statusCode > 0 ? 'HTTP_${statusCode}_UNEXPECTED' : 'UNEXPECTED_RESPONSE'),
         );
 }

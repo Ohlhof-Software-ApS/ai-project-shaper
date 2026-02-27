@@ -7,6 +7,7 @@ import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_da
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_update_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/image_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistable_result.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistant_file_helper.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/simple_text_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_source_factory.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/models/context_image.dart';
@@ -107,8 +108,8 @@ class WorkflowOrchestrator {
             if (guarded.hasBlocked) {
               md
                 ..writeln()
-                ..writeln(guarded.blockedAsMarkdown(
-                    heading: 'Host-scope guard (implementation-plan auto-loop)'));
+                ..writeln(
+                    guarded.blockedAsMarkdown(heading: 'Host-scope guard (implementation-plan auto-loop)'));
             }
 
             return SimpleTextResult(
@@ -146,7 +147,8 @@ class WorkflowOrchestrator {
           break;
         }
 
-        final updateSnapshotContext = await ProjectSnapshotBuilder.buildProjectSnapshotContext(rootPath: root);
+        final updateSnapshotContext =
+            await ProjectSnapshotBuilder.buildProjectSnapshotContext(rootPath: root);
 
         final updateJob = await _startWithRetries(
           type: JobType.update,
@@ -255,7 +257,8 @@ class WorkflowOrchestrator {
         final freshResult = freshPlanJob.result as CodePlanResult;
         final freshCriteria = freshResult.acceptanceCriteria.join('\n');
 
-        final reviewSnapshotContext = await ProjectSnapshotBuilder.buildProjectSnapshotContext(rootPath: root);
+        final reviewSnapshotContext =
+            await ProjectSnapshotBuilder.buildProjectSnapshotContext(rootPath: root);
 
         final reviewJob = await _startWithRetries(
           type: JobType.review,

@@ -129,9 +129,7 @@ class JobTile extends StatelessWidget {
 
     final tile = ListTile(
       tileColor: tileColor,
-      onTap: isWaiting
-          ? () => GlobalJobStarter.instance.executePendingUI(job.id, context)
-          : onOpenResults,
+      onTap: isWaiting ? () => GlobalJobStarter.instance.executePendingUI(job.id, context) : onOpenResults,
       contentPadding: EdgeInsets.only(
         left: isChild ? 20 : 8,
         right: 8,
@@ -352,7 +350,7 @@ class JobTile extends StatelessWidget {
       child: Text(
         text,
         style: Theme.of(context).textTheme.bodySmall?.copyWith(
-              color: color.shade700,
+              color: color,
               fontWeight: FontWeight.w600,
             ),
       ),
