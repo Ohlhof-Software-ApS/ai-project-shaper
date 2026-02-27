@@ -3,9 +3,8 @@ import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_
 import 'package:ai_project_shaper/modules/code_assistant_page/models/project_snapshot_context.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/input_entry_splitter.dart';
 
-export 'coding_ai_requests_payloads.dart';
-export 'legacy_ai_requests_payloads.dart';
-export 'qa_ai_requests_payloads.dart';
+export 'coding_orchestration_ai_requests_payloads.dart';
+export 'generic_prompt_ai_requests_payload.dart';
 
 abstract class OpenAiRequestPayload implements BaseRequestPayload {
   final String instructions;
@@ -78,9 +77,13 @@ abstract class OpenAiRequestPayload implements BaseRequestPayload {
     // Any deviation breaks provider-parity and deterministic context behavior.
     if (projectFiles != null && projectFiles!.isNotEmpty) {
       for (final file in projectFiles!) {
+        final String usabilitySnippet = file.filePath.toUpperCase().contains('READ_ONLY')
+            ? '### USER NOTE: THIS FILE IS READ ONLY! IT IS LIKELY IMPORTANT FOR THE PROJECT CONTEXT BUT DO NOT OUTPUT ANY CHANGES TO IT. ALL OUTPUTS WITH THIS FILEPATH WILL BE IGNORED ###\n\n'
+            : '';
         contentItems.add({
           'type': 'input_text',
-          'text': '//beginning of new file. file name: ${file.filePath}\n\n${file.content}'
+          'text':
+              '$usabilitySnippet### file name: ${file.filePath} ###\n\n ### file content: ###\n\n${file.content}'
         });
       }
     }

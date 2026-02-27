@@ -5,24 +5,15 @@ import 'dart:io';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_data_source.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_exceptions.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/artwork_description_result.dart';
-import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/artwork_prompt_result.dart';
-import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_evaluation_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_plan_result.dart';
-import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_update_result.dart';
-import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/image_rating_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/image_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistable_result.dart';
-import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/screenshot_review_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/simple_text_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/base_request_payload.dart';
-import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/bf_artwork_prompt_request_payload.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/imagine_artwork_request_payload.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/open_ai_image_payload.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/open_ai_request_payload.dart';
-import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/rate_image_request_payload.dart';
-import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/project_brainstorming/rating.dart';
-import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/project_brainstorming/summary.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/models/project_snapshot_context.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/structured_input_normalizer.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/structured_payload_context_builder.dart';
@@ -146,57 +137,6 @@ class OpenAiDataSource implements AiDataSource {
   }
 
   @override
-  Future<Rating> rateInput(String input, {List<ContextImage>? contextImages}) async {
-    final parts = await _loadContextImagesAsOpenAiParts(contextImages);
-    final resp = await _post(RateInputRequestPayload(input: input, images: parts));
-    final jsonOut = _extractFirstJson(resp);
-    if (jsonOut == null) throw _jsonMissing(resp);
-    return Rating.fromJson(jsonOut);
-  }
-
-  @override
-  Future<Summary> createSummary(
-      {required String newPrompt, String? existingSummary, List<ContextImage>? contextImages}) async {
-    final parts = await _loadContextImagesAsOpenAiParts(contextImages);
-    final payload = CreateSummaryRequestPayload(
-        input: _mergeSummaryInput(newPrompt: newPrompt, existingSummary: existingSummary), images: parts);
-    final resp = await _post(payload);
-    final jsonOut = _extractFirstJson(resp);
-    if (jsonOut == null) throw _jsonMissing(resp);
-    return Summary.fromJson(jsonOut);
-  }
-
-  @override
-  Future<List<String>> searchForInspiration(String description, {List<ContextImage>? contextImages}) async {
-    final parts = await _loadContextImagesAsOpenAiParts(contextImages);
-    final resp = await _post(SearchInspirationRequestPayload(input: description, images: parts));
-    final jsonOut = _extractFirstJson(resp);
-    if (jsonOut == null) throw _jsonMissing(resp);
-    return (jsonOut['ideas'] as List?)?.map((e) => e.toString()).toList(growable: false) ?? const <String>[];
-  }
-
-  @override
-  Future<CodeResult> codeUi(String input, {List<ContextImage>? contextImages}) async {
-    final parts = await _loadContextImagesAsOpenAiParts(contextImages);
-    final payload = CodeUiInOneFileRequestPayload(input: input, images: parts);
-    return _executePayload<CodeResult>(payload, CodeResult.fromJson);
-  }
-
-  @override
-  Future<CodeResult> codeFunctionality(String input, {List<ContextImage>? contextImages}) async {
-    final parts = await _loadContextImagesAsOpenAiParts(contextImages);
-    final payload = CodeFunctionalityInOneFileRequestPayload(input: input, images: parts);
-    return _executePayload<CodeResult>(payload, CodeResult.fromJson);
-  }
-
-  @override
-  Future<CodeUpdateResult> askForRefactoring(String prompt, {List<ContextImage>? contextImages}) async {
-    final parts = await _loadContextImagesAsOpenAiParts(contextImages);
-    final payload = RefactorCodeRequestPayload(input: prompt, images: parts);
-    return _executePayload<CodeUpdateResult>(payload, CodeUpdateResult.fromJson);
-  }
-
-  @override
   Future<CodeUpdateResult> continueCode(
     String input, {
     List<ContextImage>? contextImages,
@@ -219,59 +159,6 @@ class OpenAiDataSource implements AiDataSource {
       conversationHistory: resolved.conversationHistory,
     );
     return _executePayload<CodeUpdateResult>(payload, CodeUpdateResult.fromJson);
-  }
-
-  @override
-  Future<CodeUpdateResult> codeAllInOne(String input, {List<ContextImage>? contextImages}) async {
-    final parts = await _loadContextImagesAsOpenAiParts(contextImages);
-    final payload = CodeAllInOneRequestPayload(input: input, images: parts);
-    return _executePayload<CodeUpdateResult>(payload, CodeUpdateResult.fromJson);
-  }
-
-  @override
-  Future<CodeUpdateResult> codeAllInOneGame(String input, {List<ContextImage>? contextImages}) async {
-    final parts = await _loadContextImagesAsOpenAiParts(contextImages);
-    final payload =
-        CodeAllInOneGameRequestPayload(input: input, additionalInstructions: _addIns, images: parts);
-    return _executePayload<CodeUpdateResult>(payload, CodeUpdateResult.fromJson);
-  }
-
-  @override
-  Future<CodeUpdateResult> codeAllInOneWeb(String input, {List<ContextImage>? contextImages}) async {
-    final parts = await _loadContextImagesAsOpenAiParts(contextImages);
-    final payload =
-        CodeAllInOneWebRequestPayload(input: input, additionalInstructions: _addIns, images: parts);
-    return _executePayload<CodeUpdateResult>(payload, CodeUpdateResult.fromJson);
-  }
-
-  String _mergeSummaryInput({required String newPrompt, String? existingSummary}) {
-    if ((existingSummary ?? '').trim().isEmpty) return newPrompt.trim();
-    return 'Existing summary (context, may be outdated):\n$existingSummary\n\nNew user prompt to integrate and improve upon:\n$newPrompt';
-  }
-
-  @override
-  Future<CodeEvaluationResult> evaluateCode(
-    String input, {
-    List<ContextImage>? contextImages,
-    ProjectSnapshotContext? projectSnapshotContext,
-  }) async {
-    final resolved = _resolveStructuredContext(
-      input: input,
-      projectSnapshotContext: projectSnapshotContext,
-      allowConversationHistory: false,
-    );
-
-    final parts = await _loadContextImagesAsOpenAiParts(contextImages);
-
-    final payload = EvaluateCurrentStateRequestPayload(
-      input: resolved.input,
-      additionalInstructions: _addIns,
-      images: parts,
-      projectFiles: resolved.projectFiles,
-      contextSections: resolved.contextSections,
-      conversationHistory: resolved.conversationHistory,
-    );
-    return _executePayload<CodeEvaluationResult>(payload, CodeEvaluationResult.fromJson);
   }
 
   @override
@@ -473,48 +360,6 @@ class OpenAiDataSource implements AiDataSource {
   }
 
   @override
-  Future<ImageRatingResult> rateImage(
-      {required String imageBase64, required String requirements, List<ContextImage>? contextImages}) async {
-    final parts = await _loadContextImagesAsOpenAiParts(contextImages);
-
-    final payload = RateImageRequestPayload(
-        imageBase64: imageBase64, requirements: requirements, additionalContextImages: parts);
-    final resp = await _post(payload);
-    final jsonOut = _extractFirstJson(resp);
-    if (jsonOut == null) throw _jsonMissing(resp);
-    final result = ImageRatingResult.fromJson(jsonOut, rawJson: jsonEncode(resp));
-    return result;
-  }
-
-  @override
-  Future<ImageResult> createImageFromImage(String prompt, String imagePromptBase64,
-      {double imagePromptStrength = 0.1, List<ContextImage>? contextImages}) {
-    throw UnimplementedError();
-  }
-
-  @override
-  Future<ImageResult> updateImage(
-      {required String prompt, required String imagePromptBase64, List<ContextImage>? contextImages}) {
-    throw UnimplementedError();
-  }
-
-  @override
-  Future<ArtworkPromptResult> createArtworkPrompt(
-      {required String input,
-      required String artworkPresetInstructions,
-      List<ContextImage>? contextImages}) async {
-    final parts = await _loadContextImagesAsOpenAiParts(contextImages);
-    final payload = CreateBfArtworkPromptRequestPayload(
-        input: input, artworkPresetInstructions: artworkPresetInstructions, images: parts);
-    final resp = await _post(payload);
-    final jsonOut = _extractFirstJson(resp);
-    if (jsonOut == null) throw _jsonMissing(resp);
-    final result = ArtworkPromptResult.fromJson(jsonOut);
-    result.rawJson = jsonEncode(resp);
-    return result;
-  }
-
-  @override
   Future<ArtworkDescriptionResult> imagineArtwork(
       {required String input, String? context, List<ContextImage>? contextImages}) async {
     final parts = await _loadContextImagesAsOpenAiParts(contextImages);
@@ -561,157 +406,6 @@ class OpenAiDataSource implements AiDataSource {
     return SimpleTextResult.fromJson(jsonOut, rawJson: jsonEncode(resp));
   }
 
-  // ---------- QA Flow ----------
-
-  @override
-  Future<CodePlanResult> reviewTests(
-    String input,
-    String qaInstructions, {
-    List<ContextImage>? contextImages,
-    ProjectSnapshotContext? projectSnapshotContext,
-  }) async {
-    final resolved = _resolveStructuredContext(
-      input: input,
-      projectSnapshotContext: projectSnapshotContext,
-      allowConversationHistory: false,
-    );
-
-    final parts = await _loadContextImagesAsOpenAiParts(contextImages);
-
-    final payload = ReviewTestsRequestPayload(
-      input: resolved.input,
-      qaInstructions: qaInstructions,
-      additionalInstructions: _addIns,
-      images: parts,
-      projectFiles: resolved.projectFiles,
-      contextSections: resolved.contextSections,
-      conversationHistory: resolved.conversationHistory,
-    );
-    return _executePayload<CodePlanResult>(payload, CodePlanResult.fromJson);
-  }
-
-  @override
-  Future<CodeUpdateResult> implementTests(
-    String input, {
-    List<ContextImage>? contextImages,
-    ProjectSnapshotContext? projectSnapshotContext,
-  }) async {
-    final resolved = _resolveStructuredContext(
-      input: input,
-      projectSnapshotContext: projectSnapshotContext,
-      allowConversationHistory: false,
-    );
-
-    final parts = await _loadContextImagesAsOpenAiParts(contextImages);
-
-    final payload = ImplementTestsRequestPayload(
-      input: resolved.input,
-      additionalInstructions: _addIns,
-      images: parts,
-      projectFiles: resolved.projectFiles,
-      contextSections: resolved.contextSections,
-      conversationHistory: resolved.conversationHistory,
-    );
-    return _executePayload<CodeUpdateResult>(payload, CodeUpdateResult.fromJson);
-  }
-
-  @override
-  Future<ScreenshotReviewResult> reviewScreenshot(String base64Image, String contextArgs) async {
-    // We treat the screenshot as part of the context images, but the payload requires base64 directly.
-    // RateImageRequestPayload handles 'input_image' type.
-    final payload = ReviewScreenshotRequestPayload(
-        input: 'Review attached screenshot.',
-        contextArgs: contextArgs,
-        additionalInstructions: _addIns,
-        images: [
-          {
-            'type': 'input_image',
-            'image_url': _asDataUrl(base64Image, 'image/png'),
-          }
-        ]);
-
-    final resp = await _post(payload);
-    final jsonOut = _extractFirstJson(resp);
-    if (jsonOut == null) throw _jsonMissing(resp);
-
-    final result = ScreenshotReviewResult.fromJson(jsonOut, rawJson: jsonEncode(resp));
-    return result.copyWith(originalImageBase64: base64Image, rawJson: jsonEncode(resp));
-  }
-
-  @override
-  Future<SimpleTextResult> summarizeQa(String executionLog, {String? desiredFileName}) async {
-    final payload = SummarizeQaRequestPayload(
-        input: executionLog, additionalInstructions: _addIns, desiredFileName: desiredFileName);
-    final resp = await _post(payload);
-    final jsonOut = _extractFirstJson(resp);
-    if (jsonOut == null) throw _jsonMissing(resp);
-    return SimpleTextResult.fromJson(jsonOut, rawJson: jsonEncode(resp));
-  }
-
-  @override
-  Future<SimpleTextResult> summarizeQaUpdate(String updateLog, {String? desiredFileName}) async {
-    final payload = SummarizeQaUpdateRequestPayload(
-        input: updateLog, additionalInstructions: _addIns, desiredFileName: desiredFileName);
-    final resp = await _post(payload);
-    final jsonOut = _extractFirstJson(resp);
-    if (jsonOut == null) throw _jsonMissing(resp);
-    return SimpleTextResult.fromJson(jsonOut, rawJson: jsonEncode(resp));
-  }
-
-  @override
-  Future<CodePlanResult> planQaUpdates(
-    String input,
-    String qaInstructions, {
-    List<ContextImage>? contextImages,
-    ProjectSnapshotContext? projectSnapshotContext,
-  }) async {
-    final resolved = _resolveStructuredContext(
-      input: input,
-      projectSnapshotContext: projectSnapshotContext,
-      allowConversationHistory: false,
-    );
-
-    final parts = await _loadContextImagesAsOpenAiParts(contextImages);
-
-    final payload = PlanQaUpdatesRequestPayload(
-      input: resolved.input,
-      qaInstructions: qaInstructions,
-      additionalInstructions: _addIns,
-      images: parts,
-      projectFiles: resolved.projectFiles,
-      contextSections: resolved.contextSections,
-      conversationHistory: resolved.conversationHistory,
-    );
-    return _executePayload<CodePlanResult>(payload, CodePlanResult.fromJson);
-  }
-
-  @override
-  Future<CodePlanResult> reviewTestImplementation(
-    String input,
-    String acceptanceCriteria, {
-    List<ContextImage>? contextImages,
-    ProjectSnapshotContext? projectSnapshotContext,
-  }) async {
-    final resolved = _resolveStructuredContext(
-      input: input,
-      projectSnapshotContext: projectSnapshotContext,
-      allowConversationHistory: false,
-    );
-
-    final parts = await _loadContextImagesAsOpenAiParts(contextImages);
-
-    final payload = ReviewTestImplementationRequestPayload(
-      input: resolved.input,
-      acceptanceCriteria: acceptanceCriteria,
-      additionalInstructions: _addIns,
-      images: parts,
-      projectFiles: resolved.projectFiles,
-      contextSections: resolved.contextSections,
-      conversationHistory: resolved.conversationHistory,
-    );
-    return _executePayload<CodePlanResult>(payload, CodePlanResult.fromJson);
-  }
-
   String _mergeImagineInput({required String input, String? context}) {
     final i = input.trim();
     final c = (context ?? '').trim();
@@ -739,11 +433,13 @@ class OpenAiDataSource implements AiDataSource {
     final body = jsonEncode(payloadAsJsonMap);
     http.Response res;
     try {
-      res = await _http.post(
-        uri,
-        headers: {'Authorization': 'Bearer $apiKey', 'Content-Type': contentType},
-        body: body,
-      ).timeout(_requestTimeout);
+      res = await _http
+          .post(
+            uri,
+            headers: {'Authorization': 'Bearer $apiKey', 'Content-Type': contentType},
+            body: body,
+          )
+          .timeout(_requestTimeout);
     } on TimeoutException {
       throw NetworkException(
         'Request timeout contacting OpenAI. Please try again.',

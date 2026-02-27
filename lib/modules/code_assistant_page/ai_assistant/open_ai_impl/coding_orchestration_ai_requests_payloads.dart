@@ -29,59 +29,6 @@ class ContinueCodingRequestPayload extends OpenAiRequestPayload {
         );
 }
 
-class CodeAllInOneGameRequestPayload extends OpenAiRequestPayload {
-  CodeAllInOneGameRequestPayload({required super.input, super.additionalInstructions, super.images})
-      : super(
-          instructions:
-              '''You are an expert Flutter and game developer/designer. You are given a coding task to create code for a game in Flutter. The project you are working on has its own pragmatic adaption of clean code principles. The most important requirement is strict logical modularization. A module is defined as being logical independent from other modules. Meaning a module can be implemented entirely without any other modules existing. The next important rule is separations of concerns and single responsibility principle for functions and classes to remain small and readable. The last rule is strict separation from user interface (the Flutter level) and game logic and functionality implementation like in classic clean code. Naming conventions follow the domain language if possible. This is just the general context. Leave out anything that is not relevant for your given input.
-              Write and craft the code by separating it by the individual classes. Output the whole code created not just the class names!
-              Output the code and fileName for each class in the 'files' object array result property. Each entry must contain the 'fileName' and the full 'code' content. A slash in the file name results in an extra sub folder. The company system automatically puts all output files in a separate folder so just use the relativ path afterwards when structuring file names output.
-          The given input is assumed to be small enough to create in one go, if for some reason it does not fit or quality would be compromised doing it n one go, instead leave a comment starting with //TODO and describe a task for either humans or ai to finish.
-          $kImageGenerationInstructions
-          ''',
-          outputName: 'flutter_artifacts',
-          outputObjectDescription: 'structured_code',
-          properties: CodeUpdateResult.payloadProperties(),
-        );
-}
-
-class CodeAllInOneWebRequestPayload extends OpenAiRequestPayload {
-  CodeAllInOneWebRequestPayload({required super.input, super.additionalInstructions, super.images})
-      : super(
-          instructions:
-              '''You are an expert React and Tailwind CSS web developer/designer. You are given a coding task to create code for a web application using React and Tailwind. The project you are working on has its own pragmatic adaption of clean code principles. The most important requirement is strict logical modularization. A module is defined as being logically independent from other modules, meaning a module can be implemented entirely without any other modules existing. The next important rule is separation of concerns and the single responsibility principle for functions, components, hooks, and modules — keep things small and readable. The last rule is strict separation between the user interface (React + Tailwind level) and application/business logic, utilities, and state management. Naming conventions should follow the domain language where possible. This is just the general context; leave out anything that is not relevant for your given input.
-              Write and craft the code by separating it into individual components, hooks, utilities, and modules. Output the whole code created, not just the component names!
-              Output the code and fileName for each class in the 'files' object array result property. Each entry must contain the 'fileName' and the full 'code' content. A slash in the file name results in an extra subfolder. The company system automatically puts all output files in a separate folder so just use the relative path afterwards when structuring file names output. 
-            The given input is assumed to be small enough to create in one go. If for some reason it does not fit or quality would be compromised doing it in one go, instead leave a comment starting with //TODO and describe a task for either humans or AI to finish.
-            $kImageGenerationInstructions
-            ''',
-          outputName: 'react_artifacts',
-          outputObjectDescription: 'structured_code',
-          properties: CodeUpdateResult.payloadProperties(),
-        );
-}
-
-class EvaluateCurrentStateRequestPayload extends OpenAiRequestPayload {
-  EvaluateCurrentStateRequestPayload({
-    required super.input,
-    super.additionalInstructions,
-    super.images,
-    super.projectFiles,
-    super.contextSections,
-    super.conversationHistory,
-  }) : super(
-          instructions:
-              '''You are given project code context that may arrive either as one combined block or as multiple discrete entries (for example one entry per file). In the code context you find comments starting with //QUESTION which contain questions or statements of uncertainty where the user needs help understanding it. Your job is to review the input thoroughly and then work through all comments starting with //QUESTION. Sometimes it makes sense to reformulate the question comments into multiple questions or investigation tasks in regards to your answer output.
-              Your output consists of three parts. First output an answer markdown string where you present a question/investigation you tackled and your explanation/findings/answer, then the next question. If you split original question comments, leave a remark how your questions in the result correlate with original comments. This property is called result.
-              Second part is a list of requirements usually required files or classes, but can also be other requirements you define (property name: requirements).
-              Third part is a list of task strings (property: tasks). Start each task string by referencing file or class name when known, with structure {file_reference} : {actual task}. Tasks need to be detail rich and can be long if necessary.
-              ''',
-          outputName: 'inspiration_list',
-          outputObjectDescription: 'List of concise inspiration ideas based on the description',
-          properties: CodeEvaluationResult.payloadProperties(),
-        );
-}
-
 class CreateImplementationPlanRequestPayload extends OpenAiRequestPayload {
   CreateImplementationPlanRequestPayload({
     required super.input,

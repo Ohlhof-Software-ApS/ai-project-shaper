@@ -78,8 +78,12 @@ class GeminiRequestPayload implements BaseRequestPayload {
     // Structured project files: one entry per file.
     if (projectFiles != null && projectFiles!.isNotEmpty) {
       for (final file in projectFiles!) {
+        final String usabilitySnippet = file.filePath.toUpperCase().contains('READ_ONLY')
+            ? '### USER NOTE: THIS FILE IS READ ONLY! IT IS LIKELY IMPORTANT FOR THE PROJECT CONTEXT BUT DO NOT OUTPUT ANY CHANGES TO IT. ALL OUTPUTS WITH THIS FILEPATH WILL BE IGNORED ###\n\n'
+            : '';
         currentUserParts.add({
-          'text': '//beginning of new file. file name: ${file.filePath}\n\n${file.content}',
+          'text':
+              '$usabilitySnippet### file name: ${file.filePath} ###\n\n ### file content: ###\n\n${file.content}',
         });
       }
     }
