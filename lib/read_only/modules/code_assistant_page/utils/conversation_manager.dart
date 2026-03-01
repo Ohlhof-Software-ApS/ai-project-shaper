@@ -1,10 +1,10 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:ai_project_shaper/constants.dart';
-import 'package:ai_project_shaper/modules/code_assistant_page/models/conversation.dart';
-import 'package:ai_project_shaper/modules/code_assistant_page/models/project_file.dart';
-import 'package:ai_project_shaper/modules/code_assistant_page/utils/project_snapshot_builder.dart';
+import 'package:ai_project_shaper/read_only/constants.dart';
+import 'package:ai_project_shaper/read_only/modules/code_assistant_page/models/conversation.dart';
+import 'package:ai_project_shaper/read_only/modules/code_assistant_page/models/project_file.dart';
+import 'package:ai_project_shaper/read_only/modules/code_assistant_page/utils/project_snapshot_builder.dart';
 
 class ConversationManager {
   ConversationManager._();

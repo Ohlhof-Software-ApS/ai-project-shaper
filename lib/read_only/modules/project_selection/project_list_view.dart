@@ -1,4 +1,4 @@
-import 'package:ai_project_shaper/random_widgets/project_modal_button/project_info.dart';
+import 'package:ai_project_shaper/read_only/modules/project_selection/project_info.dart';
 import 'package:flutter/material.dart';
 import 'package:markdown_widget/config/all.dart';
 

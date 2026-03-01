@@ -87,14 +87,11 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
   bool _visualReviewEnabled = true;
   bool _grantProjectAccess = false;
   bool _useGoogleSearch = false;
-  bool _agenticQaAutoFix = false;
-  String? _agenticQaStatus;
-
   int _imagesPerScene = 3;
   int _numberOfScenes = 20;
 
-  List<ContextImage> _contextImages = [];
-  List<ConversationSummary> _conversationRefs = [];
+  final List<ContextImage> _contextImages = List<ContextImage>.empty(growable: true);
+  final List<ConversationSummary> _conversationRefs = List<ConversationSummary>.empty(growable: true);
 
   @override
   void initState() {
@@ -763,10 +760,10 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                               currentGlobalEditorRootPath,
                                             );
 
-                                            ProjectSnapshotContext? snapshotContext;
+                                            List<ProjectFile>? snapshotContext;
                                             if (_grantProjectAccess) {
                                               snapshotContext =
-                                                  await ProjectSnapshotBuilder.buildProjectSnapshotContext(
+                                                  await ProjectSnapshotBuilder.buildStructuredCoreSnapshot(
                                                       rootPath: currentGlobalEditorRootPath);
                                             }
 
@@ -794,7 +791,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                                   contextImages: currentContext,
                                                   useGoogleSearch: _useGoogleSearch,
                                                   conversationHistoryJson: historyJson,
-                                                  projectSnapshotContext: snapshotContext,
+                                                  projectFiles: snapshotContext,
                                                 );
 
                                                 final fileName =
@@ -851,134 +848,6 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.stretch,
                                   children: [
-                                    EditorFilePickerButton(
-                                      label: 'Plan implementation',
-                                      iconData: Icons.rule_folder_outlined,
-                                      onFilesPicked: (List<String> filePaths) async {
-                                        final result = await CodeFileImportService.buildPromptFromPickedFiles(
-                                          context: context,
-                                          initialFilePaths: filePaths,
-                                        );
-
-                                        final branch = _sanitizeAiBranchName(null);
-
-                                        final git = const GitClient();
-                                        String? baseBranch;
-                                        String? baseCommit;
-                                        try {
-                                          final b = await git.run(['rev-parse', '--abbrev-ref', 'HEAD'],
-                                              workingDirectory: currentGlobalEditorRootPath);
-                                          if (b.isSuccess) baseBranch = b.stdout.trim();
-                                          final c = await git.run(['rev-parse', 'HEAD'],
-                                              workingDirectory: currentGlobalEditorRootPath);
-                                          if (c.isSuccess) baseCommit = c.stdout.trim();
-                                        } catch (_) {}
-
-                                        String? integrationBranch;
-                                        if ((baseBranch ?? '').isNotEmpty) {
-                                          try {
-                                            if (baseBranch == 'dev') {
-                                              integrationBranch = 'dev';
-                                            } else {
-                                              await _handleDevBranchLogic(git, baseBranch!);
-                                              integrationBranch = 'dev';
-                                            }
-                                          } catch (_) {}
-                                        }
-
-                                        try {
-                                          final co = await git.run(['checkout', '-b', branch],
-                                              workingDirectory: currentGlobalEditorRootPath);
-                                          if (co.isSuccess) {
-                                            GitWorkflowContext.instance.setAllForRoot(
-                                              currentGlobalEditorRootPath,
-                                              workingBranch: branch,
-                                              baseBranch: baseBranch ?? '',
-                                              baseCommit: baseCommit ?? '',
-                                              integrationBranch: integrationBranch,
-                                            );
-                                          } else {
-                                            if ((baseBranch ?? '').isNotEmpty &&
-                                                (baseCommit ?? '').isNotEmpty) {
-                                              GitWorkflowContext.instance.setPlanBaseForRoot(
-                                                currentGlobalEditorRootPath,
-                                                baseBranch: baseBranch!,
-                                                baseCommit: baseCommit!,
-                                              );
-                                            }
-                                          }
-                                        } catch (_) {
-                                          if ((baseBranch ?? '').isNotEmpty &&
-                                              (baseCommit ?? '').isNotEmpty) {
-                                            GitWorkflowContext.instance.setPlanBaseForRoot(
-                                              currentGlobalEditorRootPath,
-                                              baseBranch: baseBranch!,
-                                              baseCommit: baseCommit!,
-                                            );
-                                          }
-                                        }
-
-                                        await ProjectConfigProvider.setCurrentForRoot(
-                                            currentGlobalEditorRootPath);
-
-                                        final currentContext = List<ContextImage>.from(_contextImages);
-
-                                        final conversationHistoryJson =
-                                            await _buildSelectedConversationHistoryJsonForPlan();
-
-                                        final assetsSnapshot =
-                                            await ProjectSnapshotBuilder.buildAssetListSnapshot(
-                                          rootPath: currentGlobalEditorRootPath,
-                                        );
-
-                                        final selectedFilesContext = ProjectSnapshotContext(
-                                          coreFiles:
-                                              result.structuredFiles.isEmpty ? null : result.structuredFiles,
-                                          coreSnapshot: result.structuredFiles.isEmpty &&
-                                                  result.prompt.trim().isNotEmpty
-                                              ? result.prompt
-                                              : null,
-                                          assetsSnapshot:
-                                              assetsSnapshot.trim().isEmpty ? null : assetsSnapshot,
-                                          note: 'Attached context contains files selected via file picker.',
-                                        );
-
-                                        final promptFromInput = _controller.text;
-                                        final detachedPlanRequest = promptFromInput.trim().isEmpty
-                                            ? '## PLAN REQUEST\nCreate an implementation plan from the attached selected files. Focus on pending //PLAN comments and implied implementation tasks.'
-                                            : _buildDetachedPlanRequestSection(promptFromInput);
-
-                                        final job = _startJob(
-                                          JobType.plan,
-                                          detachedPlanRequest,
-                                          overrideGenerator: (_) async {
-                                            final AiDataSource ds = AiSourceFactory.preferred();
-
-                                            return ds.planImplementation(
-                                              detachedPlanRequest,
-                                              contextImages: currentContext,
-                                              projectSnapshotContext: selectedFilesContext,
-                                              conversationHistoryJson: conversationHistoryJson,
-                                            );
-                                          },
-                                        );
-
-                                        await _awaitJob(job);
-                                        if (!mounted) return;
-
-                                        if (job.status == JobStatus.success &&
-                                            job.result is CodePlanResult &&
-                                            _alwaysAutoRun) {
-                                          await GlobalJobStarter.instance.runPlanWorkflowAuto(
-                                            job,
-                                            maxIterations: 10,
-                                            globalContextImages: _contextImages,
-                                            onVisualReview: _onVisualReviewRequest,
-                                            isVisualReviewEnabled: () => _visualReviewEnabled,
-                                          );
-                                        }
-                                      },
-                                    ),
                                     Align(
                                       alignment: Alignment.centerLeft,
                                       child: Row(
@@ -1095,225 +964,24 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                           return;
                                         }
 
-                                        final cap = ImageBatchInputParser.splitAndCap(raw);
-                                        if (cap.items.isEmpty) return;
-
-                                        final items = cap.items;
-                                        final truncated = cap.truncatedCount;
-
-                                        if (truncated > 0) {
-                                          ScaffoldMessenger.of(context).showSnackBar(
-                                            SnackBar(
-                                                content: Text(
-                                                    'Only the first ${ImageBatchInputParser.maxBatch} items will be processed; $truncated items were ignored.')),
-                                          );
-                                        }
-
-                                        final styleFolderName = _selectedArtworkContext.isNeutral
-                                            ? 'no specific style'
-                                            : _selectedArtworkContext.name;
-                                        final styleTitleSuffix = _selectedArtworkContext.isNeutral
-                                            ? null
-                                            : _selectedArtworkContext.name;
-
                                         final currentContext = List<ContextImage>.from(_contextImages);
-
-                                        if (items.length <= 1) {
-                                          final prompt = PromptBuilder.composeImagePrompt(
-                                            raw,
-                                            _selectedArtworkContext,
-                                          );
-
-                                          _startJob(
-                                            JobType.imageCreate,
-                                            raw,
-                                            titleSuffix: styleTitleSuffix,
-                                            overrideGenerator: (p) async {
-                                              final res = await widget.onCreateImage(p, currentContext);
-                                              res.styleFolderName = styleFolderName;
-                                              final base = _slugFromText(_firstWords(raw, 6));
-                                              if (base.trim().isNotEmpty) res.baseFileName = base;
-                                              return res;
-                                            },
-                                          );
-                                          return;
-                                        }
-
-                                        final started = DateTime.now();
-                                        int totalJobs = 0;
-                                        for (final it in items) totalJobs += (it.n <= 0 ? 1 : it.n);
-
-                                        final summary = StringBuffer()
-                                          ..writeln('# Image Batch Summary')
-                                          ..writeln('- preset/style: $styleFolderName')
-                                          ..writeln('- started: $started')
-                                          ..writeln('- batch items: ${items.length}')
-                                          ..writeln('- total image jobs: $totalJobs')
-                                          ..writeln()
-                                          ..writeln('## Items')
-                                          ..writeln();
-
-                                        for (int i = 0; i < items.length; i++) {
-                                          final it = items[i];
-                                          final preview = it.prompt.trim();
-                                          final head =
-                                              preview.length > 50 ? preview.substring(0, 50) + '…' : preview;
-                                          final name = (it.name ?? '').trim();
-                                          summary.writeln(
-                                              '- ${i + 1}. ${name.isEmpty ? head : '$name - $head'} (n=${it.n})');
-                                        }
-
-                                        final parentJob = _jobManager.startJob(
-                                          type: JobType.imageBatch,
-                                          prompt: raw,
-                                          generator: (_) async => SimpleTextResult(
-                                              fileName: 'batch_summary.md',
-                                              content: summary.toString(),
-                                              commitMessage: 'added image batch files'),
-                                          basePathSnapshot: currentGlobalEditorRootPath,
-                                          titleSuffix: styleTitleSuffix,
+                                        _startJob(
+                                          JobType.imageCreate,
+                                          raw,
+                                          titleSuffix: '',
+                                          overrideGenerator: (p) async {
+                                            final res = await widget.onCreateImage(p, currentContext);
+                                            res.styleFolderName = 'generated';
+                                            final base = _slugFromText(_firstWords(raw, 6));
+                                            if (base.trim().isNotEmpty) res.baseFileName = base;
+                                            return res;
+                                          },
                                         );
-
-                                        for (int i = 0; i < items.length; i++) {
-                                          final it = items[i];
-                                          final composed = PromptBuilder.composeImagePrompt(
-                                              it.prompt, _selectedArtworkContext);
-                                          final n = it.n <= 0 ? 1 : it.n;
-                                          for (int k = 1; k <= n; k++) {
-                                            final runIndexWithinItem = k;
-                                            GlobalJobStarter.instance.startSubJob(
-                                              type: JobType.imageCreate,
-                                              prompt: composed,
-                                              generator: (p) async {
-                                                final res = await widget.onCreateImage(p, currentContext);
-                                                res.styleFolderName = styleFolderName;
-                                                final baseName = (it.name ?? '').trim().isNotEmpty
-                                                    ? it.name!.trim()
-                                                    : _slugFromText(_firstWords(it.prompt, 6));
-                                                if (baseName.isNotEmpty) res.baseFileName = baseName;
-                                                res.batchIndex = runIndexWithinItem;
-                                                res.batchSize = n;
-                                                return res;
-                                              },
-                                              titleSuffix: styleTitleSuffix == null
-                                                  ? 'item ${i + 1} • image $k'
-                                                  : '${styleTitleSuffix!} • item ${i + 1} • image $k',
-                                              parentId: parentJob.id,
-                                              groupId: parentJob.id,
-                                              iteration: i + 1,
-                                            );
-                                          }
-                                        }
-
-                                        if (!mounted) return;
-                                        ScaffoldMessenger.of(context).showSnackBar(
-                                          SnackBar(
-                                              content: Text(
-                                                  'Scheduled $totalJobs image jobs for ${items.length} prompts.')),
-                                        );
+                                        return;
                                       },
                                       isBusy: false,
                                     ),
                                     SizedBox(height: 8),
-                                    ElevatedButton(
-                                      style: ElevatedButton.styleFrom(
-                                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                                        backgroundColor: Theme.of(context).colorScheme.secondaryContainer,
-                                        foregroundColor: Theme.of(context).colorScheme.onSecondaryContainer,
-                                      ),
-                                      onPressed: _runQaUpdateLoop,
-                                      child: Row(
-                                        children: [
-                                          const Icon(Icons.update),
-                                          SizedBox(width: 8),
-                                          Text('Run Update Tests')
-                                        ],
-                                      ),
-                                    ),
-                                    SizedBox(height: 8),
-                                    ElevatedButton(
-                                      style: ElevatedButton.styleFrom(
-                                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                                        backgroundColor: Theme.of(context).colorScheme.primaryContainer,
-                                        foregroundColor: Theme.of(context).colorScheme.onPrimaryContainer,
-                                      ),
-                                      onPressed: _runQaExecutionLoop,
-                                      child: Row(
-                                        children: [
-                                          const Icon(Icons.play_arrow),
-                                          SizedBox(width: 8),
-                                          Text('Run Tests')
-                                        ],
-                                      ),
-                                    ),
-                                    const SizedBox(height: 8),
-                                    Row(
-                                      children: [
-                                        Checkbox(
-                                          value: _agenticQaAutoFix,
-                                          onChanged: (v) => setState(() => _agenticQaAutoFix = v ?? false),
-                                        ),
-                                        const Expanded(child: Text('Agentic QA auto-fix')),
-                                      ],
-                                    ),
-                                    Container(
-                                      padding: const EdgeInsets.all(8),
-                                      decoration: BoxDecoration(
-                                        border:
-                                            Border.all(color: Theme.of(context).colorScheme.outlineVariant),
-                                        borderRadius: BorderRadius.circular(8),
-                                        color: Theme.of(context).colorScheme.surfaceVariant.withOpacity(0.2),
-                                      ),
-                                      child: Wrap(
-                                        spacing: 6,
-                                        runSpacing: 6,
-                                        children: [
-                                          Chip(
-                                              label: Text(
-                                                  'Provider: ${normalizedRuntimeSettings.providerOverride.label}')),
-                                          Chip(
-                                              label: Text(
-                                                  'Model: ${normalizedRuntimeSettings.model.trim().isEmpty ? 'default' : normalizedRuntimeSettings.model.trim()}')),
-                                          Chip(
-                                              label: Text(
-                                                  'Tokens: ${normalizedRuntimeSettings.maxOutputTokens}')),
-                                          Chip(
-                                              label: Text(
-                                                  'Verbosity: ${normalizedRuntimeSettings.verbosity.label}')),
-                                          Chip(
-                                              label: Text(
-                                                  'Thinking: ${normalizedRuntimeSettings.thinkingLevel.label}')),
-                                          ActionChip(
-                                            avatar: const Icon(Icons.tune, size: 16),
-                                            label: const Text('Runtime settings'),
-                                            onPressed: _openAgenticRuntimeSettingsDialog,
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                    const SizedBox(height: 8),
-                                    ElevatedButton(
-                                      style: ElevatedButton.styleFrom(
-                                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                                        backgroundColor: Theme.of(context).colorScheme.tertiaryContainer,
-                                        foregroundColor: Theme.of(context).colorScheme.onTertiaryContainer,
-                                      ),
-                                      onPressed: _runAgenticQaFlow,
-                                      child: Row(
-                                        children: [
-                                          const Icon(Icons.science_outlined),
-                                          SizedBox(width: 8),
-                                          Text('Run Agentic QA')
-                                        ],
-                                      ),
-                                    ),
-                                    if ((_agenticQaStatus ?? '').trim().isNotEmpty) ...[
-                                      const SizedBox(height: 6),
-                                      Text(
-                                        _agenticQaStatus!,
-                                        style: Theme.of(context).textTheme.bodySmall,
-                                      ),
-                                    ],
                                   ],
                                 ),
                               ),

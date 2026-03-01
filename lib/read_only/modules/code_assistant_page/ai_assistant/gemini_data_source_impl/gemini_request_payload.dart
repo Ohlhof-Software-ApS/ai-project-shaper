@@ -70,14 +70,34 @@ class GeminiRequestPayload implements BaseRequestPayload {
     if (projectFiles != null && projectFiles!.isNotEmpty) {
       for (final file in projectFiles!) {
         final String usabilitySnippet = file.filePath.toUpperCase().contains('READ_ONLY')
-            ? '### USER NOTE: THIS FILE IS READ ONLY! IT IS LIKELY IMPORTANT FOR THE PROJECT CONTEXT BUT DO NOT OUTPUT ANY CHANGES TO IT. ALL OUTPUTS WITH THIS FILEPATH WILL BE IGNORED ###\n\n'
+            ? '### USER NOTE: THIS FILE ${file.filePath} IS READ ONLY! IT IS LIKELY IMPORTANT FOR THE PROJECT CONTEXT BUT DO NOT OUTPUT ANY CHANGES TO IT. ALL OUTPUTS WITH THIS FILEPATH WILL BE IGNORED. IF YOU WANT TO CHANGE IT NONETHELESS YOU NEED TO CREATE A NEW FILE WITH DIFFERENT NAME OUTSIDE OF ANY read_only FOLDER. ###\n\n'
             : '';
+
         currentUserParts.add({
           'text':
-              '$usabilitySnippet### file name: ${file.filePath} ###\n\n ### file content: ###\n\n${file.content}',
+              '###BEGINNING OF NEW FILE ### $usabilitySnippet### file name: ${file.filePath} ###\n\n ### file content: ###\n\n${file.content} ### END OF FILE ###',
         });
       }
     }
+
+    /**
+     *   if (projectFiles != null && projectFiles!.isNotEmpty) {
+      for (final file in projectFiles!) {
+        final String usabilitySnippet = file.filePath.toUpperCase().contains('READ_ONLY')
+            ? '### USER NOTE: THIS FILE ${file.filePath} IS READ ONLY! IT IS LIKELY IMPORTANT FOR THE PROJECT CONTEXT BUT DO NOT OUTPUT ANY CHANGES TO IT. ALL OUTPUTS WITH THIS FILEPATH WILL BE IGNORED. IF YOU WANT TO CHANGE IT NONETHELESS YOU NEED TO CREATE A NEW FILE WITH DIFFERENT NAME OUTSIDE THE read_only FOLDER. ###\n\n'
+            : '';
+        if (file.filePath.contains('main.dart')) {
+          print('it is main.dart and usabilitySnippet is: $usabilitySnippet');
+        }
+        contentItems.add({
+          'type': 'input_text',
+          'text':
+              '###BEGINNING OF NEW FILE ### $usabilitySnippet### file name: ${file.filePath} ###\n\n ### file content: ###\n\n${file.content} ### END OF FILE ###'
+        });
+      }
+    }
+     * 
+     */
 
     // Additional textual context sections.
     if (contextSections != null && contextSections!.isNotEmpty) {
