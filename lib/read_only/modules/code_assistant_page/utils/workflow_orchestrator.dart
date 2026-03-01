@@ -14,7 +14,7 @@ import 'package:ai_project_shaper/read_only/modules/code_assistant_page/models/c
 import 'package:ai_project_shaper/read_only/modules/code_assistant_page/utils/global_job_starter.dart';
 import 'package:ai_project_shaper/read_only/modules/code_assistant_page/utils/job_manager.dart';
 import 'package:ai_project_shaper/read_only/modules/code_assistant_page/utils/job_models.dart';
-import 'package:ai_project_shaper/read_only/modules/code_assistant_page/utils/plan_host_scope_guard.dart';
+import 'package:ai_project_shaper/plan_host_scope_guard.dart';
 import 'package:ai_project_shaper/read_only/modules/code_assistant_page/utils/project_snapshot_builder.dart';
 import 'package:ai_project_shaper/read_only/modules/code_assistant_page/utils/task_applicator.dart';
 import 'package:ai_project_shaper/read_only/modules/code_assistant_page/widgets/visual_review_dialog.dart';

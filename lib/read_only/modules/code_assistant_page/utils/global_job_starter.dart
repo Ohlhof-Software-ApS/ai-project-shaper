@@ -1,13 +1,13 @@
 import 'dart:async';
 
-import 'package:ai_project_shaper/constants.dart';
-import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/image_result.dart';
-import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistable_result.dart';
-import 'package:ai_project_shaper/modules/code_assistant_page/models/context_image.dart';
-import 'package:ai_project_shaper/modules/code_assistant_page/utils/job_manager.dart';
-import 'package:ai_project_shaper/modules/code_assistant_page/utils/job_models.dart';
-import 'package:ai_project_shaper/modules/code_assistant_page/utils/project_config.dart';
-import 'package:ai_project_shaper/modules/code_assistant_page/utils/workflow_orchestrator.dart';
+import 'package:ai_project_shaper/read_only/constants.dart';
+import 'package:ai_project_shaper/read_only/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/image_result.dart';
+import 'package:ai_project_shaper/read_only/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistable_result.dart';
+import 'package:ai_project_shaper/read_only/modules/code_assistant_page/models/context_image.dart';
+import 'package:ai_project_shaper/read_only/modules/code_assistant_page/utils/job_manager.dart';
+import 'package:ai_project_shaper/read_only/modules/code_assistant_page/utils/job_models.dart';
+import 'package:ai_project_shaper/read_only/modules/code_assistant_page/utils/project_config.dart';
+import 'package:ai_project_shaper/read_only/modules/code_assistant_page/utils/workflow_orchestrator.dart';
 import 'package:flutter/widgets.dart';
 
 import '../ai_assistant/ai_source_factory.dart';
