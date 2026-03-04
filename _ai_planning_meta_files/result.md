@@ -1,105 +1,59 @@
-## Review Report — Acceptance Criteria Verification
+## Implementation Plan: Pre-merge dirty-worktree commit exception for orchestration
 
-Scope reviewed: all provided `.dart` files under `lib/`.
+### Request summary
+You reported that the orchestrated flow failed to finalize merge with this checkout error on `dev`:
 
-### Criterion-by-criterion verdicts
+- local changes (e.g. `_raw.json`) would be overwritten by checkout
+- merge finalization was skipped
 
-1. **`ProjectConfig` model includes optional `projectName` and `projectKind`; `fromJson` supports `coreProjectFolderName` and legacy `coreFolderName`; `toJson` writes `coreProjectFolderName`.**
-   - **Verdict: ✅ Met**
-   - **Reference:** `lib/modules/code_assistant_page/utils/project_config.dart`
-   - `ProjectConfig` has nullable `projectName`, `projectKind`; `fromJson` reads both keys; `toJson` writes `coreProjectFolderName`.
+You want to **keep** the existing rule that normally avoids broad commits outside the configured core folder, but add a **single exception**:
 
-2. **New full-screen editor exists at `project_config_editor_page.dart` and is complete (not stub).**
-   - **Verdict: ✅ Met**
-   - **Reference:** `lib/modules/code_assistant_page/widgets/project_config_editor_page.dart`
-   - Fully implemented `StatefulWidget` with load/edit/save/cancel flow.
-
-3. **Editor loads `.ai_shaper.json` from selected root and initializes controls; invalid/missing config handled gracefully.**
-   - **Verdict: ✅ Met**
-   - **Reference:** `project_config_editor_page.dart` (`_loadConfig`)
-   - File read + parse with `try/catch`; defaults used on failure; no uncaught UI crash path identified.
-
-4. **Editor has controls for `projectName`, `projectKind`, `additionalAiInstructions`, `allowedFileExtensions`, `coreProjectFolderName`.**
-   - **Verdict: ✅ Met**
-   - **Reference:** `project_config_editor_page.dart`
-   - Project info section, core folder section, extension section, additional instructions section.
-
-5. **Visible summary reflects in-memory config and updates while editing (including extensions/core folder).**
-   - **Verdict: ✅ Met**
-   - **Reference:** `project_config_editor_page.dart` (`_buildSummaryCard`, various `setState` triggers)
-   - Summary card updates with edited values and extension chips.
-
-6. **Allowed extensions UI includes checkbox set (~20 common stack extensions) and custom extension input.**
-   - **Verdict: ✅ Met**
-   - **Reference:** `project_config_editor_page.dart` (`_commonExtensions`, `_buildExtensionsSection`)
-   - Includes broad set across Flutter/iOS/Android/Web/backend style files.
-
-7. **Custom extension add flow: lowercase normalization, leading dot required, duplicate prevention, clear-on-success, SnackBar feedback for duplicate/missing-dot.**
-   - **Verdict: ✅ Met**
-   - **Reference:** `project_config_editor_page.dart` (`_addCustomExtension`)
-
-8. **Core folder selection has common dropdown + custom value; custom validation rejects slash paths with understandable feedback.**
-   - **Verdict: ✅ Met**
-   - **Reference:** `project_config_editor_page.dart` (`_buildCoreFolderSection`, `_validateCoreFolderName`, `_showSnack`)
-
-9. **Save overwrites `<projectRoot>/.ai_shaper.json` via JSON encoding; multiline `additionalAiInstructions` round-trippable.**
-   - **Verdict: ✅ Met**
-   - **Reference:** `project_config_editor_page.dart` (`_saveAndClose`), `project_config.dart` (`fromJson`)
-   - Uses `JsonEncoder.withIndent`, not manual concatenation.
-
-10. **Cancel closes modal without persisting edits.**
-    - **Verdict: ✅ Met**
-    - **Reference:** `project_config_editor_page.dart` bottom bar cancel button (`Navigator.pop(false)`).
-
-11. **`AiCodeAssistantPage` app bar action opens full-screen config editor for `currentGlobalEditorRootPath`; successful save refreshes runtime config via `ProjectConfigProvider.setCurrentForRoot(...)`.**
-    - **Verdict: ✅ Met**
-    - **Reference:** `lib/modules/code_assistant_page/code_assistant_page.dart` (`_openProjectConfigEditor`, AppBar `Icons.tune` action)
-
-12. **Plan workflow branch setup deterministic: ensure `dev` exists/checked out (create from `master`, fallback `main`), then create and checkout temp `ai/<flow>_<ms>` branch.**
-    - **Verdict: ✅ Met**
-    - **Reference:** `code_assistant_page.dart` (`_prepareOrchestrationGitBranch`, `_ensureDevBranchCheckedOut`, `_localBranchExists`)
-
-13. **Legacy interactive dev-reset logic removed from active orchestration setup path (no old `_handleDevBranchLogic` lifecycle).**
-    - **Verdict: ✅ Met**
-    - **Reference:** active orchestration path in `code_assistant_page.dart` now uses `_prepareOrchestrationGitBranch`; no legacy handler used in current flow.
-
-14. **`GenerationJob` has job-level auto-commit control flag (default enabled), preserved in creation/rerun paths.**
-    - **Verdict: ✅ Met**
-    - **Reference:** `utils/job_models.dart` (`autoCommitEnabled` default true), `utils/job_manager.dart` (`startJob`, `rerunJob`), `utils/global_job_starter.dart` (`startSubJob`)
-
-15. **`AiCodeJobManager` respects auto-commit flag; disabled jobs still persist outputs but do not commit.**
-    - **Verdict: ✅ Met**
-    - **Reference:** `utils/job_manager.dart` (`canAttemptCommit = job.autoCommitEnabled && ...`)
-
-16. **Commit gating: for non-image jobs, skip commit when all changes are outside core folder; commit when at least one changed file is inside core folder.**
-    - **Verdict: ✅ Met**
-    - **Reference:** `utils/job_manager.dart` (`_listChangedFiles`, `_hasChangesInsideCoreFolder`, commit decision in `_run`)
-
-17. **Image commit messaging: when enabled, use meaningful message and hard-code `add newly generated images` for placeholder/empty messages.**
-    - **Verdict: ✅ Met**
-    - **Reference:** `utils/job_manager.dart` (`_resolveCommitMessage`, `_isPlaceholderCommitMessage`)
-
-18. **`WorkflowOrchestrator`: image subjobs start with auto-commit disabled; one explicit batch commit `add newly generated images` after successful image handling.**
-    - **Verdict: ✅ Met**
-    - **Reference:** `utils/workflow_orchestrator.dart` (`_handleImageGenerations` passes `autoCommitEnabled: false`; `_commitGeneratedImagesBatch` commits once with required message)
-
-19. **No squash merge for temp AI branch finalization; merge temp branch into `dev` and delete temp branch on success.**
-    - **Verdict: ✅ Met**
-    - **Reference:** `utils/workflow_orchestrator.dart` (`_finalizeWorkingBranchLifecycle` uses `git merge <workingBranch>`, then `git branch -D <workingBranch>`; no `--squash`)
-
-20. **Merge-back finalization attempted on cancellation path too; git summary job still created at orchestration end.**
-    - **Verdict: ✅ Met**
-    - **Reference:** `utils/workflow_orchestrator.dart` (`runAutoPlanCycle` calls `_finalizeWorkingBranchLifecycle(...)` and always starts `JobType.gitSummary` after loop termination, including cancellation breaks)
+- **right before finalize merge attempt**, detect lingering unstaged/uncommitted files and commit **all** of them so branch checkout+merge can proceed.
+- In all other situations, existing scoped commit behavior must remain unchanged.
 
 ---
 
-## Acceptance criteria impossible to check
+### Current-state analysis (relevant code path)
+- Final branch merge/cleanup is handled in:
+  - `lib/modules/code_assistant_page/utils/workflow_orchestrator.dart`
+  - method: `_finalizeWorkingBranchLifecycle(...)`
+- Normal job auto-commit behavior is handled in:
+  - `lib/modules/code_assistant_page/utils/job_manager.dart`
+  - non-image jobs only commit when changes are in core folder (`_hasChangesInsideCoreFolder(...)`).
 
-**None identified** within the provided Dart snapshot. All listed criteria were verifiable from in-scope code paths.
+This explains your failure:
+- Files like `_raw.json` can remain dirty (outside core folder),
+- then finalize tries `checkout dev`,
+- Git blocks checkout due to dirty worktree.
 
 ---
 
-## Overall
+### Planned change
+Add a dedicated pre-merge safety step in `WorkflowOrchestrator` finalize flow:
 
-**All acceptance criteria are met.**
-No follow-up implementation tasks required for the next iteration based on the provided scope.
+1. **Before checking out integration branch (`dev`)**, inspect working tree status.
+2. If dirty, perform:
+   - `git add -A`
+   - `git commit -m <fixed finalize-prep message>`
+3. This pre-merge commit is intentionally broad (all files), and only used in this finalize path.
+4. If this prep step fails (except benign “nothing to commit”), abort finalize merge and log clearly.
+5. Keep existing merge lifecycle behavior otherwise unchanged.
+6. Do **not** alter normal scoped commit rules in `JobManager`.
+
+---
+
+### Why this fits the requirement
+- It directly resolves checkout-blocking dirty state before merge.
+- It keeps your scoped-commit policy as default behavior everywhere else.
+- It adds the exception exactly at the required lifecycle point (just before finalize merge branch switching).
+
+---
+
+### Mapping: original plan prompt -> implementation tasks
+You provided one change request (AC). I split it into 3 implementation tasks for clarity:
+
+1. Implement a reusable finalize-only pre-merge dirty-worktree commit helper.
+2. Integrate that helper into `_finalizeWorkingBranchLifecycle` immediately before checkout/merge.
+3. Explicitly preserve/document that normal scoped commit rules remain in `JobManager`.
+
+No scope expansion beyond the requested behavior.

@@ -1,8 +1,9 @@
 {
-  "projectName": "project-shaper-tool",
-  "projectKind": "flutter",
-  "allowedFileExtensions": [".dart"],
+  "projectName": "project-shaper-tool-updated",
+  "projectKind": "Flutter",
   "additionalAiInstructions": "",
-  "coreProjectFolderName" : "lib",
-  "qaInstructions":["Must have exactly the following test scope, nothing more: must open the app. Must enter 'Explain how AI works in detail for a general (non ai) software engineer audience' into the main text field, then perform a visual check to see if the text got added correctly. Then wait 5 seconds. Then click the button to ask the generic assistant. Wait 300 milliseconds. Then performa a visual check to see if the job appeared correctly and displays a dog working on a laptop image. Then waits for the job in the job list to finish (undefined time, somewhere between a few and about 60 seconds, but can be more) and performs another visual check to see if the Ui correctly displays a finished job. Then click on the finished job to open the job result viewer and make another visual check to see if it contains a result fitting the question somewhat to the entered text. Done."]
+  "allowedFileExtensions": [
+    ".dart"
+  ],
+  "coreProjectFolderName": "lib"
 }
