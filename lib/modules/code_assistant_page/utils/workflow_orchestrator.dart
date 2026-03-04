@@ -221,7 +221,6 @@ class WorkflowOrchestrator {
           );
 
           humanReviewJob.status = JobStatus.waiting;
-          //TODO investigate and handle compiler warning The member 'notifyListeners' can only be used within instance members of subclasses of 'ChangeNotifier'
           manager.notifyListeners();
 
           GlobalJobStarter.instance.registerPendingUI(humanReviewJob.id, (context) async {

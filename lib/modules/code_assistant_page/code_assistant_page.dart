@@ -208,7 +208,6 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
     String? conversationId,
     String? conversationAnswerId,
   }) {
-//TODO verify if still needed, rework check to actually make sense or delete check if handles elsewhere
     if (prompt.trim().isEmpty && type != JobType.update && type != JobType.plan) {
       return _jobManager.startJob(
         type: type,
@@ -1073,7 +1072,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                             Expanded(
                                               child: _compactActionButton(
                                                 icon: Icons.lightbulb_outline,
-                                                label: 'Plan Prompt',
+                                                label: 'Plan from Prompt',
                                                 onPressed: _planFromPrompt,
                                               ),
                                             ),
@@ -1081,17 +1080,15 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                             Expanded(
                                               child: _compactActionButton(
                                                 icon: Icons.comment_bank_outlined,
-                                                label: 'Plan Comments',
+                                                label: 'Plan from Comments',
                                                 onPressed: _planFromComments,
                                               ),
                                             ),
                                             const SizedBox(width: 6),
-                                            Expanded(
-                                              child: _compactActionButton(
-                                                icon: Icons.save_outlined,
-                                                label: 'Save Plan',
-                                                onPressed: _savePlan,
-                                              ),
+                                            _compactIconActionButton(
+                                              icon: Icons.save_outlined,
+                                              tooltip: 'Save Plan',
+                                              onPressed: _savePlan,
                                             ),
                                           ],
                                         ),
@@ -1424,6 +1421,29 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
               style: const TextStyle(fontSize: 11, height: 1.1),
             ),
           ],
+        ),
+      ),
+    );
+  }
+
+  Widget _compactIconActionButton({
+    required IconData icon,
+    required String tooltip,
+    required VoidCallback onPressed,
+  }) {
+    return Tooltip(
+      message: tooltip,
+      child: Semantics(
+        button: true,
+        label: tooltip,
+        child: ElevatedButton(
+          onPressed: onPressed,
+          style: ElevatedButton.styleFrom(
+            padding: const EdgeInsets.all(10),
+            minimumSize: const Size(40, 40),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+          ),
+          child: Icon(icon, size: 16),
         ),
       ),
     );
