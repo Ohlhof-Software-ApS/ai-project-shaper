@@ -146,6 +146,7 @@ class GlobalJobStarter {
     String? parentId,
     String? groupId,
     int? iteration,
+    bool autoCommitEnabled = true,
   }) {
     final m = _manager;
     if (m == null) return null;
@@ -180,6 +181,7 @@ class GlobalJobStarter {
       parentId: parentId,
       groupId: groupId,
       iteration: iteration,
+      autoCommitEnabled: autoCommitEnabled,
     );
   }
 

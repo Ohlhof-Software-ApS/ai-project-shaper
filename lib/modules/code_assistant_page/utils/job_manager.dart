@@ -1,12 +1,12 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:ai_project_shaper/constants.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_exceptions.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/failed_job_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistable_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/image_result.dart';
-import 'package:ai_project_shaper/modules/code_assistant_page/models/context_image.dart';
-import 'package:ai_project_shaper/modules/code_assistant_page/utils/job_models.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/utils/project_config.dart';
 import 'package:ai_project_shaper/modules/git/git_client.dart';
 import 'package:ai_project_shaper/modules/git/git_workflow_context.dart';
 import 'package:flutter/material.dart';
@@ -36,6 +36,7 @@ class AiCodeJobManager extends ChangeNotifier {
     int? iteration,
     String? conversationId,
     String? conversationAnswerId,
+    bool autoCommitEnabled = true,
   }) {
     final job = GenerationJob(
       id: DateTime.now().microsecondsSinceEpoch.toString(),
@@ -49,6 +50,7 @@ class AiCodeJobManager extends ChangeNotifier {
       iteration: iteration,
       conversationId: conversationId,
       conversationAnswerId: conversationAnswerId,
+      autoCommitEnabled: autoCommitEnabled,
     );
     _jobs.insert(0, job); // newest first
     notifyListeners();
@@ -71,6 +73,7 @@ class AiCodeJobManager extends ChangeNotifier {
       iteration: source.iteration,
       conversationId: source.conversationId,
       conversationAnswerId: source.conversationAnswerId,
+      autoCommitEnabled: source.autoCommitEnabled,
     );
     _jobs.insert(0, newJob);
     notifyListeners();
@@ -129,8 +132,7 @@ class AiCodeJobManager extends ChangeNotifier {
         return;
       }
 
-      // --- Git branch safety & auto-commit (C2/C4) ---
-      // Determine desired branch for this project root, if any.
+      // --- Git branch safety and persistence ---
       final String? desiredBranch = GitWorkflowContext.instance.getBranchForRoot(job.basePathSnapshot);
       GitClient? git;
       bool onBranchBefore = false;
@@ -140,29 +142,54 @@ class AiCodeJobManager extends ChangeNotifier {
           git = const GitClient();
           onBranchBefore =
               await GitWorkflowContext.instance.ensureOnBranch(client: git, root: job.basePathSnapshot);
-          // If ensure fails, we continue and still save files, but might skip commit later.
         }
       } catch (_) {
         // Ignore failures before saving.
       }
 
-      // Always save files regardless of git state (branch switch may fail but saving must not).
+      // Keep persistence behavior unchanged.
       await res.saveToDisk(basePath: job.basePathSnapshot);
 
-      // If no branch was chosen, skip committing entirely as per spec.
-      if (desiredBranch != null && desiredBranch.trim().isNotEmpty && git != null) {
+      // Commit rules
+      final canAttemptCommit =
+          job.autoCommitEnabled && desiredBranch != null && desiredBranch.trim().isNotEmpty && git != null;
+
+      if (canAttemptCommit) {
         try {
           final onBranchNow =
-              await GitWorkflowContext.instance.ensureOnBranch(client: git, root: job.basePathSnapshot);
+              await GitWorkflowContext.instance.ensureOnBranch(client: git!, root: job.basePathSnapshot);
+
           if (onBranchBefore && onBranchNow) {
-            await git.run(['add', '-A'], workingDirectory: job.basePathSnapshot);
-            final msg = ((res.commitMessage).trim().isNotEmpty) ? res.commitMessage.trim() : null;
-            if (msg != null) {
-              await git.run(['commit', '-m', msg], workingDirectory: job.basePathSnapshot);
+            final changedFiles = await _listChangedFiles(git!, job.basePathSnapshot);
+
+            if (changedFiles.isNotEmpty) {
+              final isImageJob = job.type == JobType.imageCreate || res is ImageResult;
+
+              bool shouldCommit = false;
+              if (isImageJob) {
+                shouldCommit = true;
+              } else {
+                shouldCommit = await _hasChangesInsideCoreFolder(
+                  rootPath: job.basePathSnapshot,
+                  changedFiles: changedFiles,
+                );
+              }
+
+              if (shouldCommit) {
+                final commitMessage = _resolveCommitMessage(
+                  result: res,
+                  isImageJob: isImageJob,
+                );
+
+                if (commitMessage != null) {
+                  await git!.run(['add', '-A'], workingDirectory: job.basePathSnapshot);
+                  await git!.run(['commit', '-m', commitMessage], workingDirectory: job.basePathSnapshot);
+                }
+              }
             }
           }
         } catch (_) {
-          // Swallow git errors; do not fail the job because of git issues.
+          // Never fail the job because git commit was skipped/failed.
         }
       }
 
@@ -220,6 +247,100 @@ class AiCodeJobManager extends ChangeNotifier {
       job.error = e.toString();
       notifyListeners();
     }
+  }
+
+  Future<List<String>> _listChangedFiles(GitClient git, String rootPath) async {
+    final res = await git.run(['status', '--porcelain'], workingDirectory: rootPath);
+    if (!res.isSuccess) return const [];
+
+    final out = <String>[];
+
+    for (final rawLine in res.stdout.split('\n')) {
+      final line = rawLine.trimRight();
+      if (line.trim().isEmpty) continue;
+
+      var pathPart = line.length > 3 ? line.substring(3).trim() : '';
+      if (pathPart.isEmpty) continue;
+
+      // Rename format: old -> new
+      final arrowIdx = pathPart.indexOf('->');
+      if (arrowIdx != -1) {
+        pathPart = pathPart.substring(arrowIdx + 2).trim();
+      }
+
+      // Remove git quoting when present
+      if (pathPart.startsWith('"') && pathPart.endsWith('"') && pathPart.length > 1) {
+        pathPart = pathPart.substring(1, pathPart.length - 1);
+      }
+
+      final normalized = pathPart.replaceAll('\\', '/').trim();
+      if (normalized.isEmpty) continue;
+      out.add(normalized);
+    }
+
+    return out;
+  }
+
+  Future<bool> _hasChangesInsideCoreFolder({
+    required String rootPath,
+    required List<String> changedFiles,
+  }) async {
+    String coreFolder = 'lib';
+    try {
+      final cfg = await ProjectConfig.loadFor(rootPath);
+      final candidate = (cfg?.coreProjectFolderName ?? '').trim();
+      if (candidate.isNotEmpty) {
+        coreFolder = candidate;
+      }
+    } catch (_) {
+      // fallback to default
+    }
+
+    final normalizedCore = _normalizeFolderPath(coreFolder);
+    if (normalizedCore.isEmpty) return changedFiles.isNotEmpty;
+
+    for (final file in changedFiles) {
+      final normalizedFile = file.replaceAll('\\', '/').trim();
+      if (normalizedFile == normalizedCore || normalizedFile.startsWith('$normalizedCore/')) {
+        return true;
+      }
+    }
+
+    return false;
+  }
+
+  String _normalizeFolderPath(String raw) {
+    var v = raw.replaceAll('\\', '/').trim();
+    while (v.startsWith('/')) {
+      v = v.substring(1);
+    }
+    while (v.endsWith('/')) {
+      v = v.substring(0, v.length - 1);
+    }
+    return v;
+  }
+
+  bool _isPlaceholderCommitMessage(String message) {
+    final trimmed = message.trim().toLowerCase();
+    if (trimmed.isEmpty) return true;
+    if (trimmed == kEmptyCm.toLowerCase()) return true;
+    if (trimmed == 'empty commit message') return true;
+    return false;
+  }
+
+  String? _resolveCommitMessage({
+    required PersistableResult result,
+    required bool isImageJob,
+  }) {
+    final raw = result.commitMessage;
+    final placeholder = _isPlaceholderCommitMessage(raw);
+
+    if (isImageJob) {
+      return placeholder ? 'add newly generated images' : raw.trim();
+    }
+
+    if (placeholder) return null;
+    return raw.trim();
   }
 
   JobOutcomeDetails _buildOutcomeFromThrown(Object error, StackTrace stackTrace) {

@@ -177,7 +177,7 @@ class WorkflowOrchestrator {
         if (updateJob.result is CodeUpdateResult) {
           final res = updateJob.result as CodeUpdateResult;
           if (res.imageAssets.isNotEmpty) {
-            final generatedImagePaths = await _handleImageGenerations(
+            final imageBatchResult = await _handleImageGenerations(
               result: res,
               root: root,
               iteration: iteration,
@@ -185,7 +185,12 @@ class WorkflowOrchestrator {
               groupId: groupId,
             );
 
-            for (final path in generatedImagePaths) {
+            if (imageBatchResult.wasCancelled) {
+              terminatedByCancellation = true;
+              break;
+            }
+
+            for (final path in imageBatchResult.generatedImagePaths) {
               final fileName = path.split('/').last;
               if (!reviewContext.any((img) => img.path == path)) {
                 reviewContext.add(ContextImage(
@@ -319,35 +324,7 @@ class WorkflowOrchestrator {
       await _runFlutterPubGet(root);
     }
 
-    final integrationBranch = GitWorkflowContext.instance.getIntegrationBranchForRoot(root);
-    final workingBranch = GitWorkflowContext.instance.getWorkingBranchForRoot(root);
-
-    if (!cycleFailed && !terminatedByCancellation && integrationBranch != null && workingBranch != null) {
-      final git = const GitClient();
-      try {
-        final co = await git.run(['checkout', integrationBranch], workingDirectory: root);
-        if (co.isSuccess) {
-          final merge = await git.run(['merge', '--squash', workingBranch], workingDirectory: root);
-
-          if (merge.isSuccess) {
-            final commit = await git.run(
-                ['commit', '-m', 'Merge (squash) $workingBranch into $integrationBranch'],
-                workingDirectory: root);
-            if (commit.isSuccess) {
-              await git.run(['branch', '-D', workingBranch], workingDirectory: root);
-              GitWorkflowContext.instance.setBranchForRoot(root, integrationBranch);
-            } else {
-              print('Commit failed during auto-merge: ${commit.stderr}');
-            }
-          } else {
-            await git.run(['merge', '--abort'], workingDirectory: root);
-            await git.run(['checkout', workingBranch], workingDirectory: root);
-          }
-        }
-      } catch (e) {
-        print('Auto-merge failed: $e');
-      }
-    }
+    await _finalizeWorkingBranchLifecycle(root: root);
 
     final baseBranch = GitWorkflowContext.instance.getBaseBranchForRoot(root);
     final baseCommit = GitWorkflowContext.instance.getBaseCommitForRoot(root);
@@ -369,9 +346,16 @@ class WorkflowOrchestrator {
       groupId: planJob.id,
       iteration: performedIterations == 0 ? null : performedIterations,
     );
+
+    if (cycleFailed) {
+      print('Auto plan cycle finished with failures.');
+    }
+    if (terminatedByCancellation) {
+      print('Auto plan cycle terminated by cancellation.');
+    }
   }
 
-  Future<List<String>> _handleImageGenerations({
+  Future<_ImageGenerationBatchResult> _handleImageGenerations({
     required CodeUpdateResult result,
     required String root,
     required int iteration,
@@ -382,7 +366,10 @@ class WorkflowOrchestrator {
 
     for (final asset in result.imageAssets) {
       if (_isGroupTerminated(groupId, planJobId)) {
-        return successfulPaths;
+        return _ImageGenerationBatchResult(
+          generatedImagePaths: successfulPaths,
+          wasCancelled: true,
+        );
       }
 
       final rawAssetName = asset.name.trim();
@@ -407,15 +394,22 @@ class WorkflowOrchestrator {
         groupId: groupId,
         iteration: iteration,
         maxAttempts: 5,
+        autoCommitEnabled: false,
       );
 
       if (imageJob == null) {
-        return successfulPaths;
+        return _ImageGenerationBatchResult(
+          generatedImagePaths: successfulPaths,
+          wasCancelled: true,
+        );
       }
 
       if (imageJob.status == JobStatus.cancelled || imageJob.isCancelled) {
         GlobalJobStarter.instance.markGroupCancelled(groupId, reason: 'asset generation cancelled');
-        return successfulPaths;
+        return _ImageGenerationBatchResult(
+          generatedImagePaths: successfulPaths,
+          wasCancelled: true,
+        );
       }
 
       if (imageJob.status != JobStatus.success || imageJob.result is! ImageResult) {
@@ -448,7 +442,147 @@ class WorkflowOrchestrator {
       }
     }
 
-    return successfulPaths;
+    if (successfulPaths.isNotEmpty) {
+      await _commitGeneratedImagesBatch(root: root);
+    }
+
+    return _ImageGenerationBatchResult(
+      generatedImagePaths: successfulPaths,
+      wasCancelled: false,
+    );
+  }
+
+  Future<void> _commitGeneratedImagesBatch({required String root}) async {
+    final git = const GitClient();
+
+    try {
+      final onDesiredBranch = await GitWorkflowContext.instance.ensureOnBranch(client: git, root: root);
+      if (!onDesiredBranch) {
+        print('Image batch commit skipped: cannot ensure desired working branch.');
+        return;
+      }
+
+      final statusRes = await git.run(['status', '--porcelain'], workingDirectory: root);
+      if (!statusRes.isSuccess) {
+        print('Image batch commit skipped: git status failed.');
+        return;
+      }
+
+      final changedFiles = _parseChangedPathsFromPorcelain(statusRes.stdout);
+      if (changedFiles.isEmpty) return;
+
+      final hasGeneratedInFlowChange = changedFiles.any(
+        (p) => p == 'assets/generated_in_flow' || p.startsWith('assets/generated_in_flow/'),
+      );
+      if (!hasGeneratedInFlowChange) {
+        return;
+      }
+
+      await git.run(['add', '-A'], workingDirectory: root);
+      final commitRes = await git.run(
+        ['commit', '-m', 'add newly generated images'],
+        workingDirectory: root,
+      );
+
+      if (!commitRes.isSuccess) {
+        print('Image batch commit skipped/failed: ${commitRes.stderr}');
+      }
+    } catch (e) {
+      print('Image batch commit failed with error: $e');
+    }
+  }
+
+  List<String> _parseChangedPathsFromPorcelain(String stdout) {
+    final out = <String>[];
+
+    for (final rawLine in stdout.split('\n')) {
+      final line = rawLine.trimRight();
+      if (line.trim().isEmpty) continue;
+
+      var pathPart = line.length > 3 ? line.substring(3).trim() : '';
+      if (pathPart.isEmpty) continue;
+
+      final arrowIdx = pathPart.indexOf('->');
+      if (arrowIdx != -1) {
+        pathPart = pathPart.substring(arrowIdx + 2).trim();
+      }
+
+      if (pathPart.startsWith('"') && pathPart.endsWith('"') && pathPart.length > 1) {
+        pathPart = pathPart.substring(1, pathPart.length - 1);
+      }
+
+      final normalized = pathPart.replaceAll('\\', '/').trim();
+      if (normalized.isEmpty) continue;
+      out.add(normalized);
+    }
+
+    return out;
+  }
+
+  Future<void> _finalizeWorkingBranchLifecycle({required String root}) async {
+    final integrationBranch = GitWorkflowContext.instance.getIntegrationBranchForRoot(root);
+    final workingBranch = GitWorkflowContext.instance.getWorkingBranchForRoot(root);
+
+    if ((integrationBranch ?? '').trim().isEmpty || (workingBranch ?? '').trim().isEmpty) {
+      return;
+    }
+
+    if (integrationBranch == workingBranch) {
+      return;
+    }
+
+    final git = const GitClient();
+
+    try {
+      final inside = await git.run(['rev-parse', '--is-inside-work-tree'], workingDirectory: root);
+      if (!inside.isSuccess) return;
+
+      final workingExists = await _localBranchExists(git: git, root: root, branch: workingBranch!);
+      if (!workingExists) {
+        final checkoutIntegration = await git.run(['checkout', integrationBranch!], workingDirectory: root);
+        if (checkoutIntegration.isSuccess) {
+          GitWorkflowContext.instance.setBranchForRoot(root, integrationBranch);
+          GitWorkflowContext.instance.setIntegrationBranchForRoot(root, integrationBranch);
+        }
+        return;
+      }
+
+      final checkoutIntegration = await git.run(['checkout', integrationBranch!], workingDirectory: root);
+      if (!checkoutIntegration.isSuccess) {
+        print('Finalize merge skipped: failed to checkout "$integrationBranch": ${checkoutIntegration.stderr}');
+        return;
+      }
+
+      final mergeRes = await git.run(['merge', workingBranch], workingDirectory: root);
+      if (!mergeRes.isSuccess) {
+        await git.run(['merge', '--abort'], workingDirectory: root);
+        await git.run(['checkout', workingBranch], workingDirectory: root);
+        print('Finalize merge failed for "$workingBranch" -> "$integrationBranch": ${mergeRes.stderr}');
+        return;
+      }
+
+      final deleteRes = await git.run(['branch', '-D', workingBranch], workingDirectory: root);
+      if (!deleteRes.isSuccess) {
+        print('Merged branch but failed to delete "$workingBranch": ${deleteRes.stderr}');
+      }
+
+      GitWorkflowContext.instance.setBranchForRoot(root, integrationBranch);
+      GitWorkflowContext.instance.setIntegrationBranchForRoot(root, integrationBranch);
+    } catch (e) {
+      print('Finalize working branch lifecycle failed: $e');
+    }
+  }
+
+  Future<bool> _localBranchExists({
+    required GitClient git,
+    required String root,
+    required String branch,
+  }) async {
+    final res = await git.run(
+      ['show-ref', '--verify', '--quiet', 'refs/heads/$branch'],
+      workingDirectory: root,
+    );
+    return res.isSuccess;
   }
 
   Future<String?> _copyGeneratedAssetToInFlowDir({
@@ -659,6 +793,7 @@ class WorkflowOrchestrator {
     required String groupId,
     required int iteration,
     int maxAttempts = 5,
+    bool autoCommitEnabled = true,
   }) async {
     int attempt = 0;
     final attemptStartHistory = <DateTime>[];
@@ -707,6 +842,7 @@ class WorkflowOrchestrator {
         parentId: parentId,
         groupId: groupId,
         iteration: iteration,
+        autoCommitEnabled: autoCommitEnabled,
       );
       await _waitForCompletion(job);
 
@@ -821,4 +957,14 @@ class WorkflowOrchestrator {
       await Future.delayed(const Duration(milliseconds: 250));
     }
   }
+}
+
+class _ImageGenerationBatchResult {
+  final List<String> generatedImagePaths;
+  final bool wasCancelled;
+
+  const _ImageGenerationBatchResult({
+    required this.generatedImagePaths,
+    required this.wasCancelled,
+  });
 }

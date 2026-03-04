@@ -4,32 +4,52 @@ import 'dart:io';
 import 'package:ai_project_shaper/constants.dart';
 
 class ProjectConfig {
+  final String? projectName;
+  final String? projectKind;
   final String? additionalAiInstructions;
   final List<String> allowedFileExtensions;
   final String coreProjectFolderName;
 
   const ProjectConfig({
+    this.projectName,
+    this.projectKind,
     this.additionalAiInstructions,
     required this.allowedFileExtensions,
     required this.coreProjectFolderName,
   });
 
   factory ProjectConfig.fromJson(Map<String, dynamic> json) {
-    final add = (json['additionalAiInstructions'] ?? json['additional_instructions'] ?? '').toString().trim();
-    final String coreFolderName = json['coreProjectFolderName'] ?? 'lib';
-    final exts = (json['allowedFileExtensions'] as List?) ?? [];
+    final projectNameRaw = (json['projectName'] ?? '').toString();
+    final projectKindRaw = (json['projectKind'] ?? '').toString();
+    final addRaw = (json['additionalAiInstructions'] ?? json['additional_instructions'] ?? '').toString();
+
+    final coreRaw = (json['coreProjectFolderName'] ?? json['coreFolderName'] ?? 'lib').toString();
+    final coreFolderName = coreRaw.trim().isEmpty ? 'lib' : coreRaw.trim();
+
+    final rawExts = json['allowedFileExtensions'];
+    final exts = <String>[];
+    if (rawExts is List) {
+      for (final e in rawExts) {
+        final t = e.toString().trim();
+        if (t.isNotEmpty) exts.add(t);
+      }
+    }
 
     return ProjectConfig(
-      additionalAiInstructions: add.isEmpty ? null : add,
-      allowedFileExtensions: exts.map((e) => e.toString()).toList(),
+      projectName: projectNameRaw.trim().isEmpty ? null : projectNameRaw,
+      projectKind: projectKindRaw.trim().isEmpty ? null : projectKindRaw,
+      additionalAiInstructions: addRaw.isEmpty ? null : addRaw,
+      allowedFileExtensions: exts,
       coreProjectFolderName: coreFolderName,
     );
   }
 
   Map<String, dynamic> toJson() => {
-        'additionalAiInstructions': additionalAiInstructions,
+        'projectName': projectName ?? '',
+        'projectKind': projectKind ?? '',
+        'additionalAiInstructions': additionalAiInstructions ?? '',
         'allowedFileExtensions': allowedFileExtensions,
-        'coreFolderName': coreProjectFolderName,
+        'coreProjectFolderName': coreProjectFolderName,
       };
 
   /// Loads .ai_shaper.json from [projectRoot]. Returns null if missing or invalid.

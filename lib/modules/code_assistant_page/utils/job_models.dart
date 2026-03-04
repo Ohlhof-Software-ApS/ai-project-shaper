@@ -148,6 +148,7 @@ class GenerationJob {
     this.iteration,
     this.conversationId,
     this.conversationAnswerId,
+    this.autoCommitEnabled = true,
   })  : createdAt = DateTime.now(),
         status = JobStatus.queued;
 
@@ -168,6 +169,11 @@ class GenerationJob {
   // Conversation metadata for generic assistant responses
   final String? conversationId;
   final String? conversationAnswerId;
+
+  // Controls whether this job should trigger git auto-commit after persistence.
+  // Defaults to true for legacy behavior. Orchestrated flows can disable this
+  // for special batching scenarios (e.g. image generation batches).
+  final bool autoCommitEnabled;
 
   // The generator function captured at job creation time, enabling re-run.
   final JobGenerator generator;

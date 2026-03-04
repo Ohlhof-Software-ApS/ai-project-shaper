@@ -11,6 +11,7 @@ import 'package:ai_project_shaper/modules/code_assistant_page/utils/conversation
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/project_snapshot_builder.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/structured_input_normalizer.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/widgets/conversations_selector.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/widgets/project_config_editor_page.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/widgets/visual_review_dialog.dart';
 import 'package:ai_project_shaper/modules/editor_browser/data/utils/marker_comment_cleaner.dart';
 import 'package:ai_project_shaper/modules/editor_browser/data/utils/path_filters.dart';
@@ -415,7 +416,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
     final wrappedPrompt = '### PLAN PROMPT MULTILINE ###\n\n $promptRaw\n\n ### PLAN PROMPT MULTILINE END ###';
 
     await _startPlanWorkflow(
-      branchIntent: 'plan-${_firstWords(promptRaw.trim(), 3).replaceAll(' ', '-')}',
+      flowName: 'plan-from-prompt',
       jobPrompt: wrappedPrompt,
       planDataSourceInput: wrappedPrompt,
     );
@@ -435,61 +436,21 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
     }
 
     await _startPlanWorkflow(
-      branchIntent: 'plan-impl-from-code',
+      flowName: 'plan-from-comments',
       jobPrompt: 'Plan implementation from //PLAN comments',
       planDataSourceInput: '',
     );
   }
 
   Future<void> _startPlanWorkflow({
-    required String branchIntent,
+    required String flowName,
     required String jobPrompt,
     required String planDataSourceInput,
   }) async {
     try {
+      await _prepareOrchestrationGitBranch(flowName: flowName);
+
       final conversationHistoryJson = await _buildSelectedConversationHistoryJsonForPlan();
-
-      final branch = _sanitizeAiBranchName(branchIntent);
-      final git = const GitClient();
-      String? baseBranch;
-      String? baseCommit;
-      String? integrationBranch;
-
-      try {
-        final b = await git
-            .run(['rev-parse', '--abbrev-ref', 'HEAD'], workingDirectory: currentGlobalEditorRootPath);
-        if (b.isSuccess) baseBranch = b.stdout.trim();
-        final c = await git.run(['rev-parse', 'HEAD'], workingDirectory: currentGlobalEditorRootPath);
-        if (c.isSuccess) baseCommit = c.stdout.trim();
-
-        if ((baseBranch ?? '').isNotEmpty) {
-          if (baseBranch == 'dev') {
-            integrationBranch = 'dev';
-          } else {
-            await _handleDevBranchLogic(git, baseBranch!);
-            integrationBranch = 'dev';
-          }
-        }
-
-        final co = await git.run(['checkout', '-b', branch], workingDirectory: currentGlobalEditorRootPath);
-        if (co.isSuccess) {
-          GitWorkflowContext.instance.setAllForRoot(
-            currentGlobalEditorRootPath,
-            workingBranch: branch,
-            baseBranch: baseBranch ?? '',
-            baseCommit: baseCommit ?? '',
-            integrationBranch: integrationBranch,
-          );
-        } else {
-          if ((baseBranch ?? '').isNotEmpty && (baseCommit ?? '').isNotEmpty) {
-            GitWorkflowContext.instance.setPlanBaseForRoot(
-              currentGlobalEditorRootPath,
-              baseBranch: baseBranch!,
-              baseCommit: baseCommit!,
-            );
-          }
-        }
-      } catch (_) {}
 
       await ProjectConfigProvider.setCurrentForRoot(currentGlobalEditorRootPath);
 
@@ -530,9 +491,107 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
       }
     } catch (e) {
       if (mounted) {
-        _showErrorSnackBar('Failed to start plan: $e');
+        _showErrorSnackBar('Failed to start plan workflow: $e');
       }
     }
+  }
+
+  Future<void> _prepareOrchestrationGitBranch({required String flowName}) async {
+    final root = currentGlobalEditorRootPath.trim();
+    if (root.isEmpty || !Directory(root).existsSync()) {
+      throw Exception('Pick a project first from the top-left project picker.');
+    }
+
+    final git = const GitClient();
+
+    final inside = await git.run(['rev-parse', '--is-inside-work-tree'], workingDirectory: root);
+    if (!inside.isSuccess) {
+      throw Exception('Selected project is not a git repository. Initialize git first.');
+    }
+
+    await _ensureDevBranchCheckedOut(git: git, root: root);
+
+    final baseCommitRes = await git.run(['rev-parse', 'HEAD'], workingDirectory: root);
+    if (!baseCommitRes.isSuccess || baseCommitRes.stdout.trim().isEmpty) {
+      throw Exception('Failed to read dev HEAD commit.');
+    }
+    final baseCommit = baseCommitRes.stdout.trim();
+
+    final safeFlowName = _sanitizeFlowName(flowName);
+    final tempBranch = 'ai/${safeFlowName}_${DateTime.now().millisecondsSinceEpoch}';
+
+    final createTemp = await git.run(['checkout', '-b', tempBranch], workingDirectory: root);
+    if (!createTemp.isSuccess) {
+      throw Exception(
+        'Failed to create temporary branch "$tempBranch": '
+        '${createTemp.stderr.trim().isEmpty ? createTemp.stdout.trim() : createTemp.stderr.trim()}',
+      );
+    }
+
+    GitWorkflowContext.instance.setAllForRoot(
+      root,
+      workingBranch: tempBranch,
+      baseBranch: 'dev',
+      baseCommit: baseCommit,
+      integrationBranch: 'dev',
+    );
+  }
+
+  Future<void> _ensureDevBranchCheckedOut({
+    required GitClient git,
+    required String root,
+  }) async {
+    final devExists = await _localBranchExists(git: git, root: root, branch: 'dev');
+
+    if (devExists) {
+      final checkoutDev = await git.run(['checkout', 'dev'], workingDirectory: root);
+      if (!checkoutDev.isSuccess) {
+        throw Exception('Failed to checkout "dev": ${checkoutDev.stderr}');
+      }
+      return;
+    }
+
+    String seedBranch = 'master';
+    final masterExists = await _localBranchExists(git: git, root: root, branch: 'master');
+    if (!masterExists) {
+      final mainExists = await _localBranchExists(git: git, root: root, branch: 'main');
+      if (!mainExists) {
+        throw Exception('Cannot create "dev": neither "master" nor "main" exists.');
+      }
+      seedBranch = 'main';
+    }
+
+    final checkoutSeed = await git.run(['checkout', seedBranch], workingDirectory: root);
+    if (!checkoutSeed.isSuccess) {
+      throw Exception('Failed to checkout "$seedBranch": ${checkoutSeed.stderr}');
+    }
+
+    final createDev = await git.run(['checkout', '-b', 'dev'], workingDirectory: root);
+    if (!createDev.isSuccess) {
+      throw Exception('Failed to create "dev" from "$seedBranch": ${createDev.stderr}');
+    }
+  }
+
+  Future<bool> _localBranchExists({
+    required GitClient git,
+    required String root,
+    required String branch,
+  }) async {
+    final res = await git.run(
+      ['show-ref', '--verify', '--quiet', 'refs/heads/$branch'],
+      workingDirectory: root,
+    );
+    return res.isSuccess;
+  }
+
+  String _sanitizeFlowName(String flowName) {
+    var out = flowName.trim().toLowerCase();
+    out = out.replaceAll(RegExp(r'[^a-z0-9-]+'), '-');
+    out = out.replaceAll(RegExp(r'-+'), '-');
+    out = out.replaceAll(RegExp(r'^-+'), '');
+    out = out.replaceAll(RegExp(r'-+$'), '');
+    if (out.isEmpty) return 'orchestration';
+    return out;
   }
 
   Future<bool> _projectContainsPlanComments(String rootPath) async {
@@ -703,6 +762,27 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
     }
   }
 
+  Future<void> _openProjectConfigEditor() async {
+    final root = currentGlobalEditorRootPath.trim();
+    if (root.isEmpty) {
+      _showErrorSnackBar('Pick a project first from the top-left project picker.');
+      return;
+    }
+
+    final saved = await ProjectConfigEditorPage.show(
+      context,
+      projectRootPath: root,
+    );
+
+    if (saved == true) {
+      await ProjectConfigProvider.setCurrentForRoot(root);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Project config saved and reloaded.')),
+      );
+    }
+  }
+
   Set<String> _normalizeExtensions(List<String> extensions) {
     final normalized = <String>{};
     for (final raw in extensions) {
@@ -820,6 +900,11 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
             },
           ),
           const SizedBox(width: 6),
+          IconButton(
+            tooltip: 'Project Config',
+            icon: const Icon(Icons.tune),
+            onPressed: _openProjectConfigEditor,
+          ),
           PopupMenuButton<_CleanChoice>(
             enabled: !_cleanupBusy,
             tooltip: 'Clean comments',
@@ -1284,94 +1369,6 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
   Future<List<ContextImage>?> _onVisualReviewRequest(List<ContextImage> currentImages) async {
     if (!mounted) return null;
     return VisualReviewDialog.show(context, initialImages: currentImages);
-  }
-
-  Future<void> _handleDevBranchLogic(GitClient git, String baseBranch) async {
-    final branchesRes =
-        await git.run(['branch', '--list', 'dev'], workingDirectory: currentGlobalEditorRootPath);
-    final devExists = branchesRes.isSuccess && branchesRes.stdout.trim().isNotEmpty;
-
-    bool shouldDelete = true;
-
-    if (devExists) {
-      final logRes = await git.run(
-        ['log', '$baseBranch..dev', '--oneline'],
-        workingDirectory: currentGlobalEditorRootPath,
-      );
-      final isAhead = logRes.isSuccess && logRes.stdout.trim().isNotEmpty;
-
-      if (isAhead) {
-        final choice = await showDialog<String>(
-          context: context,
-          barrierDismissible: false,
-          builder: (ctx) => AlertDialog(
-            title: const Text('Warning: dev branch is ahead'),
-            content: Text(
-                'The "dev" branch exists and contains commits not in "$baseBranch".\nIt is about to be deleted and recreated from "$baseBranch".\n\nHow do you want to proceed?'),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(ctx).pop('cancel'),
-                child: const Text('Cancel'),
-              ),
-              TextButton(
-                onPressed: () => Navigator.of(ctx).pop('delete'),
-                child: const Text('Delete & Continue'),
-              ),
-              ElevatedButton(
-                onPressed: () => Navigator.of(ctx).pop('merge'),
-                child: const Text('Merge & Continue'),
-              ),
-            ],
-          ),
-        );
-
-        if (choice == 'merge') {
-          await git.run(['checkout', baseBranch], workingDirectory: currentGlobalEditorRootPath);
-          final mergeRes = await git.run(['merge', 'dev'], workingDirectory: currentGlobalEditorRootPath);
-          if (!mergeRes.isSuccess) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(content: Text('Merge failed: ${mergeRes.stderr}')),
-            );
-            throw Exception('Merge failed');
-          }
-          shouldDelete = true;
-        } else if (choice == 'delete') {
-          shouldDelete = true;
-        } else {
-          throw Exception('User cancelled dev branch reset');
-        }
-      }
-    }
-
-    if (shouldDelete) {
-      await git.run(['branch', '-D', 'dev'], workingDirectory: currentGlobalEditorRootPath);
-      final createDev = await git.run(['branch', 'dev'], workingDirectory: currentGlobalEditorRootPath);
-      if (!createDev.isSuccess) {
-        throw Exception('Failed to create dev branch: ${createDev.stderr}');
-      }
-    }
-  }
-
-  String _timestampYmdHms(DateTime dt) {
-    String two(int n) => n.toString().padLeft(2, '0');
-    return '${dt.year.toString().padLeft(4, '0')}'
-        '${two(dt.month)}'
-        '${two(dt.day)}'
-        '${two(dt.hour)}'
-        '${two(dt.minute)}'
-        '${two(dt.second)}';
-  }
-
-  String _sanitizeAiBranchName(String? input) {
-    final suffixRaw = (input ?? '').trim().toLowerCase();
-    String suffix = suffixRaw.replaceAll(RegExp(r'[^a-z0-9-]+'), '-');
-    suffix = suffix.replaceAll(RegExp(r'-+'), '-');
-    suffix = suffix.replaceAll(RegExp(r'^-+'), '').replaceAll(RegExp(r'-+\$'), '');
-    if (suffix.isEmpty) {
-      final ts = _timestampYmdHms(DateTime.now());
-      return 'ai/$ts';
-    }
-    return 'ai/$suffix';
   }
 
   Widget _actionButton({
