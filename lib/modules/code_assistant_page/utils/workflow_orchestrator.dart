@@ -546,6 +546,16 @@ class WorkflowOrchestrator {
         return;
       }
 
+      final prep = await _prepareFinalizeMergePendingChanges(
+        git: git,
+        root: root,
+        workingBranch: workingBranch,
+      );
+      if (!prep.success) {
+        print('Finalize merge skipped: ${prep.reason}');
+        return;
+      }
+
       final checkoutIntegration = await git.run(['checkout', integrationBranch!], workingDirectory: root);
       if (!checkoutIntegration.isSuccess) {
         print(
@@ -571,6 +581,107 @@ class WorkflowOrchestrator {
     } catch (e) {
       print('Finalize working branch lifecycle failed: $e');
     }
+  }
+
+  /// Finalize-only helper to make sure pending changes are committed on the
+  /// orchestration working branch before integration checkout/merge.
+  ///
+  /// This is intentionally broader than the normal scoped commit policy and may
+  /// stage/commit all lingering files via `git add -A` for merge preparation.
+  Future<_FinalizePreparationResult> _prepareFinalizeMergePendingChanges({
+    required GitClient git,
+    required String root,
+    required String workingBranch,
+  }) async {
+    final targetBranch = workingBranch.trim();
+    if (targetBranch.isEmpty) {
+      return const _FinalizePreparationResult.failure(
+        'missing working branch context; cannot prepare finalize merge',
+      );
+    }
+
+    try {
+      final inside = await git.run(['rev-parse', '--is-inside-work-tree'], workingDirectory: root);
+      if (!inside.isSuccess) {
+        return _FinalizePreparationResult.failure(
+          'not a git repository at "$root"',
+        );
+      }
+
+      final currentRes = await git.run(['rev-parse', '--abbrev-ref', 'HEAD'], workingDirectory: root);
+      if (!currentRes.isSuccess) {
+        return _FinalizePreparationResult.failure(
+          'failed to determine current branch: ${_gitErrorSummary(currentRes)}',
+        );
+      }
+
+      final currentBranch = currentRes.stdout.trim();
+      if (currentBranch != targetBranch) {
+        final checkoutRes = await git.run(['checkout', targetBranch], workingDirectory: root);
+        if (!checkoutRes.isSuccess) {
+          return _FinalizePreparationResult.failure(
+            'failed to checkout orchestration working branch "$targetBranch": ${_gitErrorSummary(checkoutRes)}',
+          );
+        }
+      }
+
+      final statusRes = await git.run(['status', '--porcelain'], workingDirectory: root);
+      if (!statusRes.isSuccess) {
+        return _FinalizePreparationResult.failure(
+          'failed to inspect working tree status: ${_gitErrorSummary(statusRes)}',
+        );
+      }
+
+      if (statusRes.stdout.trim().isEmpty) {
+        return const _FinalizePreparationResult.success(
+          'no pending changes before finalize merge',
+        );
+      }
+
+      final addRes = await git.run(['add', '-A'], workingDirectory: root);
+      if (!addRes.isSuccess) {
+        return _FinalizePreparationResult.failure(
+          'failed to stage pending changes: ${_gitErrorSummary(addRes)}',
+        );
+      }
+
+      const commitMessage = 'chore: finalize orchestration pending changes';
+      final commitRes = await git.run(['commit', '-m', commitMessage], workingDirectory: root);
+      if (commitRes.isSuccess) {
+        return const _FinalizePreparationResult.success(
+          'pending changes committed for finalize merge',
+        );
+      }
+
+      if (_isBenignNothingToCommit(commitRes)) {
+        return const _FinalizePreparationResult.success(
+          'nothing to commit after staging pending changes',
+        );
+      }
+
+      return _FinalizePreparationResult.failure(
+        'failed to commit pending changes: ${_gitErrorSummary(commitRes)}',
+      );
+    } catch (e) {
+      return _FinalizePreparationResult.failure(
+        'unexpected error while preparing finalize merge: $e',
+      );
+    }
+  }
+
+  bool _isBenignNothingToCommit(GitResult result) {
+    final combined = '${result.stdout}\n${result.stderr}'.toLowerCase();
+    return combined.contains('nothing to commit') ||
+        combined.contains('working tree clean') ||
+        combined.contains('no changes added to commit');
+  }
+
+  String _gitErrorSummary(GitResult result) {
+    final err = result.stderr.trim();
+    if (err.isNotEmpty) return err;
+    final out = result.stdout.trim();
+    if (out.isNotEmpty) return out;
+    return 'unknown git error (exit code ${result.exitCode})';
   }
 
   Future<bool> _localBranchExists({
@@ -959,6 +1070,28 @@ class WorkflowOrchestrator {
   }
 }
 
+class _FinalizePreparationResult {
+  final bool success;
+  final String reason;
+
+  const _FinalizePreparationResult._({
+    required this.success,
+    required this.reason,
+  });
+
+  const _FinalizePreparationResult.success(String reason)
+      : this._(
+          success: true,
+          reason: reason,
+        );
+
+  const _FinalizePreparationResult.failure(String reason)
+      : this._(
+          success: false,
+          reason: reason,
+        );
+}
+
 class _ImageGenerationBatchResult {
   final List<String> generatedImagePaths;
   final bool wasCancelled;
@@ -968,5 +1101,3 @@ class _ImageGenerationBatchResult {
     required this.wasCancelled,
   });
 }
-//TODO Add a finalize-only helper in this file that prepares a clean working tree before integration-branch checkout/merge. The helper must run in git repo context and enforce this behavior: (a) ensure we are on the orchestration working branch when possible (or otherwise fail safely with a clear log), (b) run `git status --porcelain`, (c) if no changes exist, return success, (d) if changes exist, run `git add -A` and then `git commit -m "chore: finalize orchestration pending changes"` (or similarly explicit fixed message), and treat a benign "nothing to commit" result as success. This helper is the explicit exception to scoped commit policy and must stage/commit all lingering files (including files outside core folder) only for finalize-merge preparation.
-//TODO Integrate the new helper into `_finalizeWorkingBranchLifecycle` so it is executed immediately before the method attempts checkout of the integration branch and merge of the working branch. Apply it only for the finalize path where integration and working branches differ and working branch still exists. If the helper reports failure, abort finalize flow early and log a clear "finalize merge skipped" reason instead of continuing to checkout/merge. Keep all existing success/failure merge handling behavior (merge attempt, merge abort on failure, re-checkout working branch on failure, delete working branch on success, workflow-context branch updates) intact.

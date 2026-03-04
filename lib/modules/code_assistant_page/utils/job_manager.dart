@@ -166,6 +166,9 @@ class AiCodeJobManager extends ChangeNotifier {
             if (changedFiles.isNotEmpty) {
               final isImageJob = job.type == JobType.imageCreate || res is ImageResult;
 
+              // Keep normal auto-commit behavior scope-restricted for regular jobs.
+              // Broad finalize commits (`git add -A` across lingering files) are
+              // intentionally handled only in WorkflowOrchestrator finalize merge prep.
               bool shouldCommit = false;
               if (isImageJob) {
                 shouldCommit = true;
@@ -524,4 +527,3 @@ class AiCodeJobManager extends ChangeNotifier {
     notifyListeners();
   }
 }
-//TODO Keep normal auto-commit policy unchanged for non-finalize flows. In this file, ensure the existing `_hasChangesInsideCoreFolder(...)` gating for non-image job commits remains active as-is (no broadening to all files). Add a short code comment near the relevant commit-decision logic clarifying that broad `git add -A` commits are intentionally limited to the finalize-merge exception in `WorkflowOrchestrator`, while regular job commits stay scope-restricted.
