@@ -1,5 +1,0 @@
-/Users/frankohlhof/Development/internal/ai_project_shaper/lib/plan_host_scope_guard.dart
-/Users/frankohlhof/Development/internal/ai_project_shaper/lib/read_only/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistable_result.dart
-/Users/frankohlhof/Development/internal/ai_project_shaper/lib/read_only/modules/code_assistant_page/utils/task_applicator.dart
-/Users/frankohlhof/Development/internal/ai_project_shaper/lib/read_only/modules/code_assistant_page/widgets/job_result_viewer.dart
-/Users/frankohlhof/Development/internal/ai_project_shaper/lib/read_only/modules/code_assistant_page/utils/workflow_orchestrator.dart

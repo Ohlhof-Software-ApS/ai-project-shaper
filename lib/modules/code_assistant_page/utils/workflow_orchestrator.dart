@@ -77,9 +77,8 @@ class WorkflowOrchestrator {
 
         if (currentTasks.isEmpty) break;
 
-        // Hard guard for implementation-plan flow:
-        // reject tasks targeting project-root test/ and integration_test/.
-        final guarded = PlanHostScopeGuard.filterPlanTasks(
+        // Scoped write policy for implementation-plan flow.
+        final guarded = await PlanHostScopeGuard.filterPlanTasks(
           tasks: currentTasks,
           fileNames: currentFiles,
           projectRoot: root,
@@ -87,7 +86,7 @@ class WorkflowOrchestrator {
 
         if (guarded.hasBlocked) {
           print(
-              '[PlanGuard][auto-loop][iter $iteration] skipped ${guarded.blocked.length} task(s) targeting disallowed host-scope paths.');
+              '[PlanScopeGuard][auto-loop][iter $iteration] skipped ${guarded.blocked.length} task(s) due to scoped write policy.');
           for (final b in guarded.blocked) {
             final raw = b.rawFileName.trim().isEmpty ? '(missing file label)' : b.rawFileName;
             print('  - #${b.index + 1}: $raw -> ${b.normalizedRelativePath} | ${b.reason}');
@@ -108,8 +107,8 @@ class WorkflowOrchestrator {
             if (guarded.hasBlocked) {
               md
                 ..writeln()
-                ..writeln(
-                    guarded.blockedAsMarkdown(heading: 'Host-scope guard (implementation-plan auto-loop)'));
+                ..writeln(guarded.blockedAsMarkdown(
+                    heading: 'Scoped write policy (implementation-plan auto-loop)'));
             }
 
             return SimpleTextResult(
@@ -135,10 +134,10 @@ class WorkflowOrchestrator {
           break;
         }
 
-        // All tasks were blocked by host-scope guard. Stop the loop gracefully.
+        // All tasks were blocked by scoped write policy. Stop the loop gracefully.
         if (!guarded.hasAllowed) {
           print(
-              '[PlanGuard][auto-loop][iter $iteration] no eligible tasks remain after guard filtering; stopping auto-loop.');
+              '[PlanScopeGuard][auto-loop][iter $iteration] no eligible tasks remain after scope filtering; stopping auto-loop.');
           break;
         }
 
@@ -564,7 +563,7 @@ class WorkflowOrchestrator {
       final files = List<String>.from(r.fileNameToAddTheTaskTo);
       if (tasks.isEmpty) return;
 
-      final guarded = PlanHostScopeGuard.filterPlanTasks(
+      final guarded = await PlanHostScopeGuard.filterPlanTasks(
         tasks: tasks,
         fileNames: files,
         projectRoot: root,
@@ -572,7 +571,7 @@ class WorkflowOrchestrator {
 
       if (guarded.hasBlocked) {
         print(
-            '[PlanGuard][resume] skipped ${guarded.blocked.length} task(s) targeting disallowed host-scope paths.');
+            '[PlanScopeGuard][resume] skipped ${guarded.blocked.length} task(s) due to scoped write policy.');
         for (final b in guarded.blocked) {
           final raw = b.rawFileName.trim().isEmpty ? '(missing file label)' : b.rawFileName;
           print('  - #${b.index + 1}: $raw -> ${b.normalizedRelativePath} | ${b.reason}');
@@ -594,7 +593,7 @@ class WorkflowOrchestrator {
             md
               ..writeln()
               ..writeln(guarded.blockedAsMarkdown(
-                heading: 'Host-scope guard (implementation-plan resume)',
+                heading: 'Scoped write policy (implementation-plan resume)',
               ));
           }
 
@@ -613,7 +612,7 @@ class WorkflowOrchestrator {
       if (applyJob == null || applyJob.status != JobStatus.success) return;
 
       if (!guarded.hasAllowed) {
-        print('[PlanGuard][resume] no eligible tasks remain after guard filtering; stop resume chain.');
+        print('[PlanScopeGuard][resume] no eligible tasks remain after scope filtering; stop resume chain.');
         return;
       }
 

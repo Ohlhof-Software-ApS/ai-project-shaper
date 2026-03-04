@@ -12,6 +12,9 @@ import 'package:ai_project_shaper/modules/code_assistant_page/utils/structured_i
 import 'package:ai_project_shaper/modules/code_assistant_page/widgets/conversations_selector.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/widgets/visual_review_dialog.dart';
 import 'package:ai_project_shaper/modules/editor_browser/data/utils/marker_comment_cleaner.dart';
+import 'package:ai_project_shaper/modules/editor_browser/data/utils/path_filters.dart';
+import 'package:ai_project_shaper/modules/editor_browser/data/utils/plan_detector.dart';
+import 'package:ai_project_shaper/modules/editor_browser/presentation/pages/editor_file_picker_modal_page.dart';
 import 'package:ai_project_shaper/modules/editor_browser/presentation/widgets/editor_file_picker_button.dart';
 import 'package:ai_project_shaper/modules/git/git_client.dart';
 import 'package:ai_project_shaper/modules/git/git_workflow_context.dart';
@@ -405,16 +408,48 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
   Future<void> _planFromPrompt() async {
     final promptRaw = _controller.text;
     if (promptRaw.trim().isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please enter a plan prompt.')),
-      );
+      _showErrorSnackBar('Please enter a plan prompt.');
       return;
     }
 
+    final wrappedPrompt = '### PLAN PROMPT MULTILINE ###\n\n $promptRaw\n\n ### PLAN PROMPT MULTILINE END ###';
+
+    await _startPlanWorkflow(
+      branchIntent: 'plan-${_firstWords(promptRaw.trim(), 3).replaceAll(' ', '-')}',
+      jobPrompt: wrappedPrompt,
+      planDataSourceInput: wrappedPrompt,
+    );
+  }
+
+  Future<void> _planFromComments() async {
+    final root = currentGlobalEditorRootPath.trim();
+    if (root.isEmpty || !Directory(root).existsSync()) {
+      _showErrorSnackBar('Pick a project first from the top-left project picker.');
+      return;
+    }
+
+    final hasPlanComments = await _projectContainsPlanComments(root);
+    if (!hasPlanComments) {
+      _showErrorSnackBar('No //PLAN comments found in the project.');
+      return;
+    }
+
+    await _startPlanWorkflow(
+      branchIntent: 'plan-impl-from-code',
+      jobPrompt: 'Plan implementation from //PLAN comments',
+      planDataSourceInput: '',
+    );
+  }
+
+  Future<void> _startPlanWorkflow({
+    required String branchIntent,
+    required String jobPrompt,
+    required String planDataSourceInput,
+  }) async {
     try {
       final conversationHistoryJson = await _buildSelectedConversationHistoryJsonForPlan();
 
-      final branch = _sanitizeAiBranchName('plan-${_firstWords(promptRaw.trim(), 3).replaceAll(' ', '-')}');
+      final branch = _sanitizeAiBranchName(branchIntent);
       final git = const GitClient();
       String? baseBranch;
       String? baseCommit;
@@ -463,16 +498,20 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
       final projectFiles =
           await ProjectSnapshotBuilder.buildStructuredCoreSnapshot(rootPath: currentGlobalEditorRootPath);
 
+      final assetList =
+          await ProjectSnapshotBuilder.buildAssetListSnapshot(rootPath: currentGlobalEditorRootPath);
+
       final job = _startJob(
         JobType.plan,
-        '### PLAN PROMPT MULTILINE ###\n\n $promptRaw\n\n ### PLAN PROMPT MULTILINE END ###',
-        overrideGenerator: (prompt) async {
+        jobPrompt,
+        overrideGenerator: (_) async {
           final AiDataSource ds = AiSourceFactory.preferred();
           return ds.planImplementation(
-            prompt,
+            planDataSourceInput,
             contextImages: currentContext,
             projectFiles: projectFiles,
             conversationHistoryJson: conversationHistoryJson,
+            contextSections: ['### AVAILABLE ASSET LIST ### \n\n $assetList'],
           );
         },
       );
@@ -491,11 +530,218 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to start plan: $e')),
-        );
+        _showErrorSnackBar('Failed to start plan: $e');
       }
     }
+  }
+
+  Future<bool> _projectContainsPlanComments(String rootPath) async {
+    final root = Directory(rootPath);
+    if (!await root.exists()) return false;
+
+    final configuredExtensions = <String>{};
+    try {
+      configuredExtensions.addAll(
+        _normalizeExtensions(await ProjectConfigProvider.getAllowedFileExtensions(rootPath)),
+      );
+    } catch (_) {
+      // Ignore and use fallback scan extensions only.
+    }
+
+    const fallbackScanExtensions = <String>{
+      '.dart',
+      '.md',
+      '.markdown',
+      '.mdown',
+      '.yaml',
+      '.yml',
+      '.json',
+      '.js',
+      '.jsx',
+      '.ts',
+      '.tsx',
+      '.html',
+      '.css',
+      '.txt',
+    };
+
+    final scanExtensions = <String>{
+      ...fallbackScanExtensions,
+      ...configuredExtensions,
+    };
+
+    final visited = <String>{};
+    final stack = <Directory>[root];
+
+    while (stack.isNotEmpty) {
+      final dir = stack.removeLast();
+      final dirPath = dir.path;
+      if (!visited.add(dirPath)) continue;
+
+      try {
+        await for (final entity in dir.list(recursive: false, followLinks: false)) {
+          final path = entity.path;
+
+          FileSystemEntityType type;
+          try {
+            type = await FileSystemEntity.type(path, followLinks: false);
+          } catch (_) {
+            continue;
+          }
+
+          if (type == FileSystemEntityType.directory) {
+            if (!DevPathFilter.shouldExcludePath(path, isDirectory: true)) {
+              stack.add(Directory(path));
+            }
+            continue;
+          }
+
+          if (type != FileSystemEntityType.file) continue;
+          if (DevPathFilter.shouldExcludePath(path, isDirectory: false)) continue;
+          if (!_isLikelyPlanScanTextFile(path, scanExtensions)) continue;
+
+          try {
+            final lineStream =
+                File(path).openRead().transform(utf8.decoder).transform(const LineSplitter());
+            await for (final line in lineStream) {
+              if (PlanDetector.isPlanLine(line)) {
+                return true;
+              }
+            }
+          } catch (_) {
+            // Skip unreadable/non-text files.
+          }
+        }
+      } catch (_) {
+        // Ignore traversal errors in this folder and continue.
+      }
+    }
+
+    return false;
+  }
+
+  bool _isLikelyPlanScanTextFile(String path, Set<String> allowedExtensions) {
+    final ext = _extensionOfPath(path);
+    if (ext.isEmpty) return false;
+    return allowedExtensions.contains(ext);
+  }
+
+  Future<void> _savePlan() async {
+    final singleLinePrompt = _controller.text.replaceAll(RegExp(r'\s+'), ' ').trim();
+    if (singleLinePrompt.isEmpty) {
+      _showErrorSnackBar('Please enter a plan prompt before saving.');
+      return;
+    }
+
+    final singleLinePlanComment = '//PLAN $singleLinePrompt';
+
+    List<String> allowedExtensions;
+    try {
+      allowedExtensions = await ProjectConfigProvider.getAllowedFileExtensions(currentGlobalEditorRootPath);
+    } catch (e) {
+      _showErrorSnackBar('Failed to resolve allowed file extensions: $e');
+      return;
+    }
+
+    final normalizedAllowedExtensions = _normalizeExtensions(allowedExtensions);
+
+    List<String>? picked;
+    try {
+      picked = await EditorFilePickerModalPage.show(
+        context,
+        selectedProjectRoot: currentGlobalEditorRootPath,
+        maxSelectableFiles: 1,
+        onlyFromAllowedFileExtensions: true,
+        allowedFileExtensions: normalizedAllowedExtensions.toList(growable: false),
+      );
+    } catch (e) {
+      _showErrorSnackBar('Save Plan failed to open restricted picker: $e');
+      return;
+    }
+
+    if (picked == null || picked.isEmpty) {
+      // User cancelled.
+      return;
+    }
+
+    final selectedFilePath = picked.first;
+    final selectedExtension = _extensionOfPath(selectedFilePath);
+    if (!normalizedAllowedExtensions.contains(selectedExtension)) {
+      _showErrorSnackBar(
+        'Selected file extension "$selectedExtension" is not allowed. Allowed: ${normalizedAllowedExtensions.join(', ')}',
+      );
+      return;
+    }
+
+    final file = File(selectedFilePath);
+    if (!await file.exists()) {
+      _showErrorSnackBar('Selected file does not exist: $selectedFilePath');
+      return;
+    }
+
+    try {
+      final existingContent = await file.readAsString();
+      final updatedContent = existingContent.isEmpty
+          ? '$singleLinePlanComment\n'
+          : '$singleLinePlanComment\n$existingContent';
+
+      await file.writeAsString(updatedContent);
+
+      final verifiedContent = await file.readAsString();
+      final occurrences = RegExp(RegExp.escape(singleLinePlanComment)).allMatches(verifiedContent).length;
+
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Saved PLAN comment to ${_baseName(selectedFilePath)}; file contains $occurrences occurrence(s) of "$singleLinePlanComment".',
+          ),
+        ),
+      );
+    } catch (e) {
+      _showErrorSnackBar('Failed to save PLAN comment: $e');
+    }
+  }
+
+  Set<String> _normalizeExtensions(List<String> extensions) {
+    final normalized = <String>{};
+    for (final raw in extensions) {
+      var ext = raw.trim().toLowerCase();
+      if (ext.isEmpty) continue;
+      if (!ext.startsWith('.')) ext = '.$ext';
+      normalized.add(ext);
+    }
+    return normalized;
+  }
+
+  String _extensionOfPath(String path) {
+    final normalized = path.toLowerCase().replaceAll('\\', '/');
+    final slash = normalized.lastIndexOf('/');
+    final name = slash == -1 ? normalized : normalized.substring(slash + 1);
+    final dot = name.lastIndexOf('.');
+    if (dot <= 0) return '';
+    return name.substring(dot);
+  }
+
+  String _baseName(String path) {
+    final normalized = path.replaceAll('\\', '/');
+    final slash = normalized.lastIndexOf('/');
+    if (slash == -1) return normalized;
+    return normalized.substring(slash + 1);
+  }
+
+  void _showErrorSnackBar(String message) {
+    if (!mounted) return;
+    final cs = Theme.of(context).colorScheme;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        backgroundColor: cs.error,
+        content: Text(
+          message,
+          style: TextStyle(color: cs.onError),
+        ),
+      ),
+    );
   }
 
   Future<void> _handleRespondToResult(GenerationJob job) async {
@@ -822,11 +1068,32 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                       ),
                                       const SizedBox(width: 8),
                                       Expanded(
-                                        child: _actionButton(
-                                          icon: Icons.lightbulb_outline,
-                                          label: 'Plan implementation from prompt',
-                                          onPressed: _planFromPrompt,
-                                          isBusy: false,
+                                        child: Row(
+                                          children: [
+                                            Expanded(
+                                              child: _compactActionButton(
+                                                icon: Icons.lightbulb_outline,
+                                                label: 'Plan Prompt',
+                                                onPressed: _planFromPrompt,
+                                              ),
+                                            ),
+                                            const SizedBox(width: 6),
+                                            Expanded(
+                                              child: _compactActionButton(
+                                                icon: Icons.comment_bank_outlined,
+                                                label: 'Plan Comments',
+                                                onPressed: _planFromComments,
+                                              ),
+                                            ),
+                                            const SizedBox(width: 6),
+                                            Expanded(
+                                              child: _compactActionButton(
+                                                icon: Icons.save_outlined,
+                                                label: 'Save Plan',
+                                                onPressed: _savePlan,
+                                              ),
+                                            ),
+                                          ],
                                         ),
                                       ),
                                     ],
@@ -1126,6 +1393,37 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
         style: ElevatedButton.styleFrom(
           padding: const EdgeInsets.symmetric(vertical: 14),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        ),
+      ),
+    );
+  }
+
+  Widget _compactActionButton({
+    required IconData icon,
+    required String label,
+    required VoidCallback onPressed,
+  }) {
+    return SizedBox(
+      width: double.infinity,
+      child: ElevatedButton(
+        onPressed: onPressed,
+        style: ElevatedButton.styleFrom(
+          padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 6),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 16),
+            const SizedBox(height: 2),
+            Text(
+              label,
+              textAlign: TextAlign.center,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 11, height: 1.1),
+            ),
+          ],
         ),
       ),
     );

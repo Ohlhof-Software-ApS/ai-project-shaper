@@ -1,66 +1,108 @@
-## Implementation Plan: Enforce `read_only` Write Guard Across AI Output Persistence
+## Review Report – Acceptance Criteria Verification
 
-### Request understanding
-You currently **instruct** the AI not to modify files under `read_only` paths, but that is only a prompt-level safeguard. The requested change is a **runtime validation guard** so that even if the AI returns forbidden paths, those files are not written.
+Scope reviewed: all `.dart` files under `lib/` in the provided snapshot.
 
-You also asked that this be implemented the same style as existing `test/` and `integration_test/` host-scope guarding, and explicitly applied to:
-- normal AI result persistence (file paths returned by API results), and
-- local apply-tasks flow (plan-result task/file pairs).
+### Criterion-by-criterion verdicts
+
+1. **EditorFilePickerModalPage.show + constructor expose optional restriction params with legacy defaults**  
+   ✅ **Met**  
+   **Evidence:** `lib/modules/editor_browser/presentation/pages/editor_file_picker_modal_page.dart`  
+   - Constructor has `maxSelectableFiles`, `onlyFromAllowedFileExtensions = false`, `allowedFileExtensions`.  
+   - `show(...)` exposes same params with default values preserving legacy behavior.
+
+2. **show(...) throws if extension-restricted mode is enabled with empty allowed list**  
+   ✅ **Met**  
+   **Evidence:** same file, `EditorFilePickerModalPage.show(...)`  
+   - Explicit throw when `onlyFromAllowedFileExtensions && normalizedAllowed.isEmpty`.
+
+3. **Picker UI enforces extension filtering + single-file semantics (`maxSelectableFiles == 1`)**  
+   ✅ **Met**  
+   **Evidence:** same file  
+   - File checkbox disabled when extension is disallowed (`onChanged: null`).  
+   - `_onFileSelectionRequested` returns early for disallowed files.  
+   - In single-file mode, selecting a file uses `_bloc.setSelectedFilePaths({filePath})` (deterministic replacement).  
+   - Directory bulk-select is disabled in single mode (`onChanged: null`) and guarded in handler (`if (_isSingleFileMode) return`).
+
+4. **EditorBrowserBloc has direct selection replacement API**  
+   ✅ **Met**  
+   **Evidence:** `lib/modules/editor_browser/presentation/bloc/editor_browser_bloc.dart`  
+   - Added `setSelectedFilePaths(Set<String> filePaths)` for atomic replacement.
+
+5. **EditorFilePickerButton forwards new picker options with old defaults preserved**  
+   ✅ **Met**  
+   **Evidence:** `lib/modules/editor_browser/presentation/widgets/editor_file_picker_button.dart`  
+   - New optional fields added and forwarded to `EditorFilePickerModalPage.show(...)`.  
+   - Defaults maintain prior behavior when unset.
+
+6. **AiCodeAssistantPage Save Plan builds single-line `//PLAN ...`, opens restricted picker, prepends comment**  
+   ✅ **Met**  
+   **Evidence:** `lib/modules/code_assistant_page/code_assistant_page.dart`, `_savePlan()`  
+   - Collapses whitespace/newlines: `replaceAll(RegExp(r'\s+'), ' ').trim()`.  
+   - Uses restricted picker with `maxSelectableFiles: 1`, extension filtering enabled.  
+   - Prepends PLAN comment to file content before write.
+
+7. **Save Plan handles picker/config errors with red snackbar; re-validates extension before write**  
+   ✅ **Met**  
+   **Evidence:** same file, `_savePlan()` + `_showErrorSnackBar(...)`  
+   - Config load and picker opening both wrapped in `try/catch` with red snackbar + early return.  
+   - Extension is re-validated after selection; mismatch aborts with red snackbar.
+
+8. **After Save Plan write: reopen file, count exact inserted comment occurrences, show snackbar with count**  
+   ✅ **Met**  
+   **Evidence:** same file, `_savePlan()`  
+   - Re-reads written file and counts with `RegExp(RegExp.escape(singleLinePlanComment)).allMatches(...)`.  
+   - Snackbar message includes wording `contains $occurrences ...`.
+
+9. **Second plan-start entry point (comments mode) scans project via PlanDetector and fails with snackbar if none**  
+   ✅ **Met**  
+   **Evidence:** same file, `_planFromComments()` + `_projectContainsPlanComments(...)`  
+   - Uses `PlanDetector.isPlanLine(line)` while scanning files.  
+   - Shows error snackbar when no PLAN comments found.
+
+10. **Both plan-start buttons share kickoff abstraction; comments mode uses empty prompt and operation-style branch naming**  
+   ✅ **Met**  
+   **Evidence:** same file  
+   - `_planFromPrompt()` and `_planFromComments()` both call `_startPlanWorkflow(...)`.  
+   - Comments mode passes `planDataSourceInput: ''` and `branchIntent: 'plan-impl-from-code'`.
+
+11. **UI layout: Ask Generic Assistant half-row + three smaller actions in remaining half**  
+   ✅ **Met**  
+   **Evidence:** same file, main action row in `build(...)`  
+   - Left `Expanded` hosts “Ask Generic Assistant”.  
+   - Right `Expanded` hosts 3 compact buttons: Plan Prompt / Plan Comments / Save Plan.
+
+12. **plan_host_scope_guard switched to config-derived scope policy (core folder + allowed extensions)**  
+   ✅ **Met**  
+   **Evidence:** `lib/modules/editor_browser/data/utils/plan_host_scope_guard.dart`  
+   - Policy resolution from project config/provider.  
+   - Decisions block outside-core targets and disallowed extensions.
+
+13. **Guard reasons/report text reflect new scoped policy and remove obsolete wording**  
+   ✅ **Met**  
+   **Evidence:** same file  
+   - `blockedAsMarkdown(...)` and decision reasons consistently describe core-folder/allowed-extension constraints.  
+   - No obsolete “protect test surfaces” language present.
+
+14. **WorkflowOrchestrator uses guard in auto-loop and resume; only allowed items passed to TaskApplicator**  
+   ✅ **Met**  
+   **Evidence:** `lib/modules/code_assistant_page/utils/workflow_orchestrator.dart`  
+   - Auto-loop: guarded filtering before apply; passes `guarded.allowedTasks` / `guarded.allowedFileNames`.  
+   - Resume flow: same guard usage before apply and allowed-only forwarding.
+
+15. **JobResultViewer guard checks in bulk apply + single-task add (including create-new and final resolved path checks) before TODO write for plan tasks**  
+   ✅ **Met**  
+   **Evidence:** `lib/modules/code_assistant_page/widgets/job_result_viewer.dart`  
+   - Bulk flow `_onApplyAllTasks()` filters via `PlanHostScopeGuard.filterPlanTasks(...)` before `TaskApplicator.apply`.  
+   - Single-task flow `_handleAddTask(...)` runs initial guard check, create-new path guard check, and final resolved-path guard check before `_appendTodoToFile(...)` for plan-sourced tasks.
 
 ---
 
-### How I split the scope
-The prompt is one cohesive request, but I split it into 5 implementation scopes for clarity and safer rollout:
+## Impossible-to-verify criteria
 
-1. **Central guard policy extension**
-   - Extend current path inspection to include `read_only` folder blocking (in addition to existing test guards).
-2. **Persistence boundary enforcement**
-   - Apply guard right before writing AI result files to disk.
-3. **Task applicator enforcement**
-   - Apply guard to local `TaskApplicator` writes (existing file and create-new fallback).
-4. **Manual single-task write enforcement**
-   - Ensure result-viewer manual add-task flow also cannot write blocked paths.
-5. **Workflow/reporting consistency**
-   - Keep workflow-generated markdown/log messaging aligned with expanded guard scope.
-
-This is a split only for execution structure; functionally, it remains one merged change set.
+None. All listed acceptance criteria were verifiable in the provided `lib/**/*.dart` snapshot.
 
 ---
 
-### Proposed technical approach
+## Overall verdict
 
-#### 1) Extend the host-scope path guard to include `read_only`
-- In `PlanHostScopeGuard.inspectTargetPath` (or a delegated internal helper), add a block rule:
-  - block if normalized path is exactly `read_only` or contains a path segment `/read_only/` (case-insensitive).
-- Keep existing root `test/` and root `integration_test/` checks unchanged.
-- Update reason strings and markdown block summary text so they no longer imply only test-surface protection.
-
-#### 2) Enforce guard on AI result file persistence
-- In `PersistableResult.saveToDisk`, before each write (project-root mode), inspect target path with the same guard.
-- If blocked:
-  - skip write,
-  - do not crash the whole save operation,
-  - emit clear diagnostics (console/log context and reason).
-- If allowed:
-  - preserve current behavior.
-
-#### 3) Enforce guard inside `TaskApplicator.apply`
-- Validate each resolved target path before append/create.
-- Also validate create-new fallback target path before filesystem creation.
-- For blocked targets:
-  - do not append/create,
-  - add human-readable failure entry to report.
-
-#### 4) Enforce guard in manual per-task add flow
-- In `JobResultViewer._handleAddTask`, apply guard for all task sources before any write path is used (including create-new and picked file branches).
-- Keep existing user feedback pattern (snackbar + reason), but ensure `read_only` blocking is included.
-
-#### 5) Keep orchestration reporting aligned
-- In auto/resume workflows, ensure blocked-task markdown/report text consistently reflects expanded host-scope policy (test + integration_test + read_only).
-
----
-
-### Notes / risk handling
-- This is intentionally simple and policy-driven (no premature abstractions).
-- Behavior should be **fail-safe on blocked targets** (skip write), while still allowing non-blocked files to persist.
-- No test-folder changes are planned, matching your project planning rules.
+✅ **All acceptance criteria are met.**

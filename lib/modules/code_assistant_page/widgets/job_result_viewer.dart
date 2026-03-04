@@ -841,7 +841,7 @@ class _JobResultViewerState extends State<JobResultViewer> {
     if (_planTasks.isEmpty) return;
 
     final root = _currentJob.basePathSnapshot;
-    final guarded = PlanHostScopeGuard.filterPlanTasks(
+    final guarded = await PlanHostScopeGuard.filterPlanTasks(
       tasks: _planTasks,
       fileNames: _planFileNames,
       projectRoot: root,
@@ -851,7 +851,7 @@ class _JobResultViewerState extends State<JobResultViewer> {
 
     if (guarded.hasBlocked) {
       print(
-          '[PlanGuard][manual-bulk] skipped ${guarded.blocked.length} task(s) targeting disallowed host-scope paths.');
+          '[PlanScopeGuard][manual-bulk] skipped ${guarded.blocked.length} task(s) due to scoped write policy.');
       for (final b in guarded.blocked) {
         final raw = b.rawFileName.trim().isEmpty ? '(missing file label)' : b.rawFileName;
         print('  - #${b.index + 1}: $raw -> ${b.normalizedRelativePath} | ${b.reason}');
@@ -873,7 +873,7 @@ class _JobResultViewerState extends State<JobResultViewer> {
           md
             ..writeln()
             ..writeln(guarded.blockedAsMarkdown(
-              heading: 'Host-scope guard (manual apply from plan results)',
+              heading: 'Scoped write policy (manual apply from plan results)',
             ));
         }
 
@@ -890,12 +890,13 @@ class _JobResultViewerState extends State<JobResultViewer> {
     );
 
     if (!guarded.hasAllowed) {
-      _showSnack('No eligible plan tasks to apply. ${guarded.blocked.length} task(s) skipped by host guard.');
+      _showSnack(
+          'No eligible plan tasks to apply. ${guarded.blocked.length} task(s) skipped by scoped write policy.');
       return;
     }
 
     if (guarded.hasBlocked) {
-      _showSnack('Started apply tasks job (${guarded.blocked.length} task(s) skipped by host guard).');
+      _showSnack('Started apply tasks job (${guarded.blocked.length} task(s) skipped by scoped write policy).');
       return;
     }
 
@@ -1040,7 +1041,7 @@ class _JobResultViewerState extends State<JobResultViewer> {
 
   Future<void> _handleAddTask(_TaskItem item) async {
     if (item.source == _TaskSource.plan) {
-      final initialDecision = PlanHostScopeGuard.inspectTargetPath(
+      final initialDecision = await PlanHostScopeGuard.inspectTargetPath(
         item.fileLabel,
         projectRoot: _currentJob.basePathSnapshot,
       );
@@ -1072,7 +1073,7 @@ class _JobResultViewerState extends State<JobResultViewer> {
         );
 
         if (item.source == _TaskSource.plan) {
-          final createDecision = PlanHostScopeGuard.inspectTargetPath(
+          final createDecision = await PlanHostScopeGuard.inspectTargetPath(
             projectRel,
             projectRoot: _currentJob.basePathSnapshot,
           );
@@ -1107,7 +1108,7 @@ class _JobResultViewerState extends State<JobResultViewer> {
     }
 
     if (item.source == _TaskSource.plan) {
-      final finalDecision = PlanHostScopeGuard.inspectTargetPath(
+      final finalDecision = await PlanHostScopeGuard.inspectTargetPath(
         resolvedPath!,
         projectRoot: _currentJob.basePathSnapshot,
       );
@@ -1137,8 +1138,9 @@ class _JobResultViewerState extends State<JobResultViewer> {
     required String rawTarget,
   }) {
     final raw = rawTarget.trim().isEmpty ? '(missing file label)' : rawTarget.trim();
-    final msg = 'Skipped plan task: "$raw" -> "${decision.normalizedRelativePath}" is blocked by host guard.';
-    print('[PlanGuard][manual-single] $msg Reason: ${decision.reason}');
+    final msg =
+        'Skipped plan task: "$raw" -> "${decision.normalizedRelativePath}" is blocked by scoped write policy.';
+    print('[PlanScopeGuard][manual-single] $msg Reason: ${decision.reason}');
     _showSnack(msg);
   }
 

@@ -176,6 +176,12 @@ class EditorBrowserBloc {
     _emit(_state.copyWith(selectedFilePaths: newSelected));
   }
 
+  /// Replaces current file selection in one atomic update.
+  /// Useful for constrained picker modes (e.g. single-select replacement).
+  void setSelectedFilePaths(Set<String> filePaths) {
+    _emit(_state.copyWith(selectedFilePaths: Set<String>.from(filePaths)));
+  }
+
   DirectorySelectionInfo selectionInfoFor(String directoryPath) {
     int total = 0;
     int selected = 0;

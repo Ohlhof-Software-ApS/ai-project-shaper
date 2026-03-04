@@ -1,4 +1,5 @@
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistant_file_helper.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/utils/project_config.dart';
 
 /// Decision for a single target path in plan-task application.
 class PlanTaskPathDecision {
@@ -13,7 +14,7 @@ class PlanTaskPathDecision {
   });
 }
 
-/// Metadata for one skipped task due to host-scope guard.
+/// Metadata for one skipped task due to scope guard policy.
 class BlockedPlanTask {
   final int index;
   final String task;
@@ -45,14 +46,16 @@ class PlanTaskFilterResult {
   bool get hasAllowed => allowedTasks.isNotEmpty;
   bool get hasBlocked => blocked.isNotEmpty;
 
-  String blockedAsMarkdown({String heading = 'Host-scope guard (skipped tasks)'}) {
+  String blockedAsMarkdown({String heading = 'Scoped write policy (skipped tasks)'}) {
     if (blocked.isEmpty) return '';
 
     final sb = StringBuffer()
       ..writeln('## $heading')
       ..writeln()
       ..writeln(
-          'The following plan-origin tasks were skipped to protect host-scope test surfaces (`test/` and root `integration_test/`) during implementation-plan flow:')
+        'The following plan-origin tasks were skipped by the configured scoped write policy. '
+        'Plan-task writes are only allowed inside the configured core project folder and only for configured file extensions.',
+      )
       ..writeln();
 
     for (final item in blocked) {
@@ -68,20 +71,30 @@ class PlanTaskFilterResult {
   }
 }
 
+class _ResolvedScopePolicy {
+  final String coreFolder;
+  final Set<String> allowedExtensions;
+
+  const _ResolvedScopePolicy({
+    required this.coreFolder,
+    required this.allowedExtensions,
+  });
+}
+
 /// Guard helper for implementation-plan task application.
 ///
-/// Scope:
-/// - Blocks writes to project-root `test/` and `integration_test/` paths.
-/// - Designed for implementation-plan flows only.
-/// - Must not be used in QA flows that legitimately modify test files.
+/// Current policy:
+/// - The target path must resolve *inside* configured coreProjectFolderName.
+/// - The target file extension must be one of configured allowedFileExtensions.
+/// - Empty/missing target paths are blocked.
 class PlanHostScopeGuard {
   PlanHostScopeGuard._();
 
-  static PlanTaskFilterResult filterPlanTasks({
+  static Future<PlanTaskFilterResult> filterPlanTasks({
     required List<String> tasks,
     required List<String> fileNames,
     required String projectRoot,
-  }) {
+  }) async {
     final allowedTasks = <String>[];
     final allowedFileNames = <String>[];
     final blocked = <BlockedPlanTask>[];
@@ -90,7 +103,7 @@ class PlanHostScopeGuard {
       final task = tasks[i];
       final fileName = i < fileNames.length ? fileNames[i] : '';
 
-      final decision = inspectTargetPath(
+      final decision = await inspectTargetPath(
         fileName,
         projectRoot: projectRoot,
       );
@@ -119,16 +132,19 @@ class PlanHostScopeGuard {
     );
   }
 
-  static PlanTaskPathDecision inspectTargetPath(
+  static Future<PlanTaskPathDecision> inspectTargetPath(
     String rawPath, {
     required String projectRoot,
-  }) {
+  }) async {
+    final policy = await _resolvePolicy(projectRoot);
     final trimmed = rawPath.trim();
+
     if (trimmed.isEmpty) {
-      return const PlanTaskPathDecision(
-        isBlocked: false,
+      return PlanTaskPathDecision(
+        isBlocked: true,
         normalizedRelativePath: '',
-        reason: 'No explicit target path provided.',
+        reason:
+            'Missing target path. Scoped plan-task writes require an explicit file inside "${policy.coreFolder}/" with an allowed extension (${_formatExtensions(policy.allowedExtensions)}).',
       );
     }
 
@@ -137,39 +153,164 @@ class PlanHostScopeGuard {
       projectRoot: projectRoot,
     );
 
-    final lower = normalized.toLowerCase().replaceAll('\\', '/');
-
-    if (lower == 'test' || lower.startsWith('test/')) {
+    final normTarget = _normalizeRelative(normalized);
+    if (normTarget.isEmpty) {
       return PlanTaskPathDecision(
         isBlocked: true,
         normalizedRelativePath: normalized,
         reason:
-            'Target resolves to project-root test/ which is disallowed for implementation-plan task application.',
+            'Target path could not be normalized into a safe relative file path. Scoped plan-task writes require files inside "${policy.coreFolder}/" with an allowed extension.',
       );
     }
 
-    if (lower == 'integration_test' || lower.startsWith('integration_test/')) {
+    if (!_isInsideCoreFolder(normTarget, policy.coreFolder)) {
       return PlanTaskPathDecision(
         isBlocked: true,
-        normalizedRelativePath: normalized,
+        normalizedRelativePath: normTarget,
         reason:
-            'Target resolves to project-root integration_test/ which is disallowed for implementation-plan task application.',
+            'Target is outside configured core folder "${policy.coreFolder}/". Scoped plan-task writes are limited to that folder.',
       );
     }
 
-    if (lower.contains('read_only')) {
+    if (policy.allowedExtensions.isEmpty) {
       return PlanTaskPathDecision(
         isBlocked: true,
-        normalizedRelativePath: normalized,
+        normalizedRelativePath: normTarget,
         reason:
-            'Target resolves to a read_only folder which is disallowed for implementation-plan task application.',
+            'No allowed file extensions are configured. Scoped plan-task writes are blocked until allowedFileExtensions is configured.',
+      );
+    }
+
+    final ext = _extensionOf(normTarget);
+    if (ext.isEmpty) {
+      return PlanTaskPathDecision(
+        isBlocked: true,
+        normalizedRelativePath: normTarget,
+        reason:
+            'Target has no file extension. Allowed extensions for scoped plan-task writes are: ${_formatExtensions(policy.allowedExtensions)}.',
+      );
+    }
+
+    if (!policy.allowedExtensions.contains(ext)) {
+      return PlanTaskPathDecision(
+        isBlocked: true,
+        normalizedRelativePath: normTarget,
+        reason:
+            'File extension "$ext" is not allowed by scoped policy. Allowed extensions: ${_formatExtensions(policy.allowedExtensions)}.',
       );
     }
 
     return PlanTaskPathDecision(
       isBlocked: false,
-      normalizedRelativePath: normalized,
-      reason: 'Allowed target path.',
+      normalizedRelativePath: normTarget,
+      reason:
+          'Allowed: target is inside "${policy.coreFolder}/" and extension "$ext" is in allowedFileExtensions.',
     );
+  }
+
+  static Future<_ResolvedScopePolicy> _resolvePolicy(String projectRoot) async {
+    String coreFolderRaw = '';
+    List<String> allowedRaw = const [];
+
+    try {
+      final cfg = await ProjectConfig.loadFor(projectRoot);
+      if (cfg != null) {
+        coreFolderRaw = cfg.coreProjectFolderName.trim();
+        allowedRaw = List<String>.from(cfg.allowedFileExtensions);
+      }
+    } catch (_) {
+      // Ignore and continue with provider-based fallback.
+    }
+
+    if (coreFolderRaw.isEmpty) {
+      try {
+        final resolvedCorePath = await ProjectConfigProvider.getCoreProjectFolderPath(projectRoot);
+        coreFolderRaw = _toProjectRelativePath(resolvedCorePath, projectRoot);
+      } catch (_) {
+        // Ignore, fallback below.
+      }
+    }
+
+    if (allowedRaw.isEmpty) {
+      try {
+        allowedRaw = await ProjectConfigProvider.getAllowedFileExtensions(projectRoot);
+      } catch (_) {
+        // Ignore, fallback below.
+      }
+    }
+
+    if (coreFolderRaw.trim().isEmpty) {
+      coreFolderRaw = 'lib';
+    }
+
+    final normalizedCore = _normalizeRelative(
+      PersistantFileHelper.resolveProjectPath(
+        coreFolderRaw,
+        projectRoot: projectRoot,
+      ),
+    );
+
+    final core = normalizedCore.trim().isEmpty ? 'lib' : normalizedCore;
+    final allowed = _normalizeExtensions(allowedRaw);
+
+    return _ResolvedScopePolicy(coreFolder: core, allowedExtensions: allowed);
+  }
+
+  static String _toProjectRelativePath(String maybeAbsolutePath, String projectRoot) {
+    var p = maybeAbsolutePath.replaceAll('\\', '/').trim();
+    final root = projectRoot.replaceAll('\\', '/').trim();
+
+    if (p.startsWith(root)) {
+      p = p.substring(root.length);
+      if (p.startsWith('/')) p = p.substring(1);
+      return p;
+    }
+
+    return p;
+  }
+
+  static bool _isInsideCoreFolder(String targetRelPath, String coreFolder) {
+    final target = _normalizeRelative(targetRelPath);
+    final core = _normalizeRelative(coreFolder);
+    if (target.isEmpty || core.isEmpty) return false;
+
+    return target == core || target.startsWith('$core/');
+  }
+
+  static Set<String> _normalizeExtensions(List<String> extensions) {
+    final out = <String>{};
+    for (final raw in extensions) {
+      var e = raw.trim().toLowerCase();
+      if (e.isEmpty) continue;
+      if (!e.startsWith('.')) e = '.$e';
+      out.add(e);
+    }
+    return out;
+  }
+
+  static String _normalizeRelative(String value) {
+    var v = value.replaceAll('\\', '/').trim();
+    while (v.startsWith('/')) {
+      v = v.substring(1);
+    }
+    while (v.endsWith('/')) {
+      v = v.substring(0, v.length - 1);
+    }
+    return v;
+  }
+
+  static String _extensionOf(String relativePath) {
+    final normalized = relativePath.toLowerCase();
+    final slash = normalized.lastIndexOf('/');
+    final name = slash == -1 ? normalized : normalized.substring(slash + 1);
+    final dot = name.lastIndexOf('.');
+    if (dot <= 0) return '';
+    return name.substring(dot);
+  }
+
+  static String _formatExtensions(Set<String> exts) {
+    if (exts.isEmpty) return '(none configured)';
+    final ordered = exts.toList()..sort();
+    return ordered.join(', ');
   }
 }

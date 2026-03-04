@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:ai_project_shaper/constants.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_data_source.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_exceptions.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/artwork_description_result.dart';
@@ -33,7 +34,7 @@ class OpenAiDataSource implements AiDataSource {
     required this.apiKey,
     http.Client? httpClient,
     String baseUrl = 'https://api.openai.com/v1/responses',
-    Duration requestTimeout = const Duration(minutes: 10),
+    Duration requestTimeout = const Duration(minutes: 60),
   })  : _http = httpClient ?? http.Client(),
         _defaultEndpoint = Uri.parse(baseUrl),
         _requestTimeout = requestTimeout;
@@ -138,6 +139,10 @@ class OpenAiDataSource implements AiDataSource {
   }) async {
     final parts = await _loadContextImagesAsOpenAiParts(contextImages);
 
+    final coreFolder = await ProjectConfigProvider.getCoreProjectFolderPath(currentGlobalEditorRootPath);
+    final allowedFileExtensions =
+        await ProjectConfigProvider.getAllowedFileExtensions(currentGlobalEditorRootPath);
+
     final payload = CreateImplementationPlanRequestPayload(
       input: input,
       additionalInstructions: _addIns,
@@ -145,6 +150,8 @@ class OpenAiDataSource implements AiDataSource {
       projectFiles: projectFiles,
       contextSections: contextSections,
       conversationHistory: ConversationParser.parseConversationHistory(conversationHistoryJson),
+      allowedExtensions: allowedFileExtensions,
+      coreFolder: coreFolder,
     );
     return _executePayload<CodePlanResult>(payload, CodePlanResult.fromJson);
   }
@@ -159,6 +166,10 @@ class OpenAiDataSource implements AiDataSource {
   }) async {
     final parts = await _loadContextImagesAsOpenAiParts(contextImages);
 
+    final coreFolder = await ProjectConfigProvider.getCoreProjectFolderPath(currentGlobalEditorRootPath);
+    final allowedFileExtensions =
+        await ProjectConfigProvider.getAllowedFileExtensions(currentGlobalEditorRootPath);
+
     final payload = ReviewImplementationRequestPayload(
       input: input,
       additionalInstructions: _addIns,
@@ -166,6 +177,8 @@ class OpenAiDataSource implements AiDataSource {
       images: parts,
       projectFiles: projectFiles,
       contextSections: contextSections,
+      coreFolder: coreFolder,
+      allowedExtensions: allowedFileExtensions,
     );
     return _executePayload<CodePlanResult>(payload, CodePlanResult.fromJson);
   }
@@ -373,6 +386,8 @@ class OpenAiDataSource implements AiDataSource {
 
     final body = jsonEncode(payloadAsJsonMap);
     http.Response res;
+    final Duration overrideTimeOut = Duration(minutes: 61);
+    print('overrideDuration: $overrideTimeOut');
     try {
       res = await _http
           .post(
@@ -380,14 +395,14 @@ class OpenAiDataSource implements AiDataSource {
             headers: {'Authorization': 'Bearer $apiKey', 'Content-Type': contentType},
             body: body,
           )
-          .timeout(_requestTimeout);
+          .timeout(overrideTimeOut);
     } on TimeoutException {
       throw NetworkException(
         'Request timeout contacting OpenAI. Please try again.',
         statusCode: 408,
         retryable: true,
         phase: 'request_start',
-        detailsCode: 'OPENAI_TIMEOUT',
+        detailsCode: 'OPENAI_CLIENT_TIMEOUT',
       );
     } on SocketException catch (e) {
       throw NetworkException(

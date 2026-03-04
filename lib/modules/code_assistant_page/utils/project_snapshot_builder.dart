@@ -153,6 +153,8 @@ class ProjectSnapshotBuilder {
       buffer.writeln(' - $f');
     }
 
+    print('asset list debug: $buffer');
+
     return buffer.toString();
   }
 }

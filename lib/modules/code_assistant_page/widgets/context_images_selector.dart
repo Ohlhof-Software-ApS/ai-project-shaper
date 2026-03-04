@@ -71,7 +71,7 @@ class _ContextImagesSelectorState extends State<ContextImagesSelector> {
         if (widget.images.isNotEmpty) ...[
           const SizedBox(height: 8),
           Container(
-            constraints: const BoxConstraints(maxHeight: 200),
+            constraints: const BoxConstraints(maxHeight: 110),
             decoration: BoxDecoration(
               color: Theme.of(context).colorScheme.surfaceVariant.withOpacity(0.3),
               borderRadius: BorderRadius.circular(8),

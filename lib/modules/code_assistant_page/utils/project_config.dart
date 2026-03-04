@@ -89,8 +89,7 @@ class ProjectConfigProvider {
 
     final rootDir = Directory(normalizedRoot);
     if (!await rootDir.exists()) {
-      // Return a deterministic string path even for missing roots.
-      return normalizedRoot;
+      throw Exception('given project root dir does not exist');
     }
 
     String? configuredCandidate;
@@ -122,6 +121,56 @@ class ProjectConfigProvider {
     }
 
     return normalizedRoot;
+  }
+
+  static Future<List<String>> getAllowedFileExtensions(String projectRoot) async {
+    final normalizedRoot = projectRoot.replaceAll('\\', '/').trim();
+
+    // Fixed: return an empty list instead of a string if empty
+    if (normalizedRoot.isEmpty) return [];
+
+    final rootDir = Directory(normalizedRoot);
+    if (!await rootDir.exists()) {
+      throw Exception('given project root dir does not exist');
+    }
+
+    try {
+      final ProjectConfig? cfg = await ProjectConfig.loadFor(normalizedRoot);
+
+      // 1) Check if allowedFileExtensions is configured and not empty
+      final configuredExtensions = cfg?.allowedFileExtensions;
+      if (configuredExtensions != null && configuredExtensions.isNotEmpty) {
+        return configuredExtensions;
+      }
+    } catch (_) {
+      // Ignore and continue with deterministic fallback chain.
+    }
+
+    // 2) Fallback: Determine the core folder and scan for existing extensions
+    final coreFolderPath = await getCoreProjectFolderPath(normalizedRoot);
+    final coreDir = Directory(coreFolderPath);
+
+    final Set<String> foundExtensions = {};
+
+    if (await coreDir.exists()) {
+      // Recursively list all contents in the core folder
+      await for (final entity in coreDir.list(recursive: true, followLinks: false)) {
+        if (entity is File) {
+          final fileName = entity.uri.pathSegments.last;
+          final dotIndex = fileName.lastIndexOf('.');
+
+          // dotIndex > 0 ensures we ignore hidden files (e.g. ".gitignore" or ".env")
+          // and files without any extension.
+          if (dotIndex > 0) {
+            final extension = fileName.substring(dotIndex); // Extracts e.g., ".dart", ".ts"
+            foundExtensions.add(extension);
+          }
+        }
+      }
+    }
+
+    // Return the unique set of extensions as a list
+    return foundExtensions.toList();
   }
 
   static Future<bool> isAllowedExtension(String projectRoot, String path) async {

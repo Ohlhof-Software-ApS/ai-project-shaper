@@ -8,13 +8,44 @@ import '../../data/datasources/file_system_data_source.dart';
 import '../../data/repositories/editor_file_browser_impl.dart';
 import '../bloc/editor_browser_bloc.dart';
 
-// import 'package:your_app/your_constants.dart' show kEditorRootPath;
-
 class EditorFilePickerModalPage extends StatefulWidget {
   final String selectedProjectRoot;
-  const EditorFilePickerModalPage({super.key, required this.selectedProjectRoot});
 
-  static Future<List<String>?> show(BuildContext context, {required String selectedProjectRoot}) {
+  /// Optional max number of selectable files.
+  /// null => unlimited (legacy behavior)
+  final int? maxSelectableFiles;
+
+  /// Optional extension restriction flag.
+  /// false => any extension is selectable (legacy behavior)
+  final bool onlyFromAllowedFileExtensions;
+
+  /// Optional allowed extensions list (e.g. ['.dart', '.md']).
+  /// Used only when [onlyFromAllowedFileExtensions] is true.
+  final List<String>? allowedFileExtensions;
+
+  const EditorFilePickerModalPage({
+    super.key,
+    required this.selectedProjectRoot,
+    this.maxSelectableFiles,
+    this.onlyFromAllowedFileExtensions = false,
+    this.allowedFileExtensions,
+  });
+
+  static Future<List<String>?> show(
+    BuildContext context, {
+    required String selectedProjectRoot,
+    int? maxSelectableFiles,
+    bool onlyFromAllowedFileExtensions = false,
+    List<String>? allowedFileExtensions,
+  }) {
+    final normalizedAllowed = _normalizeExtensions(allowedFileExtensions ?? const <String>[]);
+
+    if (onlyFromAllowedFileExtensions && normalizedAllowed.isEmpty) {
+      throw Exception(
+        'File picker configuration error: onlyFromAllowedFileExtensions is true but allowedFileExtensions is empty.',
+      );
+    }
+
     return showModalBottomSheet<List<String>>(
       context: context,
       isScrollControlled: true,
@@ -23,9 +54,23 @@ class EditorFilePickerModalPage extends StatefulWidget {
         heightFactor: 0.95,
         child: EditorFilePickerModalPage(
           selectedProjectRoot: selectedProjectRoot,
+          maxSelectableFiles: maxSelectableFiles,
+          onlyFromAllowedFileExtensions: onlyFromAllowedFileExtensions,
+          allowedFileExtensions: normalizedAllowed.toList(growable: false),
         ),
       ),
     );
+  }
+
+  static Set<String> _normalizeExtensions(Iterable<String> exts) {
+    final out = <String>{};
+    for (final raw in exts) {
+      var e = raw.trim().toLowerCase();
+      if (e.isEmpty) continue;
+      if (!e.startsWith('.')) e = '.$e';
+      out.add(e);
+    }
+    return out;
   }
 
   @override
@@ -34,6 +79,17 @@ class EditorFilePickerModalPage extends StatefulWidget {
 
 class _EditorFilePickerModalPageState extends State<EditorFilePickerModalPage> {
   late final EditorBrowserBloc _bloc;
+  late final Set<String> _normalizedAllowedExtensions;
+
+  bool get _isSingleFileMode => widget.maxSelectableFiles == 1;
+
+  bool get _isExtensionFilteringEnabled => widget.onlyFromAllowedFileExtensions;
+
+  int? get _effectiveMaxSelectable {
+    final v = widget.maxSelectableFiles;
+    if (v == null || v <= 0) return null;
+    return v;
+  }
 
   @override
   void initState() {
@@ -45,6 +101,9 @@ class _EditorFilePickerModalPageState extends State<EditorFilePickerModalPage> {
     final nodeUseCase = GetFsNodeUseCase(repo);
 
     assert(widget.selectedProjectRoot != '', 'kEditorRootPath must be provided via import.');
+
+    _normalizedAllowedExtensions =
+        EditorFilePickerModalPage._normalizeExtensions(widget.allowedFileExtensions ?? const <String>[]);
 
     _bloc = EditorBrowserBloc(
       rootPath: widget.selectedProjectRoot,
@@ -75,12 +134,12 @@ class _EditorFilePickerModalPageState extends State<EditorFilePickerModalPage> {
             stream: _bloc.stream,
             initialData: _bloc.state,
             builder: (context, snapshot) {
-              final canContinue = snapshot.data?.selectedFilePaths.isNotEmpty ?? false;
+              final state = snapshot.data!;
+              final selected = _selectedForReturn(state);
+              final canContinue = selected.isNotEmpty;
+
               return TextButton(
-                onPressed: canContinue
-                    ? () =>
-                        Navigator.of(context).pop(snapshot.data!.selectedFilePaths.toList(growable: false))
-                    : null,
+                onPressed: canContinue ? () => Navigator.of(context).pop(selected) : null,
                 child: const Text('Continue'),
               );
             },
@@ -94,6 +153,14 @@ class _EditorFilePickerModalPageState extends State<EditorFilePickerModalPage> {
           final state = snapshot.data!;
           final rootChildren = state.childrenByPath[state.rootPath];
           final isRootLoading = state.loadingDirPaths.contains(state.rootPath) && rootChildren == null;
+
+          // Keep selection constrained with current picker configuration.
+          final constrained = _applySelectionConstraints(Set<String>.from(state.selectedFilePaths));
+          if (!_sameSelection(constrained, state.selectedFilePaths)) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              _bloc.setSelectedFilePaths(constrained);
+            });
+          }
 
           if (isRootLoading) {
             return const Center(child: CircularProgressIndicator());
@@ -125,11 +192,13 @@ class _EditorFilePickerModalPageState extends State<EditorFilePickerModalPage> {
       final isLoading = state.loadingDirPaths.contains(node.path);
       final children = state.childrenByPath[node.path];
 
-      // Compute tri-state based on known (already loaded) subtree only
-      final info = _bloc.selectionInfoFor(node.path);
+      // Compute tri-state based on known (already loaded) subtree only.
+      final info = _directorySelectionInfo(state, node.path);
       bool? dirCheckboxValue;
-      if (info.knownFilesTotal == 0) {
-        // Nothing known yet -> unchecked by default
+      if (_isSingleFileMode) {
+        // Neutralized in single-file mode.
+        dirCheckboxValue = false;
+      } else if (info.knownFilesTotal == 0) {
         dirCheckboxValue = false;
       } else if (info.isAllSelected) {
         dirCheckboxValue = true;
@@ -154,11 +223,13 @@ class _EditorFilePickerModalPageState extends State<EditorFilePickerModalPage> {
           mainAxisSize: MainAxisSize.min,
           children: [
             Tooltip(
-              message: 'Select all files in "${node.name}"',
+              message: _isSingleFileMode
+                  ? 'Bulk selection is disabled in single-file mode'
+                  : 'Select all files in "${node.name}"',
               child: Checkbox(
                 value: dirCheckboxValue,
                 tristate: true,
-                onChanged: (_) => _bloc.toggleSelectAllInDirectory(node.path),
+                onChanged: _isSingleFileMode ? null : (_) => _handleDirectoryBulkSelect(node.path),
               ),
             ),
             const SizedBox(width: 4),
@@ -222,12 +293,24 @@ class _EditorFilePickerModalPageState extends State<EditorFilePickerModalPage> {
 
     final checked = state.selectedFilePaths.contains(node.path);
     final isImage = _isImagePath(node.path);
+    final isAllowedByExtension = _isAllowedByExtension(node.path);
+
     return CheckboxListTile(
       value: checked,
-      onChanged: (_) => _bloc.toggleFileSelected(node.path),
+      onChanged: isAllowedByExtension ? (_) => _onFileSelectionRequested(node.path, state) : null,
       title: Row(
         children: [
-          Expanded(child: Text(node.name)),
+          Expanded(
+            child: Text(
+              node.name,
+              style: isAllowedByExtension ? null : TextStyle(color: Theme.of(context).disabledColor),
+            ),
+          ),
+          if (!isAllowedByExtension)
+            Padding(
+              padding: const EdgeInsets.only(left: 8.0),
+              child: Icon(Icons.block, size: 16, color: Theme.of(context).colorScheme.error),
+            ),
           if (node.todoCount > 0) _todoBadge(context, node.todoCount),
           if (node.questionCount > 0) _questionBadge(context, node.questionCount),
           if (node.planCount > 0) _planBadge(context, node.planCount),
@@ -236,13 +319,140 @@ class _EditorFilePickerModalPageState extends State<EditorFilePickerModalPage> {
       secondary: isImage
           ? _imageThumb(node.path)
           : Icon(
-              Icons.insert_drive_file,
+              isAllowedByExtension ? Icons.insert_drive_file : Icons.block,
               color: node.todoCount > 0
                   ? Colors.orange
                   : (node.questionCount > 0 ? Colors.blueAccent : (node.planCount > 0 ? Colors.green : null)),
             ),
       controlAffinity: ListTileControlAffinity.leading,
       contentPadding: EdgeInsets.only(left: leftIndent, right: 8.0),
+    );
+  }
+
+  Future<void> _handleDirectoryBulkSelect(String directoryPath) async {
+    if (_isSingleFileMode) return;
+
+    await _bloc.toggleSelectAllInDirectory(directoryPath);
+
+    final selectedNow = Set<String>.from(_bloc.state.selectedFilePaths);
+    final constrained = _applySelectionConstraints(selectedNow);
+    _bloc.setSelectedFilePaths(constrained);
+  }
+
+  void _onFileSelectionRequested(String filePath, EditorBrowserState state) {
+    if (!_isAllowedByExtension(filePath)) return;
+
+    final selected = Set<String>.from(state.selectedFilePaths);
+
+    if (_isSingleFileMode) {
+      _bloc.setSelectedFilePaths({filePath});
+      return;
+    }
+
+    if (selected.contains(filePath)) {
+      selected.remove(filePath);
+      _bloc.setSelectedFilePaths(_applySelectionConstraints(selected));
+      return;
+    }
+
+    final max = _effectiveMaxSelectable;
+    if (max != null && selected.length >= max) {
+      _showMaxSelectionSnack(max);
+      return;
+    }
+
+    selected.add(filePath);
+    _bloc.setSelectedFilePaths(_applySelectionConstraints(selected, preferredPath: filePath));
+  }
+
+  Set<String> _applySelectionConstraints(Set<String> candidate, {String? preferredPath}) {
+    var selected = Set<String>.from(candidate);
+
+    if (_isExtensionFilteringEnabled) {
+      selected = selected.where(_isAllowedByExtension).toSet();
+    }
+
+    final max = _effectiveMaxSelectable;
+    if (max != null && selected.length > max) {
+      final ordered = selected.toList()..sort();
+      if (max == 1) {
+        if (preferredPath != null && selected.contains(preferredPath)) {
+          selected = {preferredPath};
+        } else {
+          selected = {ordered.first};
+        }
+      } else {
+        selected = ordered.take(max).toSet();
+      }
+    }
+
+    return selected;
+  }
+
+  List<String> _selectedForReturn(EditorBrowserState state) {
+    final constrained = _applySelectionConstraints(Set<String>.from(state.selectedFilePaths));
+    final list = constrained.toList()..sort();
+
+    final max = _effectiveMaxSelectable;
+    if (max != null && list.length > max) {
+      return list.take(max).toList(growable: false);
+    }
+    return list;
+  }
+
+  DirectorySelectionInfo _directorySelectionInfo(EditorBrowserState state, String directoryPath) {
+    if (!_isExtensionFilteringEnabled) {
+      return _bloc.selectionInfoFor(directoryPath);
+    }
+
+    int total = 0;
+    int selected = 0;
+
+    void walk(String dir) {
+      final children = state.childrenByPath[dir];
+      if (children == null) return;
+
+      for (final c in children) {
+        if (c.isDirectory) {
+          walk(c.path);
+        } else {
+          if (!_isAllowedByExtension(c.path)) continue;
+          total += 1;
+          if (state.selectedFilePaths.contains(c.path)) {
+            selected += 1;
+          }
+        }
+      }
+    }
+
+    walk(directoryPath);
+    return DirectorySelectionInfo(total, selected);
+  }
+
+  bool _isAllowedByExtension(String path) {
+    if (!_isExtensionFilteringEnabled) return true;
+    final ext = _extensionOf(path);
+    if (ext.isEmpty) return false;
+    return _normalizedAllowedExtensions.contains(ext);
+  }
+
+  String _extensionOf(String path) {
+    final normalized = path.toLowerCase();
+    final slash = normalized.lastIndexOf('/');
+    final fileName = slash == -1 ? normalized : normalized.substring(slash + 1);
+    final dot = fileName.lastIndexOf('.');
+    if (dot <= 0) return '';
+    return fileName.substring(dot);
+  }
+
+  bool _sameSelection(Set<String> a, Set<String> b) {
+    return a.length == b.length && a.containsAll(b);
+  }
+
+  void _showMaxSelectionSnack(int max) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('You can select at most $max file${max == 1 ? '' : 's'} in this mode.')),
     );
   }
 
