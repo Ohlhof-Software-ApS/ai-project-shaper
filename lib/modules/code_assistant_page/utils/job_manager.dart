@@ -524,3 +524,4 @@ class AiCodeJobManager extends ChangeNotifier {
     notifyListeners();
   }
 }
+//TODO Keep normal auto-commit policy unchanged for non-finalize flows. In this file, ensure the existing `_hasChangesInsideCoreFolder(...)` gating for non-image job commits remains active as-is (no broadening to all files). Add a short code comment near the relevant commit-decision logic clarifying that broad `git add -A` commits are intentionally limited to the finalize-merge exception in `WorkflowOrchestrator`, while regular job commits stay scope-restricted.
