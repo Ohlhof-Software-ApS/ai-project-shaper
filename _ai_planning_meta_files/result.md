@@ -1,105 +1,113 @@
 ## Review Report — Acceptance Criteria Verification
 
-Scope reviewed: all provided `.dart` files under `lib/`.
-
-### Criterion-by-criterion verdicts
-
-1. **`ProjectConfig` model includes optional `projectName` and `projectKind`; `fromJson` supports `coreProjectFolderName` and legacy `coreFolderName`; `toJson` writes `coreProjectFolderName`.**
-   - **Verdict: ✅ Met**
-   - **Reference:** `lib/modules/code_assistant_page/utils/project_config.dart`
-   - `ProjectConfig` has nullable `projectName`, `projectKind`; `fromJson` reads both keys; `toJson` writes `coreProjectFolderName`.
-
-2. **New full-screen editor exists at `project_config_editor_page.dart` and is complete (not stub).**
-   - **Verdict: ✅ Met**
-   - **Reference:** `lib/modules/code_assistant_page/widgets/project_config_editor_page.dart`
-   - Fully implemented `StatefulWidget` with load/edit/save/cancel flow.
-
-3. **Editor loads `.ai_shaper.json` from selected root and initializes controls; invalid/missing config handled gracefully.**
-   - **Verdict: ✅ Met**
-   - **Reference:** `project_config_editor_page.dart` (`_loadConfig`)
-   - File read + parse with `try/catch`; defaults used on failure; no uncaught UI crash path identified.
-
-4. **Editor has controls for `projectName`, `projectKind`, `additionalAiInstructions`, `allowedFileExtensions`, `coreProjectFolderName`.**
-   - **Verdict: ✅ Met**
-   - **Reference:** `project_config_editor_page.dart`
-   - Project info section, core folder section, extension section, additional instructions section.
-
-5. **Visible summary reflects in-memory config and updates while editing (including extensions/core folder).**
-   - **Verdict: ✅ Met**
-   - **Reference:** `project_config_editor_page.dart` (`_buildSummaryCard`, various `setState` triggers)
-   - Summary card updates with edited values and extension chips.
-
-6. **Allowed extensions UI includes checkbox set (~20 common stack extensions) and custom extension input.**
-   - **Verdict: ✅ Met**
-   - **Reference:** `project_config_editor_page.dart` (`_commonExtensions`, `_buildExtensionsSection`)
-   - Includes broad set across Flutter/iOS/Android/Web/backend style files.
-
-7. **Custom extension add flow: lowercase normalization, leading dot required, duplicate prevention, clear-on-success, SnackBar feedback for duplicate/missing-dot.**
-   - **Verdict: ✅ Met**
-   - **Reference:** `project_config_editor_page.dart` (`_addCustomExtension`)
-
-8. **Core folder selection has common dropdown + custom value; custom validation rejects slash paths with understandable feedback.**
-   - **Verdict: ✅ Met**
-   - **Reference:** `project_config_editor_page.dart` (`_buildCoreFolderSection`, `_validateCoreFolderName`, `_showSnack`)
-
-9. **Save overwrites `<projectRoot>/.ai_shaper.json` via JSON encoding; multiline `additionalAiInstructions` round-trippable.**
-   - **Verdict: ✅ Met**
-   - **Reference:** `project_config_editor_page.dart` (`_saveAndClose`), `project_config.dart` (`fromJson`)
-   - Uses `JsonEncoder.withIndent`, not manual concatenation.
-
-10. **Cancel closes modal without persisting edits.**
-    - **Verdict: ✅ Met**
-    - **Reference:** `project_config_editor_page.dart` bottom bar cancel button (`Navigator.pop(false)`).
-
-11. **`AiCodeAssistantPage` app bar action opens full-screen config editor for `currentGlobalEditorRootPath`; successful save refreshes runtime config via `ProjectConfigProvider.setCurrentForRoot(...)`.**
-    - **Verdict: ✅ Met**
-    - **Reference:** `lib/modules/code_assistant_page/code_assistant_page.dart` (`_openProjectConfigEditor`, AppBar `Icons.tune` action)
-
-12. **Plan workflow branch setup deterministic: ensure `dev` exists/checked out (create from `master`, fallback `main`), then create and checkout temp `ai/<flow>_<ms>` branch.**
-    - **Verdict: ✅ Met**
-    - **Reference:** `code_assistant_page.dart` (`_prepareOrchestrationGitBranch`, `_ensureDevBranchCheckedOut`, `_localBranchExists`)
-
-13. **Legacy interactive dev-reset logic removed from active orchestration setup path (no old `_handleDevBranchLogic` lifecycle).**
-    - **Verdict: ✅ Met**
-    - **Reference:** active orchestration path in `code_assistant_page.dart` now uses `_prepareOrchestrationGitBranch`; no legacy handler used in current flow.
-
-14. **`GenerationJob` has job-level auto-commit control flag (default enabled), preserved in creation/rerun paths.**
-    - **Verdict: ✅ Met**
-    - **Reference:** `utils/job_models.dart` (`autoCommitEnabled` default true), `utils/job_manager.dart` (`startJob`, `rerunJob`), `utils/global_job_starter.dart` (`startSubJob`)
-
-15. **`AiCodeJobManager` respects auto-commit flag; disabled jobs still persist outputs but do not commit.**
-    - **Verdict: ✅ Met**
-    - **Reference:** `utils/job_manager.dart` (`canAttemptCommit = job.autoCommitEnabled && ...`)
-
-16. **Commit gating: for non-image jobs, skip commit when all changes are outside core folder; commit when at least one changed file is inside core folder.**
-    - **Verdict: ✅ Met**
-    - **Reference:** `utils/job_manager.dart` (`_listChangedFiles`, `_hasChangesInsideCoreFolder`, commit decision in `_run`)
-
-17. **Image commit messaging: when enabled, use meaningful message and hard-code `add newly generated images` for placeholder/empty messages.**
-    - **Verdict: ✅ Met**
-    - **Reference:** `utils/job_manager.dart` (`_resolveCommitMessage`, `_isPlaceholderCommitMessage`)
-
-18. **`WorkflowOrchestrator`: image subjobs start with auto-commit disabled; one explicit batch commit `add newly generated images` after successful image handling.**
-    - **Verdict: ✅ Met**
-    - **Reference:** `utils/workflow_orchestrator.dart` (`_handleImageGenerations` passes `autoCommitEnabled: false`; `_commitGeneratedImagesBatch` commits once with required message)
-
-19. **No squash merge for temp AI branch finalization; merge temp branch into `dev` and delete temp branch on success.**
-    - **Verdict: ✅ Met**
-    - **Reference:** `utils/workflow_orchestrator.dart` (`_finalizeWorkingBranchLifecycle` uses `git merge <workingBranch>`, then `git branch -D <workingBranch>`; no `--squash`)
-
-20. **Merge-back finalization attempted on cancellation path too; git summary job still created at orchestration end.**
-    - **Verdict: ✅ Met**
-    - **Reference:** `utils/workflow_orchestrator.dart` (`runAutoPlanCycle` calls `_finalizeWorkingBranchLifecycle(...)` and always starts `JobType.gitSummary` after loop termination, including cancellation breaks)
+### Scope reviewed
+- Reviewed all provided `lib/**/*.dart` files, with focus on:
+  - `lib/modules/code_assistant_page/utils/workflow_orchestrator.dart`
+  - `lib/modules/code_assistant_page/utils/job_manager.dart`
 
 ---
 
-## Acceptance criteria impossible to check
+### 1) `WorkflowOrchestrator` has a private pre-finalize helper using `git status --porcelain`, and when dirty does `git add -A` + commit before finalize merge.
+**Verdict: ✅ Met**
 
-**None identified** within the provided Dart snapshot. All listed criteria were verifiable from in-scope code paths.
+**Evidence:**
+- `WorkflowOrchestrator._prepareFinalizeMergePendingChanges(...)` is private and performs:
+  - `git status --porcelain`
+  - if dirty: `git add -A`
+  - then `git commit -m 'chore: finalize orchestration pending changes'`
+- File: `lib/modules/code_assistant_page/utils/workflow_orchestrator.dart`
+
+---
+
+### 2) Helper is invoked in `_finalizeWorkingBranchLifecycle` before integration checkout and merge, in the path where branches differ and working branch exists.
+**Verdict: ✅ Met**
+
+**Evidence:**
+- `_finalizeWorkingBranchLifecycle(...)` returns early if branches are same/empty.
+- It checks working branch existence first.
+- For the `integration != working && working exists` path, it calls:
+  - `final prep = await _prepareFinalizeMergePendingChanges(...)`
+  - before `git checkout <integrationBranch>` and before merge.
+- File: `lib/modules/code_assistant_page/utils/workflow_orchestrator.dart`
+
+---
+
+### 3) Pre-finalize helper is finalize-only and does not apply extension/core-folder filtering; can commit `_raw.json` and non-core files.
+**Verdict: ✅ Met**
+
+**Evidence:**
+- Helper stages via `git add -A` without any core-folder or extension filter checks.
+- It is used in finalize lifecycle only.
+- This behavior explicitly supports broad finalize cleanup commits (including non-core artifacts).
+- File: `lib/modules/code_assistant_page/utils/workflow_orchestrator.dart`
+
+---
+
+### 4) If pre-finalize cleanup/commit fails (except benign no-op like “nothing to commit”), finalize exits early and logs clear skip reason; checkout/merge not attempted.
+**Verdict: ✅ Met**
+
+**Evidence:**
+- `_prepareFinalizeMergePendingChanges(...)` returns failure on real errors.
+- Benign no-op is handled by `_isBenignNothingToCommit(...)` and treated as success.
+- Caller checks `if (!prep.success) { print('Finalize merge skipped: ${prep.reason}'); return; }`
+- Integration checkout/merge is after this guard, so not attempted on failure.
+- File: `lib/modules/code_assistant_page/utils/workflow_orchestrator.dart`
+
+---
+
+### 5) Existing finalize merge lifecycle remains after pre-check (checkout integration, merge, abort on failure, attempt checkout back, delete working branch on success, update context).
+**Verdict: ✅ Met**
+
+**Evidence:**
+- After pre-check success:
+  - checks out integration branch
+  - merges working into integration
+  - on merge failure: attempts `git merge --abort`, then `git checkout <working>`
+  - on success: deletes working branch `git branch -D <working>`
+  - updates workflow context to integration branch
+- File: `lib/modules/code_assistant_page/utils/workflow_orchestrator.dart`
+
+---
+
+### 6) `AiCodeJobManager` regular commit logic remains scope-restricted for non-image jobs by requiring `_hasChangesInsideCoreFolder(...)` before commit.
+**Verdict: ✅ Met**
+
+**Evidence:**
+- In `_run(...)`, commit gating is:
+  - image jobs: commit allowed
+  - non-image jobs: `shouldCommit = await _hasChangesInsideCoreFolder(...)`
+- No unconditional commit path introduced for non-image routine jobs.
+- File: `lib/modules/code_assistant_page/utils/job_manager.dart`
+
+---
+
+### 7) `AiCodeJobManager` code/comments clearly state broad all-files commit belongs only to finalize prep in `WorkflowOrchestrator`.
+**Verdict: ✅ Met**
+
+**Evidence:**
+- Explicit comment in `AiCodeJobManager._run(...)`:
+  - regular auto-commit remains scoped
+  - broad finalize commit (`git add -A` across lingering files) is intentionally handled only in `WorkflowOrchestrator` finalize merge prep.
+- File: `lib/modules/code_assistant_page/utils/job_manager.dart`
+
+---
+
+### 8) All planned changes are within `/lib` Dart files and limited to orchestration/commit-flow concern.
+**Verdict: ✅ Met (within provided review scope)**
+
+**Evidence:**
+- All relevant implementation appears in `/lib/**/*.dart`.
+- Changes align with orchestration/commit-flow responsibilities in:
+  - `workflow_orchestrator.dart`
+  - `job_manager.dart`
+
+---
+
+## Impossible-to-check items
+- No acceptance criterion was impossible to assess within the provided `lib` Dart snapshot.
+- Note: full-repo change provenance (outside provided snapshot) cannot be independently audited here, but nothing in provided scope contradicts the criterion.
 
 ---
 
 ## Overall
-
-**All acceptance criteria are met.**
-No follow-up implementation tasks required for the next iteration based on the provided scope.
+**All acceptance criteria are satisfied in the provided code snapshot.**

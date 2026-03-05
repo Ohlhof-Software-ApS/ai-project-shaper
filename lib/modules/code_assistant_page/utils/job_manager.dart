@@ -6,6 +6,7 @@ import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_da
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/failed_job_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistable_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/image_result.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/utils/job_models.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/project_config.dart';
 import 'package:ai_project_shaper/modules/git/git_client.dart';
 import 'package:ai_project_shaper/modules/git/git_workflow_context.dart';
@@ -165,6 +166,9 @@ class AiCodeJobManager extends ChangeNotifier {
             if (changedFiles.isNotEmpty) {
               final isImageJob = job.type == JobType.imageCreate || res is ImageResult;
 
+              // Keep normal auto-commit behavior scope-restricted for regular jobs.
+              // Broad finalize commits (`git add -A` across lingering files) are
+              // intentionally handled only in WorkflowOrchestrator finalize merge prep.
               bool shouldCommit = false;
               if (isImageJob) {
                 shouldCommit = true;

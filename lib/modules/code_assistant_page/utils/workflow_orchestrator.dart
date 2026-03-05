@@ -1,4 +1,3 @@
-//PLAN We will update some parts of the git usages: CR1) When the orchestrated flow sees image creation requests in the recent code update result and begins iterating through them and creates one after the other we currently get a commit saying 'empty commit message' for every single image. That makes sense as that's the way the general commit after generally any task is done works. However in the case of images that does not make sense. Instead the usage must change to only do one image requests with a hard coded commit message like 'add newly generated images' to both reduce the cases of meaningless 'empty commit message' commits and group the image generation task as one. CR2) When the only files changing in the current git diff are outside the coreProjectFolderName of ProjectConfig or ProjectConfigProvider like e.g. _raw.json or any file in kPlanningMetaDir folder AND we are not generating images right now we do not commit when a task is done. These are cases where function like e.g. Ask Generic Assistant write e.g. a new answer.md file and updates conversation and _raw.json in a result and no actual project content changed. These files can be automatically checked in when the next actual project content change gets checked in. To draw the line clear the CR1 still commits the whole bunch on images even though they are outside the core folder so this rule. Check the whole current git commit usage to define the rules to meet this description of change. CR3) Update the ai branching present in the orchestrated flows. When an orchestrated flow starts, it should make sure it is currently on the 'dev' branch and if not change to the dev branch. If no dev branch exists try to go the master branch (fallback main branch if no branch is called master) and from that create the dev branch and check it out. After that initial checking and potential changing of branches will the project always be on the dev branch. Then create a new branch called ai/{orchestrated-flow-name e.g. plan-from-prompt or plan-from-comments}_{sort of unique timestamp identifier like milliseconds since epoch} from the dev branch and check out that new branch so the project is on the temporary ai branch which is logically the exact same state as the dev branch. Then proceeds normally to run the looping jobs and when done meaning when the JobType.gitSummary is executed at the end of every orchestrated flow we will from now on merge the just created temporary ai branch back into dev and when that merge succeeds we delete the temporary ai branch. This should also happen when the user canceled the orchestrated flow CHORES/INVESTIGATION/CLEAN-UP) There is a legacy git logic about squashing the commits that apparently still lives in the code but has not been executed in the recent few orchestrated loops. The has also been a merge logic back into dev in the past. Analyze these potential outdated logic blocks regarding the git logic and clean them up to make sure no obsolete/unused legacy logic lives on and the above defined logic works cleanly. Be especially detailed about where in the code you plan to remove things inside the human readable markdown on that section, providing code snippets + comments.
 import 'dart:async';
 import 'dart:io';
 
@@ -547,9 +546,20 @@ class WorkflowOrchestrator {
         return;
       }
 
+      final prep = await _prepareFinalizeMergePendingChanges(
+        git: git,
+        root: root,
+        workingBranch: workingBranch,
+      );
+      if (!prep.success) {
+        print('Finalize merge skipped: ${prep.reason}');
+        return;
+      }
+
       final checkoutIntegration = await git.run(['checkout', integrationBranch!], workingDirectory: root);
       if (!checkoutIntegration.isSuccess) {
-        print('Finalize merge skipped: failed to checkout "$integrationBranch": ${checkoutIntegration.stderr}');
+        print(
+            'Finalize merge skipped: failed to checkout "$integrationBranch": ${checkoutIntegration.stderr}');
         return;
       }
 
@@ -571,6 +581,107 @@ class WorkflowOrchestrator {
     } catch (e) {
       print('Finalize working branch lifecycle failed: $e');
     }
+  }
+
+  /// Finalize-only helper to make sure pending changes are committed on the
+  /// orchestration working branch before integration checkout/merge.
+  ///
+  /// This is intentionally broader than the normal scoped commit policy and may
+  /// stage/commit all lingering files via `git add -A` for merge preparation.
+  Future<_FinalizePreparationResult> _prepareFinalizeMergePendingChanges({
+    required GitClient git,
+    required String root,
+    required String workingBranch,
+  }) async {
+    final targetBranch = workingBranch.trim();
+    if (targetBranch.isEmpty) {
+      return const _FinalizePreparationResult.failure(
+        'missing working branch context; cannot prepare finalize merge',
+      );
+    }
+
+    try {
+      final inside = await git.run(['rev-parse', '--is-inside-work-tree'], workingDirectory: root);
+      if (!inside.isSuccess) {
+        return _FinalizePreparationResult.failure(
+          'not a git repository at "$root"',
+        );
+      }
+
+      final currentRes = await git.run(['rev-parse', '--abbrev-ref', 'HEAD'], workingDirectory: root);
+      if (!currentRes.isSuccess) {
+        return _FinalizePreparationResult.failure(
+          'failed to determine current branch: ${_gitErrorSummary(currentRes)}',
+        );
+      }
+
+      final currentBranch = currentRes.stdout.trim();
+      if (currentBranch != targetBranch) {
+        final checkoutRes = await git.run(['checkout', targetBranch], workingDirectory: root);
+        if (!checkoutRes.isSuccess) {
+          return _FinalizePreparationResult.failure(
+            'failed to checkout orchestration working branch "$targetBranch": ${_gitErrorSummary(checkoutRes)}',
+          );
+        }
+      }
+
+      final statusRes = await git.run(['status', '--porcelain'], workingDirectory: root);
+      if (!statusRes.isSuccess) {
+        return _FinalizePreparationResult.failure(
+          'failed to inspect working tree status: ${_gitErrorSummary(statusRes)}',
+        );
+      }
+
+      if (statusRes.stdout.trim().isEmpty) {
+        return const _FinalizePreparationResult.success(
+          'no pending changes before finalize merge',
+        );
+      }
+
+      final addRes = await git.run(['add', '-A'], workingDirectory: root);
+      if (!addRes.isSuccess) {
+        return _FinalizePreparationResult.failure(
+          'failed to stage pending changes: ${_gitErrorSummary(addRes)}',
+        );
+      }
+
+      const commitMessage = 'chore: finalize orchestration pending changes';
+      final commitRes = await git.run(['commit', '-m', commitMessage], workingDirectory: root);
+      if (commitRes.isSuccess) {
+        return const _FinalizePreparationResult.success(
+          'pending changes committed for finalize merge',
+        );
+      }
+
+      if (_isBenignNothingToCommit(commitRes)) {
+        return const _FinalizePreparationResult.success(
+          'nothing to commit after staging pending changes',
+        );
+      }
+
+      return _FinalizePreparationResult.failure(
+        'failed to commit pending changes: ${_gitErrorSummary(commitRes)}',
+      );
+    } catch (e) {
+      return _FinalizePreparationResult.failure(
+        'unexpected error while preparing finalize merge: $e',
+      );
+    }
+  }
+
+  bool _isBenignNothingToCommit(GitResult result) {
+    final combined = '${result.stdout}\n${result.stderr}'.toLowerCase();
+    return combined.contains('nothing to commit') ||
+        combined.contains('working tree clean') ||
+        combined.contains('no changes added to commit');
+  }
+
+  String _gitErrorSummary(GitResult result) {
+    final err = result.stderr.trim();
+    if (err.isNotEmpty) return err;
+    final out = result.stdout.trim();
+    if (out.isNotEmpty) return out;
+    return 'unknown git error (exit code ${result.exitCode})';
   }
 
   Future<bool> _localBranchExists({
@@ -957,6 +1068,28 @@ class WorkflowOrchestrator {
       await Future.delayed(const Duration(milliseconds: 250));
     }
   }
+}
+
+class _FinalizePreparationResult {
+  final bool success;
+  final String reason;
+
+  const _FinalizePreparationResult._({
+    required this.success,
+    required this.reason,
+  });
+
+  const _FinalizePreparationResult.success(String reason)
+      : this._(
+          success: true,
+          reason: reason,
+        );
+
+  const _FinalizePreparationResult.failure(String reason)
+      : this._(
+          success: false,
+          reason: reason,
+        );
 }
 
 class _ImageGenerationBatchResult {
