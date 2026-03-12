@@ -473,8 +473,8 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
 
       await ProjectConfigProvider.setCurrentForRoot(currentGlobalEditorRootPath);
 
-      ProjectConfigProvider.setOverrideCoreProjectFolder(
-          currentGlobalEditorRootPath, (_overrideCoreFolder && _pickedFolderPath != null) ? _pickedFolderPath! : null);
+      ProjectConfigProvider.setOverrideCoreProjectFolder(currentGlobalEditorRootPath,
+          (_overrideCoreFolder && _pickedFolderPath != null) ? _pickedFolderPath! : null);
 
       final currentContext = List<ContextImage>.from(_contextImages);
 
@@ -1070,11 +1070,13 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                           }
                                         },
                                       ),
-                                      const SizedBox(width: 8),
+                                      const SizedBox(width: 32),
                                       Flexible(
                                         child: Text(
                                           _pickedFolderPath != null
-                                              ? _pickedFolderPath!.replaceFirst(currentGlobalEditorRootPath, '').replaceFirst(RegExp(r'^[/\\]'), '')
+                                              ? _pickedFolderPath!
+                                                  .replaceFirst(currentGlobalEditorRootPath, '')
+                                                  .replaceFirst(RegExp(r'^[/\\]'), '')
                                               : _displayCoreFolder,
                                           overflow: TextOverflow.ellipsis,
                                         ),
@@ -1106,6 +1108,20 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                           );
                                         },
                                       ),
+                                      Expanded(
+                                        child: SizedBox(
+                                          width: 16,
+                                        ),
+                                      ),
+                                      Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                                        Checkbox(
+                                          visualDensity: VisualDensity.compact,
+                                          value: _overrideCoreFolder,
+                                          onChanged: (v) => setState(() => _overrideCoreFolder = v ?? false),
+                                        ),
+                                        const Text('override core project folder',
+                                            style: TextStyle(fontSize: 12)),
+                                      ]),
                                     ],
                                   ),
                                   Row(
@@ -1143,10 +1159,13 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                               currentGlobalEditorRootPath,
                                             );
 
-                                            final explicitPath = _pickedFolderPath ?? await ProjectConfigProvider.getCoreProjectFolderPath(currentGlobalEditorRootPath);
-                                            final snapshotContext = await ProjectSnapshotBuilder.buildStructuredCoreSnapshot(
-                                                rootPath: currentGlobalEditorRootPath,
-                                                explicitCorePath: explicitPath,
+                                            final explicitPath = _pickedFolderPath ??
+                                                await ProjectConfigProvider.getCoreProjectFolderPath(
+                                                    currentGlobalEditorRootPath);
+                                            final snapshotContext =
+                                                await ProjectSnapshotBuilder.buildStructuredCoreSnapshot(
+                                              rootPath: currentGlobalEditorRootPath,
+                                              explicitCorePath: explicitPath,
                                             );
 
                                             await _conversationManager.addPrompt(
@@ -1204,48 +1223,33 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                       ),
                                       const SizedBox(width: 8),
                                       Expanded(
-                                        child: Column(
-                                          mainAxisSize: MainAxisSize.min,
+                                          child: Column(mainAxisSize: MainAxisSize.min, children: [
+                                        Row(
                                           children: [
-                                            Row(
-                                              mainAxisAlignment: MainAxisAlignment.center,
-                                              children: [
-                                                Checkbox(
-                                                  visualDensity: VisualDensity.compact,
-                                                  value: _overrideCoreFolder,
-                                                  onChanged: (v) => setState(() => _overrideCoreFolder = v ?? false),
-                                                ),
-                                                const Text('override core project folder', style: TextStyle(fontSize: 12)),
-                                              ]
+                                            Expanded(
+                                              child: _compactActionButton(
+                                                icon: Icons.lightbulb_outline,
+                                                label: 'Plan from Prompt',
+                                                onPressed: _planFromPrompt,
+                                              ),
                                             ),
-                                            Row(
-                                              children: [
-                                                Expanded(
-                                                  child: _compactActionButton(
-                                                    icon: Icons.lightbulb_outline,
-                                                    label: 'Plan from Prompt',
-                                                    onPressed: _planFromPrompt,
-                                                  ),
-                                                ),
-                                                const SizedBox(width: 6),
-                                                Expanded(
-                                                  child: _compactActionButton(
-                                                    icon: Icons.comment_bank_outlined,
-                                                    label: 'Plan from Comments',
-                                                    onPressed: _planFromComments,
-                                                  ),
-                                                ),
-                                                const SizedBox(width: 6),
-                                                _compactIconActionButton(
-                                                  icon: Icons.save_outlined,
-                                                  tooltip: 'Save Plan',
-                                                  onPressed: _savePlan,
-                                                ),
-                                              ],
+                                            const SizedBox(width: 6),
+                                            Expanded(
+                                              child: _compactActionButton(
+                                                icon: Icons.comment_bank_outlined,
+                                                label: 'Plan from Comments',
+                                                onPressed: _planFromComments,
+                                              ),
                                             ),
-                                          ]
-                                        )
-                                      ),
+                                            const SizedBox(width: 6),
+                                            _compactIconActionButton(
+                                              icon: Icons.save_outlined,
+                                              tooltip: 'Save Plan',
+                                              onPressed: _savePlan,
+                                            ),
+                                          ],
+                                        ),
+                                      ])),
                                     ],
                                   ),
                                 ],
