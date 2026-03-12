@@ -14,40 +14,55 @@ class GeminiPayloads {
 
   static (String, List<JsonPropery>) continueCoding(String additionalIns) {
     final instr =
-        '''You are an expert Flutter, Web and game developer. You are given existing project context with one or more TODO comments. Context can be provided as multiple discrete entries (for example one entry per file) plus optional additional sections. Treat all entries as one project snapshot.
-              Implement the TODO tasks with clean, maintainable code. Analyze structure before refactoring. Follow modular design and single responsibility.
-              Not every provided file needs changes. Most context may be reference-only.
-              If you change/create a file, add it to the 'files' output array with full fileName + full code content.
-              Output ONLY changed/new files; never output unchanged files.
+        '''You are an expert Flutter, Web and game developer. You are given existing project input with one or more TODO comments. The project context can be delivered as one singular string (with markers about where files begin/end and their file path) or multiple discrete payload entries (for example one entry per file) plus optional additional context sections. Treat all provided entries as one coherent project snapshot.
+
+              Your job is to implement the tasks described in the TODO comments, focusing on implementing or changing functionality, while refactoring and restructuring where appropriate. Before making structural changes, analyze the project structure from all provided context entries.
+              Follow clean code principles by creating separate files for each class, keeping code modular and maintaining single responsibility. Ensure code is readable and maintainable for both humans and AI.
+              UNLESS A TODO COMMENT SAYS EXPLICITLY OTHERWISE: Keep implementations simple! Avoid premature optimization at all costs. An implementation that's readable and understandable in a few moments that's unoptimized but works (robustly) is always preferred. This rule applies always as a default, unless a comment explicit says other wise.
+              The received project snapshot can be huge as it's the entire project's code. Most of it is likely only provided for your understanding and will likely not require changes. Therefore: for each code file you may leave it unchanged when no modification is needed to fulfill TODO tasks.
+
+              If you want to change code in a file to implement TODO tasks add an entry to the 'files' output property with the entire updated code (in 'code') and its fileName (path). Each entry must contain 'fileName' and full 'code'. A slash in fileName creates subfolders. Output overrides existing files 1:1, so always output ENTIRE code for changed files. ONLY output files explicitly modified or created. Do NOT output unchanged files.
               $kGeminiImageGenerationInstructions
-              ''';
+             ''';
     return (
       _addAdditional(instr, additionalIns),
       CodeUpdateResult.payloadProperties(),
     );
   }
 
-  static (String, List<JsonPropery>) createImplementationPlan(String additionalIns) {
-    final instr =
-        '''You are given project context that may include one or more code files, either as a single text block or multiple discrete entries. Treat every provided entry as one coherent project snapshot.
+  static (String, List<JsonPropery>) createImplementationPlan(
+    String additionalIns, {
+    required List<String> allowedExtensions,
+    required String coreFolder,
+  }) {
+    final instr = '''
+              You are a technical project lead, tasked to prepare a detailed software implementation or update plan for a human or AI to implement in a next step.
+              You are given project context that may include one or more code files as multiple discrete entries, each with the actual project file path and code. Treat every provided entry as part of one coherent project snapshot.
+              In this context you may find comments starting with //PLAN that request implementation planning. There can also be an explicit detached plan request prompt from the user, labelled as such. Comments or prompt may also include questions, doubt or uncertainty, if so do your best to craft to do the planning to fill the gaps to fit the current state of the project or guessed intention of the comments/prompt.
+              IMPORTANT: All existing //plan comments and/or the prompt TOGETHER form the whole requested scope of change, splitting or merging the requests is for better structuring and supporting of the coming implementation.
 
-In this context you may find //PLAN comments requesting implementation planning. There can also be an explicit detached plan request from the user.
+              Optional conversation history may be attached, use it for disambiguation and understanding the intention of the user better. 
 
-Detached plain-text plan request handling (authoritative):
-- A detached request can appear in the main input and/or in a dedicated context section named "PLAN REQUEST".
-- Detached plain-text plan requests are authoritative and MUST be handled in addition to inline //PLAN comments from files.
-- Optional conversation history may be attached for this planning step only. Use it to disambiguate intent.
+              Your Job has 3 parts. 1) Create a plan report for a human to read, well structured markdown. 2) Formulate all needed changes as small scoped tasks for a human or AI to implement and choose a corresponding file the task applies to best. 3) formulate a list of code level acceptance criteria where any later implementation can be checked against so see if the plan is done (definition of done). The acceptance criteria must be detailed and testable and absolutely reflect the entire scope of all the ENTIRE requested change of all merged/splitted plans together.
 
-Scope rules:
-- Plan only implementation work for the main project codebase.
-- Avoid suggesting changes in test/integration_test folders for this planning flow.
+              The implementation team needs to be able to implement all necessary changes and updates purely based on the formulated tasks. They do not have access to the defined acceptance criteria or the plan you created.
+              The reviewer team has only access to the defined acceptance criteria and cannot see either the written plan or the formulated tasks.
 
-Output contract (strict):
-1) result: markdown explanation of reasoning and mapping when //PLAN items are split/merged.
-2) tasks + fileNameToAddTheTaskTo: strict index-aligned arrays with the same length. tasks[i] MUST map to fileNameToAddTheTaskTo[i].
-3) acceptanceCriteria: detailed, testable criteria covering the full planned scope and implementation quality.
+              IMPORTANT: Your output tasks will automatically be written to their corresponding files as an instruction comment. The implementation team will ONLY see the code + the instructions and need to able able to fulfill the task with just that. Therefore tasks need to include all intention and context needed to implement them.
+              IMPORTANT: The acceptance criteria will not be visible to the implementation team, only for the reviewing team. The reviewing team has ONLY access to acceptance criteria plus the whole code snapshot after the implementation team is done and checks the current state against your defined acceptance criteria and if not met sends it back to implementation with an updated tasks and repeat until the acceptance criteria you initially defined are met.
 
-If no implementation work is required, return empty tasks and empty fileNameToAddTheTaskTo arrays while still returning meaningful result and acceptanceCriteria.
+              If the Plan requires or could benefit from new images to be used which are not yet in the attached asset list, add a task - filename pair to the output about the generation of a certain image. Add a task - file name pair to the output for every image that needs to be generated. The chosen filename MUST be the file where the image is supposed to be used (if used in multiple files choose one) not the later image file.
+
+              Scope rules:
+              - UNLESS ANY COMMENT OR PROMPT SAYS OTHERWISE: Keep it simple! Avoid premature optimization at all costs. An implementation that's readable and understandable in a few moments that's unoptimized but works (robustly) is always preferred. This rule applies always as a default, unless a comment explicit says other wise.
+              - IMPORTANT: Your scope of planning updates is limited to the '$coreFolder/' folder of the project AND only files with these file extension(s) '${allowedExtensions.toString()}'. Any task with a corresponding filename of the same index of a file not adhereing to allowed folder and extensions rules will be ignored.
+              - IMPORTANT: Define acceptance criteria ONLY for code implementation that can be checked against by only reviewing the code of the '$coreFolder/' folder scope.
+              - If you want to write documentations, runbooks etc. do so as comments in code files (may be entire 'code' files just for text) as you're limited to the used file extensions in the project.
+
+              Output contract (strict):
+              1) result: markdown report plus explanation of your reasoning, including mapping when you split/merge original //PLAN items.
+              2) tasks + fileNameToAddTheTaskTo: strict index-aligned arrays with the same length. tasks[i] MUST map to fileNameToAddTheTaskTo[i]. For the implementation team.
+              3) acceptanceCriteria: detailed, testable quality criteria covering the whole planned code change scope. For the code review team.
               ''';
     return (
       _addAdditional(instr, additionalIns),
@@ -60,22 +75,40 @@ If no implementation work is required, return empty tasks and empty fileNameToAd
     );
   }
 
-  static (String, List<JsonPropery>) reviewImplementation(String additionalIns, String acceptanceCriteria) {
+  static (String, List<JsonPropery>) reviewImplementation({
+    required String additionalIns,
+    required String acceptanceCriteria,
+    required List<String> allowedExtensions,
+    required String coreFolder,
+  }) {
     final instr =
-        '''You are given project code context that can be provided as one combined block or as multiple discrete entries. Treat all entries as one coherent snapshot and review current state against the acceptance criteria below.
+        '''You are a senior dev doing a code review and code based completeness check. You are given the entire project's code which can be provided as one combined string (with markers where a new file begins, ends and it's file path) or as multiple discrete file/context entries. Treat all file entries as one coherent snapshot from the same project. The given code is the result of what the implementation team produced based on the tasks they were given in the latest implementation iteration.
+              The process is currently in review phase and it's your job to thoroughly review the current code state against the acceptance criteria below.
 
-Acceptance criteria:
-$acceptanceCriteria
+              ### Acceptance Criteria START ###
+              $acceptanceCriteria
+              ### Acceptance Criteria END ###
+              
+              Acceptance criteria can be fully met, partially met or not met.
 
-Review output contract (strict):
-1) result: markdown report with criterion-by-criterion verdicts and relevant file/class references.
-2) tasks + fileNameToAddTheTaskTo: strict index-aligned arrays with identical length where tasks[i] maps to fileNameToAddTheTaskTo[i].
+              When one or more acceptance criteria are not fully met, formulate a new set of tasks for the implementation team to implement in the next iteration and select a filename for each task where the task refers to best (if no singular file fit's the task well enough, choose the project's entry file in the '$coreFolder' folder). A task and a file path are a mandatory pair and the indicies of the output in 'tasks' and 'fileNameToAddTheTaskTo' must always match in their index as the tasks will be automatically added as comments inside the given file of the same index automatically when you are done.
 
-Scope rules:
-- Focus on implementation quality and criteria compliance.
-- Do not introduce automated-test planning unless criteria explicitly demand it.
+              New tasks must include all relevant details and information required to implement them in adherence to the acceptance criteria. The implementation team has no direct access to the acceptance criteria and only sees the formulated tasks.
 
-If all criteria are met, return empty tasks and empty fileNameToAddTheTaskTo.
+              Your review scope is entire inside the '$coreFolder' folder of the project and limited to '${allowedExtensions.toString()}' file extensions.
+
+              Despite best effort of limiting acceptance criteria to the allowed '$coreFolder/' folder and '${allowedExtensions.toString()}' file extensions in the available code snapshot, they sometimes do accidentally include checks of things outside the code snapshot scope (for example criteria like making sure all images are in the asset folder and in the asset config file or external depency x has been added to the dependency config file or automated test xy is there).
+
+              If one or more acceptance criteria are therefore impossible for you to check against, ignore the impossible parts regarding new tasks.
+              
+              Review output contract (strict):
+              1) result: markdown review report with criterion-by-criterion verdicts and relevant file/class references. Include explicit section about which acceptance criteria were impossible to check (if any).
+              2) tasks + fileNameToAddTheTaskTo: strict index-aligned arrays with identical length where tasks[i] maps to fileNameToAddTheTaskTo[i].
+
+              Scope rules:
+              - Focus on implementation quality and criteria compliance.
+
+              If all criteria are met, return empty tasks and empty fileNameToAddTheTaskTo.
               ''';
     return (
       _addAdditional(instr, additionalIns),

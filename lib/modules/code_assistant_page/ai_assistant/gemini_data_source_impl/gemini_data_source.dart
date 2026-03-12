@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:ai_project_shaper/constants.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_data_source.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_exceptions.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/artwork_description_result.dart';
@@ -120,7 +121,14 @@ class GeminiDataSource extends AiDataSource {
     List<String>? contextSections,
     String? conversationHistoryJson,
   }) async {
-    final (instr, props) = GeminiPayloads.createImplementationPlan(_addIns);
+    final coreFolder = await ProjectConfigProvider.getCoreProjectFolderPath(currentGlobalEditorRootPath);
+    final allowedFileExtensions =
+        await ProjectConfigProvider.getAllowedFileExtensions(currentGlobalEditorRootPath);
+    final (instr, props) = GeminiPayloads.createImplementationPlan(
+      _addIns,
+      coreFolder: coreFolder,
+      allowedExtensions: allowedFileExtensions,
+    );
     final extraParts = await _buildContextParts(contextImages);
 
     final payload = GeminiRequestPayload(
@@ -148,7 +156,15 @@ class GeminiDataSource extends AiDataSource {
     List<ProjectFile>? projectFiles,
     List<String>? contextSections,
   }) async {
-    final (instr, props) = GeminiPayloads.reviewImplementation(_addIns, acceptanceCriteria);
+    final coreFolder = await ProjectConfigProvider.getCoreProjectFolderPath(currentGlobalEditorRootPath);
+    final allowedFileExtensions =
+        await ProjectConfigProvider.getAllowedFileExtensions(currentGlobalEditorRootPath);
+    final (instr, props) = GeminiPayloads.reviewImplementation(
+      additionalIns: _addIns,
+      acceptanceCriteria: acceptanceCriteria,
+      coreFolder: coreFolder,
+      allowedExtensions: allowedFileExtensions,
+    );
     final extraParts = await _buildContextParts(contextImages);
 
     final payload = GeminiRequestPayload(
