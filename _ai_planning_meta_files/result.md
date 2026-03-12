@@ -1,33 +1,56 @@
-### Review Report
+## Implementation Plan: Scoped Override Configs + Scope-Aware Editing System
 
-All acceptance criteria have been successfully met. The implementation correctly transitions the project context configuration to a more granular, folder-based selection mechanism for both generic inquiries and orchestrated implementation plans.
+### Scope consolidation and mapping
+I merged the full PLAN prompt into one coherent change set and split it into implementation workstreams. There were no additional `//PLAN` comments in the provided files that extend this scope.
 
-**Criterion-by-Criterion Verdict:**
-- **The 'Ask Generic Assistant' button now uses a 'Folder' picker button instead of the 'Grant access to project' checkbox.**
-  *Fully Met.* The checkbox was removed and a new `EditorFilePickerButton` configured with `pickDirectory: true` has been added.
+Mapped request areas:
+1. **Hierarchical override configs** (`.ai_shaper_override.json`) with property-level booleans and upward resolution.
+2. **Strict override semantics** (partial overrides, root-level override ignored, non-overridable root fields).
+3. **Config editor upgrade** to be scope-aware, source-transparent, and multi-source editable.
+4. **Scope-aware runtime behavior** across assistant flows (generic, plan, review, save-plan, plan-comment scanning, snapshotting, guarding).
+5. **Consistency fixes** for leftover root-only file-context logic.
 
-- **The file picker modal supports a `pickDirectory` mode where only directories are visible and they can be selected using checkboxes.**
-  *Fully Met.* `EditorFilePickerModalPage` hides files when `pickDirectory` is true and replaces the indeterminate tristate checkbox logic with a direct directory selection mechanism.
+---
 
-- **When a folder is picked, a label next to the picker button shows its relative path. An 'x' button clears the pick.**
-  *Fully Met.* The label correctly displays the relative path, and an `IconButton` to clear `_pickedFolderPath` is shown.
+## Target end state
+After implementation:
+- Root `.ai_shaper.json` remains the mandatory base config.
+- Optional `.ai_shaper_override.json` files can exist in folders below project root.
+- Overrides are resolved per property from selected scope upward.
+- Root-level override file (at project root) is explicitly ignored.
+- Only `additionalAiInstructions` and `allowedFileExtensions` are overridable.
+- `projectName`, `projectKind`, `coreProjectFolderName` always come from root config.
+- Config editor can:
+  - show applied merged values and source file per property,
+  - switch editing source (root and contributing overrides),
+  - default to found override source when present,
+  - always allow editing root config,
+  - persist valid full override JSON schema (all bools + values, no nulls).
+- Scope-sensitive runtime paths use effective scoped config where relevant (especially allowed extensions and plan/comment scanning).
 
-- **When no folder is picked, the label defaults to showing the core project folder from the config.**
-  *Fully Met.* Falls back to `_displayCoreFolder`, which is reactively fetched from `ProjectConfigProvider`.
+---
 
-- **Clicking 'Ask Generic Assistant' unconditionally attaches the project snapshot using the picked folder (if set) or the configured core folder (if unset).**
-  *Fully Met.* The logic explicitly passes `explicitPath` computed as `_pickedFolderPath ?? await ProjectConfigProvider.getCoreProjectFolderPath(...)` to the snapshot builder.
+## Workstream breakdown
 
-- **An 'Override project core folder' checkbox is placed directly above the plan buttons.**
-  *Fully Met.* Found directly above the "Plan from Prompt" and "Plan from Comments" buttons.
+### A) Config model + resolver core
+Add override config model and resolved-config model in `project_config.dart`, including hierarchy traversal and source metadata.
 
-- **When 'Override project core folder' is checked and a folder is picked, the orchestration workflow (including scope guards and AI context limits) correctly targets the picked folder instead of the default core folder.**
-  *Fully Met.* `ProjectConfigProvider.setOverrideCoreProjectFolder` correctly overrides the root mapping which is subsequently used by `ProjectSnapshotBuilder` and `PlanHostScopeGuard` across orchestrated auto-loops.
+### B) Provider API and scope state
+Make `ProjectConfigProvider` scope-aware (optional scope arg), including additional instruction resolution and extension checks.
 
-- **Changing projects via the top-left picker resets the picked folder, the override checkbox, and any internal override states.**
-  *Fully Met.* The `onProjectSelected` callback properly cleans up local states and removes the override mapping from the provider.
+### C) Config editor UI/behavior
+Upgrade editor for scope context, merged preview, source selection, and per-source save behavior.
 
-- **Editing the project config correctly updates the default core folder label when no explicit folder is picked.**
-  *Fully Met.* The configuration editor triggers `_updateDisplayCoreFolder` upon saving, which properly updates the label.
+### D) Scope propagation from page flows
+Update `AiCodeAssistantPage` so each flow passes the correct scope and uses scoped config resolution.
 
-Great work by the implementation team!
+### E) Snapshot + guard + orchestration alignment
+Ensure project snapshots, plan task scope guard, and orchestration loops use scope-aware config consistently.
+
+### F) AI payload scope alignment
+Ensure plan/review payload constraints use scoped effective core folder + scoped allowed extensions.
+
+---
+
+## Open questions
+No blocking open questions remain from the provided discussion; implementation can proceed directly with the clarified decisions.
