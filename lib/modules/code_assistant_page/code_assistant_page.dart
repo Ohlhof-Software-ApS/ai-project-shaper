@@ -89,7 +89,9 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
   bool _cleanupBusy = false;
   bool _alwaysAutoRun = true;
   bool _visualReviewEnabled = true;
-  bool _grantProjectAccess = false;
+  String? _pickedFolderPath;
+  bool _overrideCoreFolder = false;
+  String _displayCoreFolder = 'lib';
   bool _useGoogleSearch = false;
   int _imagesPerScene = 3;
   int _numberOfScenes = 20;
@@ -102,6 +104,23 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
     super.initState();
     _jobManager = AiCodeJobManager();
     GlobalJobStarter.instance.attach(_jobManager);
+    _updateDisplayCoreFolder();
+  }
+
+  Future<void> _updateDisplayCoreFolder() async {
+    final coreAbs = await ProjectConfigProvider.getCoreProjectFolderPath(currentGlobalEditorRootPath);
+    final normRoot = currentGlobalEditorRootPath.replaceAll('\\', '/').trim();
+    final normCore = coreAbs.replaceAll('\\', '/').trim();
+    String display = normCore;
+    if (normCore.startsWith(normRoot)) {
+      display = normCore.substring(normRoot.length);
+      if (display.startsWith('/')) display = display.substring(1);
+    }
+    if (mounted) {
+      setState(() {
+        _displayCoreFolder = display.isEmpty ? '/' : display;
+      });
+    }
   }
 
   @override
@@ -454,6 +473,9 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
 
       await ProjectConfigProvider.setCurrentForRoot(currentGlobalEditorRootPath);
 
+      ProjectConfigProvider.setOverrideCoreProjectFolder(
+          currentGlobalEditorRootPath, (_overrideCoreFolder && _pickedFolderPath != null) ? _pickedFolderPath! : null);
+
       final currentContext = List<ContextImage>.from(_contextImages);
 
       final projectFiles =
@@ -774,6 +796,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
 
     if (saved == true) {
       await ProjectConfigProvider.setCurrentForRoot(root);
+      await _updateDisplayCoreFolder();
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Project config saved and reloaded.')),
@@ -847,6 +870,12 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
         title: ProjectPickerButton(
           onProjectSelected: (value) {
             currentGlobalEditorRootPath = value.path;
+            setState(() {
+              _pickedFolderPath = null;
+              _overrideCoreFolder = false;
+            });
+            ProjectConfigProvider.setOverrideCoreProjectFolder(value.path, null);
+            _updateDisplayCoreFolder();
           },
         ),
         actions: [
@@ -1028,12 +1057,37 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                   Row(
                                     mainAxisAlignment: MainAxisAlignment.center,
                                     children: [
-                                      Checkbox(
-                                          value: _grantProjectAccess,
-                                          onChanged: (v) => setState(() => _grantProjectAccess = v ?? false)),
+                                      EditorFilePickerButton(
+                                        label: 'Pick Scope Folder',
+                                        iconData: Icons.folder,
+                                        pickDirectory: true,
+                                        maxSelectableFiles: 1,
+                                        onFilesPicked: (files) {
+                                          if (files.isNotEmpty) {
+                                            setState(() {
+                                              _pickedFolderPath = files.first;
+                                            });
+                                          }
+                                        },
+                                      ),
+                                      const SizedBox(width: 8),
                                       Flexible(
-                                          child: const Text('Grant access to project',
-                                              overflow: TextOverflow.ellipsis)),
+                                        child: Text(
+                                          _pickedFolderPath != null
+                                              ? _pickedFolderPath!.replaceFirst(currentGlobalEditorRootPath, '').replaceFirst(RegExp(r'^[/\\]'), '')
+                                              : _displayCoreFolder,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                      if (_pickedFolderPath != null)
+                                        IconButton(
+                                          icon: const Icon(Icons.close, size: 16),
+                                          onPressed: () {
+                                            setState(() {
+                                              _pickedFolderPath = null;
+                                            });
+                                          },
+                                        ),
                                       ValueListenableBuilder<AiProvider>(
                                         valueListenable: AiSourceFactory.providerNotifier,
                                         builder: (context, provider, _) {
@@ -1089,12 +1143,11 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                               currentGlobalEditorRootPath,
                                             );
 
-                                            List<ProjectFile>? snapshotContext;
-                                            if (_grantProjectAccess) {
-                                              snapshotContext =
-                                                  await ProjectSnapshotBuilder.buildStructuredCoreSnapshot(
-                                                      rootPath: currentGlobalEditorRootPath);
-                                            }
+                                            final explicitPath = _pickedFolderPath ?? await ProjectConfigProvider.getCoreProjectFolderPath(currentGlobalEditorRootPath);
+                                            final snapshotContext = await ProjectSnapshotBuilder.buildStructuredCoreSnapshot(
+                                                rootPath: currentGlobalEditorRootPath,
+                                                explicitCorePath: explicitPath,
+                                            );
 
                                             await _conversationManager.addPrompt(
                                               conversationId: conversationId,
@@ -1151,31 +1204,47 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                       ),
                                       const SizedBox(width: 8),
                                       Expanded(
-                                        child: Row(
+                                        child: Column(
+                                          mainAxisSize: MainAxisSize.min,
                                           children: [
-                                            Expanded(
-                                              child: _compactActionButton(
-                                                icon: Icons.lightbulb_outline,
-                                                label: 'Plan from Prompt',
-                                                onPressed: _planFromPrompt,
-                                              ),
+                                            Row(
+                                              mainAxisAlignment: MainAxisAlignment.center,
+                                              children: [
+                                                Checkbox(
+                                                  visualDensity: VisualDensity.compact,
+                                                  value: _overrideCoreFolder,
+                                                  onChanged: (v) => setState(() => _overrideCoreFolder = v ?? false),
+                                                ),
+                                                const Text('override core project folder', style: TextStyle(fontSize: 12)),
+                                              ]
                                             ),
-                                            const SizedBox(width: 6),
-                                            Expanded(
-                                              child: _compactActionButton(
-                                                icon: Icons.comment_bank_outlined,
-                                                label: 'Plan from Comments',
-                                                onPressed: _planFromComments,
-                                              ),
+                                            Row(
+                                              children: [
+                                                Expanded(
+                                                  child: _compactActionButton(
+                                                    icon: Icons.lightbulb_outline,
+                                                    label: 'Plan from Prompt',
+                                                    onPressed: _planFromPrompt,
+                                                  ),
+                                                ),
+                                                const SizedBox(width: 6),
+                                                Expanded(
+                                                  child: _compactActionButton(
+                                                    icon: Icons.comment_bank_outlined,
+                                                    label: 'Plan from Comments',
+                                                    onPressed: _planFromComments,
+                                                  ),
+                                                ),
+                                                const SizedBox(width: 6),
+                                                _compactIconActionButton(
+                                                  icon: Icons.save_outlined,
+                                                  tooltip: 'Save Plan',
+                                                  onPressed: _savePlan,
+                                                ),
+                                              ],
                                             ),
-                                            const SizedBox(width: 6),
-                                            _compactIconActionButton(
-                                              icon: Icons.save_outlined,
-                                              tooltip: 'Save Plan',
-                                              onPressed: _savePlan,
-                                            ),
-                                          ],
-                                        ),
+                                          ]
+                                        )
                                       ),
                                     ],
                                   ),
@@ -1571,4 +1640,3 @@ class _PlanStatusBanner extends StatelessWidget {
     }
   }
 }
-//TODO In `_AiCodeAssistantPageState`, replace `_grantProjectAccess` with `String? _pickedFolderPath`, `bool _overrideCoreFolder = false`, and `String _displayCoreFolder = 'lib'`. Add a helper `_updateDisplayCoreFolder()` that fetches `ProjectConfigProvider.getCoreProjectFolderPath(currentGlobalEditorRootPath)` and sets `_displayCoreFolder` to the relative path. Call this in `initState`, inside `ProjectPickerButton.onProjectSelected`, and after `ProjectConfigEditorPage.show` returns true. In `ProjectPickerButton.onProjectSelected`, reset `_pickedFolderPath` to null, `_overrideCoreFolder` to false, and call `ProjectConfigProvider.setOverrideCoreProjectFolder(value.path, null)`. In the UI, replace the `_grantProjectAccess` Checkbox Row with an `EditorFilePickerButton` (with `pickDirectory: true`, `maxSelectableFiles: 1`), a Text showing the relative `_pickedFolderPath` (or `_displayCoreFolder`), and an IconButton 'x' that clears `_pickedFolderPath` when clicked. Group the `_overrideCoreFolder` Checkbox inside a `Column` directly above the 'Plan from Prompt'/'Plan from Comments' buttons row. In the `Ask Generic Assistant` onPressed callback, pass `explicitCorePath: _pickedFolderPath ?? await ProjectConfigProvider.getCoreProjectFolderPath(currentGlobalEditorRootPath)` to `ProjectSnapshotBuilder.buildStructuredCoreSnapshot` and ALWAYS attach `snapshotContext` instead of guarding it. In `_startPlanWorkflow`, before loading history/snapshots, call `ProjectConfigProvider.setOverrideCoreProjectFolder(currentGlobalEditorRootPath, (_overrideCoreFolder && _pickedFolderPath != null) ? _pickedFolderPath! : null)` so the orchestration reads the proper scope.

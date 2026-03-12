@@ -31,11 +31,11 @@ class ProjectSnapshotBuilder {
     return null;
   }
 
-  static Future<List<ProjectFile>> buildStructuredCoreSnapshot({String? rootPath}) async {
+  static Future<List<ProjectFile>> buildStructuredCoreSnapshot({String? rootPath, String? explicitCorePath}) async {
     final base = (rootPath ?? currentGlobalEditorRootPath).replaceAll('\\', '/');
     final files = <ProjectFile>[];
 
-    final coreDir = await _resolveCoreDirectory(base);
+    final coreDir = explicitCorePath != null ? Directory(explicitCorePath) : await _resolveCoreDirectory(base);
     if (coreDir == null) {
       return files;
     }
@@ -158,4 +158,3 @@ class ProjectSnapshotBuilder {
     return buffer.toString();
   }
 }
-//TODO In `ProjectSnapshotBuilder.buildStructuredCoreSnapshot`, add an optional named parameter `String? explicitCorePath`. Update the `coreDir` resolution: if `explicitCorePath` is not null, use `Directory(explicitCorePath)` directly. Otherwise, fall back to the existing `await _resolveCoreDirectory(base)`.

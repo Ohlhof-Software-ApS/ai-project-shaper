@@ -23,12 +23,15 @@ class EditorFilePickerModalPage extends StatefulWidget {
   /// Used only when [onlyFromAllowedFileExtensions] is true.
   final List<String>? allowedFileExtensions;
 
+  final bool pickDirectory;
+
   const EditorFilePickerModalPage({
     super.key,
     required this.selectedProjectRoot,
     this.maxSelectableFiles,
     this.onlyFromAllowedFileExtensions = false,
     this.allowedFileExtensions,
+    this.pickDirectory = false,
   });
 
   static Future<List<String>?> show(
@@ -37,10 +40,11 @@ class EditorFilePickerModalPage extends StatefulWidget {
     int? maxSelectableFiles,
     bool onlyFromAllowedFileExtensions = false,
     List<String>? allowedFileExtensions,
+    bool pickDirectory = false,
   }) {
     final normalizedAllowed = _normalizeExtensions(allowedFileExtensions ?? const <String>[]);
 
-    if (onlyFromAllowedFileExtensions && normalizedAllowed.isEmpty) {
+    if (onlyFromAllowedFileExtensions && normalizedAllowed.isEmpty && !pickDirectory) {
       throw Exception(
         'File picker configuration error: onlyFromAllowedFileExtensions is true but allowedFileExtensions is empty.',
       );
@@ -57,6 +61,7 @@ class EditorFilePickerModalPage extends StatefulWidget {
           maxSelectableFiles: maxSelectableFiles,
           onlyFromAllowedFileExtensions: onlyFromAllowedFileExtensions,
           allowedFileExtensions: normalizedAllowed.toList(growable: false),
+          pickDirectory: pickDirectory,
         ),
       ),
     );
@@ -128,7 +133,7 @@ class _EditorFilePickerModalPageState extends State<EditorFilePickerModalPage> {
           icon: const Icon(Icons.arrow_back),
           onPressed: () => Navigator.of(context).pop(null),
         ),
-        title: const Text('Select files'),
+        title: Text(widget.pickDirectory ? 'Select folder' : 'Select files'),
         actions: [
           StreamBuilder<EditorBrowserState>(
             stream: _bloc.stream,
@@ -185,6 +190,10 @@ class _EditorFilePickerModalPageState extends State<EditorFilePickerModalPage> {
   }
 
   Widget _buildNode(FsNode node, EditorBrowserState state, {required int depth}) {
+    if (widget.pickDirectory && !node.isDirectory) {
+      return const SizedBox.shrink();
+    }
+
     final leftIndent = depth * 16.0 + 8.0;
 
     if (node.isDirectory) {
@@ -192,20 +201,28 @@ class _EditorFilePickerModalPageState extends State<EditorFilePickerModalPage> {
       final isLoading = state.loadingDirPaths.contains(node.path);
       final children = state.childrenByPath[node.path];
 
-      // Compute tri-state based on known (already loaded) subtree only.
-      final info = _directorySelectionInfo(state, node.path);
       bool? dirCheckboxValue;
-      if (_isSingleFileMode) {
-        // Neutralized in single-file mode.
-        dirCheckboxValue = false;
-      } else if (info.knownFilesTotal == 0) {
-        dirCheckboxValue = false;
-      } else if (info.isAllSelected) {
-        dirCheckboxValue = true;
-      } else if (info.isNoneSelected) {
-        dirCheckboxValue = false;
+      bool tristate = true;
+      void Function(bool?)? onChanged;
+
+      if (widget.pickDirectory) {
+        dirCheckboxValue = state.selectedFilePaths.contains(node.path);
+        tristate = false;
+        onChanged = (_) => _onFileSelectionRequested(node.path, state, isDirectory: true);
       } else {
-        dirCheckboxValue = null; // indeterminate
+        final info = _directorySelectionInfo(state, node.path);
+        if (_isSingleFileMode) {
+          dirCheckboxValue = false;
+        } else if (info.knownFilesTotal == 0) {
+          dirCheckboxValue = false;
+        } else if (info.isAllSelected) {
+          dirCheckboxValue = true;
+        } else if (info.isNoneSelected) {
+          dirCheckboxValue = false;
+        } else {
+          dirCheckboxValue = null; // indeterminate
+        }
+        onChanged = _isSingleFileMode ? null : (_) => _handleDirectoryBulkSelect(node.path);
       }
 
       Color? folderColor;
@@ -223,13 +240,15 @@ class _EditorFilePickerModalPageState extends State<EditorFilePickerModalPage> {
           mainAxisSize: MainAxisSize.min,
           children: [
             Tooltip(
-              message: _isSingleFileMode
-                  ? 'Bulk selection is disabled in single-file mode'
-                  : 'Select all files in "${node.name}"',
+              message: widget.pickDirectory
+                  ? 'Select directory'
+                  : (_isSingleFileMode
+                      ? 'Bulk selection is disabled in single-file mode'
+                      : 'Select all files in "${node.name}"'),
               child: Checkbox(
                 value: dirCheckboxValue,
-                tristate: true,
-                onChanged: _isSingleFileMode ? null : (_) => _handleDirectoryBulkSelect(node.path),
+                tristate: tristate,
+                onChanged: onChanged,
               ),
             ),
             const SizedBox(width: 4),
@@ -339,8 +358,8 @@ class _EditorFilePickerModalPageState extends State<EditorFilePickerModalPage> {
     _bloc.setSelectedFilePaths(constrained);
   }
 
-  void _onFileSelectionRequested(String filePath, EditorBrowserState state) {
-    if (!_isAllowedByExtension(filePath)) return;
+  void _onFileSelectionRequested(String filePath, EditorBrowserState state, {bool isDirectory = false}) {
+    if (!isDirectory && !_isAllowedByExtension(filePath)) return;
 
     final selected = Set<String>.from(state.selectedFilePaths);
 
@@ -368,7 +387,7 @@ class _EditorFilePickerModalPageState extends State<EditorFilePickerModalPage> {
   Set<String> _applySelectionConstraints(Set<String> candidate, {String? preferredPath}) {
     var selected = Set<String>.from(candidate);
 
-    if (_isExtensionFilteringEnabled) {
+    if (_isExtensionFilteringEnabled && !widget.pickDirectory) {
       selected = selected.where(_isAllowedByExtension).toSet();
     }
 
@@ -380,7 +399,7 @@ class _EditorFilePickerModalPageState extends State<EditorFilePickerModalPage> {
           selected = {preferredPath};
         } else {
           selected = {ordered.first};
-        }
+        } // Ensure we don't clear explicitly chosen path
       } else {
         selected = ordered.take(max).toSet();
       }
@@ -532,4 +551,3 @@ class _EditorFilePickerModalPageState extends State<EditorFilePickerModalPage> {
     );
   }
 }
-//TODO Add an optional `bool pickDirectory = false` parameter to the constructor and the static `show` method of `EditorFilePickerModalPage`. In `_buildNode`, if `pickDirectory` is true: 1) Set `dirCheckboxValue` to `state.selectedFilePaths.contains(node.path)`, 2) Set the Checkbox `tristate` to false, 3) Change the `onChanged` callback to call `_onFileSelectionRequested(node.path, state, isDirectory: true)`. If `!node.isDirectory`, return `const SizedBox.shrink()` to hide files entirely. Update `_onFileSelectionRequested` to accept an optional `bool isDirectory = false` and bypass the `_isAllowedByExtension` check if `isDirectory` is true.

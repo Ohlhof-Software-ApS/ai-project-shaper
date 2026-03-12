@@ -73,6 +73,7 @@ class ProjectConfig {
 class ProjectConfigProvider {
   static String? _currentAdditional;
   static List<String> _currentQaInstructions = [];
+  static final Map<String, String> _overrideCoreProjectFolders = {};
 
   static String get currentAdditional => _currentAdditional ?? '';
   static List<String> get currentQaInstructions => _currentQaInstructions;
@@ -83,6 +84,15 @@ class ProjectConfigProvider {
 
   static void setCurrentQaInstructions(List<String> list) {
     _currentQaInstructions = List.unmodifiable(list);
+  }
+
+  static void setOverrideCoreProjectFolder(String projectRoot, String? folder) {
+    final norm = projectRoot.replaceAll('\\', '/').trim();
+    if (folder == null) {
+      _overrideCoreProjectFolders.remove(norm);
+    } else {
+      _overrideCoreProjectFolders[norm] = folder;
+    }
   }
 
   /// Convenience to load config for a root and set provider state.
@@ -98,14 +108,19 @@ class ProjectConfigProvider {
   /// Never throws.
   ///
   /// Resolution order:
-  /// 1) Configured `coreProjectFolderName` from `.ai_shaper.json` (if present and exists)
-  /// 2) `<projectRoot>/lib` (if exists)
-  /// 3) `<projectRoot>/src` (if exists)
-  /// 4) configured core path even if missing (best-effort deterministic)
-  /// 5) `<projectRoot>`
+  /// 1) Override core folder via _overrideCoreProjectFolders
+  /// 2) Configured `coreProjectFolderName` from `.ai_shaper.json` (if present and exists)
+  /// 3) `<projectRoot>/lib` (if exists)
+  /// 4) `<projectRoot>/src` (if exists)
+  /// 5) configured core path even if missing (best-effort deterministic)
+  /// 6) `<projectRoot>`
   static Future<String> getCoreProjectFolderPath(String projectRoot) async {
     final normalizedRoot = projectRoot.replaceAll('\\', '/').trim();
     if (normalizedRoot.isEmpty) return projectRoot;
+
+    if (_overrideCoreProjectFolders.containsKey(normalizedRoot)) {
+      return _overrideCoreProjectFolders[normalizedRoot]!;
+    }
 
     final rootDir = Directory(normalizedRoot);
     if (!await rootDir.exists()) {
@@ -235,4 +250,3 @@ class ProjectConfigProvider {
     return RegExp(r'^[A-Za-z]:[\\/]').hasMatch(p);
   }
 }
-//TODO In `ProjectConfigProvider`, add a private static `Map<String, String> _overrideCoreProjectFolders = {};`. Add a public static method `setOverrideCoreProjectFolder(String projectRoot, String? folder)` that sets or removes the override for the normalized project root. In `getCoreProjectFolderPath`, check if the normalized root exists in `_overrideCoreProjectFolders` and return its value immediately if it does, before running the normal logic.

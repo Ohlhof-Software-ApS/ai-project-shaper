@@ -21,6 +21,8 @@ class EditorFilePickerButton extends StatelessWidget {
   /// Used only when [onlyFromAllowedFileExtensions] is true.
   final List<String>? allowedFileExtensions;
 
+  final bool pickDirectory;
+
   const EditorFilePickerButton({
     super.key,
     required this.onFilesPicked,
@@ -30,6 +32,7 @@ class EditorFilePickerButton extends StatelessWidget {
     this.maxSelectableFiles,
     this.onlyFromAllowedFileExtensions = false,
     this.allowedFileExtensions,
+    this.pickDirectory = false,
   });
 
   @override
@@ -42,6 +45,7 @@ class EditorFilePickerButton extends StatelessWidget {
           maxSelectableFiles: maxSelectableFiles,
           onlyFromAllowedFileExtensions: onlyFromAllowedFileExtensions,
           allowedFileExtensions: allowedFileExtensions,
+          pickDirectory: pickDirectory,
         );
         if (result != null && result.isNotEmpty) {
           onFilesPicked(result);
@@ -60,4 +64,3 @@ class EditorFilePickerButton extends StatelessWidget {
     );
   }
 }
-//TODO Add an optional `bool pickDirectory = false` parameter to `EditorFilePickerButton` and pass it down into the `EditorFilePickerModalPage.show` call.
