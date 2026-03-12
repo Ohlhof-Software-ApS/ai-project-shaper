@@ -1,5 +1,0 @@
-/Users/frankohlhof/Development/internal/ai_project_shaper/lib/modules/editor_browser/presentation/pages/editor_file_picker_modal_page.dart
-/Users/frankohlhof/Development/internal/ai_project_shaper/lib/modules/editor_browser/presentation/widgets/editor_file_picker_button.dart
-/Users/frankohlhof/Development/internal/ai_project_shaper/lib/modules/code_assistant_page/utils/project_config.dart
-/Users/frankohlhof/Development/internal/ai_project_shaper/lib/modules/code_assistant_page/utils/project_snapshot_builder.dart
-/Users/frankohlhof/Development/internal/ai_project_shaper/lib/modules/code_assistant_page/code_assistant_page.dart
