@@ -549,3 +549,4 @@ class OpenAiDataSource implements AiDataSource {
     }
   }
 }
+//TODO Update plan/review payload preparation to use scope-aware config values. When fetching core-folder constraint and allowed extensions for planning/review prompts, derive them from effective scoped config context rather than root-only defaults. Keep existing payload structures unchanged, but ensure values sent into scope rules match the currently active scope configuration state.

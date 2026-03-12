@@ -527,3 +527,4 @@ class AiCodeJobManager extends ChangeNotifier {
     notifyListeners();
   }
 }
+//TODO Adjust auto-commit core-folder change detection to respect effective core-folder resolution (including picker override-core behavior) instead of only reading root config core-folder value. The commit gating logic for non-image jobs should evaluate changed files against the actually effective core folder path under current scope/override settings, while preserving existing success/error behavior and not making git commit failures fatal.

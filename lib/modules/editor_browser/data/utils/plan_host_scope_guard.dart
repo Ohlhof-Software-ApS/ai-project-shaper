@@ -314,3 +314,4 @@ class PlanHostScopeGuard {
     return ordered.join(', ');
   }
 }
+//TODO Update plan task scope guard policy resolution to use scoped config, not root-only defaults. Add optional scope input support (`scopeFolderPath`) for filtering/inspection entry points and ensure policy resolution derives allowed extensions from effective scoped config for the active scope/core context. Keep target-path normalization and core-folder boundary enforcement, but make the computed policy reflect current scope selection/override behavior. Continue to block when allowed extension set is empty and keep clear block reasons.

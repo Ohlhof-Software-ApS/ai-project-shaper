@@ -354,3 +354,4 @@ class GeminiDataSource extends AiDataSource {
     return result;
   }
 }
+//TODO Mirror the same scope-aware plan/review config behavior implemented for OpenAI in this Gemini datasource: derive core-folder and allowed-extensions constraints from effective scoped config context (not root-only assumptions), while keeping payload formats and behavior otherwise unchanged.

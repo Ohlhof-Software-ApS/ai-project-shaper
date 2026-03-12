@@ -1101,3 +1101,4 @@ class _ImageGenerationBatchResult {
     required this.wasCancelled,
   });
 }
+//TODO Ensure orchestration loop refreshes config in scope-aware mode at key steps and keeps snapshot/guard behavior aligned with active scope context. Before apply/update/review phases (and retries/resume paths), refresh provider config using effective orchestration scope so additional instructions and extension policy reflect current scoped overrides. Where this file builds snapshots or invokes scoped task guards, pass/retain the matching scope context consistently.

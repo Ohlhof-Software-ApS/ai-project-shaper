@@ -158,3 +158,4 @@ class ProjectSnapshotBuilder {
     return buffer.toString();
   }
 }
+//TODO Make project snapshot building scope-aware. Extend structured snapshot API to accept/use scope context (`scopeFolderPath` and/or explicit core path) so extension filtering is resolved against the same active scope as the calling flow. Ensure the directory traversal root and extension checks align with scope-aware config semantics by calling `ProjectConfigProvider.isAllowedExtension` with scope context. Preserve existing traversal exclusions and output shape, but remove root-only assumptions for extension policy decisions.
