@@ -60,3 +60,4 @@ class EditorFilePickerButton extends StatelessWidget {
     );
   }
 }
+//TODO Add an optional `bool pickDirectory = false` parameter to `EditorFilePickerButton` and pass it down into the `EditorFilePickerModalPage.show` call.

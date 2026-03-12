@@ -235,3 +235,4 @@ class ProjectConfigProvider {
     return RegExp(r'^[A-Za-z]:[\\/]').hasMatch(p);
   }
 }
+//TODO In `ProjectConfigProvider`, add a private static `Map<String, String> _overrideCoreProjectFolders = {};`. Add a public static method `setOverrideCoreProjectFolder(String projectRoot, String? folder)` that sets or removes the override for the normalized project root. In `getCoreProjectFolderPath`, check if the normalized root exists in `_overrideCoreProjectFolders` and return its value immediately if it does, before running the normal logic.

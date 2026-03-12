@@ -158,3 +158,4 @@ class ProjectSnapshotBuilder {
     return buffer.toString();
   }
 }
+//TODO In `ProjectSnapshotBuilder.buildStructuredCoreSnapshot`, add an optional named parameter `String? explicitCorePath`. Update the `coreDir` resolution: if `explicitCorePath` is not null, use `Directory(explicitCorePath)` directly. Otherwise, fall back to the existing `await _resolveCoreDirectory(base)`.

@@ -532,3 +532,4 @@ class _EditorFilePickerModalPageState extends State<EditorFilePickerModalPage> {
     );
   }
 }
+//TODO Add an optional `bool pickDirectory = false` parameter to the constructor and the static `show` method of `EditorFilePickerModalPage`. In `_buildNode`, if `pickDirectory` is true: 1) Set `dirCheckboxValue` to `state.selectedFilePaths.contains(node.path)`, 2) Set the Checkbox `tristate` to false, 3) Change the `onChanged` callback to call `_onFileSelectionRequested(node.path, state, isDirectory: true)`. If `!node.isDirectory`, return `const SizedBox.shrink()` to hide files entirely. Update `_onFileSelectionRequested` to accept an optional `bool isDirectory = false` and bypass the `_isAllowedByExtension` check if `isDirectory` is true.
