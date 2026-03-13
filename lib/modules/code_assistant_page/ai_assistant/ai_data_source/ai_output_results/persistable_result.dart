@@ -44,14 +44,17 @@ abstract class PersistableResult {
   }) async {
     final outDir = Directory(basePath);
     final files = filesToPersistWithRaw();
-
+    final scopedFolderPath = ProjectConfigProvider.getCurrentScopeFolderPath(basePath);
+    print('save to disk scoped folder path is: $scopedFolderPath');
     for (final entry in files.entries) {
       if (treatBaseAsProjectRoot) {
         final shouldBypassGate = entry.key == '_raw.json';
+
         // Optional extension gating via project config
         final allowed = shouldBypassGate
             ? true
-            : await ProjectConfigProvider.isAllowedExtension(basePath, entry.key);
+            : await ProjectConfigProvider.isAllowedExtension(basePath, entry.key,
+                scopeFolderPath: scopedFolderPath);
         if (!allowed) {
           // skip writing this file
           continue;

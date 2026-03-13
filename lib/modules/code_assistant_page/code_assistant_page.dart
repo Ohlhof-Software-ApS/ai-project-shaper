@@ -90,7 +90,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
   bool _alwaysAutoRun = true;
   bool _visualReviewEnabled = true;
   String? _pickedFolderPath;
-  bool _overrideCoreFolder = false;
+  bool _overrideCoreFolder = true;
   String _displayCoreFolder = 'lib';
   bool _useGoogleSearch = false;
   int _imagesPerScene = 3;
@@ -1180,7 +1180,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                         Checkbox(
                                           visualDensity: VisualDensity.compact,
                                           value: _overrideCoreFolder,
-                                          onChanged: (v) => setState(() => _overrideCoreFolder = v ?? false),
+                                          onChanged: (v) => setState(() => _overrideCoreFolder = v ?? true),
                                         ),
                                         const Text('override core project folder',
                                             style: TextStyle(fontSize: 12)),
@@ -1215,9 +1215,12 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                                   );
 
                                             final conversationId = conversation?.id ??
-                                                (await _conversationManager.createConversation(rootPath: root)).id;
+                                                (await _conversationManager.createConversation(
+                                                        rootPath: root))
+                                                    .id;
 
-                                            final historyJson = await _conversationManager.buildHistoryJsonForIds(
+                                            final historyJson =
+                                                await _conversationManager.buildHistoryJsonForIds(
                                               _conversationRefs.map((c) => c.id).toList(),
                                               root,
                                             );
@@ -1447,7 +1450,8 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                           return;
                                         }
 
-                                        final scope = await _prepareGenericScopeAndRefresh(currentGlobalEditorRootPath);
+                                        final scope =
+                                            await _prepareGenericScopeAndRefresh(currentGlobalEditorRootPath);
                                         final currentContext = List<ContextImage>.from(_contextImages);
                                         await _startJob(
                                           JobType.imageCreate,
