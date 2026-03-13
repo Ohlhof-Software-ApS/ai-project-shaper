@@ -600,7 +600,7 @@ class ProjectConfigProvider {
     return name.substring(dot);
   }
 
-  static Set<String> _normalizeExtensions(Iterable<String> input) {
+  static List<String> _normalizeExtensions(Iterable<String> input) {
     final out = <String>{};
     for (final raw in input) {
       var e = raw.trim().toLowerCase();
@@ -608,7 +608,7 @@ class ProjectConfigProvider {
       if (!e.startsWith('.')) e = '.$e';
       out.add(e);
     }
-    return out;
+    return out.toList();
   }
 
   static String _normalizePath(String path) {
