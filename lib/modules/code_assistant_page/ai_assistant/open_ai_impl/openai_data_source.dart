@@ -139,9 +139,17 @@ class OpenAiDataSource implements AiDataSource {
   }) async {
     final parts = await _loadContextImagesAsOpenAiParts(contextImages);
 
-    final coreFolder = await ProjectConfigProvider.getCoreProjectFolderPath(currentGlobalEditorRootPath);
-    final allowedFileExtensions =
-        await ProjectConfigProvider.getAllowedFileExtensions(currentGlobalEditorRootPath);
+    final root = currentGlobalEditorRootPath;
+    final scopeFolderPath = ProjectConfigProvider.getCurrentScopeFolderPath(root);
+
+    final coreFolder = await ProjectConfigProvider.getCoreProjectFolderPath(
+      root,
+      scopeFolderPath: scopeFolderPath,
+    );
+    final allowedFileExtensions = await ProjectConfigProvider.getAllowedFileExtensions(
+      root,
+      scopeFolderPath: scopeFolderPath,
+    );
 
     final payload = CreateImplementationPlanRequestPayload(
       input: input,
@@ -166,9 +174,17 @@ class OpenAiDataSource implements AiDataSource {
   }) async {
     final parts = await _loadContextImagesAsOpenAiParts(contextImages);
 
-    final coreFolder = await ProjectConfigProvider.getCoreProjectFolderPath(currentGlobalEditorRootPath);
-    final allowedFileExtensions =
-        await ProjectConfigProvider.getAllowedFileExtensions(currentGlobalEditorRootPath);
+    final root = currentGlobalEditorRootPath;
+    final scopeFolderPath = ProjectConfigProvider.getCurrentScopeFolderPath(root);
+
+    final coreFolder = await ProjectConfigProvider.getCoreProjectFolderPath(
+      root,
+      scopeFolderPath: scopeFolderPath,
+    );
+    final allowedFileExtensions = await ProjectConfigProvider.getAllowedFileExtensions(
+      root,
+      scopeFolderPath: scopeFolderPath,
+    );
 
     final payload = ReviewImplementationRequestPayload(
       input: input,
@@ -549,5 +565,3 @@ class OpenAiDataSource implements AiDataSource {
     }
   }
 }
-//TODO Update plan/review payload preparation to use scope-aware config values. When fetching core-folder constraint and allowed extensions for planning/review prompts, derive them from effective scoped config context rather than root-only defaults. Keep existing payload structures unchanged, but ensure values sent into scope rules match the currently active scope configuration state.
-//TODO In `openai_data_source.dart`, make plan/review constraint inputs scope-aware. In `planImplementation(...)` and `reviewImplementation(...)`, derive `scopeFolderPath` from current provider scope context for the active root, then fetch `coreFolder` and `allowedFileExtensions` using scope-aware provider calls. Keep payload schemas/contracts unchanged; only change how constraint values are sourced so plan/review scope rules reflect active scoped config.

@@ -38,10 +38,13 @@ class WorkflowOrchestrator {
     List<ContextImage>? globalContextImages,
     Future<List<ContextImage>?> Function(List<ContextImage>)? onVisualReview,
     bool Function()? isVisualReviewEnabled,
+    String? scopeFolderPath,
   }) async {
     if (planJob.result is! CodePlanResult) return;
     final root = planJob.basePathSnapshot;
     final groupId = planJob.id;
+
+    await _refreshScopedConfig(root, scopeFolderPath: scopeFolderPath);
 
     // Fresh orchestration request for this group.
     GlobalJobStarter.instance.clearGroupCancellation(groupId);
@@ -60,6 +63,8 @@ class WorkflowOrchestrator {
           terminatedByCancellation = true;
           break;
         }
+
+        await _refreshScopedConfig(root, scopeFolderPath: scopeFolderPath);
 
         final currentPlanJob = manager.jobs.firstWhere(
           (j) => j.id == planJob.id,
@@ -82,6 +87,7 @@ class WorkflowOrchestrator {
           tasks: currentTasks,
           fileNames: currentFiles,
           projectRoot: root,
+          scopeFolderPath: scopeFolderPath,
         );
 
         if (guarded.hasBlocked) {
@@ -122,6 +128,7 @@ class WorkflowOrchestrator {
           parentId: planJob.id,
           groupId: groupId,
           iteration: iteration,
+          scopeFolderPath: scopeFolderPath,
         );
 
         if (applyJob == null) {
@@ -146,8 +153,12 @@ class WorkflowOrchestrator {
           break;
         }
 
-        final updatedProjectFileList =
-            await ProjectSnapshotBuilder.buildStructuredCoreSnapshot(rootPath: root);
+        await _refreshScopedConfig(root, scopeFolderPath: scopeFolderPath);
+
+        final updatedProjectFileList = await ProjectSnapshotBuilder.buildStructuredCoreSnapshot(
+          rootPath: root,
+          scopeFolderPath: scopeFolderPath,
+        );
 
         final updateJob = await _startWithRetries(
           type: JobType.update,
@@ -161,6 +172,7 @@ class WorkflowOrchestrator {
           parentId: planJob.id,
           groupId: groupId,
           iteration: iteration,
+          scopeFolderPath: scopeFolderPath,
         );
 
         if (updateJob == null) {
@@ -182,6 +194,7 @@ class WorkflowOrchestrator {
               iteration: iteration,
               planJobId: planJob.id,
               groupId: groupId,
+              scopeFolderPath: scopeFolderPath,
             );
 
             if (imageBatchResult.wasCancelled) {
@@ -260,7 +273,12 @@ class WorkflowOrchestrator {
         final freshResult = freshPlanJob.result as CodePlanResult;
         final freshCriteria = freshResult.acceptanceCriteria.join('\n');
 
-        final reviewProjectFiles = await ProjectSnapshotBuilder.buildStructuredCoreSnapshot(rootPath: root);
+        await _refreshScopedConfig(root, scopeFolderPath: scopeFolderPath);
+
+        final reviewProjectFiles = await ProjectSnapshotBuilder.buildStructuredCoreSnapshot(
+          rootPath: root,
+          scopeFolderPath: scopeFolderPath,
+        );
 
         final reviewJob = await _startWithRetries(
           type: JobType.review,
@@ -275,6 +293,7 @@ class WorkflowOrchestrator {
           parentId: planJob.id,
           groupId: groupId,
           iteration: iteration,
+          scopeFolderPath: scopeFolderPath,
         );
 
         if (reviewJob == null) {
@@ -360,6 +379,7 @@ class WorkflowOrchestrator {
     required int iteration,
     required String planJobId,
     required String groupId,
+    String? scopeFolderPath,
   }) async {
     final successfulPaths = <String>[];
 
@@ -394,6 +414,7 @@ class WorkflowOrchestrator {
         iteration: iteration,
         maxAttempts: 5,
         autoCommitEnabled: false,
+        scopeFolderPath: scopeFolderPath,
       );
 
       if (imageJob == null) {
@@ -762,11 +783,14 @@ class WorkflowOrchestrator {
     }
   }
 
-  Future<void> resumeFromJob(GenerationJob lastJob) async {
+  Future<void> resumeFromJob(
+    GenerationJob lastJob, {
+    String? scopeFolderPath,
+  }) async {
     if (lastJob.groupId == null) return;
     if (GlobalJobStarter.instance.isGroupCancelled(lastJob.groupId)) return;
 
-    await ProjectConfigProvider.setCurrentForRoot(lastJob.basePathSnapshot);
+    await _refreshScopedConfig(lastJob.basePathSnapshot, scopeFolderPath: scopeFolderPath);
 
     final planJob = manager.jobs.firstWhere(
       (j) => j.id == lastJob.groupId && j.type == JobType.plan && j.result is CodePlanResult,
@@ -781,8 +805,12 @@ class WorkflowOrchestrator {
     final criteria = (planJob.result as CodePlanResult).acceptanceCriteria.join('\n');
 
     if (lastJob.type == JobType.update) {
-      final reviewSnapshotProjectFileList =
-          await ProjectSnapshotBuilder.buildStructuredCoreSnapshot(rootPath: root);
+      await _refreshScopedConfig(root, scopeFolderPath: scopeFolderPath);
+
+      final reviewSnapshotProjectFileList = await ProjectSnapshotBuilder.buildStructuredCoreSnapshot(
+        rootPath: root,
+        scopeFolderPath: scopeFolderPath,
+      );
       final reviewJob = await _startWithRetries(
         type: JobType.review,
         prompt: 'Review project vs acceptance criteria',
@@ -795,6 +823,7 @@ class WorkflowOrchestrator {
         parentId: planJob.id,
         groupId: planJob.id,
         iteration: (lastJob.iteration ?? 0) + 1,
+        scopeFolderPath: scopeFolderPath,
       );
       if (reviewJob?.status == JobStatus.cancelled) {
         GlobalJobStarter.instance.markGroupCancelled(planJob.id, reason: 'resume review cancelled');
@@ -808,10 +837,13 @@ class WorkflowOrchestrator {
       final files = List<String>.from(r.fileNameToAddTheTaskTo);
       if (tasks.isEmpty) return;
 
+      await _refreshScopedConfig(root, scopeFolderPath: scopeFolderPath);
+
       final guarded = await PlanHostScopeGuard.filterPlanTasks(
         tasks: tasks,
         fileNames: files,
         projectRoot: root,
+        scopeFolderPath: scopeFolderPath,
       );
 
       if (guarded.hasBlocked) {
@@ -853,6 +885,7 @@ class WorkflowOrchestrator {
         parentId: planJob.id,
         groupId: planJob.id,
         iteration: (lastJob.iteration ?? 0) + 1,
+        scopeFolderPath: scopeFolderPath,
       );
       if (applyJob == null || applyJob.status != JobStatus.success) return;
 
@@ -861,7 +894,12 @@ class WorkflowOrchestrator {
         return;
       }
 
-      final updatedProjectFileList = await ProjectSnapshotBuilder.buildStructuredCoreSnapshot(rootPath: root);
+      await _refreshScopedConfig(root, scopeFolderPath: scopeFolderPath);
+
+      final updatedProjectFileList = await ProjectSnapshotBuilder.buildStructuredCoreSnapshot(
+        rootPath: root,
+        scopeFolderPath: scopeFolderPath,
+      );
       final upd = await _startWithRetries(
         type: JobType.update,
         prompt: 'Continue implementation (resume)',
@@ -873,10 +911,16 @@ class WorkflowOrchestrator {
         parentId: planJob.id,
         groupId: planJob.id,
         iteration: (lastJob.iteration ?? 0) + 1,
+        scopeFolderPath: scopeFolderPath,
       );
       if (upd == null || upd.status != JobStatus.success) return;
 
-      final reviewProjectFileList = await ProjectSnapshotBuilder.buildStructuredCoreSnapshot(rootPath: root);
+      await _refreshScopedConfig(root, scopeFolderPath: scopeFolderPath);
+
+      final reviewProjectFileList = await ProjectSnapshotBuilder.buildStructuredCoreSnapshot(
+        rootPath: root,
+        scopeFolderPath: scopeFolderPath,
+      );
       await _startWithRetries(
         type: JobType.review,
         prompt: 'Review project vs acceptance criteria',
@@ -890,6 +934,7 @@ class WorkflowOrchestrator {
         parentId: planJob.id,
         groupId: planJob.id,
         iteration: (lastJob.iteration ?? 0) + 1,
+        scopeFolderPath: scopeFolderPath,
       );
     }
   }
@@ -905,6 +950,7 @@ class WorkflowOrchestrator {
     required int iteration,
     int maxAttempts = 5,
     bool autoCommitEnabled = true,
+    String? scopeFolderPath,
   }) async {
     int attempt = 0;
     final attemptStartHistory = <DateTime>[];
@@ -939,7 +985,7 @@ class WorkflowOrchestrator {
         }
       }
 
-      await ProjectConfigProvider.setCurrentForRoot(root);
+      await _refreshScopedConfig(root, scopeFolderPath: scopeFolderPath);
 
       final attemptStart = DateTime.now();
       attemptStartHistory.add(attemptStart);
@@ -977,6 +1023,13 @@ class WorkflowOrchestrator {
     }
 
     return null;
+  }
+
+  Future<void> _refreshScopedConfig(String root, {String? scopeFolderPath}) async {
+    await ProjectConfigProvider.setCurrentForRoot(
+      root,
+      scopeFolderPath: scopeFolderPath,
+    );
   }
 
   bool _isRetryableFailure(GenerationJob job) {
@@ -1101,5 +1154,3 @@ class _ImageGenerationBatchResult {
     required this.wasCancelled,
   });
 }
-//TODO Ensure orchestration loop refreshes config in scope-aware mode at key steps and keeps snapshot/guard behavior aligned with active scope context. Before apply/update/review phases (and retries/resume paths), refresh provider config using effective orchestration scope so additional instructions and extension policy reflect current scoped overrides. Where this file builds snapshots or invokes scoped task guards, pass/retain the matching scope context consistently.
-//TODO Make orchestration scope-consistent in `workflow_orchestrator.dart`. Thread optional `scopeFolderPath` through `runAutoPlanCycle`, `resumeFromJob`, and `_startWithRetries` so retries/resume preserve the same scope. Before apply/update/review phases (including retry attempts and resume paths), refresh provider state with `setCurrentForRoot(root, scopeFolderPath: ...)`. When invoking scoped helpers inside orchestration (`PlanHostScopeGuard.filterPlanTasks/inspect...` and `ProjectSnapshotBuilder.buildStructuredCoreSnapshot`), pass the same scope so instructions, extension policy, and snapshot filtering stay aligned.

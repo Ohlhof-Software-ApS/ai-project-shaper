@@ -173,7 +173,7 @@ class AiCodeJobManager extends ChangeNotifier {
               if (isImageJob) {
                 shouldCommit = true;
               } else {
-                shouldCommit = await _hasChangesInsideCoreFolder(
+                shouldCommit = await _hasChangesInsideEffectiveCoreFolder(
                   rootPath: job.basePathSnapshot,
                   changedFiles: changedFiles,
                 );
@@ -285,32 +285,46 @@ class AiCodeJobManager extends ChangeNotifier {
     return out;
   }
 
-  Future<bool> _hasChangesInsideCoreFolder({
+  Future<bool> _hasChangesInsideEffectiveCoreFolder({
     required String rootPath,
     required List<String> changedFiles,
   }) async {
-    String coreFolder = 'lib';
     try {
-      final cfg = await ProjectConfig.loadFor(rootPath);
-      final candidate = (cfg?.coreProjectFolderName ?? '').trim();
-      if (candidate.isNotEmpty) {
-        coreFolder = candidate;
+      final scopeFolderPath = ProjectConfigProvider.getCurrentScopeFolderPath(rootPath);
+      final effectiveCoreAbs = await ProjectConfigProvider.getCoreProjectFolderPath(
+        rootPath,
+        scopeFolderPath: scopeFolderPath,
+      );
+
+      final coreRelative = _toProjectRelativePath(effectiveCoreAbs, rootPath);
+      final normalizedCore = _normalizeFolderPath(coreRelative);
+      if (normalizedCore.isEmpty) return changedFiles.isNotEmpty;
+
+      for (final file in changedFiles) {
+        final normalizedFile = file.replaceAll('\\', '/').trim();
+        if (normalizedFile == normalizedCore || normalizedFile.startsWith('$normalizedCore/')) {
+          return true;
+        }
       }
+
+      return false;
     } catch (_) {
-      // fallback to default
+      // Conservative fallback: if we cannot resolve scoped core boundary,
+      // don't block commits for non-image jobs.
+      return changedFiles.isNotEmpty;
+    }
+  }
+
+  String _toProjectRelativePath(String maybeAbsolutePath, String rootPath) {
+    final rootNorm = rootPath.replaceAll('\\', '/').trim();
+    final pathNorm = maybeAbsolutePath.replaceAll('\\', '/').trim();
+
+    if (pathNorm == rootNorm) return '';
+    if (pathNorm.startsWith('$rootNorm/')) {
+      return pathNorm.substring(rootNorm.length + 1);
     }
 
-    final normalizedCore = _normalizeFolderPath(coreFolder);
-    if (normalizedCore.isEmpty) return changedFiles.isNotEmpty;
-
-    for (final file in changedFiles) {
-      final normalizedFile = file.replaceAll('\\', '/').trim();
-      if (normalizedFile == normalizedCore || normalizedFile.startsWith('$normalizedCore/')) {
-        return true;
-      }
-    }
-
-    return false;
+    return pathNorm;
   }
 
   String _normalizeFolderPath(String raw) {
@@ -527,5 +541,3 @@ class AiCodeJobManager extends ChangeNotifier {
     notifyListeners();
   }
 }
-//TODO Adjust auto-commit core-folder change detection to respect effective core-folder resolution (including picker override-core behavior) instead of only reading root config core-folder value. The commit gating logic for non-image jobs should evaluate changed files against the actually effective core folder path under current scope/override settings, while preserving existing success/error behavior and not making git commit failures fatal.
-//TODO Fix non-image auto-commit core-folder gating in `job_manager.dart` to use **effective** core folder resolution (including override-core behavior) instead of static root config parsing. Replace `_hasChangesInsideCoreFolder(...)` logic to resolve core via `ProjectConfigProvider.getCoreProjectFolderPath(...)` (using current scope context and override-core map), normalize to project-relative path, and compare changed files against that effective boundary. Preserve existing behavior that git commit failures/skips are non-fatal to job success.

@@ -94,6 +94,7 @@ class PlanHostScopeGuard {
     required List<String> tasks,
     required List<String> fileNames,
     required String projectRoot,
+    String? scopeFolderPath,
   }) async {
     final allowedTasks = <String>[];
     final allowedFileNames = <String>[];
@@ -106,6 +107,7 @@ class PlanHostScopeGuard {
       final decision = await inspectTargetPath(
         fileName,
         projectRoot: projectRoot,
+        scopeFolderPath: scopeFolderPath,
       );
 
       if (decision.isBlocked) {
@@ -135,8 +137,12 @@ class PlanHostScopeGuard {
   static Future<PlanTaskPathDecision> inspectTargetPath(
     String rawPath, {
     required String projectRoot,
+    String? scopeFolderPath,
   }) async {
-    final policy = await _resolvePolicy(projectRoot);
+    final policy = await _resolvePolicy(
+      projectRoot,
+      scopeFolderPath: scopeFolderPath,
+    );
     final trimmed = rawPath.trim();
 
     if (trimmed.isEmpty) {
@@ -208,35 +214,31 @@ class PlanHostScopeGuard {
     );
   }
 
-  static Future<_ResolvedScopePolicy> _resolvePolicy(String projectRoot) async {
-    String coreFolderRaw = '';
+  static Future<_ResolvedScopePolicy> _resolvePolicy(
+    String projectRoot, {
+    String? scopeFolderPath,
+  }) async {
+    String coreFolderRaw = 'lib';
     List<String> allowedRaw = const [];
 
     try {
-      final cfg = await ProjectConfig.loadFor(projectRoot);
-      if (cfg != null) {
-        coreFolderRaw = cfg.coreProjectFolderName.trim();
-        allowedRaw = List<String>.from(cfg.allowedFileExtensions);
+      final resolved = await ProjectConfigProvider.getEffectiveResolvedConfig(
+        projectRoot,
+        scopeFolderPath: scopeFolderPath,
+      );
+      allowedRaw = List<String>.from(resolved.effectiveAllowedFileExtensions);
+
+      final coreAbs = await ProjectConfigProvider.getCoreProjectFolderPath(
+        projectRoot,
+        scopeFolderPath: scopeFolderPath,
+      );
+      coreFolderRaw = _toProjectRelativePath(coreAbs, projectRoot);
+
+      if (coreFolderRaw.trim().isEmpty) {
+        coreFolderRaw = resolved.coreProjectFolderName.trim();
       }
     } catch (_) {
-      // Ignore and continue with provider-based fallback.
-    }
-
-    if (coreFolderRaw.isEmpty) {
-      try {
-        final resolvedCorePath = await ProjectConfigProvider.getCoreProjectFolderPath(projectRoot);
-        coreFolderRaw = _toProjectRelativePath(resolvedCorePath, projectRoot);
-      } catch (_) {
-        // Ignore, fallback below.
-      }
-    }
-
-    if (allowedRaw.isEmpty) {
-      try {
-        allowedRaw = await ProjectConfigProvider.getAllowedFileExtensions(projectRoot);
-      } catch (_) {
-        // Ignore, fallback below.
-      }
+      // Keep deterministic fallback below.
     }
 
     if (coreFolderRaw.trim().isEmpty) {
@@ -314,5 +316,3 @@ class PlanHostScopeGuard {
     return ordered.join(', ');
   }
 }
-//TODO Update plan task scope guard policy resolution to use scoped config, not root-only defaults. Add optional scope input support (`scopeFolderPath`) for filtering/inspection entry points and ensure policy resolution derives allowed extensions from effective scoped config for the active scope/core context. Keep target-path normalization and core-folder boundary enforcement, but make the computed policy reflect current scope selection/override behavior. Continue to block when allowed extension set is empty and keep clear block reasons.
-//TODO Upgrade `PlanHostScopeGuard` to be scope-aware. Add optional `scopeFolderPath` to public APIs `filterPlanTasks(...)` and `inspectTargetPath(...)` and thread it through policy resolution. In `_resolvePolicy(...)`, derive allowed extensions and core-folder boundary from effective scoped config (provider APIs with scope), not root-only assumptions. Keep target path normalization/sanitization and core-boundary checks, keep blocking when allowed extension set is empty, and keep explicit human-readable block reasons. Update all in-repo callers (manual apply + orchestration/resume) to pass the active scope so blocked/allowed decisions match the currently selected scope context.

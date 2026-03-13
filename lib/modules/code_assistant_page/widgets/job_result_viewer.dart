@@ -841,10 +841,13 @@ class _JobResultViewerState extends State<JobResultViewer> {
     if (_planTasks.isEmpty) return;
 
     final root = _currentJob.basePathSnapshot;
+    final scopeFolderPath = ProjectConfigProvider.getCurrentScopeFolderPath(root);
+
     final guarded = await PlanHostScopeGuard.filterPlanTasks(
       tasks: _planTasks,
       fileNames: _planFileNames,
       projectRoot: root,
+      scopeFolderPath: scopeFolderPath,
     );
 
     final prompt = 'Apply ${_planTasks.length} tasks as //TODO comments to the project.';
@@ -1040,10 +1043,13 @@ class _JobResultViewerState extends State<JobResultViewer> {
   }
 
   Future<void> _handleAddTask(_TaskItem item) async {
+    final scopeFolderPath = ProjectConfigProvider.getCurrentScopeFolderPath(_currentJob.basePathSnapshot);
+
     if (item.source == _TaskSource.plan) {
       final initialDecision = await PlanHostScopeGuard.inspectTargetPath(
         item.fileLabel,
         projectRoot: _currentJob.basePathSnapshot,
+        scopeFolderPath: scopeFolderPath,
       );
       if (initialDecision.isBlocked) {
         _showPlanGuardBlockedMessage(
@@ -1076,6 +1082,7 @@ class _JobResultViewerState extends State<JobResultViewer> {
           final createDecision = await PlanHostScopeGuard.inspectTargetPath(
             projectRel,
             projectRoot: _currentJob.basePathSnapshot,
+            scopeFolderPath: scopeFolderPath,
           );
           if (createDecision.isBlocked) {
             _showPlanGuardBlockedMessage(
@@ -1111,6 +1118,7 @@ class _JobResultViewerState extends State<JobResultViewer> {
       final finalDecision = await PlanHostScopeGuard.inspectTargetPath(
         resolvedPath!,
         projectRoot: _currentJob.basePathSnapshot,
+        scopeFolderPath: scopeFolderPath,
       );
       if (finalDecision.isBlocked) {
         _showPlanGuardBlockedMessage(

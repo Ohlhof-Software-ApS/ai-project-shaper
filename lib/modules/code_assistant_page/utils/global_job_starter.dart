@@ -25,6 +25,9 @@ class GlobalJobStarter {
   // Explicitly cancelled orchestration groups.
   final Set<String> _cancelledGroups = <String>{};
 
+  // Group scope context captured at orchestration start; reused by auto-resume.
+  final Map<String, String> _groupScopeById = <String, String>{};
+
   // Registry for pending UI actions that need to be triggered by user interaction (e.g., waiting jobs).
   final Map<String, Function(BuildContext)> _pendingUiActions = {};
   final Map<String, String> _pendingUiActionGroupByJobId = <String, String>{};
@@ -69,6 +72,7 @@ class GlobalJobStarter {
 
     _cancelledGroups.add(g);
     _autoResumeGroups.remove(g);
+    _groupScopeById.remove(g);
 
     final toRemove = <String>[];
     _pendingUiActionGroupByJobId.forEach((jobId, mappedGroup) {
@@ -193,12 +197,26 @@ class GlobalJobStarter {
     List<ContextImage>? globalContextImages,
     Future<List<ContextImage>?> Function(List<ContextImage>)? onVisualReview,
     bool Function()? isVisualReviewEnabled,
+    String? scopeFolderPath,
   }) async {
     final m = _manager;
     if (m == null) return;
 
-    // Ensure project config for additional instructions
-    await ProjectConfigProvider.setCurrentForRoot(currentGlobalEditorRootPath);
+    final root = planJob.basePathSnapshot;
+    final effectiveScope = _resolveEffectiveScopeForRoot(
+      root,
+      preferredScopeFolderPath: scopeFolderPath,
+    );
+
+    // Ensure project config for additional instructions in the same scope context.
+    await ProjectConfigProvider.setCurrentForRoot(root, scopeFolderPath: effectiveScope);
+
+    final capturedScope = ProjectConfigProvider.getCurrentScopeFolderPath(root);
+    if ((capturedScope ?? '').trim().isNotEmpty) {
+      _groupScopeById[planJob.id] = capturedScope!;
+    } else {
+      _groupScopeById.remove(planJob.id);
+    }
 
     // This is an explicit fresh auto-run request for this group.
     clearGroupCancellation(planJob.id);
@@ -212,6 +230,7 @@ class GlobalJobStarter {
       globalContextImages: globalContextImages,
       onVisualReview: onVisualReview,
       isVisualReviewEnabled: isVisualReviewEnabled,
+      scopeFolderPath: capturedScope,
     );
   }
 
@@ -257,11 +276,30 @@ class GlobalJobStarter {
     if (!_autoResumeGroups.contains(job.groupId)) return;
     if (job.type != JobType.update && job.type != JobType.review && job.type != JobType.taskApply) return;
 
-    await ProjectConfigProvider.setCurrentForRoot(job.basePathSnapshot);
+    final root = job.basePathSnapshot;
+    final groupScope = _groupScopeById[job.groupId!] ??
+        _resolveEffectiveScopeForRoot(
+          root,
+          preferredScopeFolderPath: ProjectConfigProvider.getCurrentScopeFolderPath(root),
+        );
+
+    await ProjectConfigProvider.setCurrentForRoot(root, scopeFolderPath: groupScope);
 
     final ds = AiSourceFactory.preferred();
     final orchestrator = WorkflowOrchestrator(manager: m, aiDataSource: ds);
-    await orchestrator.resumeFromJob(job);
+    await orchestrator.resumeFromJob(job, scopeFolderPath: groupScope);
+  }
+
+  String? _resolveEffectiveScopeForRoot(
+    String root, {
+    String? preferredScopeFolderPath,
+  }) {
+    final preferred = (preferredScopeFolderPath ?? '').trim();
+    if (preferred.isNotEmpty) return preferred;
+
+    final existing = (ProjectConfigProvider.getCurrentScopeFolderPath(root) ?? '').trim();
+    if (existing.isNotEmpty) return existing;
+
+    return null;
   }
 }
-//TODO Update `GlobalJobStarter` so orchestration start/resume does not reset scope to root-only context. Preserve/forward active scope into orchestrator entrypoints (`runAutoPlanCycle` / resume flows) and avoid calling `setCurrentForRoot(...)` without scope when a scoped context already exists. Ensure auto-resume paths continue with the same group scope that was active when the plan workflow started.

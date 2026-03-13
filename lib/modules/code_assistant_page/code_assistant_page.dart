@@ -220,27 +220,75 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
     return trimmed;
   }
 
-  GenerationJob _startJob(
+  Future<String> _resolveGenericScopeFolder(String root) async {
+    final picked = (_pickedFolderPath ?? '').trim();
+    if (picked.isNotEmpty) return picked;
+
+    return await ProjectConfigProvider.getCoreProjectFolderPath(
+      root,
+      useOverrideCoreFolder: false,
+    );
+  }
+
+  Future<String> _resolveOrchestrationScopeFolder(
+    String root, {
+    required bool applyOverrideSelection,
+  }) async {
+    final picked = (_pickedFolderPath ?? '').trim();
+    final overrideIsActive = _overrideCoreFolder && picked.isNotEmpty;
+
+    if (applyOverrideSelection) {
+      ProjectConfigProvider.setOverrideCoreProjectFolder(root, overrideIsActive ? picked : null);
+    }
+
+    if (overrideIsActive) {
+      return picked;
+    }
+
+    return await ProjectConfigProvider.getCoreProjectFolderPath(
+      root,
+      scopeFolderPath: picked.isNotEmpty ? picked : null,
+      useOverrideCoreFolder: applyOverrideSelection,
+    );
+  }
+
+  Future<String> _prepareGenericScopeAndRefresh(String root) async {
+    final scope = await _resolveGenericScopeFolder(root);
+    await ProjectConfigProvider.setCurrentForRoot(root, scopeFolderPath: scope);
+    return scope;
+  }
+
+  Future<String> _prepareOrchestrationScopeAndRefresh(String root) async {
+    final scope = await _resolveOrchestrationScopeFolder(
+      root,
+      applyOverrideSelection: true,
+    );
+    await ProjectConfigProvider.setCurrentForRoot(root, scopeFolderPath: scope);
+    return scope;
+  }
+
+  Future<GenerationJob> _startJob(
     JobType type,
     String prompt, {
     required Future<PersistableResult> Function(String) overrideGenerator,
     String? titleSuffix,
     String? conversationId,
     String? conversationAnswerId,
-  }) {
+    String? scopeFolderPath,
+  }) async {
+    final basePath = currentGlobalEditorRootPath;
+    await ProjectConfigProvider.setCurrentForRoot(basePath, scopeFolderPath: scopeFolderPath);
+
     if (prompt.trim().isEmpty && type != JobType.update && type != JobType.plan) {
       return _jobManager.startJob(
         type: type,
         prompt: prompt,
         generator: (_) async => SimpleTextResult(fileName: 'noop.md', content: '', commitMessage: 'noop.md'),
-        basePathSnapshot: currentGlobalEditorRootPath,
+        basePathSnapshot: basePath,
         conversationId: conversationId,
         conversationAnswerId: conversationAnswerId,
       );
     }
-
-    final basePath = currentGlobalEditorRootPath;
-    ProjectConfigProvider.setCurrentForRoot(basePath);
 
     return _jobManager.startJob(
       type: type,
@@ -448,9 +496,18 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
       return;
     }
 
-    final hasPlanComments = await _projectContainsPlanComments(root);
+    final scopeForScan = await _resolveOrchestrationScopeFolder(
+      root,
+      applyOverrideSelection: false,
+    );
+
+    final hasPlanComments = await _projectContainsPlanComments(
+      projectRootPath: root,
+      scanRootPath: scopeForScan,
+      scopeFolderPath: scopeForScan,
+    );
     if (!hasPlanComments) {
-      _showErrorSnackBar('No //PLAN comments found in the project.');
+      _showErrorSnackBar('No //PLAN comments found in the active scope.');
       return;
     }
 
@@ -469,24 +526,24 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
     try {
       await _prepareOrchestrationGitBranch(flowName: flowName);
 
+      final orchestrationScope = await _prepareOrchestrationScopeAndRefresh(currentGlobalEditorRootPath);
       final conversationHistoryJson = await _buildSelectedConversationHistoryJsonForPlan();
-
-      await ProjectConfigProvider.setCurrentForRoot(currentGlobalEditorRootPath);
-
-      ProjectConfigProvider.setOverrideCoreProjectFolder(currentGlobalEditorRootPath,
-          (_overrideCoreFolder && _pickedFolderPath != null) ? _pickedFolderPath! : null);
 
       final currentContext = List<ContextImage>.from(_contextImages);
 
-      final projectFiles =
-          await ProjectSnapshotBuilder.buildStructuredCoreSnapshot(rootPath: currentGlobalEditorRootPath);
+      final projectFiles = await ProjectSnapshotBuilder.buildStructuredCoreSnapshot(
+        rootPath: currentGlobalEditorRootPath,
+        explicitCorePath: orchestrationScope,
+        scopeFolderPath: orchestrationScope,
+      );
 
       final assetList =
           await ProjectSnapshotBuilder.buildAssetListSnapshot(rootPath: currentGlobalEditorRootPath);
 
-      final job = _startJob(
+      final job = await _startJob(
         JobType.plan,
         jobPrompt,
+        scopeFolderPath: orchestrationScope,
         overrideGenerator: (_) async {
           final AiDataSource ds = AiSourceFactory.preferred();
           return ds.planImplementation(
@@ -509,6 +566,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
           globalContextImages: _contextImages,
           onVisualReview: _onVisualReviewRequest,
           isVisualReviewEnabled: () => _visualReviewEnabled,
+          scopeFolderPath: orchestrationScope,
         );
       }
     } catch (e) {
@@ -616,14 +674,29 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
     return out;
   }
 
-  Future<bool> _projectContainsPlanComments(String rootPath) async {
-    final root = Directory(rootPath);
-    if (!await root.exists()) return false;
+  Future<bool> _projectContainsPlanComments({
+    required String projectRootPath,
+    required String scanRootPath,
+    required String scopeFolderPath,
+  }) async {
+    var scanRoot = Directory(scanRootPath);
+    if (!await scanRoot.exists()) {
+      final candidateFile = File(scanRootPath);
+      if (await candidateFile.exists()) {
+        scanRoot = candidateFile.parent;
+      }
+    }
+    if (!await scanRoot.exists()) return false;
 
     final configuredExtensions = <String>{};
     try {
       configuredExtensions.addAll(
-        _normalizeExtensions(await ProjectConfigProvider.getAllowedFileExtensions(rootPath)),
+        _normalizeExtensions(
+          await ProjectConfigProvider.getAllowedFileExtensions(
+            projectRootPath,
+            scopeFolderPath: scopeFolderPath,
+          ),
+        ),
       );
     } catch (_) {
       // Ignore and use fallback scan extensions only.
@@ -652,7 +725,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
     };
 
     final visited = <String>{};
-    final stack = <Directory>[root];
+    final stack = <Directory>[scanRoot];
 
     while (stack.isNotEmpty) {
       final dir = stack.removeLast();
@@ -717,7 +790,11 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
 
     List<String> allowedExtensions;
     try {
-      allowedExtensions = await ProjectConfigProvider.getAllowedFileExtensions(currentGlobalEditorRootPath);
+      final scopeFolderPath = await _prepareGenericScopeAndRefresh(currentGlobalEditorRootPath);
+      allowedExtensions = await ProjectConfigProvider.getAllowedFileExtensions(
+        currentGlobalEditorRootPath,
+        scopeFolderPath: scopeFolderPath,
+      );
     } catch (e) {
       _showErrorSnackBar('Failed to resolve allowed file extensions: $e');
       return;
@@ -789,13 +866,16 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
       return;
     }
 
+    final scopeFolderPath = await _resolveGenericScopeFolder(root);
+
     final saved = await ProjectConfigEditorPage.show(
       context,
       projectRootPath: root,
+      scopeFolderPath: scopeFolderPath,
     );
 
     if (saved == true) {
-      await ProjectConfigProvider.setCurrentForRoot(root);
+      await ProjectConfigProvider.setCurrentForRoot(root, scopeFolderPath: scopeFolderPath);
       await _updateDisplayCoreFolder();
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -1135,6 +1215,9 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                             final prompt = _controller.text.trim();
                                             if (prompt.isEmpty) return;
 
+                                            final root = currentGlobalEditorRootPath;
+                                            final genericScope = await _prepareGenericScopeAndRefresh(root);
+
                                             final selectedConversationId = _conversationRefs.isNotEmpty
                                                 ? _conversationRefs.first.id
                                                 : null;
@@ -1142,36 +1225,31 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                             final conversation = selectedConversationId != null
                                                 ? await _conversationManager.loadConversation(
                                                     selectedConversationId,
-                                                    rootPath: currentGlobalEditorRootPath,
+                                                    rootPath: root,
                                                   )
                                                 : await _conversationManager.createConversation(
-                                                    rootPath: currentGlobalEditorRootPath,
+                                                    rootPath: root,
                                                   );
 
                                             final conversationId = conversation?.id ??
-                                                (await _conversationManager.createConversation(
-                                                        rootPath: currentGlobalEditorRootPath))
-                                                    .id;
+                                                (await _conversationManager.createConversation(rootPath: root)).id;
 
-                                            final historyJson =
-                                                await _conversationManager.buildHistoryJsonForIds(
+                                            final historyJson = await _conversationManager.buildHistoryJsonForIds(
                                               _conversationRefs.map((c) => c.id).toList(),
-                                              currentGlobalEditorRootPath,
+                                              root,
                                             );
 
-                                            final explicitPath = _pickedFolderPath ??
-                                                await ProjectConfigProvider.getCoreProjectFolderPath(
-                                                    currentGlobalEditorRootPath);
                                             final snapshotContext =
                                                 await ProjectSnapshotBuilder.buildStructuredCoreSnapshot(
-                                              rootPath: currentGlobalEditorRootPath,
-                                              explicitCorePath: explicitPath,
+                                              rootPath: root,
+                                              explicitCorePath: genericScope,
+                                              scopeFolderPath: genericScope,
                                             );
 
                                             await _conversationManager.addPrompt(
                                               conversationId: conversationId,
                                               prompt: prompt,
-                                              rootPath: currentGlobalEditorRootPath,
+                                              rootPath: root,
                                             );
 
                                             await _addConversationReference(conversationId);
@@ -1180,11 +1258,12 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                             final answerId = _conversationManager.newAnswerId();
                                             final currentContext = List<ContextImage>.from(_contextImages);
 
-                                            final job = _startJob(
+                                            final job = await _startJob(
                                               JobType.generic,
                                               prompt,
                                               conversationId: conversationId,
                                               conversationAnswerId: answerId,
+                                              scopeFolderPath: genericScope,
                                               overrideGenerator: (p) async {
                                                 final ds = AiSourceFactory.preferred();
                                                 final res = await ds.genericPrompt(
@@ -1207,7 +1286,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                                 await _conversationManager.addAnswer(
                                                   conversationId: conversationId,
                                                   answer: res.content,
-                                                  rootPath: currentGlobalEditorRootPath,
+                                                  rootPath: root,
                                                   modelLabel: AiSourceFactory.providerLabel(provider),
                                                   answerId: answerId,
                                                 );
@@ -1385,11 +1464,13 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                           return;
                                         }
 
+                                        final scope = await _prepareGenericScopeAndRefresh(currentGlobalEditorRootPath);
                                         final currentContext = List<ContextImage>.from(_contextImages);
-                                        _startJob(
+                                        await _startJob(
                                           JobType.imageCreate,
                                           raw,
                                           titleSuffix: '',
+                                          scopeFolderPath: scope,
                                           overrideGenerator: (p) async {
                                             final res = await widget.onCreateImage(p, currentContext);
                                             res.styleFolderName = 'generated';
@@ -1644,5 +1725,3 @@ class _PlanStatusBanner extends StatelessWidget {
     }
   }
 }
-//TODO Apply scope-aware config usage throughout this page’s runtime flows. Add helper(s) to compute effective scope for generic assistant actions and orchestration actions (plan/update/review): generic uses picked folder when present else core; orchestration uses picked folder only when "override core project folder" is enabled, otherwise resolved core. Ensure `ProjectConfigProvider.setCurrentForRoot(...)` is called with the correct scope before AI requests start, and that orchestration override-core map setup occurs before scoped config is refreshed. Update plan-from-comments scanning to scan the active chosen scope folder (not always project root) and to use scoped allowed extensions. Update save-plan flow to fetch allowed extensions via scoped config resolution. When opening `ProjectConfigEditorPage`, pass current scope context so the editor can show merged/override sources for that folder. Keep existing UX behaviors (project switch reset, picker behavior, etc.) intact while making scope propagation explicit and deterministic.
-//TODO Implement explicit active-scope propagation in `code_assistant_page.dart`. Add helpers to compute scope deterministically: **generic flow** uses picked folder when present else resolved core folder; **orchestration flow (plan/update/review)** uses picked folder only when “override core project folder” is enabled, otherwise resolved core folder. Ensure scope is passed into config setup before AI calls: call `ProjectConfigProvider.setCurrentForRoot(root, scopeFolderPath: activeScope)` with correct scope per flow. For orchestration, set/clear `ProjectConfigProvider.setOverrideCoreProjectFolder(...)` **before** refreshing current config so effective core and scoped merge are consistent. Update `_startJob`/plan entrypoints accordingly. Update plan-from-comments scan to traverse from active scope folder (not always project root) and fetch allowed extensions via scoped resolution. Update save-plan flow to use scoped allowed-extension resolution as well. When opening project config editor, pass current scope context into `ProjectConfigEditorPage.show(..., scopeFolderPath: ...)`. Keep existing UX behavior (project switch reset, picker behavior) intact.

@@ -10,15 +10,21 @@ import 'package:ai_project_shaper/modules/editor_browser/data/utils/path_filters
 /// Utility: produce a single string snapshot of a project suitable for prompting.
 /// - Traverses [rootPath] (defaults to currentGlobalEditorRootPath)
 /// - Skips development/metadata via DevPathFilter
-/// - Includes files with extensions: .dart, .md, .yaml, .yml, .json
+/// - Includes files with extensions allowed by scoped config
 /// - For each file: removes header lines that reference the file path when commented
 ///   and prepends a header marker used elsewhere in the app.
 class ProjectSnapshotBuilder {
   ProjectSnapshotBuilder._();
 
-  static Future<Directory?> _resolveCoreDirectory(String base) async {
+  static Future<Directory?> _resolveCoreDirectory(
+    String base, {
+    String? scopeFolderPath,
+  }) async {
     try {
-      final resolved = await ProjectConfigProvider.getCoreProjectFolderPath(base);
+      final resolved = await ProjectConfigProvider.getCoreProjectFolderPath(
+        base,
+        scopeFolderPath: scopeFolderPath,
+      );
       final coreDir = Directory(resolved);
       if (await coreDir.exists()) return coreDir;
     } catch (_) {
@@ -31,13 +37,30 @@ class ProjectSnapshotBuilder {
     return null;
   }
 
-  static Future<List<ProjectFile>> buildStructuredCoreSnapshot({String? rootPath, String? explicitCorePath}) async {
+  static Future<List<ProjectFile>> buildStructuredCoreSnapshot({
+    String? rootPath,
+    String? explicitCorePath,
+    String? scopeFolderPath,
+  }) async {
     final base = (rootPath ?? currentGlobalEditorRootPath).replaceAll('\\', '/');
     final files = <ProjectFile>[];
 
-    final coreDir = explicitCorePath != null ? Directory(explicitCorePath) : await _resolveCoreDirectory(base);
-    if (coreDir == null) {
-      return files;
+    Directory? coreDir;
+    final explicit = (explicitCorePath ?? '').trim();
+    if (explicit.isNotEmpty) {
+      final abs = _isAbsolutePath(explicit) ? explicit : '$base/$explicit';
+      coreDir = Directory(abs);
+      if (!await coreDir.exists()) {
+        return files;
+      }
+    } else {
+      coreDir = await _resolveCoreDirectory(
+        base,
+        scopeFolderPath: scopeFolderPath,
+      );
+      if (coreDir == null) {
+        return files;
+      }
     }
 
     final visited = <String>{};
@@ -69,7 +92,11 @@ class ProjectSnapshotBuilder {
 
           bool allowedFileExtension = true;
           try {
-            allowedFileExtension = await ProjectConfigProvider.isAllowedExtension(base, path);
+            allowedFileExtension = await ProjectConfigProvider.isAllowedExtension(
+              base,
+              path,
+              scopeFolderPath: scopeFolderPath,
+            );
           } catch (_) {
             allowedFileExtension = true; // legacy compatibility fallback
           }
@@ -157,6 +184,9 @@ class ProjectSnapshotBuilder {
 
     return buffer.toString();
   }
+
+  static bool _isAbsolutePath(String p) {
+    if (p.startsWith('/')) return true;
+    return RegExp(r'^[A-Za-z]:[\\/]').hasMatch(p);
+  }
 }
-//TODO Make project snapshot building scope-aware. Extend structured snapshot API to accept/use scope context (`scopeFolderPath` and/or explicit core path) so extension filtering is resolved against the same active scope as the calling flow. Ensure the directory traversal root and extension checks align with scope-aware config semantics by calling `ProjectConfigProvider.isAllowedExtension` with scope context. Preserve existing traversal exclusions and output shape, but remove root-only assumptions for extension policy decisions.
-//TODO Make structured snapshot building scope-aware. Extend `buildStructuredCoreSnapshot(...)` and internal core-directory resolver to accept optional `scopeFolderPath` (and keep `explicitCorePath` support). Align traversal root with active scope/core context: if explicit core path is provided, use it; otherwise resolve core via provider with scope context. During traversal, call `ProjectConfigProvider.isAllowedExtension(root, filePath, scopeFolderPath: scopeFolderPath)` so filtering reflects scoped effective policy. Preserve existing exclusion rules (`DevPathFilter`) and return type/output shape. Update call sites that build orchestration/generic snapshots to pass the active scope.
