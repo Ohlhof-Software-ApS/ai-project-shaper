@@ -264,3 +264,4 @@ class GlobalJobStarter {
     await orchestrator.resumeFromJob(job);
   }
 }
+//TODO Update `GlobalJobStarter` so orchestration start/resume does not reset scope to root-only context. Preserve/forward active scope into orchestrator entrypoints (`runAutoPlanCycle` / resume flows) and avoid calling `setCurrentForRoot(...)` without scope when a scoped context already exists. Ensure auto-resume paths continue with the same group scope that was active when the plan workflow started.

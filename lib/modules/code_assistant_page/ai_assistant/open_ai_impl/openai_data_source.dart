@@ -550,3 +550,4 @@ class OpenAiDataSource implements AiDataSource {
   }
 }
 //TODO Update plan/review payload preparation to use scope-aware config values. When fetching core-folder constraint and allowed extensions for planning/review prompts, derive them from effective scoped config context rather than root-only defaults. Keep existing payload structures unchanged, but ensure values sent into scope rules match the currently active scope configuration state.
+//TODO In `openai_data_source.dart`, make plan/review constraint inputs scope-aware. In `planImplementation(...)` and `reviewImplementation(...)`, derive `scopeFolderPath` from current provider scope context for the active root, then fetch `coreFolder` and `allowedFileExtensions` using scope-aware provider calls. Keep payload schemas/contracts unchanged; only change how constraint values are sourced so plan/review scope rules reflect active scoped config.
