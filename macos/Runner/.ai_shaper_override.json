@@ -1,0 +1,8 @@
+{
+  "overrideAdditionalAiInstructions": true,
+  "additionalAiInstructions": "This is the mac project of a Flutter application.",
+  "overrideAllowedFileExtensions": true,
+  "allowedFileExtensions": [
+    ".swift"
+  ]
+}
