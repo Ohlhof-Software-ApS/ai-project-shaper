@@ -688,41 +688,24 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
     }
     if (!await scanRoot.exists()) return false;
 
-    final configuredExtensions = <String>{};
+    final Set<String> scopedAllowedExtensions;
     try {
-      configuredExtensions.addAll(
-        _normalizeExtensions(
-          await ProjectConfigProvider.getAllowedFileExtensions(
-            projectRootPath,
-            scopeFolderPath: scopeFolderPath,
-          ),
+      scopedAllowedExtensions = _normalizeExtensions(
+        await ProjectConfigProvider.getAllowedFileExtensions(
+          projectRootPath,
+          scopeFolderPath: scopeFolderPath,
         ),
       );
     } catch (_) {
-      // Ignore and use fallback scan extensions only.
+      // Deterministic behavior: if scoped extension policy cannot be resolved,
+      // do not scan any files.
+      return false;
     }
 
-    const fallbackScanExtensions = <String>{
-      '.dart',
-      '.md',
-      '.markdown',
-      '.mdown',
-      '.yaml',
-      '.yml',
-      '.json',
-      '.js',
-      '.jsx',
-      '.ts',
-      '.tsx',
-      '.html',
-      '.css',
-      '.txt',
-    };
-
-    final scanExtensions = <String>{
-      ...fallbackScanExtensions,
-      ...configuredExtensions,
-    };
+    // Deterministic behavior: empty scoped allowed extension set means no files are scanned.
+    if (scopedAllowedExtensions.isEmpty) {
+      return false;
+    }
 
     final visited = <String>{};
     final stack = <Directory>[scanRoot];
@@ -752,7 +735,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
 
           if (type != FileSystemEntityType.file) continue;
           if (DevPathFilter.shouldExcludePath(path, isDirectory: false)) continue;
-          if (!_isLikelyPlanScanTextFile(path, scanExtensions)) continue;
+          if (!_isLikelyPlanScanTextFile(path, scopedAllowedExtensions)) continue;
 
           try {
             final lineStream = File(path).openRead().transform(utf8.decoder).transform(const LineSplitter());
@@ -1725,4 +1708,3 @@ class _PlanStatusBanner extends StatelessWidget {
     }
   }
 }
-//TODO Tighten PLAN-comment scanning to strictly follow scoped effective extension policy. In `_projectContainsPlanComments(...)`, remove the hardcoded `fallbackScanExtensions` union and rely only on the scoped config semantics (either by using `ProjectConfigProvider.getAllowedFileExtensions(..., scopeFolderPath: ...)` as the authoritative set, or by calling `ProjectConfigProvider.isAllowedExtension(..., scopeFolderPath: ...)` per file). Keep scanning rooted at the active scope, but do not scan file types outside the effective scoped extension policy. Also ensure behavior is deterministic when the scoped allowed extension set is empty (no implicit fallback list).

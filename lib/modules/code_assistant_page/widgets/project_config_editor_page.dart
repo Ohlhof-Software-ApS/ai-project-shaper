@@ -362,6 +362,7 @@ class _ProjectConfigEditorPageState extends State<ProjectConfigEditorPage> {
     if (resolved == null) return const SizedBox.shrink();
 
     final mergedExt = List<String>.from(resolved.effectiveAllowedFileExtensions)..sort();
+    final effectiveAdditional = resolved.effectiveAdditionalAiInstructions.trim();
 
     return Card(
       elevation: 1,
@@ -380,23 +381,54 @@ class _ProjectConfigEditorPageState extends State<ProjectConfigEditorPage> {
               'additionalAiInstructions source: ${_relativePath(resolved.additionalAiInstructionsSourcePath)}',
               style: Theme.of(context).textTheme.bodySmall,
             ),
+            const SizedBox(height: 6),
+            Text(
+              'Effective additionalAiInstructions (read-only)',
+              style: Theme.of(context).textTheme.titleSmall,
+            ),
+            const SizedBox(height: 6),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: Theme.of(context).colorScheme.surfaceVariant.withOpacity(0.25),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
+              ),
+              child: SelectableText(
+                effectiveAdditional.isEmpty ? '(empty)' : effectiveAdditional,
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ),
+            const SizedBox(height: 10),
             Text(
               'allowedFileExtensions source: ${_relativePath(resolved.allowedFileExtensionsSourcePath)}',
               style: Theme.of(context).textTheme.bodySmall,
             ),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: mergedExt
-                  .map(
-                    (e) => Chip(
-                      label: Text(e),
-                      visualDensity: VisualDensity.compact,
-                    ),
-                  )
-                  .toList(growable: false),
+            const SizedBox(height: 6),
+            Text(
+              'Effective allowedFileExtensions (read-only)',
+              style: Theme.of(context).textTheme.titleSmall,
             ),
+            const SizedBox(height: 6),
+            if (mergedExt.isEmpty)
+              Text(
+                '(none configured)',
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(fontStyle: FontStyle.italic),
+              )
+            else
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: mergedExt
+                    .map(
+                      (e) => Chip(
+                        label: Text(e),
+                        visualDensity: VisualDensity.compact,
+                      ),
+                    )
+                    .toList(growable: false),
+              ),
           ],
         ),
       ),
@@ -875,4 +907,3 @@ class _ProjectConfigEditorPageState extends State<ProjectConfigEditorPage> {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
   }
 }
-//TODO Complete the effective-value preview for overridable properties by adding explicit display of the merged effective `additionalAiInstructions` value (not just its source path). Keep source provenance labels for both overridable fields, and show read-only effective values for both (`additionalAiInstructions` text + `allowedFileExtensions` list/chips) so the editor clearly presents merged runtime values and their sources for the current scope.
