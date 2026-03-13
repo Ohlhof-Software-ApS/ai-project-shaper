@@ -281,6 +281,37 @@ class ProjectConfigProvider {
     return _currentResolvedByRoot[normRoot];
   }
 
+  /// Returns deterministic absolute target path for a scope override config file.
+  ///
+  /// Behavior:
+  /// - Scope normalization and resolution are identical to the internal logic used by
+  ///   [getEffectiveResolvedConfig] via [_normalizeScopeFolderPath].
+  /// - If [scopeFolderPath] points to a file, parent folder is used.
+  /// - Relative scopes are resolved against [projectRoot].
+  /// - The returned path is always absolute, normalized and points to:
+  ///   `<resolvedScope>/.ai_shaper_override.json`.
+  /// - Returns `null` when resolved scope is project root and
+  ///   [allowProjectRoot] is `false`.
+  static Future<String?> getScopeOverrideConfigFilePath(
+    String projectRoot, {
+    String? scopeFolderPath,
+    bool allowProjectRoot = false,
+  }) async {
+    final normRoot = _normalizePath(projectRoot);
+    final rootDir = Directory(normRoot);
+    if (!await rootDir.exists()) {
+      throw Exception('given project root dir does not exist');
+    }
+
+    final normalizedScope = await _normalizeScopeFolderPath(normRoot, scopeFolderPath);
+
+    if (!allowProjectRoot && _samePath(normalizedScope, normRoot)) {
+      return null;
+    }
+
+    return _normalizePath('$normalizedScope/${ProjectConfigOverride.fileName}');
+  }
+
   /// Loads and stores current scoped config for [projectRoot].
   static Future<void> setCurrentForRoot(
     String projectRoot, {
@@ -652,4 +683,3 @@ class ProjectConfigProvider {
     return RegExp(r'^[A-Za-z]:[\\/]').hasMatch(p);
   }
 }
-//TODO Add scope-override target path helper(s) in `ProjectConfigProvider` so UI code can request a deterministic creation target for `.ai_shaper_override.json` in the active scope. Keep this helper aligned with existing normalization and scope resolution rules already used by `getEffectiveResolvedConfig`/`_normalizeScopeFolderPath`. Implementation details: 1. Add a new public method (or two if you prefer split responsibilities), e.g.: - `Future<String?> getScopeOverrideConfigFilePath(String projectRoot, {String? scopeFolderPath, bool allowProjectRoot = false})` 2. The helper must: - normalize root and scope the same way as existing internals, - resolve relative scope paths against project root, - collapse file scopes to parent directory if needed, - return the absolute normalized path to `${scope}/.ai_shaper_override.json`, - return `null` when resolved scope equals project root and `allowProjectRoot == false`. 3. Reuse existing private path helpers where possible (`_normalizeScopeFolderPath`, `_normalizePath`, `_samePath`) instead of duplicating path logic. 4. Do **not** change existing effective-merge behavior; this is only a utility addition for the editor creation flow. 5. Keep backward compatibility for existing callers; no breaking signature changes to current methods.

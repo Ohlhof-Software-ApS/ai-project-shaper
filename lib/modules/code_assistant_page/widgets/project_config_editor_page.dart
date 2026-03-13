@@ -125,6 +125,12 @@ class _ProjectConfigEditorPageState extends State<ProjectConfigEditorPage> {
 
   ResolvedProjectConfig? _resolved;
 
+  // Active scope override creation/status state.
+  String? _activeScopeOverrideTargetPath;
+  bool _activeScopeIsProjectRoot = true;
+  bool _activeScopeOverrideExists = false;
+  bool _activeScopeCreateInProgress = false;
+
   List<String> _projectKindOptions = List<String>.from(_commonProjectKinds);
   String _selectedProjectKind = _commonProjectKinds.first;
 
@@ -158,7 +164,7 @@ class _ProjectConfigEditorPageState extends State<ProjectConfigEditorPage> {
     super.dispose();
   }
 
-  Future<void> _loadConfig() async {
+  Future<void> _loadConfig({String? preferredSourceId}) async {
     setState(() => _loading = true);
 
     try {
@@ -221,15 +227,30 @@ class _ProjectConfigEditorPageState extends State<ProjectConfigEditorPage> {
         _loadedOverrideByPath[src.filePath] = cfg;
       }
 
-      String selectedSourceId = _rootSourceId;
-      final nearest = resolved.nearestFoundOverridePath;
-      if ((nearest ?? '').trim().isNotEmpty && sources.any((s) => s.id == nearest)) {
-        selectedSourceId = nearest!;
+      final activeScopeOverrideTargetPath = await ProjectConfigProvider.getScopeOverrideConfigFilePath(
+        widget.projectRootPath,
+        scopeFolderPath: resolved.scopeFolderPath,
+        allowProjectRoot: true,
+      );
+
+      final activeScopeIsRoot = _samePath(resolved.scopeFolderPath, resolved.projectRootPath);
+      bool activeScopeOverrideExists = false;
+      if ((activeScopeOverrideTargetPath ?? '').trim().isNotEmpty) {
+        activeScopeOverrideExists = await File(activeScopeOverrideTargetPath!).exists();
       }
+
+      final selectedSourceId = _chooseSelectedSourceId(
+        sources: sources,
+        nearestOverridePath: resolved.nearestFoundOverridePath,
+        preferredSourceId: preferredSourceId,
+      );
 
       _resolved = resolved;
       _sources = sources;
       _selectedSourceId = selectedSourceId;
+      _activeScopeOverrideTargetPath = activeScopeOverrideTargetPath;
+      _activeScopeIsProjectRoot = activeScopeIsRoot;
+      _activeScopeOverrideExists = activeScopeOverrideExists;
 
       _loadSelectedOverrideStateIfNeeded();
     } catch (e) {
@@ -238,6 +259,58 @@ class _ProjectConfigEditorPageState extends State<ProjectConfigEditorPage> {
 
     if (!mounted) return;
     setState(() => _loading = false);
+  }
+
+  String _chooseSelectedSourceId({
+    required List<_ConfigSource> sources,
+    required String? nearestOverridePath,
+    String? preferredSourceId,
+  }) {
+    String selectedSourceId = _rootSourceId;
+
+    final preferred = (preferredSourceId ?? '').trim();
+    if (preferred.isNotEmpty) {
+      final match = _findSourceByPath(sources, preferred);
+      if (match != null) {
+        return match.id;
+      }
+    }
+
+    final current = _selectedSourceId.trim();
+    if (current.isNotEmpty) {
+      final byCurrentId = sources.where((s) => s.id == current).toList(growable: false);
+      if (byCurrentId.isNotEmpty) {
+        return byCurrentId.first.id;
+      }
+    }
+
+    final nearest = (nearestOverridePath ?? '').trim();
+    if (nearest.isNotEmpty) {
+      final byNearest = _findSourceByPath(sources, nearest);
+      if (byNearest != null) {
+        return byNearest.id;
+      }
+    }
+
+    if (sources.isNotEmpty) {
+      final root = sources.where((s) => s.id == _rootSourceId).toList(growable: false);
+      if (root.isNotEmpty) {
+        selectedSourceId = root.first.id;
+      } else {
+        selectedSourceId = sources.first.id;
+      }
+    }
+
+    return selectedSourceId;
+  }
+
+  _ConfigSource? _findSourceByPath(List<_ConfigSource> sources, String path) {
+    for (final src in sources) {
+      if (_samePath(src.id, path) || _samePath(src.filePath, path)) {
+        return src;
+      }
+    }
+    return null;
   }
 
   void _loadSelectedOverrideStateIfNeeded() {
@@ -278,6 +351,8 @@ class _ProjectConfigEditorPageState extends State<ProjectConfigEditorPage> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   _buildScopeInfoCard(context),
+                  const SizedBox(height: 12),
+                  _buildActiveScopeOverrideCard(context),
                   const SizedBox(height: 12),
                   _buildEffectivePreviewCard(context),
                   const SizedBox(height: 12),
@@ -355,6 +430,147 @@ class _ProjectConfigEditorPageState extends State<ProjectConfigEditorPage> {
         ),
       ),
     );
+  }
+
+  Widget _buildActiveScopeOverrideCard(BuildContext context) {
+    final target = (_activeScopeOverrideTargetPath ?? '').trim();
+    final targetLabel = target.isEmpty ? '(unavailable)' : _relativePath(target);
+
+    Widget action;
+    Widget message;
+
+    if (_activeScopeIsProjectRoot) {
+      message = Text(
+        'Active scope is the project root. Root overrides are intentionally not created/used by scope-merge rules.',
+        style: Theme.of(context).textTheme.bodySmall,
+      );
+
+      action = ElevatedButton.icon(
+        onPressed: null,
+        icon: const Icon(Icons.add),
+        label: const Text('Create override in active scope'),
+      );
+    } else if (_activeScopeOverrideExists) {
+      message = Text(
+        'An override config already exists in the active scope.',
+        style: Theme.of(context).textTheme.bodySmall,
+      );
+
+      action = ElevatedButton.icon(
+        onPressed: target.isEmpty ? null : () => _switchToSourceByPath(target),
+        icon: const Icon(Icons.edit),
+        label: const Text('Edit scope override'),
+      );
+    } else {
+      message = Text(
+        'No override config exists in the active scope yet.',
+        style: Theme.of(context).textTheme.bodySmall,
+      );
+
+      action = ElevatedButton.icon(
+        onPressed: _activeScopeCreateInProgress ? null : _createOverrideInActiveScope,
+        icon: _activeScopeCreateInProgress
+            ? const SizedBox(
+                width: 16,
+                height: 16,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            : const Icon(Icons.add),
+        label: Text(_activeScopeCreateInProgress
+            ? 'Creating override...'
+            : 'Create override in active scope'),
+      );
+    }
+
+    return Card(
+      elevation: 1,
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Active Scope Override', style: Theme.of(context).textTheme.titleMedium),
+            const SizedBox(height: 8),
+            SelectableText(
+              'target: $targetLabel',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            const SizedBox(height: 8),
+            message,
+            const SizedBox(height: 12),
+            action,
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _switchToSourceByPath(String path) {
+    final found = _findSourceByPath(_sources, path);
+    if (found == null) {
+      _showSnack('Could not switch to override source. Try reloading config.');
+      return;
+    }
+
+    setState(() {
+      _selectedSourceId = found.id;
+      _loadSelectedOverrideStateIfNeeded();
+    });
+  }
+
+  Future<void> _createOverrideInActiveScope() async {
+    if (_activeScopeCreateInProgress) return;
+
+    final resolved = _resolved;
+    if (resolved == null) {
+      _showSnack('Scope information unavailable.');
+      return;
+    }
+
+    setState(() => _activeScopeCreateInProgress = true);
+
+    try {
+      final targetPath = await ProjectConfigProvider.getScopeOverrideConfigFilePath(
+        widget.projectRootPath,
+        scopeFolderPath: resolved.scopeFolderPath,
+        allowProjectRoot: false,
+      );
+
+      if ((targetPath ?? '').trim().isEmpty) {
+        _showSnack('Cannot create override in project root scope.');
+        return;
+      }
+
+      final normalizedTarget = targetPath!.replaceAll('\\', '/').trim();
+      if (normalizedTarget.isEmpty) {
+        _showSnack('Invalid scope override target path.');
+        return;
+      }
+
+      final targetFile = File(normalizedTarget);
+      final exists = await targetFile.exists();
+
+      if (!exists) {
+        await ProjectConfigOverride.saveToFile(
+          filePath: normalizedTarget,
+          config: ProjectConfigOverride.empty(),
+        );
+      }
+
+      await _loadConfig(preferredSourceId: normalizedTarget);
+
+      if (!mounted) return;
+      if (exists) {
+        _showSnack('Scope override already existed. Switched to editor source.');
+      } else {
+        _showSnack('Created scope override: ${_relativePath(normalizedTarget)}');
+      }
+    } catch (e) {
+      _showSnack('Failed to create scope override: $e');
+    } finally {
+      if (!mounted) return;
+      setState(() => _activeScopeCreateInProgress = false);
+    }
   }
 
   Widget _buildEffectivePreviewCard(BuildContext context) {
@@ -902,9 +1118,20 @@ class _ProjectConfigEditorPageState extends State<ProjectConfigEditorPage> {
     return norm.substring(0, idx);
   }
 
+  bool _samePath(String a, String b) {
+    String normalize(String p) {
+      var n = p.replaceAll('\\', '/').trim();
+      while (n.endsWith('/') && n.length > 1) {
+        n = n.substring(0, n.length - 1);
+      }
+      return n;
+    }
+
+    return normalize(a) == normalize(b);
+  }
+
   void _showSnack(String message) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
   }
 }
-//TODO Extend `ProjectConfigEditorPage` to support creating a missing override config in the currently active scope folder, and auto-switch into editing that new override. Implementation steps: 1. Add editor state for active-scope override status (target override path, whether scope is root, whether file exists, and optional create-in-progress flag). 2. Update `_loadConfig` to compute active scope override target using the new `ProjectConfigProvider` helper. Also support an optional preferred source id parameter so after creation the newly created override source can be auto-selected. 3. Add a new UI section/card (near scope/source cards) that clearly shows active scope override status and target path: - If scope == project root: show informative message and disable creation action. - If override file for active scope already exists: show an `Edit scope override` action that switches `_selectedSourceId` to that override source and loads override state. - If override file for active scope is missing and scope != root: show `Create override in active scope` action. 4. Implement create action handler: - Resolve target file path for active scope. - Guard against root scope and invalid path with snackbar feedback. - Write `ProjectConfigOverride.empty()` using `ProjectConfigOverride.saveToFile(...)`. - Reload config via `_loadConfig(preferredSourceId: newlyCreatedPath)`. - Ensure override editor becomes active for that source after successful creation. - Show success/failure snackbars. 5. Keep current root editor and override save behavior unchanged: - root save still writes `.ai_shaper.json`, - override save still writes selected override file and respects override flags. 6. Ensure the screen remains stable when there is only root source before creation (no crashes/null selections), and that source switcher behavior remains correct after creation.
