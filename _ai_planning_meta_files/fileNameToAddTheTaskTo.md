@@ -1,9 +1,2 @@
-/Users/frankohlhof/Development/internal/ai_project_shaper/lib/modules/code_assistant_page/widgets/project_config_editor_page.dart
 /Users/frankohlhof/Development/internal/ai_project_shaper/lib/modules/code_assistant_page/code_assistant_page.dart
-/Users/frankohlhof/Development/internal/ai_project_shaper/lib/modules/code_assistant_page/utils/project_snapshot_builder.dart
-/Users/frankohlhof/Development/internal/ai_project_shaper/lib/modules/editor_browser/data/utils/plan_host_scope_guard.dart
-/Users/frankohlhof/Development/internal/ai_project_shaper/lib/modules/code_assistant_page/ai_assistant/open_ai_impl/openai_data_source.dart
-/Users/frankohlhof/Development/internal/ai_project_shaper/lib/modules/code_assistant_page/ai_assistant/gemini_data_source_impl/gemini_data_source.dart
-/Users/frankohlhof/Development/internal/ai_project_shaper/lib/modules/code_assistant_page/utils/workflow_orchestrator.dart
-/Users/frankohlhof/Development/internal/ai_project_shaper/lib/modules/code_assistant_page/utils/global_job_starter.dart
-/Users/frankohlhof/Development/internal/ai_project_shaper/lib/modules/code_assistant_page/utils/job_manager.dart
+/Users/frankohlhof/Development/internal/ai_project_shaper/lib/modules/code_assistant_page/widgets/project_config_editor_page.dart

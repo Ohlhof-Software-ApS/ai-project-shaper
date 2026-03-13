@@ -1725,3 +1725,4 @@ class _PlanStatusBanner extends StatelessWidget {
     }
   }
 }
+//TODO Tighten PLAN-comment scanning to strictly follow scoped effective extension policy. In `_projectContainsPlanComments(...)`, remove the hardcoded `fallbackScanExtensions` union and rely only on the scoped config semantics (either by using `ProjectConfigProvider.getAllowedFileExtensions(..., scopeFolderPath: ...)` as the authoritative set, or by calling `ProjectConfigProvider.isAllowedExtension(..., scopeFolderPath: ...)` per file). Keep scanning rooted at the active scope, but do not scan file types outside the effective scoped extension policy. Also ensure behavior is deterministic when the scoped allowed extension set is empty (no implicit fallback list).

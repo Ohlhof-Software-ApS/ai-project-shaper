@@ -875,3 +875,4 @@ class _ProjectConfigEditorPageState extends State<ProjectConfigEditorPage> {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
   }
 }
+//TODO Complete the effective-value preview for overridable properties by adding explicit display of the merged effective `additionalAiInstructions` value (not just its source path). Keep source provenance labels for both overridable fields, and show read-only effective values for both (`additionalAiInstructions` text + `allowedFileExtensions` list/chips) so the editor clearly presents merged runtime values and their sources for the current scope.
