@@ -1712,3 +1712,5 @@ class _PlanStatusBanner extends StatelessWidget {
     }
   }
 }
+//TODO Introduce a `bool _noCode = false;` state variable in `_AiCodeAssistantPageState`. Restructure the UI around the 'Ask Generic Assistant' button: wrap the `_actionButton` in a `Row` and add a `Checkbox` labeled 'no code' next to it. In the `onPressed` callback for the 'Ask Generic Assistant' button, conditionally skip calling `ProjectSnapshotBuilder.buildStructuredCoreSnapshot` if `_noCode` is true, and pass `null` to the `projectFiles` parameter of `ds.genericPrompt`.
+//TODO Remove the `_overrideCoreFolder` state variable and its corresponding `Checkbox` and `Text` ('override core project folder') from the UI. Update `_resolveOrchestrationScopeFolder` to remove the dependency on `_overrideCoreFolder` by evaluating `final overrideIsActive = picked.isNotEmpty;`. Also remove any commented-out assignments like `// _overrideCoreFolder = true;`.
