@@ -935,7 +935,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
             currentGlobalEditorRootPath = value.path;
             setState(() {
               _pickedFolderPath = null;
-              _overrideCoreFolder = false;
+              // _overrideCoreFolder = true;
             });
             ProjectConfigProvider.setOverrideCoreProjectFolder(value.path, null);
             _updateDisplayCoreFolder();
@@ -1055,7 +1055,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
         child: Column(
           children: [
             Expanded(
-              flex: 5,
+              flex: 7,
               child: Card(
                 elevation: 2,
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
