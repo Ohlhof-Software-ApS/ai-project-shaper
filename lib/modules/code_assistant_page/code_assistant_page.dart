@@ -1177,6 +1177,14 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                       Expanded(
                                         child: Row(
                                           children: [
+                                            Checkbox(
+                                              value: _noCode,
+                                              onChanged: (v) => setState(() => _noCode = v ?? false),
+                                            ),
+                                            const Text('no code', style: TextStyle(fontSize: 12)),
+                                            SizedBox(
+                                              width: 8,
+                                            ),
                                             Expanded(
                                               child: _actionButton(
                                                 icon: Icons.assistant,
@@ -1278,11 +1286,6 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                                 isBusy: false,
                                               ),
                                             ),
-                                            Checkbox(
-                                              value: _noCode,
-                                              onChanged: (v) => setState(() => _noCode = v ?? false),
-                                            ),
-                                            const Text('no code', style: TextStyle(fontSize: 12)),
                                           ],
                                         ),
                                       ),
