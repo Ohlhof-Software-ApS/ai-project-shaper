@@ -90,7 +90,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
   bool _alwaysAutoRun = true;
   bool _visualReviewEnabled = true;
   String? _pickedFolderPath;
-  bool _overrideCoreFolder = true;
+  bool _noCode = false;
   String _displayCoreFolder = 'lib';
   bool _useGoogleSearch = false;
   int _imagesPerScene = 3;
@@ -235,7 +235,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
     required bool applyOverrideSelection,
   }) async {
     final picked = (_pickedFolderPath ?? '').trim();
-    final overrideIsActive = _overrideCoreFolder && picked.isNotEmpty;
+    final overrideIsActive = picked.isNotEmpty;
 
     if (applyOverrideSelection) {
       ProjectConfigProvider.setOverrideCoreProjectFolder(root, overrideIsActive ? picked : null);
@@ -935,7 +935,6 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
             currentGlobalEditorRootPath = value.path;
             setState(() {
               _pickedFolderPath = null;
-              // _overrideCoreFolder = true;
             });
             ProjectConfigProvider.setOverrideCoreProjectFolder(value.path, null);
             _updateDisplayCoreFolder();
@@ -1171,119 +1170,117 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                           );
                                         },
                                       ),
-                                      Expanded(
-                                        child: SizedBox(
-                                          width: 16,
-                                        ),
-                                      ),
-                                      Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                                        Checkbox(
-                                          visualDensity: VisualDensity.compact,
-                                          value: _overrideCoreFolder,
-                                          onChanged: (v) => setState(() => _overrideCoreFolder = v ?? true),
-                                        ),
-                                        const Text('override core project folder',
-                                            style: TextStyle(fontSize: 12)),
-                                      ]),
                                     ],
                                   ),
                                   Row(
                                     children: [
                                       Expanded(
-                                        child: _actionButton(
-                                          icon: Icons.assistant,
-                                          label: 'Ask Generic Assistant',
-                                          onPressed: () async {
-                                            final provider = AiSourceFactory.effectiveProvider();
-                                            final prompt = _controller.text.trim();
-                                            if (prompt.isEmpty) return;
+                                        child: Row(
+                                          children: [
+                                            Expanded(
+                                              child: _actionButton(
+                                                icon: Icons.assistant,
+                                                label: 'Ask Generic Assistant',
+                                                onPressed: () async {
+                                                  final provider = AiSourceFactory.effectiveProvider();
+                                                  final prompt = _controller.text.trim();
+                                                  if (prompt.isEmpty) return;
 
-                                            final root = currentGlobalEditorRootPath;
-                                            final genericScope = await _prepareGenericScopeAndRefresh(root);
+                                                  final root = currentGlobalEditorRootPath;
+                                                  final genericScope = await _prepareGenericScopeAndRefresh(root);
 
-                                            final selectedConversationId = _conversationRefs.isNotEmpty
-                                                ? _conversationRefs.first.id
-                                                : null;
+                                                  final selectedConversationId = _conversationRefs.isNotEmpty
+                                                      ? _conversationRefs.first.id
+                                                      : null;
 
-                                            final conversation = selectedConversationId != null
-                                                ? await _conversationManager.loadConversation(
-                                                    selectedConversationId,
-                                                    rootPath: root,
-                                                  )
-                                                : await _conversationManager.createConversation(
+                                                  final conversation = selectedConversationId != null
+                                                      ? await _conversationManager.loadConversation(
+                                                          selectedConversationId,
+                                                          rootPath: root,
+                                                        )
+                                                      : await _conversationManager.createConversation(
+                                                          rootPath: root,
+                                                        );
+
+                                                  final conversationId = conversation?.id ??
+                                                      (await _conversationManager.createConversation(
+                                                              rootPath: root))
+                                                          .id;
+
+                                                  final historyJson =
+                                                      await _conversationManager.buildHistoryJsonForIds(
+                                                    _conversationRefs.map((c) => c.id).toList(),
+                                                    root,
+                                                  );
+
+                                                  final snapshotContext = _noCode
+                                                      ? null
+                                                      : await ProjectSnapshotBuilder.buildStructuredCoreSnapshot(
+                                                          rootPath: root,
+                                                          explicitCorePath: genericScope,
+                                                          scopeFolderPath: genericScope,
+                                                        );
+
+                                                  await _conversationManager.addPrompt(
+                                                    conversationId: conversationId,
+                                                    prompt: prompt,
                                                     rootPath: root,
                                                   );
 
-                                            final conversationId = conversation?.id ??
-                                                (await _conversationManager.createConversation(
-                                                        rootPath: root))
-                                                    .id;
+                                                  await _addConversationReference(conversationId);
+                                                  await _refreshConversationSummary(conversationId);
 
-                                            final historyJson =
-                                                await _conversationManager.buildHistoryJsonForIds(
-                                              _conversationRefs.map((c) => c.id).toList(),
-                                              root,
-                                            );
+                                                  final answerId = _conversationManager.newAnswerId();
+                                                  final currentContext = List<ContextImage>.from(_contextImages);
 
-                                            final snapshotContext =
-                                                await ProjectSnapshotBuilder.buildStructuredCoreSnapshot(
-                                              rootPath: root,
-                                              explicitCorePath: genericScope,
-                                              scopeFolderPath: genericScope,
-                                            );
+                                                  final job = await _startJob(
+                                                    JobType.generic,
+                                                    prompt,
+                                                    conversationId: conversationId,
+                                                    conversationAnswerId: answerId,
+                                                    scopeFolderPath: genericScope,
+                                                    overrideGenerator: (p) async {
+                                                      final ds = AiSourceFactory.preferred();
+                                                      final res = await ds.genericPrompt(
+                                                        p,
+                                                        contextImages: currentContext,
+                                                        useGoogleSearch: _useGoogleSearch,
+                                                        conversationHistoryJson: historyJson,
+                                                        projectFiles: snapshotContext,
+                                                      );
 
-                                            await _conversationManager.addPrompt(
-                                              conversationId: conversationId,
-                                              prompt: prompt,
-                                              rootPath: root,
-                                            );
+                                                      final fileName =
+                                                          '$kPlanningMetaDir/conversation_$conversationId/answer_${conversationId}_$answerId.md';
+                                                      final updated = SimpleTextResult(
+                                                        fileName: fileName,
+                                                        content: res.content,
+                                                        commitMessage: res.commitMessage,
+                                                        rawJson: res.rawJson,
+                                                      );
 
-                                            await _addConversationReference(conversationId);
-                                            await _refreshConversationSummary(conversationId);
+                                                      await _conversationManager.addAnswer(
+                                                        conversationId: conversationId,
+                                                        answer: res.content,
+                                                        rootPath: root,
+                                                        modelLabel: AiSourceFactory.providerLabel(provider),
+                                                        answerId: answerId,
+                                                      );
 
-                                            final answerId = _conversationManager.newAnswerId();
-                                            final currentContext = List<ContextImage>.from(_contextImages);
+                                                      return updated;
+                                                    },
+                                                  );
 
-                                            final job = await _startJob(
-                                              JobType.generic,
-                                              prompt,
-                                              conversationId: conversationId,
-                                              conversationAnswerId: answerId,
-                                              scopeFolderPath: genericScope,
-                                              overrideGenerator: (p) async {
-                                                final ds = AiSourceFactory.preferred();
-                                                final res = await ds.genericPrompt(
-                                                  p,
-                                                  contextImages: currentContext,
-                                                  useGoogleSearch: _useGoogleSearch,
-                                                  conversationHistoryJson: historyJson,
-                                                  projectFiles: snapshotContext,
-                                                );
-
-                                                final fileName =
-                                                    '$kPlanningMetaDir/conversation_$conversationId/answer_${conversationId}_$answerId.md';
-                                                final updated = SimpleTextResult(
-                                                  fileName: fileName,
-                                                  content: res.content,
-                                                  commitMessage: res.commitMessage,
-                                                  rawJson: res.rawJson,
-                                                );
-
-                                                await _conversationManager.addAnswer(
-                                                  conversationId: conversationId,
-                                                  answer: res.content,
-                                                  rootPath: root,
-                                                  modelLabel: AiSourceFactory.providerLabel(provider),
-                                                  answerId: answerId,
-                                                );
-
-                                                return updated;
-                                              },
-                                            );
-
-                                            _scheduleConversationSummaryRefresh(job, conversationId);
-                                          },
-                                          isBusy: false,
+                                                  _scheduleConversationSummaryRefresh(job, conversationId);
+                                                },
+                                                isBusy: false,
+                                              ),
+                                            ),
+                                            Checkbox(
+                                              value: _noCode,
+                                              onChanged: (v) => setState(() => _noCode = v ?? false),
+                                            ),
+                                            const Text('no code', style: TextStyle(fontSize: 12)),
+                                          ],
                                         ),
                                       ),
                                       const SizedBox(width: 8),
@@ -1712,5 +1709,3 @@ class _PlanStatusBanner extends StatelessWidget {
     }
   }
 }
-//TODO Introduce a `bool _noCode = false;` state variable in `_AiCodeAssistantPageState`. Restructure the UI around the 'Ask Generic Assistant' button: wrap the `_actionButton` in a `Row` and add a `Checkbox` labeled 'no code' next to it. In the `onPressed` callback for the 'Ask Generic Assistant' button, conditionally skip calling `ProjectSnapshotBuilder.buildStructuredCoreSnapshot` if `_noCode` is true, and pass `null` to the `projectFiles` parameter of `ds.genericPrompt`.
-//TODO Remove the `_overrideCoreFolder` state variable and its corresponding `Checkbox` and `Text` ('override core project folder') from the UI. Update `_resolveOrchestrationScopeFolder` to remove the dependency on `_overrideCoreFolder` by evaluating `final overrideIsActive = picked.isNotEmpty;`. Also remove any commented-out assignments like `// _overrideCoreFolder = true;`.
