@@ -1187,7 +1187,8 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                                   if (prompt.isEmpty) return;
 
                                                   final root = currentGlobalEditorRootPath;
-                                                  final genericScope = await _prepareGenericScopeAndRefresh(root);
+                                                  final genericScope =
+                                                      await _prepareGenericScopeAndRefresh(root);
 
                                                   final selectedConversationId = _conversationRefs.isNotEmpty
                                                       ? _conversationRefs.first.id
@@ -1215,7 +1216,8 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
 
                                                   final snapshotContext = _noCode
                                                       ? null
-                                                      : await ProjectSnapshotBuilder.buildStructuredCoreSnapshot(
+                                                      : await ProjectSnapshotBuilder
+                                                          .buildStructuredCoreSnapshot(
                                                           rootPath: root,
                                                           explicitCorePath: genericScope,
                                                           scopeFolderPath: genericScope,
@@ -1231,7 +1233,8 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                                   await _refreshConversationSummary(conversationId);
 
                                                   final answerId = _conversationManager.newAnswerId();
-                                                  final currentContext = List<ContextImage>.from(_contextImages);
+                                                  final currentContext =
+                                                      List<ContextImage>.from(_contextImages);
 
                                                   final job = await _startJob(
                                                     JobType.generic,
