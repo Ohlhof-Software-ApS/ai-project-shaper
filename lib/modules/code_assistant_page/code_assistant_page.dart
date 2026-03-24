@@ -90,7 +90,6 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
   bool _alwaysAutoRun = true;
   bool _visualReviewEnabled = true;
   String? _pickedFolderPath;
-  bool _noCode = false;
   String _displayCoreFolder = 'lib';
   bool _useGoogleSearch = false;
   int _imagesPerScene = 3;
@@ -471,6 +470,92 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
   }
 
   String _slugFromText(String text) => PersistantFileHelper.toSnakeSlug(text);
+
+  Future<void> _askGenericAssistant({required bool attachCode}) async {
+    final provider = AiSourceFactory.effectiveProvider();
+    final prompt = _controller.text.trim();
+    if (prompt.isEmpty) return;
+
+    final root = currentGlobalEditorRootPath;
+    final genericScope = await _prepareGenericScopeAndRefresh(root);
+
+    final selectedConversationId = _conversationRefs.isNotEmpty ? _conversationRefs.first.id : null;
+
+    final conversation = selectedConversationId != null
+        ? await _conversationManager.loadConversation(
+            selectedConversationId,
+            rootPath: root,
+          )
+        : await _conversationManager.createConversation(
+            rootPath: root,
+          );
+
+    final conversationId = conversation?.id ??
+        (await _conversationManager.createConversation(rootPath: root)).id;
+
+    final historyJson = await _conversationManager.buildHistoryJsonForIds(
+      _conversationRefs.map((c) => c.id).toList(),
+      root,
+    );
+
+    final snapshotContext = !attachCode
+        ? null
+        : await ProjectSnapshotBuilder.buildStructuredCoreSnapshot(
+            rootPath: root,
+            explicitCorePath: genericScope,
+            scopeFolderPath: genericScope,
+          );
+
+    await _conversationManager.addPrompt(
+      conversationId: conversationId,
+      prompt: prompt,
+      rootPath: root,
+    );
+
+    await _addConversationReference(conversationId);
+    await _refreshConversationSummary(conversationId);
+
+    final answerId = _conversationManager.newAnswerId();
+    final currentContext = List<ContextImage>.from(_contextImages);
+
+    final job = await _startJob(
+      JobType.generic,
+      prompt,
+      conversationId: conversationId,
+      conversationAnswerId: answerId,
+      scopeFolderPath: genericScope,
+      overrideGenerator: (p) async {
+        final ds = AiSourceFactory.preferred();
+        final res = await ds.genericPrompt(
+          p,
+          contextImages: currentContext,
+          useGoogleSearch: _useGoogleSearch,
+          conversationHistoryJson: historyJson,
+          projectFiles: snapshotContext,
+        );
+
+        final fileName = '$kPlanningMetaDir/conversation_$conversationId/answer_${conversationId}_$answerId.md';
+        final updated = SimpleTextResult(
+          fileName: fileName,
+          content: res.content,
+          commitMessage: res.commitMessage,
+          rawJson: res.rawJson,
+        );
+
+        await _conversationManager.addAnswer(
+          conversationId: conversationId,
+          answer: res.content,
+          rootPath: root,
+          modelLabel: AiSourceFactory.providerLabel(provider),
+          answerId: answerId,
+        );
+
+        return updated;
+      },
+    );
+
+    _scheduleConversationSummaryRefresh(job, conversationId);
+  }
 
   Future<void> _planFromPrompt() async {
     final promptRaw = _controller.text;
@@ -1177,112 +1262,20 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                       Expanded(
                                         child: Row(
                                           children: [
-                                            Checkbox(
-                                              value: _noCode,
-                                              onChanged: (v) => setState(() => _noCode = v ?? false),
-                                            ),
-                                            const Text('no code', style: TextStyle(fontSize: 12)),
-                                            SizedBox(
-                                              width: 8,
-                                            ),
                                             Expanded(
                                               child: _actionButton(
-                                                icon: Icons.assistant,
-                                                label: 'Ask Generic Assistant',
-                                                onPressed: () async {
-                                                  final provider = AiSourceFactory.effectiveProvider();
-                                                  final prompt = _controller.text.trim();
-                                                  if (prompt.isEmpty) return;
-
-                                                  final root = currentGlobalEditorRootPath;
-                                                  final genericScope =
-                                                      await _prepareGenericScopeAndRefresh(root);
-
-                                                  final selectedConversationId = _conversationRefs.isNotEmpty
-                                                      ? _conversationRefs.first.id
-                                                      : null;
-
-                                                  final conversation = selectedConversationId != null
-                                                      ? await _conversationManager.loadConversation(
-                                                          selectedConversationId,
-                                                          rootPath: root,
-                                                        )
-                                                      : await _conversationManager.createConversation(
-                                                          rootPath: root,
-                                                        );
-
-                                                  final conversationId = conversation?.id ??
-                                                      (await _conversationManager.createConversation(
-                                                              rootPath: root))
-                                                          .id;
-
-                                                  final historyJson =
-                                                      await _conversationManager.buildHistoryJsonForIds(
-                                                    _conversationRefs.map((c) => c.id).toList(),
-                                                    root,
-                                                  );
-
-                                                  final snapshotContext = _noCode
-                                                      ? null
-                                                      : await ProjectSnapshotBuilder
-                                                          .buildStructuredCoreSnapshot(
-                                                          rootPath: root,
-                                                          explicitCorePath: genericScope,
-                                                          scopeFolderPath: genericScope,
-                                                        );
-
-                                                  await _conversationManager.addPrompt(
-                                                    conversationId: conversationId,
-                                                    prompt: prompt,
-                                                    rootPath: root,
-                                                  );
-
-                                                  await _addConversationReference(conversationId);
-                                                  await _refreshConversationSummary(conversationId);
-
-                                                  final answerId = _conversationManager.newAnswerId();
-                                                  final currentContext =
-                                                      List<ContextImage>.from(_contextImages);
-
-                                                  final job = await _startJob(
-                                                    JobType.generic,
-                                                    prompt,
-                                                    conversationId: conversationId,
-                                                    conversationAnswerId: answerId,
-                                                    scopeFolderPath: genericScope,
-                                                    overrideGenerator: (p) async {
-                                                      final ds = AiSourceFactory.preferred();
-                                                      final res = await ds.genericPrompt(
-                                                        p,
-                                                        contextImages: currentContext,
-                                                        useGoogleSearch: _useGoogleSearch,
-                                                        conversationHistoryJson: historyJson,
-                                                        projectFiles: snapshotContext,
-                                                      );
-
-                                                      final fileName =
-                                                          '$kPlanningMetaDir/conversation_$conversationId/answer_${conversationId}_$answerId.md';
-                                                      final updated = SimpleTextResult(
-                                                        fileName: fileName,
-                                                        content: res.content,
-                                                        commitMessage: res.commitMessage,
-                                                        rawJson: res.rawJson,
-                                                      );
-
-                                                      await _conversationManager.addAnswer(
-                                                        conversationId: conversationId,
-                                                        answer: res.content,
-                                                        rootPath: root,
-                                                        modelLabel: AiSourceFactory.providerLabel(provider),
-                                                        answerId: answerId,
-                                                      );
-
-                                                      return updated;
-                                                    },
-                                                  );
-
-                                                  _scheduleConversationSummaryRefresh(job, conversationId);
-                                                },
+                                                icon: Icons.code,
+                                                label: 'Project Discussion',
+                                                onPressed: () => _askGenericAssistant(attachCode: true),
+                                                isBusy: false,
+                                              ),
+                                            ),
+                                            const SizedBox(width: 8),
+                                            Expanded(
+                                              child: _actionButton(
+                                                icon: Icons.chat_bubble_outline,
+                                                label: 'General Assistant',
+                                                onPressed: () => _askGenericAssistant(attachCode: false),
                                                 isBusy: false,
                                               ),
                                             ),
@@ -1715,6 +1708,3 @@ class _PlanStatusBanner extends StatelessWidget {
     }
   }
 }
-//TODO Extract the generic assistant logic from the 'Ask Generic Assistant' button's `onPressed` handler into a new method `Future<void> _askGenericAssistant({required bool attachCode}) async`. Replace the `_noCode ? null : ...` check with `!attachCode ? null : ...` for the `snapshotContext`.
-//TODO Remove the `bool _noCode = false;` state variable from the `_AiCodeAssistantPageState` class.
-//TODO In the `build` method, locate the `Row` containing the `Checkbox` for `_noCode` and the 'Ask Generic Assistant' button. Remove the `Checkbox` and its `Text` label. Replace the single `_actionButton` with two `Expanded` buttons separated by a `SizedBox(width: 8)`. The first `_actionButton` should have the label 'Project Discussion', an icon like `Icons.code`, and its `onPressed` should call `_askGenericAssistant(attachCode: true)`. The second `_actionButton` should have the label 'General Assistant', an icon like `Icons.chat_bubble_outline`, and its `onPressed` should call `_askGenericAssistant(attachCode: false)`.
