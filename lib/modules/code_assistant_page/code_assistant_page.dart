@@ -1715,3 +1715,6 @@ class _PlanStatusBanner extends StatelessWidget {
     }
   }
 }
+//TODO Extract the generic assistant logic from the 'Ask Generic Assistant' button's `onPressed` handler into a new method `Future<void> _askGenericAssistant({required bool attachCode}) async`. Replace the `_noCode ? null : ...` check with `!attachCode ? null : ...` for the `snapshotContext`.
+//TODO Remove the `bool _noCode = false;` state variable from the `_AiCodeAssistantPageState` class.
+//TODO In the `build` method, locate the `Row` containing the `Checkbox` for `_noCode` and the 'Ask Generic Assistant' button. Remove the `Checkbox` and its `Text` label. Replace the single `_actionButton` with two `Expanded` buttons separated by a `SizedBox(width: 8)`. The first `_actionButton` should have the label 'Project Discussion', an icon like `Icons.code`, and its `onPressed` should call `_askGenericAssistant(attachCode: true)`. The second `_actionButton` should have the label 'General Assistant', an icon like `Icons.chat_bubble_outline`, and its `onPressed` should call `_askGenericAssistant(attachCode: false)`.
