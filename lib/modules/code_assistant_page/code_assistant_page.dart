@@ -12,6 +12,8 @@ import 'package:ai_project_shaper/modules/code_assistant_page/utils/structured_i
 import 'package:ai_project_shaper/modules/code_assistant_page/widgets/conversations_selector.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/widgets/project_config_editor_page.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/widgets/visual_review_dialog.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/widgets/conversation_picker_modal.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/widgets/conversation_view_modal.dart';
 import 'package:ai_project_shaper/modules/editor_browser/data/utils/marker_comment_cleaner.dart';
 import 'package:ai_project_shaper/modules/editor_browser/data/utils/path_filters.dart';
 import 'package:ai_project_shaper/modules/editor_browser/data/utils/plan_detector.dart';
@@ -96,7 +98,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
   int _numberOfScenes = 20;
 
   final List<ContextImage> _contextImages = List<ContextImage>.empty(growable: true);
-  final List<ConversationSummary> _conversationRefs = List<ConversationSummary>.empty(growable: true);
+  ConversationSummary? _selectedConversation;
 
   @override
   void initState() {
@@ -179,39 +181,26 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
       rootPath: currentGlobalEditorRootPath,
     );
     if (summary == null) return;
-    setState(() {
-      final exists = _conversationRefs.any((c) => c.id == summary.id);
-      if (!exists) {
-        _conversationRefs.add(summary);
-      }
-    });
+    setState(() => _selectedConversation = summary);
   }
 
-  void _removeConversationReference(String id) {
-    setState(() {
-      _conversationRefs.removeWhere((c) => c.id == id);
-    });
-  }
-
-  void _clearConversationReferences() {
-    setState(() => _conversationRefs.clear());
+  void _removeConversationReference() {
+    setState(() => _selectedConversation = null);
   }
 
   Future<void> _refreshConversationSummary(String id) async {
-    final summary = await _conversationManager.loadSummary(id, rootPath: currentGlobalEditorRootPath);
-    if (summary == null) return;
-    setState(() {
-      final idx = _conversationRefs.indexWhere((c) => c.id == id);
-      if (idx >= 0) {
-        _conversationRefs[idx] = summary;
+    if (_selectedConversation?.id == id) {
+      final summary = await _conversationManager.loadSummary(id, rootPath: currentGlobalEditorRootPath);
+      if (summary != null) {
+        setState(() => _selectedConversation = summary);
       }
-    });
+    }
   }
 
   Future<String?> _buildSelectedConversationHistoryJsonForPlan() async {
-    if (_conversationRefs.isEmpty) return null;
+    if (_selectedConversation == null) return null;
     final history = await _conversationManager.buildHistoryJsonForIds(
-      _conversationRefs.map((c) => c.id).toList(growable: false),
+      [_selectedConversation!.id],
       currentGlobalEditorRootPath,
     );
     final trimmed = history.trim();
@@ -471,15 +460,22 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
 
   String _slugFromText(String text) => PersistantFileHelper.toSnakeSlug(text);
 
-  Future<void> _askGenericAssistant({required bool attachCode}) async {
+  Future<GenerationJob?> _askGenericAssistantWithParams({
+    required String prompt,
+    required bool attachCode,
+    required String? scopeFolderPath,
+    required bool useGoogleSearch,
+    required List<ContextImage> contextImages,
+    required String? overrideConversationId,
+  }) async {
     final provider = AiSourceFactory.effectiveProvider();
-    final prompt = _controller.text.trim();
-    if (prompt.isEmpty) return;
+    if (prompt.isEmpty) return null;
 
     final root = currentGlobalEditorRootPath;
-    final genericScope = await _prepareGenericScopeAndRefresh(root);
+    String finalScope = scopeFolderPath ?? await _resolveGenericScopeFolder(root);
+    await ProjectConfigProvider.setCurrentForRoot(root, scopeFolderPath: finalScope);
 
-    final selectedConversationId = _conversationRefs.isNotEmpty ? _conversationRefs.first.id : null;
+    final selectedConversationId = overrideConversationId ?? _selectedConversation?.id;
 
     final conversation = selectedConversationId != null
         ? await _conversationManager.loadConversation(
@@ -494,7 +490,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
         (await _conversationManager.createConversation(rootPath: root)).id;
 
     final historyJson = await _conversationManager.buildHistoryJsonForIds(
-      _conversationRefs.map((c) => c.id).toList(),
+      [conversationId],
       root,
     );
 
@@ -502,8 +498,8 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
         ? null
         : await ProjectSnapshotBuilder.buildStructuredCoreSnapshot(
             rootPath: root,
-            explicitCorePath: genericScope,
-            scopeFolderPath: genericScope,
+            explicitCorePath: finalScope,
+            scopeFolderPath: finalScope,
           );
 
     await _conversationManager.addPrompt(
@@ -512,24 +508,26 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
       rootPath: root,
     );
 
-    await _addConversationReference(conversationId);
-    await _refreshConversationSummary(conversationId);
+    if (overrideConversationId == null) {
+      await _addConversationReference(conversationId);
+      await _refreshConversationSummary(conversationId);
+    }
 
     final answerId = _conversationManager.newAnswerId();
-    final currentContext = List<ContextImage>.from(_contextImages);
+    final currentContext = List<ContextImage>.from(contextImages);
 
     final job = await _startJob(
       JobType.generic,
       prompt,
       conversationId: conversationId,
       conversationAnswerId: answerId,
-      scopeFolderPath: genericScope,
+      scopeFolderPath: finalScope,
       overrideGenerator: (p) async {
         final ds = AiSourceFactory.preferred();
         final res = await ds.genericPrompt(
           p,
           contextImages: currentContext,
-          useGoogleSearch: _useGoogleSearch,
+          useGoogleSearch: useGoogleSearch,
           conversationHistoryJson: historyJson,
           projectFiles: snapshotContext,
         );
@@ -554,7 +552,27 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
       },
     );
 
-    _scheduleConversationSummaryRefresh(job, conversationId);
+    if (overrideConversationId == null) {
+      _scheduleConversationSummaryRefresh(job, conversationId);
+    }
+
+    return job;
+  }
+
+  Future<void> _askGenericAssistant({required bool attachCode}) async {
+    final job = await _askGenericAssistantWithParams(
+      prompt: _controller.text.trim(),
+      attachCode: attachCode,
+      scopeFolderPath: _pickedFolderPath,
+      useGoogleSearch: _useGoogleSearch,
+      contextImages: _contextImages,
+      overrideConversationId: _selectedConversation?.id,
+    );
+
+    if (job != null) {
+      _controller.clear();
+      _clearContextImages();
+    }
   }
 
   Future<void> _planFromPrompt() async {
@@ -1189,9 +1207,32 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                 return Padding(
                                   padding: const EdgeInsets.only(bottom: 8.0),
                                   child: ConversationsSelector(
-                                    conversations: _conversationRefs,
+                                    conversation: _selectedConversation,
+                                    onLoad: () async {
+                                      final id = await ConversationPickerModal.show(context, currentGlobalEditorRootPath);
+                                      if (id != null) {
+                                        await _addConversationReference(id);
+                                      }
+                                    },
+                                    onRename: (newName) async {
+                                      if (_selectedConversation != null) {
+                                        await _conversationManager.renameConversation(_selectedConversation!.id, newName, rootPath: currentGlobalEditorRootPath);
+                                        await _refreshConversationSummary(_selectedConversation!.id);
+                                      }
+                                    },
+                                    onView: () {
+                                      if (_selectedConversation != null) {
+                                        ConversationViewModal.show(
+                                          context,
+                                          conversationId: _selectedConversation!.id,
+                                          rootPath: currentGlobalEditorRootPath,
+                                          onAskAssistant: _askGenericAssistantWithParams,
+                                          jobManager: _jobManager,
+                                          displayCoreFolder: _displayCoreFolder,
+                                        );
+                                      }
+                                    },
                                     onRemove: _removeConversationReference,
-                                    onClearAll: _clearConversationReferences,
                                   ),
                                 );
                               },
@@ -1708,4 +1749,3 @@ class _PlanStatusBanner extends StatelessWidget {
     }
   }
 }
-//TODO In `AiCodeAssistantPage`, replace `_conversationRefs` with a single `ConversationSummary? _selectedConversation`. Refactor `_askGenericAssistant` into a new method `Future<GenerationJob?> _askGenericAssistantWithParams({required String prompt, required bool attachCode, required String? scopeFolderPath, required bool useGoogleSearch, required List<ContextImage> contextImages, required String? overrideConversationId})` that returns the created job. Update the `ConversationsSelector` usage in the build method to map its callbacks: Load opens the new `ConversationPickerModal`, Rename calls `ConversationManager.renameConversation`, and View opens the new `ConversationViewModal` (passing `_askGenericAssistantWithParams` and `_jobManager`).

@@ -47,11 +47,13 @@ enum ConversationMessageType { prompt, answer }
 
 class Conversation {
   final String id;
+  final String? name;
   final DateTime startedAt;
   final List<ConversationMessage> messages;
 
   Conversation({
     required this.id,
+    this.name,
     required this.startedAt,
     required this.messages,
   });
@@ -60,10 +62,12 @@ class Conversation {
   int get answerCount => messages.where((m) => m.type == ConversationMessageType.answer).length;
 
   Conversation copyWith({
+    String? name,
     List<ConversationMessage>? messages,
   }) {
     return Conversation(
       id: id,
+      name: name ?? this.name,
       startedAt: startedAt,
       messages: messages ?? this.messages,
     );
@@ -71,6 +75,7 @@ class Conversation {
 
   Map<String, dynamic> toJson() => {
         'id': id,
+        'name': name,
         'startedAt': startedAt.toIso8601String(),
         'messages': messages.map((m) => m.toJson()).toList(),
       };
@@ -78,17 +83,14 @@ class Conversation {
   factory Conversation.fromJson(Map<String, dynamic> json) {
     return Conversation(
       id: (json['id'] ?? '').toString(),
+      name: json['name']?.toString(),
       startedAt: DateTime.tryParse((json['startedAt'] ?? '').toString()) ?? DateTime.now(),
-      messages: (json['messages'] as List?)
-              ?.map((e) => ConversationMessage.fromJson(Map<String, dynamic>.from(e)))
-              .toList() ??
-          [],
+      messages: (json['messages'] as List?)?.map((e) => ConversationMessage.fromJson(Map<String, dynamic>.from(e))).toList() ?? [],
     );
   }
 
   List<Map<String, dynamic>> toHistoryJsonList() {
-    final sorted = List<ConversationMessage>.from(messages)
-      ..sort((a, b) => a.timestamp.compareTo(b.timestamp));
+    final sorted = List<ConversationMessage>.from(messages)..sort((a, b) => a.timestamp.compareTo(b.timestamp));
     return sorted
         .map((m) => {
               'timestamp': m.timestamp.toIso8601String(),
@@ -101,12 +103,14 @@ class Conversation {
 
 class ConversationSummary {
   final String id;
+  final String? name;
   final DateTime startedAt;
   final int promptCount;
   final int answerCount;
 
   const ConversationSummary({
     required this.id,
+    this.name,
     required this.startedAt,
     required this.promptCount,
     required this.answerCount,
@@ -114,4 +118,3 @@ class ConversationSummary {
 
   String get shortId => id.length <= 6 ? id : id.substring(0, 6);
 }
-//TODO Update `Conversation` and `ConversationSummary` classes to include a `String? name` field. Update their `toJson`, `fromJson`, and `copyWith` methods to properly serialize and deserialize this new field.

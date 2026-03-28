@@ -42,6 +42,7 @@ class ConversationManager {
     if (conversation == null) return null;
     return ConversationSummary(
       id: conversation.id,
+      name: conversation.name,
       startedAt: conversation.startedAt,
       promptCount: conversation.promptCount,
       answerCount: conversation.answerCount,
@@ -136,6 +137,42 @@ class ConversationManager {
     return jsonEncode(history);
   }
 
+  Future<List<Conversation>> listConversations({required String rootPath}) async {
+    final root = rootPath.replaceAll('\\', '/');
+    final dir = Directory('$root/$kPlanningMetaDir');
+    if (!await dir.exists()) return [];
+
+    final list = <Conversation>[];
+    await for (final entity in dir.list(recursive: false, followLinks: false)) {
+      if (entity is Directory) {
+        final name = entity.path.split('/').last;
+        if (name.startsWith('conversation_')) {
+          final file = File('${entity.path}/conversation.json');
+          if (await file.exists()) {
+            try {
+              final content = await file.readAsString();
+              final jsonMap = jsonDecode(content);
+              if (jsonMap is Map<String, dynamic>) {
+                list.add(Conversation.fromJson(jsonMap));
+              }
+            } catch (_) {}
+          }
+        }
+      }
+    }
+    list.sort((a, b) => b.startedAt.compareTo(a.startedAt));
+    return list;
+  }
+
+  Future<void> renameConversation(String id, String newName, {required String rootPath}) async {
+    final conv = await loadConversation(id, rootPath: rootPath);
+    if (conv != null) {
+      final updated = conv.copyWith(name: newName);
+      _cache[id] = updated;
+      await _persistConversation(updated, rootPath);
+    }
+  }
+
   String newAnswerId() => _newId();
 
   Future<void> _persistConversation(Conversation conversation, String rootPath) async {
@@ -171,4 +208,3 @@ class ConversationManager {
 
   String _newId() => DateTime.now().microsecondsSinceEpoch.toString();
 }
-//TODO Add `Future<List<Conversation>> listConversations({required String rootPath})` to `ConversationManager`. This method should read all `conversation.json` files from the meta files folder, parse them, and return them sorted by `startedAt` descending. Also add `Future<void> renameConversation(String id, String newName, {required String rootPath})` that loads a conversation, updates its name, and persists it to disk.
