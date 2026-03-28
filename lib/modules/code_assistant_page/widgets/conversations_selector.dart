@@ -90,3 +90,4 @@ class ConversationsSelector extends StatelessWidget {
     );
   }
 }
+//TODO Refactor `ConversationsSelector` to handle a single `ConversationSummary? conversation` instead of a list. If `conversation` is null, show a 'Load Conversation' button (with a folder icon). If a conversation is selected, display its name (or 'unnamed conversation') alongside three icon buttons: an Edit icon (triggers an `onRename` callback with the new name entered via a dialog), a View icon (triggers an `onView` callback), and a Clear/Close icon (triggers `onRemove`). Remove the old Prompts/Answers count text.

@@ -171,3 +171,4 @@ class ConversationManager {
 
   String _newId() => DateTime.now().microsecondsSinceEpoch.toString();
 }
+//TODO Add `Future<List<Conversation>> listConversations({required String rootPath})` to `ConversationManager`. This method should read all `conversation.json` files from the meta files folder, parse them, and return them sorted by `startedAt` descending. Also add `Future<void> renameConversation(String id, String newName, {required String rootPath})` that loads a conversation, updates its name, and persists it to disk.

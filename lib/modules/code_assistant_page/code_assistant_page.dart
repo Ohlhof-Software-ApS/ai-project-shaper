@@ -1708,3 +1708,4 @@ class _PlanStatusBanner extends StatelessWidget {
     }
   }
 }
+//TODO In `AiCodeAssistantPage`, replace `_conversationRefs` with a single `ConversationSummary? _selectedConversation`. Refactor `_askGenericAssistant` into a new method `Future<GenerationJob?> _askGenericAssistantWithParams({required String prompt, required bool attachCode, required String? scopeFolderPath, required bool useGoogleSearch, required List<ContextImage> contextImages, required String? overrideConversationId})` that returns the created job. Update the `ConversationsSelector` usage in the build method to map its callbacks: Load opens the new `ConversationPickerModal`, Rename calls `ConversationManager.renameConversation`, and View opens the new `ConversationViewModal` (passing `_askGenericAssistantWithParams` and `_jobManager`).

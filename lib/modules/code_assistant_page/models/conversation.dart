@@ -114,3 +114,4 @@ class ConversationSummary {
 
   String get shortId => id.length <= 6 ? id : id.substring(0, 6);
 }
+//TODO Update `Conversation` and `ConversationSummary` classes to include a `String? name` field. Update their `toJson`, `fromJson`, and `copyWith` methods to properly serialize and deserialize this new field.
