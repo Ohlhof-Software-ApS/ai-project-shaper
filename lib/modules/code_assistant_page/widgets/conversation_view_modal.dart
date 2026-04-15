@@ -94,7 +94,8 @@ class _ConversationViewModalState extends State<ConversationViewModal> {
   }
 
   Future<void> _loadConversation() async {
-    final c = await ConversationManager.instance.loadConversation(widget.conversationId, rootPath: widget.rootPath);
+    final c =
+        await ConversationManager.instance.loadConversation(widget.conversationId, rootPath: widget.rootPath);
     setState(() {
       _conversation = c;
       _loading = false;
@@ -229,7 +230,8 @@ class _ConversationViewModalState extends State<ConversationViewModal> {
                                 child: Container(
                                   margin: const EdgeInsets.symmetric(vertical: 8),
                                   padding: const EdgeInsets.all(12),
-                                  constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.8),
+                                  constraints:
+                                      BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.8),
                                   decoration: BoxDecoration(
                                     color: isPrompt
                                         ? Theme.of(context).colorScheme.primaryContainer
@@ -320,7 +322,9 @@ class _ConversationViewModalState extends State<ConversationViewModal> {
                         Flexible(
                           child: Text(
                             _pickedFolderPath != null
-                                ? _pickedFolderPath!.replaceFirst(widget.rootPath, '').replaceFirst(RegExp(r'^[/\\]'), '')
+                                ? _pickedFolderPath!
+                                    .replaceFirst(widget.rootPath, '')
+                                    .replaceFirst(RegExp(r'^[/\\]'), '')
                                 : widget.displayCoreFolder,
                             overflow: TextOverflow.ellipsis,
                           ),
@@ -379,7 +383,11 @@ class _ConversationViewModalState extends State<ConversationViewModal> {
                     return Transform.scale(
                       scale: val,
                       child: Opacity(
-                        opacity: val,
+                        opacity: val > 1
+                            ? 1.0
+                            : val < 0
+                                ? 0.0
+                                : val,
                         child: child,
                       ),
                     );

@@ -248,7 +248,7 @@ class GeminiDataSource extends AiDataSource {
       ],
       'generationConfig': {
         'candidateCount': 1,
-        'imageConfig': {'aspectRatio': aspectRatioToString(aspectRatio), 'imageSize': '1K'}
+        'imageConfig': {'aspectRatio': aspectRatioToString(aspectRatio), 'imageSize': '4K'}
       }
     };
 
