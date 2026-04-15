@@ -1749,3 +1749,4 @@ class _PlanStatusBanner extends StatelessWidget {
     }
   }
 }
+//TODO Import `ScreenshotMover`. Update `_removeContextImage` to call `ScreenshotMover.moveBackIfScreenshot` before removing the image. Change `_clearContextImages` to `_clearContextImages({bool restoreScreenshots = true})`. If true, loop through `_contextImages` calling `moveBackIfScreenshot` before clearing. Update the `ContextImagesSelector`'s `onClearAll` in the build method to `() => _clearContextImages(restoreScreenshots: true)`. In `_askGenericAssistant`, change the call to `_clearContextImages(restoreScreenshots: false)`. Finally, update `_PlanStatusBanner` build method: evaluate a `bool flowActive` checking if `jobManager.jobs` has any active job (queued, running, saving, or waiting) belonging to `planJob.id` (either `groupId == planJob.id` or `id == planJob.id`). If `!flowActive`, return `SizedBox.shrink()`.

@@ -98,3 +98,4 @@ class ConversationsSelector extends StatelessWidget {
     );
   }
 }
+//TODO Change the 'View conversation' button. Replace the `IconButton` (with `Icons.visibility`) with a `TextButton.icon` displaying the label 'View conversation' and the `Icons.visibility` icon. Apply a `TextButton.styleFrom` with minimal padding and `tapTargetSize: MaterialTapTargetSize.shrinkWrap` to keep it compact.

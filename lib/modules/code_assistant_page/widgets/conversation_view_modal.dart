@@ -423,3 +423,4 @@ class _ConversationViewModalState extends State<ConversationViewModal> {
     );
   }
 }
+//TODO Import `ScreenshotMover` from `latest_screenshot_button.dart`. Inside `onRemoveImage` and `onClearAll` callbacks of the `ContextImagesSelector` inside the build method, call `ScreenshotMover.moveBackIfScreenshot(img.path)` for the removed images before modifying the state.

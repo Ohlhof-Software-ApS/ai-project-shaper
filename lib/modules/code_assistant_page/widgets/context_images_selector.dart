@@ -203,3 +203,4 @@ class _ContextImageTileState extends State<_ContextImageTile> {
     );
   }
 }
+//TODO Import `LatestScreenshotButton` and `ContextImagesEnlargeView`. In the header Row of `ContextImagesSelector`, place `LatestScreenshotButton(onImagePicked: (path) => widget.onAddImages([path]))` right before the `EditorFilePickerButton`. In `_ContextImageTile`, wrap the image thumbnail in a `GestureDetector` that calls a new `onImageTap` callback, and wrap the `Image.file` in a `Hero` using `image.id` as the tag. In `ContextImagesSelector` state, add a method `_openEnlargeView(BuildContext context, int index)` that calls `ContextImagesEnlargeView.show(...)` and pass `onImageTap: () => _openEnlargeView(context, index)` to the tile.
