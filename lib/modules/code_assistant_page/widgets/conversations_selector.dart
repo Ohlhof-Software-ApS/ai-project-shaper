@@ -78,12 +78,15 @@ class ConversationsSelector extends StatelessWidget {
             },
           ),
           const SizedBox(width: 8),
-          IconButton(
-            icon: const Icon(Icons.visibility, size: 18),
-            tooltip: 'View conversation',
-            padding: EdgeInsets.zero,
-            constraints: const BoxConstraints(),
+          TextButton.icon(
             onPressed: onView,
+            icon: const Icon(Icons.visibility, size: 18),
+            label: const Text('View conversation'),
+            style: TextButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              minimumSize: Size.zero,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
           ),
           const SizedBox(width: 8),
           IconButton(
@@ -98,4 +101,3 @@ class ConversationsSelector extends StatelessWidget {
     );
   }
 }
-//TODO Change the 'View conversation' button. Replace the `IconButton` (with `Icons.visibility`) with a `TextButton.icon` displaying the label 'View conversation' and the `Icons.visibility` icon. Apply a `TextButton.styleFrom` with minimal padding and `tapTargetSize: MaterialTapTargetSize.shrinkWrap` to keep it compact.

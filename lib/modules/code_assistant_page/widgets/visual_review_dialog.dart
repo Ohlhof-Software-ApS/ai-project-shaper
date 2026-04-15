@@ -4,6 +4,7 @@ import 'package:ai_project_shaper/constants.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/models/context_image.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/widgets/context_images_selector.dart';
 import 'package:flutter/material.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/widgets/latest_screenshot_button.dart';
 
 class VisualReviewDialog extends StatefulWidget {
   final List<ContextImage> initialImages;
@@ -98,8 +99,16 @@ class _VisualReviewDialogState extends State<VisualReviewDialog> {
                   child: ContextImagesSelector(
                     images: _images,
                     onAddImages: _addImages,
-                    onRemoveImage: (index) => setState(() => _images.removeAt(index)),
-                    onClearAll: () => setState(() => _images.clear()),
+                    onRemoveImage: (index) {
+                      ScreenshotMover.moveBackIfScreenshot(_images[index].path);
+                      setState(() => _images.removeAt(index));
+                    },
+                    onClearAll: () {
+                      for(var img in _images) {
+                        ScreenshotMover.moveBackIfScreenshot(img.path);
+                      }
+                      setState(() => _images.clear());
+                    },
                     onDescriptionChanged: (index, val) {
                       setState(() {
                         _images[index].description = val;
@@ -131,4 +140,3 @@ class _VisualReviewDialogState extends State<VisualReviewDialog> {
     );
   }
 }
-//TODO Import `ScreenshotMover` from `latest_screenshot_button.dart`. Inside `onRemoveImage` and `onClearAll` callbacks of the `ContextImagesSelector` inside the build method, call `ScreenshotMover.moveBackIfScreenshot(img.path)` for the removed images before modifying the state.

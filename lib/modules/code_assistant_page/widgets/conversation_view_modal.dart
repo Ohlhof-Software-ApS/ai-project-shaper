@@ -8,6 +8,7 @@ import 'growing_multiline_field.dart';
 import 'context_images_selector.dart';
 import 'package:ai_project_shaper/modules/editor_browser/presentation/widgets/editor_file_picker_button.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_source_factory.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/widgets/latest_screenshot_button.dart';
 import 'markdown_util.dart';
 import 'dart:io';
 
@@ -300,8 +301,16 @@ class _ConversationViewModalState extends State<ConversationViewModal> {
                         return ContextImagesSelector(
                           images: _contextImages,
                           onAddImages: _addContextImages,
-                          onRemoveImage: (i) => setState(() => _contextImages.removeAt(i)),
-                          onClearAll: () => setState(() => _contextImages.clear()),
+                          onRemoveImage: (i) {
+                            ScreenshotMover.moveBackIfScreenshot(_contextImages[i].path);
+                            setState(() => _contextImages.removeAt(i));
+                          },
+                          onClearAll: () {
+                            for(var img in _contextImages) {
+                              ScreenshotMover.moveBackIfScreenshot(img.path);
+                            }
+                            setState(() => _contextImages.clear());
+                          },
                           onDescriptionChanged: (i, v) => setState(() => _contextImages[i].description = v),
                         );
                       },
@@ -423,4 +432,3 @@ class _ConversationViewModalState extends State<ConversationViewModal> {
     );
   }
 }
-//TODO Import `ScreenshotMover` from `latest_screenshot_button.dart`. Inside `onRemoveImage` and `onClearAll` callbacks of the `ContextImagesSelector` inside the build method, call `ScreenshotMover.moveBackIfScreenshot(img.path)` for the removed images before modifying the state.

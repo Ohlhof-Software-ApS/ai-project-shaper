@@ -44,6 +44,7 @@ import 'utils/project_config.dart';
 import 'ai_assistant/ai_source_factory.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/models/context_image.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/widgets/context_images_selector.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/widgets/latest_screenshot_button.dart';
 
 /// Page: prompt input + multiple generation buttons; supports parallel jobs with a job list.
 class AiCodeAssistantPage extends StatefulWidget {
@@ -164,12 +165,18 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
   }
 
   void _removeContextImage(int index) {
+    ScreenshotMover.moveBackIfScreenshot(_contextImages[index].path);
     setState(() {
       _contextImages.removeAt(index);
     });
   }
 
-  void _clearContextImages() {
+  void _clearContextImages({bool restoreScreenshots = true}) {
+    if (restoreScreenshots) {
+      for (var img in _contextImages) {
+        ScreenshotMover.moveBackIfScreenshot(img.path);
+      }
+    }
     setState(() {
       _contextImages.clear();
     });
@@ -571,7 +578,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
 
     if (job != null) {
       _controller.clear();
-      _clearContextImages();
+      _clearContextImages(restoreScreenshots: false);
     }
   }
 
@@ -1191,7 +1198,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                     images: _contextImages,
                                     onAddImages: _addContextImages,
                                     onRemoveImage: _removeContextImage,
-                                    onClearAll: _clearContextImages,
+                                    onClearAll: () => _clearContextImages(restoreScreenshots: true),
                                     onDescriptionChanged: (index, val) {
                                       setState(() {
                                         _contextImages[index].description = val;
@@ -1644,6 +1651,16 @@ class _PlanStatusBanner extends StatelessWidget {
 
         if (planJob == null) return const SizedBox.shrink();
 
+        bool flowActive = jobManager.jobs.any((j) {
+          return (j.groupId == planJob!.id || j.id == planJob.id) &&
+              (j.status == JobStatus.queued ||
+               j.status == JobStatus.running ||
+               j.status == JobStatus.saving ||
+               j.status == JobStatus.waiting);
+        });
+
+        if (!flowActive) return const SizedBox.shrink();
+
         final planResult = planJob.result as CodePlanResult;
         final promptPreview =
             planJob.prompt.length > 50 ? '${planJob.prompt.substring(0, 50)}...' : planJob.prompt;
@@ -1749,4 +1766,3 @@ class _PlanStatusBanner extends StatelessWidget {
     }
   }
 }
-//TODO Import `ScreenshotMover`. Update `_removeContextImage` to call `ScreenshotMover.moveBackIfScreenshot` before removing the image. Change `_clearContextImages` to `_clearContextImages({bool restoreScreenshots = true})`. If true, loop through `_contextImages` calling `moveBackIfScreenshot` before clearing. Update the `ContextImagesSelector`'s `onClearAll` in the build method to `() => _clearContextImages(restoreScreenshots: true)`. In `_askGenericAssistant`, change the call to `_clearContextImages(restoreScreenshots: false)`. Finally, update `_PlanStatusBanner` build method: evaluate a `bool flowActive` checking if `jobManager.jobs` has any active job (queued, running, saving, or waiting) belonging to `planJob.id` (either `groupId == planJob.id` or `id == planJob.id`). If `!flowActive`, return `SizedBox.shrink()`.

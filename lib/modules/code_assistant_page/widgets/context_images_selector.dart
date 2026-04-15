@@ -1,5 +1,7 @@
 import 'package:ai_project_shaper/modules/code_assistant_page/models/context_image.dart';
 import 'package:ai_project_shaper/modules/editor_browser/presentation/widgets/editor_file_picker_button.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/widgets/latest_screenshot_button.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/widgets/context_images_enlarge_view.dart';
 import 'package:flutter/material.dart';
 import 'dart:io' as io;
 
@@ -24,6 +26,16 @@ class ContextImagesSelector extends StatefulWidget {
 }
 
 class _ContextImagesSelectorState extends State<ContextImagesSelector> {
+  void _openEnlargeView(BuildContext context, int index) {
+    ContextImagesEnlargeView.show(
+      context,
+      images: widget.images,
+      initialIndex: index,
+      onRemove: widget.onRemoveImage,
+      onDescriptionChanged: widget.onDescriptionChanged,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Column(
@@ -48,22 +60,28 @@ class _ContextImagesSelectorState extends State<ContextImagesSelector> {
             const Spacer(),
             SizedBox(
               height: 32,
-              child: EditorFilePickerButton(
-                label: 'Add Image',
-                iconData: Icons.add_photo_alternate_outlined,
-                onFilesPicked: (files) {
-                  // Filter for images
-                  final images = files.where((f) {
-                    final l = f.toLowerCase();
-                    return l.endsWith('.png') ||
-                        l.endsWith('.jpg') ||
-                        l.endsWith('.jpeg') ||
-                        l.endsWith('.webp');
-                  }).toList();
-                  if (images.isNotEmpty) {
-                    widget.onAddImages(images);
-                  }
-                },
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  LatestScreenshotButton(onImagePicked: (path) => widget.onAddImages([path])),
+                  EditorFilePickerButton(
+                    label: 'Add Image',
+                    iconData: Icons.add_photo_alternate_outlined,
+                    onFilesPicked: (files) {
+                      // Filter for images
+                      final images = files.where((f) {
+                        final l = f.toLowerCase();
+                        return l.endsWith('.png') ||
+                            l.endsWith('.jpg') ||
+                            l.endsWith('.jpeg') ||
+                            l.endsWith('.webp');
+                      }).toList();
+                      if (images.isNotEmpty) {
+                        widget.onAddImages(images);
+                      }
+                    },
+                  ),
+                ],
               ),
             ),
           ],
@@ -87,6 +105,7 @@ class _ContextImagesSelectorState extends State<ContextImagesSelector> {
                 return _ContextImageTile(
                   key: ValueKey(img.id),
                   image: img,
+                  onImageTap: () => _openEnlargeView(context, index),
                   onDescriptionChanged: (val) => widget.onDescriptionChanged(index, val),
                   onRemove: () => widget.onRemoveImage(index),
                 );
@@ -101,12 +120,14 @@ class _ContextImagesSelectorState extends State<ContextImagesSelector> {
 
 class _ContextImageTile extends StatefulWidget {
   final ContextImage image;
+  final VoidCallback onImageTap;
   final ValueChanged<String> onDescriptionChanged;
   final VoidCallback onRemove;
 
   const _ContextImageTile({
     super.key,
     required this.image,
+    required this.onImageTap,
     required this.onDescriptionChanged,
     required this.onRemove,
   });
@@ -146,16 +167,22 @@ class _ContextImageTileState extends State<_ContextImageTile> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         // Thumbnail
-        ClipRRect(
-          borderRadius: BorderRadius.circular(4),
-          child: Container(
-            width: 60,
-            height: 60,
-            color: Colors.black12,
-            child: Image.file(
-              io.File(widget.image.path),
-              fit: BoxFit.cover,
-              errorBuilder: (_, __, ___) => const Icon(Icons.broken_image, size: 20),
+        GestureDetector(
+          onTap: widget.onImageTap,
+          child: Hero(
+            tag: widget.image.id,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(4),
+              child: Container(
+                width: 60,
+                height: 60,
+                color: Colors.black12,
+                child: Image.file(
+                  io.File(widget.image.path),
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, __, ___) => const Icon(Icons.broken_image, size: 20),
+                ),
+              ),
             ),
           ),
         ),
@@ -203,4 +230,3 @@ class _ContextImageTileState extends State<_ContextImageTile> {
     );
   }
 }
-//TODO Import `LatestScreenshotButton` and `ContextImagesEnlargeView`. In the header Row of `ContextImagesSelector`, place `LatestScreenshotButton(onImagePicked: (path) => widget.onAddImages([path]))` right before the `EditorFilePickerButton`. In `_ContextImageTile`, wrap the image thumbnail in a `GestureDetector` that calls a new `onImageTap` callback, and wrap the `Image.file` in a `Hero` using `image.id` as the tag. In `ContextImagesSelector` state, add a method `_openEnlargeView(BuildContext context, int index)` that calls `ContextImagesEnlargeView.show(...)` and pass `onImageTap: () => _openEnlargeView(context, index)` to the tile.
