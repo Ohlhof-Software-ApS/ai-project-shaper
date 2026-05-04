@@ -74,6 +74,7 @@ class CreateImplementationPlanRequestPayload extends OpenAiRequestPayload {
           outputName: 'plan_artifacts',
           outputObjectDescription: 'the plan to implement',
           properties: CodePlanResult.payloadProperties(),
+          model: 'gpt-5.5',
         );
 }
 
@@ -123,5 +124,6 @@ class ReviewImplementationRequestPayload extends OpenAiRequestPayload {
           properties: CodePlanResult.payloadProperties(
             includeAcceptanceCritera: false,
           ),
+          model: 'gpt-5.5',
         );
 }

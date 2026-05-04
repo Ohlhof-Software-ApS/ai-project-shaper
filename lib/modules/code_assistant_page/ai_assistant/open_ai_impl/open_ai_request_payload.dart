@@ -12,6 +12,7 @@ abstract class OpenAiRequestPayload implements BaseRequestPayload {
   final String model;
   final List<JsonPropery> properties;
   final List<Map<String, dynamic>>? images;
+  final bool useWebSearch;
 
   /// Optional: conversation history messages for Responses API.
   final List<Map<String, dynamic>>? conversationHistory;
@@ -31,19 +32,21 @@ abstract class OpenAiRequestPayload implements BaseRequestPayload {
 
   final commitMessageProperty = StringPropery('commit_message');
 
-  OpenAiRequestPayload(
-      {required this.instructions,
-      required this.input,
-      required this.outputName,
-      required this.outputObjectDescription,
-      required this.properties,
-      this.endpointUrl = '',
-      this.model = 'gpt-5.3-codex',
-      this.additionalInstructions = '',
-      this.images,
-      this.conversationHistory,
-      this.projectFiles,
-      this.contextSections});
+  OpenAiRequestPayload({
+    required this.instructions,
+    required this.input,
+    required this.outputName,
+    required this.outputObjectDescription,
+    required this.properties,
+    this.endpointUrl = '',
+    this.model = 'gpt-5.3-codex',
+    this.additionalInstructions = '',
+    this.images,
+    this.conversationHistory,
+    this.projectFiles,
+    this.contextSections,
+    this.useWebSearch = true,
+  });
 
   @override
   Map<String, dynamic> toJson() {
@@ -128,6 +131,11 @@ abstract class OpenAiRequestPayload implements BaseRequestPayload {
         },
       },
     };
+    if (useWebSearch) {
+      output['tools'] = [
+        {'type': 'web_search'}
+      ];
+    }
 
     return output;
   }
