@@ -30,6 +30,7 @@ class ImageRequestPayload implements BaseRequestPayload {
       'n': n,
       'size': aspectRatioToString(aspectRatio),
       'background': 'transparent',
+      'output_format': 'png',
     };
   }
 

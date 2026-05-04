@@ -150,6 +150,9 @@ class GeminiRequestPayload implements BaseRequestPayload {
       final roleRaw = (raw['role'] ?? 'user').toString().toLowerCase().trim();
       final role = (roleRaw == 'assistant' || roleRaw == 'model') ? 'model' : 'user';
 
+      //CHECK could be wrong role as sometimes AI thinks their past answers are my answers
+      //CHECK for dates and order
+
       final parts = <Map<String, dynamic>>[];
       final dynamic content = raw['content'];
 
@@ -189,6 +192,8 @@ class GeminiRequestPayload implements BaseRequestPayload {
         'parts': parts,
       });
     }
+
+    // print(normalized);
 
     return normalized;
   }

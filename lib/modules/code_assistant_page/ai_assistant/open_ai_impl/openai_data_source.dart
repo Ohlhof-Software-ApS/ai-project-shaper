@@ -251,6 +251,8 @@ class OpenAiDataSource implements AiDataSource {
     request.fields['n'] = '1';
     request.fields['size'] = aspectRatioString;
     request.fields['model'] = 'gpt-image-1.5';
+    request.fields['background'] = 'transparent';
+    request.fields['output_format'] = 'png';
 
     // 4. Add Files
     // The 'image' file is required. Must be a valid PNG.
