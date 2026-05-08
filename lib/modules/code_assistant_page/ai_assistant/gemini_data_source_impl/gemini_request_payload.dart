@@ -35,6 +35,8 @@ class GeminiRequestPayload implements BaseRequestPayload {
   /// Optional: additional dedicated textual context sections.
   final List<String>? contextSections;
 
+  final bool enforceJson;
+
   GeminiRequestPayload({
     required this.instructions,
     required this.inputText,
@@ -45,6 +47,7 @@ class GeminiRequestPayload implements BaseRequestPayload {
     this.conversationHistory,
     this.projectFiles,
     this.contextSections,
+    this.enforceJson = true,
   }) : extraParts = extraParts ?? const [];
 
   @override
@@ -104,6 +107,26 @@ class GeminiRequestPayload implements BaseRequestPayload {
       'parts': currentUserParts,
     });
 
+    // final payload = <String, dynamic>{
+    //   'system_instruction': {
+    //     'parts': [
+    //       {'text': mergedInstruction}
+    //     ]
+    //   },
+    //   'contents': contents,
+    //   'generationConfig': {
+    //     'responseMimeType': 'application/json',
+    //     'responseJsonSchema': _buildResponseSchema(properties),
+    //     'maxOutputTokens': 65536,
+    //   },
+    // };
+
+    // if (tools != null && tools!.isNotEmpty) {
+    //   payload['tools'] = tools;
+    // }
+
+    // return payload;
+
     final payload = <String, dynamic>{
       'system_instruction': {
         'parts': [
@@ -111,12 +134,19 @@ class GeminiRequestPayload implements BaseRequestPayload {
         ]
       },
       'contents': contents,
-      'generationConfig': {
-        'responseMimeType': 'application/json',
-        'responseJsonSchema': _buildResponseSchema(properties),
-        'maxOutputTokens': 65536,
-      },
     };
+
+    // NEW: Conditionally apply JSON enforcement
+    final generationConfig = <String, dynamic>{
+      'maxOutputTokens': 65536,
+    };
+
+    if (enforceJson) {
+      generationConfig['responseMimeType'] = 'application/json';
+      generationConfig['responseJsonSchema'] = _buildResponseSchema(properties);
+    }
+
+    payload['generationConfig'] = generationConfig;
 
     if (tools != null && tools!.isNotEmpty) {
       payload['tools'] = tools;
@@ -145,13 +175,21 @@ class GeminiRequestPayload implements BaseRequestPayload {
 
   List<Map<String, dynamic>> _normalizeConversationHistory(List<Map<String, dynamic>> history) {
     final normalized = <Map<String, dynamic>>[];
+    final total = history.length;
+    int index = 1;
 
     for (final raw in history) {
       final roleRaw = (raw['role'] ?? 'user').toString().toLowerCase().trim();
       final role = (roleRaw == 'assistant' || roleRaw == 'model') ? 'model' : 'user';
+      final isUser = role == 'user';
+      final timestamp = raw['timestamp'] != null ? ' (timestamp: ${raw['timestamp']})' : '';
 
       //CHECK could be wrong role as sometimes AI thinks their past answers are my answers
       //CHECK for dates and order
+
+      final prefix = isUser
+          ? '### ATTACHED USER PROMPT PART OF THE PAST CONVERSATIONS. THIS is (from oldest to newest) part $index of $total of the attached conversation history$timestamp ###\n\n'
+          : '### ATTACHED AI ANSWER TO PART ${index - 1} of $total. THIS is (from oldest to newest) part $index of $total of the attached conversation history$timestamp ###\n\n';
 
       final parts = <Map<String, dynamic>>[];
       final dynamic content = raw['content'];
@@ -159,19 +197,26 @@ class GeminiRequestPayload implements BaseRequestPayload {
       if (content is String) {
         final text = content.trim();
         if (text.isNotEmpty) {
-          parts.add({'text': text});
+          parts.add({'text': '$prefix$text'});
         }
       } else if (content is Map) {
         final part = _normalizeConversationPart(content);
         if (part != null) {
+          if (part.containsKey('text')) {
+            part['text'] = '$prefix${part['text']}';
+          } else {
+            parts.add({'text': prefix.trimRight()});
+          }
           parts.add(part);
         }
       } else if (content is List) {
+        bool prefixAdded = false;
         for (final item in content) {
           if (item is String) {
             final text = item.trim();
             if (text.isNotEmpty) {
-              parts.add({'text': text});
+              parts.add({'text': prefixAdded ? text : '$prefix$text'});
+              prefixAdded = true;
             }
             continue;
           }
@@ -179,6 +224,14 @@ class GeminiRequestPayload implements BaseRequestPayload {
           if (item is Map) {
             final part = _normalizeConversationPart(item);
             if (part != null) {
+              if (!prefixAdded) {
+                if (part.containsKey('text')) {
+                  part['text'] = '$prefix${part['text']}';
+                } else {
+                  parts.add({'text': prefix.trimRight()});
+                }
+                prefixAdded = true;
+              }
               parts.add(part);
             }
           }
@@ -191,9 +244,9 @@ class GeminiRequestPayload implements BaseRequestPayload {
         'role': role,
         'parts': parts,
       });
-    }
 
-    // print(normalized);
+      index++;
+    }
 
     return normalized;
   }

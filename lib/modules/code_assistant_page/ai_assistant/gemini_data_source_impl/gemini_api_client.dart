@@ -183,6 +183,26 @@ class GeminiApiClient {
     return null;
   }
 
+  static String? extractRawText(Map<String, dynamic> response) {
+    final candidates = response['candidates'];
+    if (candidates is! List || candidates.isEmpty) return null;
+    final c = candidates.first;
+    if (c is! Map) return null;
+    final content = c['content'];
+    if (content is! Map) return null;
+    final parts = content['parts'];
+    if (parts is! List) return null;
+
+    final sb = StringBuffer();
+    for (final p in parts) {
+      if (p is Map && p['text'] is String) {
+        sb.write(p['text']);
+      }
+    }
+    final text = sb.toString().trim();
+    return text.isEmpty ? null : text;
+  }
+
   String _safeError(String body) {
     try {
       final j = jsonDecode(body);

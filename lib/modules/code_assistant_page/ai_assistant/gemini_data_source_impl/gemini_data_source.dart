@@ -329,6 +329,7 @@ class GeminiDataSource extends AiDataSource {
       projectFiles: projectFiles,
       contextSections: contextSections,
       conversationHistory: ConversationParser.parseConversationHistory(conversationHistoryJson),
+      enforceJson: false,
     );
 
     final resp = await _client.generateContent(model: _model, payload: payload.toJson());
@@ -360,9 +361,24 @@ class GeminiDataSource extends AiDataSource {
       }
     }
 
-    final jsonOut = _requireJson(resp);
+    // NEW: Handle unstructured text fallback since enforceJson is false
+    final jsonOut = GeminiApiClient.extractFirstJson(resp);
+    SimpleTextResult baseResult;
 
-    final baseResult = SimpleTextResult.fromJson(jsonOut, rawJson: jsonEncode(resp));
+    if (jsonOut != null && jsonOut.containsKey('content')) {
+      print('{GEMINI PARSE GENERIC RESULT} CASE 1');
+      baseResult = SimpleTextResult.fromJson(jsonOut, rawJson: jsonEncode(resp));
+    } else {
+      print('{GEMINI PARSE GENERIC RESULT} CASE 2');
+      final rawText = GeminiApiClient.extractRawText(resp) ?? '';
+      baseResult = SimpleTextResult(
+        fileName: 'answer.md',
+        content: rawText,
+        commitMessage: 'Generic assistant answer',
+        rawJson: jsonEncode(resp),
+      );
+    }
+
     final result = SimpleTextResult(
         fileName: baseResult.fileName,
         content: baseResult.content + sourcesText,

@@ -13,6 +13,7 @@ abstract class OpenAiRequestPayload implements BaseRequestPayload {
   final List<JsonPropery> properties;
   final List<Map<String, dynamic>>? images;
   final bool useWebSearch;
+  final bool enforceJson;
 
   /// Optional: conversation history messages for Responses API.
   final List<Map<String, dynamic>>? conversationHistory;
@@ -46,6 +47,7 @@ abstract class OpenAiRequestPayload implements BaseRequestPayload {
     this.projectFiles,
     this.contextSections,
     this.useWebSearch = true,
+    this.enforceJson = true,
   });
 
   @override
@@ -106,16 +108,53 @@ abstract class OpenAiRequestPayload implements BaseRequestPayload {
       'content': contentItems,
     });
 
+    // Map<String, dynamic> output = {
+    //   'model': model,
+    //   'instructions':
+    //       '$instructions. Summarize your work in a short commit message and output it in the commit_message property. $additionalInstructions'
+    //           .trim(),
+    //   'input': inputMessages,
+    //   // Explicitly unlock token budget for large structured outputs.
+    //   'max_output_tokens': 128000,
+    //   'reasoning': {'effort': 'high'},
+    //   'text': {
+    //     'verbosity': 'high',
+    //     'format': {
+    //       'type': 'json_schema',
+    //       'name': outputName,
+    //       'description': outputObjectDescription,
+    //       'schema': {
+    //         'type': 'object',
+    //         'properties': _createPropertiesNestedMap(),
+    //         'required': _createRequiredPropertiesList(),
+    //         'additionalProperties': false,
+    //       },
+    //       'strict': true,
+    //     },
+    //   },
+    // };
+    // if (useWebSearch) {
+    //   output['tools'] = [
+    //     {'type': 'web_search'}
+    //   ];
+    // }
+
+    // return output;
+
     Map<String, dynamic> output = {
       'model': model,
-      'instructions':
-          '$instructions. Summarize your work in a short commit message and output it in the commit_message property. $additionalInstructions'
-              .trim(),
+      'instructions': enforceJson
+          ? '$instructions. Summarize your work in a short commit message and output it in the commit_message property. $additionalInstructions'
+              .trim()
+          : '$instructions $additionalInstructions'.trim(),
       'input': inputMessages,
-      // Explicitly unlock token budget for large structured outputs.
       'max_output_tokens': 128000,
       'reasoning': {'effort': 'high'},
-      'text': {
+    };
+
+    // NEW: Conditionally apply schema
+    if (enforceJson) {
+      output['text'] = {
         'verbosity': 'high',
         'format': {
           'type': 'json_schema',
@@ -129,14 +168,14 @@ abstract class OpenAiRequestPayload implements BaseRequestPayload {
           },
           'strict': true,
         },
-      },
-    };
+      };
+    }
+
     if (useWebSearch) {
       output['tools'] = [
         {'type': 'web_search'}
       ];
     }
-
     return output;
   }
 
@@ -167,11 +206,19 @@ abstract class OpenAiRequestPayload implements BaseRequestPayload {
 
   List<Map<String, dynamic>> _normalizeConversationHistory(List<Map<String, dynamic>> history) {
     final normalized = <Map<String, dynamic>>[];
+    final total = history.length;
+    int index = 1;
 
     for (final raw in history) {
       final roleRaw = (raw['role'] ?? 'user').toString().toLowerCase().trim();
       final role = roleRaw == 'assistant' ? 'assistant' : 'user';
       final textType = roleRaw == 'assistant' ? 'output_text' : 'input_text';
+      final isUser = role == 'user';
+      final timestamp = raw['timestamp'] != null ? ' (timestamp: ${raw['timestamp']})' : '';
+
+      final prefix = isUser
+          ? '### ATTACHED USER PROMPT PART OF THE PAST CONVERSATIONS. THIS is (from oldest to newest) part $index of $total of the attached conversation history$timestamp ###\n\n'
+          : '### ATTACHED AI ANSWER TO PART ${index - 1} of $total. THIS is (from oldest to newest) part $index of $total of the attached conversation history$timestamp ###\n\n';
 
       final parts = <Map<String, dynamic>>[];
       final dynamic content = raw['content'];
@@ -179,19 +226,21 @@ abstract class OpenAiRequestPayload implements BaseRequestPayload {
       if (content is String) {
         final text = content.trim();
         if (text.isNotEmpty) {
-          parts.add({'type': textType, 'text': text});
+          parts.add({'type': textType, 'text': '$prefix$text'});
         }
       } else if (content is Map) {
         final text = (content['text'] ?? '').toString().trim();
         if (text.isNotEmpty) {
-          parts.add({'type': textType, 'text': text});
+          parts.add({'type': textType, 'text': '$prefix$text'});
         }
       } else if (content is List) {
+        bool prefixAdded = false;
         for (final item in content) {
           if (item is String) {
             final text = item.trim();
             if (text.isNotEmpty) {
-              parts.add({'type': textType, 'text': text});
+              parts.add({'type': textType, 'text': prefixAdded ? text : '$prefix$text'});
+              prefixAdded = true;
             }
             continue;
           }
@@ -202,7 +251,8 @@ abstract class OpenAiRequestPayload implements BaseRequestPayload {
 
           // Normalize to input_text to keep conversation transport uniform
           // and compatible across all resumed/seeded prompts.
-          parts.add({'type': textType, 'text': text});
+          parts.add({'type': textType, 'text': prefixAdded ? text : '$prefix$text'});
+          prefixAdded = true;
         }
       }
 
@@ -212,6 +262,8 @@ abstract class OpenAiRequestPayload implements BaseRequestPayload {
         'role': role,
         'content': parts,
       });
+
+      index++;
     }
 
     return normalized;

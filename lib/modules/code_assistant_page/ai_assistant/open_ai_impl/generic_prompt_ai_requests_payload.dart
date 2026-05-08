@@ -17,5 +17,6 @@ class GenericPromptRequestPayload extends OpenAiRequestPayload {
           outputObjectDescription: 'A generic markdown response',
           properties: SimpleTextResult.payloadProperties(),
           model: 'gpt-5.5',
+          enforceJson: false,
         );
 }

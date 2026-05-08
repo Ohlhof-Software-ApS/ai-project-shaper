@@ -23,9 +23,11 @@ class ConversationParser {
         if (text.isEmpty) continue;
 
         final role = _extractRole(map);
+        final timestamp = map['timestamp']; // <-- NEW: extract timestamp
 
         out.add({
           'role': role,
+          'timestamp': timestamp, // <-- NEW: pass it down
           'content': [
             {
               'type': 'input_text',

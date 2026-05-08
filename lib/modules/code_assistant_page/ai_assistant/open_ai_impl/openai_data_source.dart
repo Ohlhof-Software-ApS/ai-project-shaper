@@ -380,9 +380,24 @@ class OpenAiDataSource implements AiDataSource {
     );
 
     final resp = await _post(payload);
+
+    // NEW: Handle unstructured text fallback
     final jsonOut = _extractFirstJson(resp);
-    if (jsonOut == null) throw _jsonMissing(resp);
-    return SimpleTextResult.fromJson(jsonOut, rawJson: jsonEncode(resp));
+    if (jsonOut != null && jsonOut.containsKey('content')) {
+      return SimpleTextResult.fromJson(jsonOut, rawJson: jsonEncode(resp));
+    } else {
+      final rawText = _extractRawText(resp) ?? '';
+      return SimpleTextResult(
+        fileName: 'answer.md',
+        content: rawText,
+        commitMessage: 'Generic assistant answer',
+        rawJson: jsonEncode(resp),
+      );
+    }
+
+    // final jsonOut = _extractFirstJson(resp);
+    // if (jsonOut == null) throw _jsonMissing(resp);
+    // return SimpleTextResult.fromJson(jsonOut, rawJson: jsonEncode(resp));
   }
 
   Future<T> _executePayload<T extends PersistableResult>(
@@ -544,6 +559,23 @@ class OpenAiDataSource implements AiDataSource {
       }
     }
     return null;
+  }
+
+  String? _extractRawText(Map<String, dynamic> resp) {
+    final output = resp['output'];
+    if (output is! List || output.isEmpty) return null;
+    final sb = StringBuffer();
+    for (final item in output) {
+      final content = (item is Map) ? item['content'] : null;
+      if (content is! List) continue;
+      for (final part in content) {
+        if (part is Map && part['text'] is String) {
+          sb.write(part['text']);
+        }
+      }
+    }
+    final text = sb.toString().trim();
+    return text.isEmpty ? null : text;
   }
 
   String _safeErrorMessage(String body) {
