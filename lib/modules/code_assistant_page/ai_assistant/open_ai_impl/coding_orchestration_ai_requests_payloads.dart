@@ -28,7 +28,7 @@ class ContinueCodingRequestPayload extends OpenAiRequestPayload {
           outputName: 'flutter_artifacts',
           outputObjectDescription: 'structured_code',
           properties: CodeUpdateResult.payloadProperties(),
-          model: 'gpt-5.5',
+          model: 'gpt-5.3-codex',
         );
 }
 

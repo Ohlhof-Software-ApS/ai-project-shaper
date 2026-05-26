@@ -149,13 +149,13 @@ abstract class OpenAiRequestPayload implements BaseRequestPayload {
           : '$instructions $additionalInstructions'.trim(),
       'input': inputMessages,
       'max_output_tokens': 128000,
-      'reasoning': {'effort': 'high'},
+      'reasoning': {'effort': 'xhigh'},
     };
 
     // NEW: Conditionally apply schema
     if (enforceJson) {
       output['text'] = {
-        'verbosity': 'high',
+        'verbosity': 'medium',
         'format': {
           'type': 'json_schema',
           'name': outputName,

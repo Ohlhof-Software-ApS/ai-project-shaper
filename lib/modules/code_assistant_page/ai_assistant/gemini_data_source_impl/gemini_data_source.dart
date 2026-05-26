@@ -10,7 +10,6 @@ import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_da
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/gemini_data_source_impl/gemini_api_client.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/gemini_data_source_impl/gemini_request_payload.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/gemini_data_source_impl/gemini_payloads.dart';
-import 'package:ai_project_shaper/modules/code_assistant_page/utils/structured_input_normalizer.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/conversation_parser.dart';
 import '../../utils/project_config.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/simple_text_result.dart';
@@ -27,7 +26,7 @@ class GeminiDataSource extends AiDataSource {
   /// a regular [GeminiApiClient] is created internally from [apiKey].
   GeminiDataSource({
     required this.apiKey,
-    String model = 'gemini-3.1-pro-preview',
+    String model = 'gemini-3.5-flash',
     GeminiApiClient? apiClient,
   })  : _client = apiClient ?? GeminiApiClient(apiKey: apiKey),
         _model = model;
@@ -322,7 +321,7 @@ class GeminiDataSource extends AiDataSource {
 
     final payload = GeminiRequestPayload(
       instructions: instr,
-      inputText: prompt,
+      inputText: '### THE CURRENT USER PROMPT from ${DateTime.now()} $prompt ###END OF CURRENT USER PROMPT',
       properties: props,
       extraParts: extraParts,
       tools: tools,

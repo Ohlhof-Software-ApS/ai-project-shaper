@@ -146,6 +146,16 @@ class GeminiRequestPayload implements BaseRequestPayload {
       generationConfig['responseJsonSchema'] = _buildResponseSchema(properties);
     }
 
+    // NEW: Build and append the thinkingConfig object
+    final thinkingConfigMap = <String, dynamic>{};
+
+    thinkingConfigMap['thinkingLevel'] = 'HIGH';
+
+    if (thinkingConfigMap.isNotEmpty) {
+      thinkingConfigMap['includeThoughts'] = true;
+      generationConfig['thinkingConfig'] = thinkingConfigMap;
+    }
+
     payload['generationConfig'] = generationConfig;
 
     if (tools != null && tools!.isNotEmpty) {
@@ -191,19 +201,22 @@ class GeminiRequestPayload implements BaseRequestPayload {
           ? '### ATTACHED USER PROMPT PART OF THE PAST CONVERSATIONS. THIS is (from oldest to newest) part $index of $total of the attached conversation history$timestamp ###\n\n'
           : '### ATTACHED AI ANSWER TO PART ${index - 1} of $total. THIS is (from oldest to newest) part $index of $total of the attached conversation history$timestamp ###\n\n';
 
+      final suffix =
+          '\n\n### END OF PART $index of $total of the attached conversation history$timestamp ###';
+
       final parts = <Map<String, dynamic>>[];
       final dynamic content = raw['content'];
 
       if (content is String) {
         final text = content.trim();
         if (text.isNotEmpty) {
-          parts.add({'text': '$prefix$text'});
+          parts.add({'text': '$prefix$text$suffix'});
         }
       } else if (content is Map) {
         final part = _normalizeConversationPart(content);
         if (part != null) {
           if (part.containsKey('text')) {
-            part['text'] = '$prefix${part['text']}';
+            part['text'] = '$prefix${part['text']}$suffix';
           } else {
             parts.add({'text': prefix.trimRight()});
           }
@@ -215,7 +228,7 @@ class GeminiRequestPayload implements BaseRequestPayload {
           if (item is String) {
             final text = item.trim();
             if (text.isNotEmpty) {
-              parts.add({'text': prefixAdded ? text : '$prefix$text'});
+              parts.add({'text': prefixAdded ? text : '$prefix$text$suffix'});
               prefixAdded = true;
             }
             continue;
@@ -226,7 +239,7 @@ class GeminiRequestPayload implements BaseRequestPayload {
             if (part != null) {
               if (!prefixAdded) {
                 if (part.containsKey('text')) {
-                  part['text'] = '$prefix${part['text']}';
+                  part['text'] = '$prefix${part['text']}$suffix';
                 } else {
                   parts.add({'text': prefix.trimRight()});
                 }
