@@ -147,14 +147,14 @@ class GeminiRequestPayload implements BaseRequestPayload {
     }
 
     // NEW: Build and append the thinkingConfig object
-    final thinkingConfigMap = <String, dynamic>{};
+    // final thinkingConfigMap = <String, dynamic>{};
 
-    thinkingConfigMap['thinkingLevel'] = 'HIGH';
+    // thinkingConfigMap['thinkingLevel'] = enforceJson ? 'MEDIUM' : 'HIGH';
 
-    if (thinkingConfigMap.isNotEmpty) {
-      thinkingConfigMap['includeThoughts'] = true;
-      generationConfig['thinkingConfig'] = thinkingConfigMap;
-    }
+    // if (thinkingConfigMap.isNotEmpty) {
+    //   // thinkingConfigMap['includeThoughts'] = true;
+    //   generationConfig['thinkingConfig'] = thinkingConfigMap;
+    // }
 
     payload['generationConfig'] = generationConfig;
 

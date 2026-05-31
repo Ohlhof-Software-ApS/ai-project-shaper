@@ -26,7 +26,8 @@ class GeminiDataSource extends AiDataSource {
   /// a regular [GeminiApiClient] is created internally from [apiKey].
   GeminiDataSource({
     required this.apiKey,
-    String model = 'gemini-3.5-flash',
+    // String model = 'gemini-3.5-flash',
+    String model = 'gemini-3.1-pro-preview',
     GeminiApiClient? apiClient,
   })  : _client = apiClient ?? GeminiApiClient(apiKey: apiKey),
         _model = model;
@@ -247,7 +248,7 @@ class GeminiDataSource extends AiDataSource {
       ],
       'generationConfig': {
         'candidateCount': 1,
-        'imageConfig': {'aspectRatio': aspectRatioToString(aspectRatio), 'imageSize': '4K'}
+        'imageConfig': {'aspectRatio': aspectRatioToString(aspectRatio), 'imageSize': '1K'}
       }
     };
 
