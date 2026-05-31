@@ -494,8 +494,8 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
             rootPath: root,
           );
 
-    final conversationId = conversation?.id ??
-        (await _conversationManager.createConversation(rootPath: root)).id;
+    final conversationId =
+        conversation?.id ?? (await _conversationManager.createConversation(rootPath: root)).id;
 
     final historyJson = await _conversationManager.buildHistoryJsonForIds(
       [conversationId],
@@ -540,7 +540,8 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
           projectFiles: snapshotContext,
         );
 
-        final fileName = '$kPlanningMetaDir/conversation_$conversationId/answer_${conversationId}_$answerId.md';
+        final fileName =
+            '$kPlanningMetaDir/conversation_$conversationId/answer_${conversationId}_$answerId.md';
         final updated = SimpleTextResult(
           fileName: fileName,
           content: res.content,
@@ -1248,14 +1249,17 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                   child: ConversationsSelector(
                                     conversation: _selectedConversation,
                                     onLoad: () async {
-                                      final id = await ConversationPickerModal.show(context, currentGlobalEditorRootPath);
+                                      final id = await ConversationPickerModal.show(
+                                          context, currentGlobalEditorRootPath);
                                       if (id != null) {
                                         await _addConversationReference(id);
                                       }
                                     },
                                     onRename: (newName) async {
                                       if (_selectedConversation != null) {
-                                        await _conversationManager.renameConversation(_selectedConversation!.id, newName, rootPath: currentGlobalEditorRootPath);
+                                        await _conversationManager.renameConversation(
+                                            _selectedConversation!.id, newName,
+                                            rootPath: currentGlobalEditorRootPath);
                                         await _refreshConversationSummary(_selectedConversation!.id);
                                       }
                                     },
@@ -1337,14 +1341,27 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                       ),
                                     ],
                                   ),
+                                  SizedBox(
+                                    height: 4,
+                                  ),
                                   Row(
                                     children: [
                                       Expanded(
+                                        flex: 2,
                                         child: Column(
                                           mainAxisSize: MainAxisSize.min,
                                           children: [
                                             Row(
                                               children: [
+                                                Expanded(
+                                                  child: _actionButton(
+                                                    icon: Icons.campaign,
+                                                    label: 'Marketing Assistant',
+                                                    onPressed: _askMarketingAssistant,
+                                                    isBusy: false,
+                                                  ),
+                                                ),
+                                                const SizedBox(width: 8),
                                                 Expanded(
                                                   child: _actionButton(
                                                     icon: Icons.code,
@@ -1364,45 +1381,35 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                                 ),
                                               ],
                                             ),
-                                            const SizedBox(height: 8),
-                                            _actionButton(
-                                              icon: Icons.campaign,
-                                              label: 'Marketing Assistant',
-                                              onPressed: _askMarketingAssistant,
-                                              isBusy: false,
-                                            ),
                                           ],
                                         ),
                                       ),
-                                      const SizedBox(width: 8),
+                                      const SizedBox(width: 38),
                                       Expanded(
-                                          child: Column(mainAxisSize: MainAxisSize.min, children: [
-                                        Row(
-                                          children: [
-                                            Expanded(
-                                              child: _compactActionButton(
-                                                icon: Icons.lightbulb_outline,
-                                                label: 'Plan from Prompt',
-                                                onPressed: _planFromPrompt,
+                                          flex: 1,
+                                          child: Row(
+                                            children: [
+                                              Expanded(
+                                                child: _compactActionButton(
+                                                  icon: Icons.lightbulb_outline,
+                                                  label: 'Plan from Prompt',
+                                                  onPressed: _planFromPrompt,
+                                                ),
                                               ),
-                                            ),
-                                            const SizedBox(width: 6),
-                                            Expanded(
-                                              child: _compactActionButton(
+                                              const SizedBox(width: 6),
+                                              _compactIconActionButton(
                                                 icon: Icons.comment_bank_outlined,
-                                                label: 'Plan from Comments',
+                                                tooltip: 'Plan from Comments',
                                                 onPressed: _planFromComments,
                                               ),
-                                            ),
-                                            const SizedBox(width: 6),
-                                            _compactIconActionButton(
-                                              icon: Icons.save_outlined,
-                                              tooltip: 'Save Plan',
-                                              onPressed: _savePlan,
-                                            ),
-                                          ],
-                                        ),
-                                      ])),
+                                              const SizedBox(width: 6),
+                                              _compactIconActionButton(
+                                                icon: Icons.save_outlined,
+                                                tooltip: 'Save Plan',
+                                                onPressed: _savePlan,
+                                              ),
+                                            ],
+                                          )),
                                     ],
                                   ),
                                 ],
@@ -1698,9 +1705,9 @@ class _PlanStatusBanner extends StatelessWidget {
         bool flowActive = jobManager.jobs.any((j) {
           return (j.groupId == planJob!.id || j.id == planJob.id) &&
               (j.status == JobStatus.queued ||
-               j.status == JobStatus.running ||
-               j.status == JobStatus.saving ||
-               j.status == JobStatus.waiting);
+                  j.status == JobStatus.running ||
+                  j.status == JobStatus.saving ||
+                  j.status == JobStatus.waiting);
         });
 
         if (!flowActive) return const SizedBox.shrink();
