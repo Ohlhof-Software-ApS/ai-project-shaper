@@ -14,3 +14,4 @@ class MarketingAssistantRequestPayload extends OpenAiRequestPayload {
           model: 'gpt-5.5',
         );
 }
+//TODO Update `MarketingAssistantRequestPayload`'s constructor to include `super.additionalInstructions`.

@@ -164,3 +164,4 @@ class GeminiPayloads {
     return '$base\n\n$a';
   }
 }
+//TODO Update `GeminiPayloads.marketingAssistant` to accept a `String additionalIns` parameter, and wrap the returned instruction using `_addAdditional(instr, additionalIns)`.
