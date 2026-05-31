@@ -18,6 +18,7 @@ import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_
 import 'package:ai_project_shaper/modules/code_assistant_page/models/project_file.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/structured_input_normalizer.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/conversation_parser.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/marketing_assistant_result.dart';
 import 'package:http/http.dart' as http;
 import 'package:http_parser/http_parser.dart';
 
@@ -394,10 +395,24 @@ class OpenAiDataSource implements AiDataSource {
         rawJson: jsonEncode(resp),
       );
     }
+  }
 
-    // final jsonOut = _extractFirstJson(resp);
-    // if (jsonOut == null) throw _jsonMissing(resp);
-    // return SimpleTextResult.fromJson(jsonOut, rawJson: jsonEncode(resp));
+  @override
+  Future<MarketingAssistantResult> marketingAssistant(
+    String prompt, {
+    required List<ContextImage> contextImages,
+  }) async {
+    final parts = await _loadContextImagesAsOpenAiParts(contextImages);
+
+    final payload = MarketingAssistantRequestPayload(
+      input: prompt,
+      images: parts,
+    );
+
+    return _executePayload<MarketingAssistantResult>(
+      payload,
+      (json, {rawJson}) => MarketingAssistantResult.fromJson(json, contextImages: contextImages, rawJson: rawJson),
+    );
   }
 
   Future<T> _executePayload<T extends PersistableResult>(
@@ -599,4 +614,3 @@ class OpenAiDataSource implements AiDataSource {
     }
   }
 }
-//TODO Implement `marketingAssistant()` in `OpenAiDataSource` using `MarketingAssistantRequestPayload` and `_executePayload<MarketingAssistantResult>`.

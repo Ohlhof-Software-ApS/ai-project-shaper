@@ -35,6 +35,7 @@ import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_da
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_update_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/image_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/image_rating_result.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/failed_job_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_data_source.dart';
 import 'widgets/job_result_viewer.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/simple_text_result.dart';
@@ -574,6 +575,37 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
       useGoogleSearch: _useGoogleSearch,
       contextImages: _contextImages,
       overrideConversationId: _selectedConversation?.id,
+    );
+
+    if (job != null) {
+      _controller.clear();
+      _clearContextImages(restoreScreenshots: false);
+    }
+  }
+
+  Future<void> _askMarketingAssistant() async {
+    if (_contextImages.isEmpty) {
+      _jobManager.startJob(
+        type: JobType.marketingAssistant,
+        prompt: _controller.text.trim(),
+        generator: (_) async => FailedJobResult(
+          errorMessage: 'Marketing Assistant requires at least one context image (e.g., a screenshot).',
+        ),
+        basePathSnapshot: currentGlobalEditorRootPath,
+      );
+      return;
+    }
+
+    final prompt = _controller.text.trim();
+    final currentContext = List<ContextImage>.from(_contextImages);
+
+    final job = await _startJob(
+      JobType.marketingAssistant,
+      prompt,
+      overrideGenerator: (p) async {
+        final ds = AiSourceFactory.preferred();
+        return await ds.marketingAssistant(p, contextImages: currentContext);
+      },
     );
 
     if (job != null) {
@@ -1308,24 +1340,36 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                   Row(
                                     children: [
                                       Expanded(
-                                        child: Row(
+                                        child: Column(
+                                          mainAxisSize: MainAxisSize.min,
                                           children: [
-                                            Expanded(
-                                              child: _actionButton(
-                                                icon: Icons.code,
-                                                label: 'Project Discussion',
-                                                onPressed: () => _askGenericAssistant(attachCode: true),
-                                                isBusy: false,
-                                              ),
+                                            Row(
+                                              children: [
+                                                Expanded(
+                                                  child: _actionButton(
+                                                    icon: Icons.code,
+                                                    label: 'Project Discussion',
+                                                    onPressed: () => _askGenericAssistant(attachCode: true),
+                                                    isBusy: false,
+                                                  ),
+                                                ),
+                                                const SizedBox(width: 8),
+                                                Expanded(
+                                                  child: _actionButton(
+                                                    icon: Icons.chat_bubble_outline,
+                                                    label: 'General Assistant',
+                                                    onPressed: () => _askGenericAssistant(attachCode: false),
+                                                    isBusy: false,
+                                                  ),
+                                                ),
+                                              ],
                                             ),
-                                            const SizedBox(width: 8),
-                                            Expanded(
-                                              child: _actionButton(
-                                                icon: Icons.chat_bubble_outline,
-                                                label: 'General Assistant',
-                                                onPressed: () => _askGenericAssistant(attachCode: false),
-                                                isBusy: false,
-                                              ),
+                                            const SizedBox(height: 8),
+                                            _actionButton(
+                                              icon: Icons.campaign,
+                                              label: 'Marketing Assistant',
+                                              onPressed: _askMarketingAssistant,
+                                              isBusy: false,
                                             ),
                                           ],
                                         ),
@@ -1766,4 +1810,3 @@ class _PlanStatusBanner extends StatelessWidget {
     }
   }
 }
-//TODO Add the 'Marketing Assistant' button to the UI under the existing 'Project Discussion' and 'General Assistant' buttons. Add `_askMarketingAssistant()` which checks if `_contextImages.isEmpty`. If empty, start a job returning `FailedJobResult` with an error message and return (keeping UI intact). Otherwise, use `_startJob` and `marketingAssistant` source method, then clear controller and `_clearContextImages(restoreScreenshots: false)`.

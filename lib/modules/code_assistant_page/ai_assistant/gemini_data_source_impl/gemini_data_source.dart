@@ -15,6 +15,7 @@ import '../../utils/project_config.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/simple_text_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/models/context_image.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/models/project_file.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/marketing_assistant_result.dart';
 
 import 'dart:io';
 
@@ -387,5 +388,26 @@ class GeminiDataSource extends AiDataSource {
     result.rawJson = jsonEncode(resp);
     return result;
   }
+
+  @override
+  Future<MarketingAssistantResult> marketingAssistant(
+    String prompt, {
+    required List<ContextImage> contextImages,
+  }) async {
+    final (instr, props) = GeminiPayloads.marketingAssistant();
+    final extraParts = await _buildContextParts(contextImages);
+
+    final payload = GeminiRequestPayload(
+      instructions: instr,
+      inputText: prompt,
+      properties: props,
+      extraParts: extraParts,
+    );
+
+    final resp = await _client.generateContent(model: _model, payload: payload.toJson());
+    final jsonOut = _requireJson(resp);
+    final result = MarketingAssistantResult.fromJson(jsonOut, contextImages: contextImages, rawJson: jsonEncode(resp));
+    result.rawJson = jsonEncode(resp);
+    return result;
+  }
 }
-//TODO Implement `marketingAssistant()` in `GeminiDataSource` resolving instructions from `GeminiPayloads`, combining `contextImages` via `_buildContextParts`, and parsing the JSON to `MarketingAssistantResult`.

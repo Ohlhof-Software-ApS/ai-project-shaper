@@ -5,6 +5,7 @@ import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_da
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/simple_text_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/models/context_image.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/models/project_file.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/marketing_assistant_result.dart';
 
 /// Abstract AI data source interface used across the app.
 /// Methods now accept an optional list of [ContextImage]s for general context.
@@ -58,5 +59,6 @@ abstract class AiDataSource {
     List<ProjectFile>? projectFiles,
     List<String>? contextSections,
   });
+  
+  Future<MarketingAssistantResult> marketingAssistant(String prompt, {required List<ContextImage> contextImages});
 }
-//TODO Add `Future<MarketingAssistantResult> marketingAssistant(String prompt, {required List<ContextImage> contextImages});` method signature to the `AiDataSource` interface and import `MarketingAssistantResult`.

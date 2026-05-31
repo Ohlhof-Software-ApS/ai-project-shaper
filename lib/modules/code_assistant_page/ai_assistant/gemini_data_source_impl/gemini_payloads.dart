@@ -1,6 +1,7 @@
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_update_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/simple_text_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/open_ai_json_property.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/marketing_assistant_result.dart';
 
 const String kGeminiImageGenerationInstructions =
     '''The TODO task comments might require the usage of new image assets to be created or could benefit from images being used. Unless there is already concrete usage of an image in a coding file, the required image does not yet exist and needs to be created in the process. You have the option to have any number of images generated for that purpose. First step of using images in your code output: assume the to be generated image already exists under the path {projectRoot}/assets/generated_in_flow/{name_you_give_the_file.png} as it will be automatically generated once you are done with this task. '.png' is the only supported file extension. Then, step 2: For each new image you used in your output add an entry to the 'imageAssets' object property list, with a very detailed image generation prompt in the 'prompt' output property and a corresponding asset file name (not a path, just the file name) under 'name' and the desired appropriate aspect ratio for the image to be generated and output it under 'aspectRatio' of that imageAsset object. The only allowed values in imageAssetAspectRatios are: portrait, landscape, square.
@@ -149,10 +150,17 @@ class GeminiPayloads {
     );
   }
 
+  static (String, List<JsonPropery>) marketingAssistant() {
+    final instr = 'You are an expert marketing assistant. Provide an executive summary, generic marketing tasks, and campaign updates containing budget and bids, keywords, and ad copy based on the user prompt and context images.';
+    return (
+      instr,
+      MarketingAssistantResult.payloadProperties(),
+    );
+  }
+
   static String _addAdditional(String base, String add) {
     final a = add.trim();
     if (a.isEmpty) return base;
     return '$base\n\n$a';
   }
 }
-//TODO Add `marketingAssistant()` method in `GeminiPayloads` returning a tuple with the instruction string and `MarketingAssistantResult.payloadProperties()`.

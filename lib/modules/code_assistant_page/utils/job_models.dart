@@ -18,6 +18,7 @@ enum JobType {
   gitSummary,
   generic,
   visualReview,
+  marketingAssistant,
 }
 
 /// Status of a job in the job manager.
@@ -220,6 +221,8 @@ extension JobTypeX on JobType {
         return 'Git Summary';
       case JobType.generic:
         return 'Generic Assistant';
+      case JobType.marketingAssistant:
+        return 'Marketing Assistant';
     }
   }
 
@@ -248,6 +251,8 @@ extension JobTypeX on JobType {
         return Icons.history;
       case JobType.generic:
         return Icons.assistant;
+      case JobType.marketingAssistant:
+        return Icons.campaign;
     }
   }
 }
@@ -291,4 +296,3 @@ extension JobStatusX on JobStatus {
     }
   }
 }
-//TODO Add `marketingAssistant` to `JobType` enum. Update `JobTypeX.label` to 'Marketing Assistant' and `JobTypeX.icon` to `Icons.campaign`.

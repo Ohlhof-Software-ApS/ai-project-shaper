@@ -3,6 +3,7 @@ import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_
 import 'package:ai_project_shaper/modules/code_assistant_page/models/project_file.dart';
 export 'coding_orchestration_ai_requests_payloads.dart';
 export 'generic_prompt_ai_requests_payload.dart';
+export 'marketing_assistant_request_payload.dart';
 
 abstract class OpenAiRequestPayload implements BaseRequestPayload {
   final String instructions;
@@ -107,39 +108,6 @@ abstract class OpenAiRequestPayload implements BaseRequestPayload {
       'role': 'user',
       'content': contentItems,
     });
-
-    // Map<String, dynamic> output = {
-    //   'model': model,
-    //   'instructions':
-    //       '$instructions. Summarize your work in a short commit message and output it in the commit_message property. $additionalInstructions'
-    //           .trim(),
-    //   'input': inputMessages,
-    //   // Explicitly unlock token budget for large structured outputs.
-    //   'max_output_tokens': 128000,
-    //   'reasoning': {'effort': 'high'},
-    //   'text': {
-    //     'verbosity': 'high',
-    //     'format': {
-    //       'type': 'json_schema',
-    //       'name': outputName,
-    //       'description': outputObjectDescription,
-    //       'schema': {
-    //         'type': 'object',
-    //         'properties': _createPropertiesNestedMap(),
-    //         'required': _createRequiredPropertiesList(),
-    //         'additionalProperties': false,
-    //       },
-    //       'strict': true,
-    //     },
-    //   },
-    // };
-    // if (useWebSearch) {
-    //   output['tools'] = [
-    //     {'type': 'web_search'}
-    //   ];
-    // }
-
-    // return output;
 
     Map<String, dynamic> output = {
       'model': model,
@@ -269,4 +237,3 @@ abstract class OpenAiRequestPayload implements BaseRequestPayload {
     return normalized;
   }
 }
-//TODO Export `marketing_assistant_request_payload.dart` in `open_ai_request_payload.dart`.
