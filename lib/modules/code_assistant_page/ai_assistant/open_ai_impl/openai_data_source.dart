@@ -615,3 +615,4 @@ class OpenAiDataSource implements AiDataSource {
   }
 }
 //TODO In `OpenAiDataSource.marketingAssistant`, pass `additionalInstructions: _addIns` to the `MarketingAssistantRequestPayload` constructor.
+//TODO Update `OpenAiDataSource.marketingAssistant` to pass `additionalInstructions: _addIns` when instantiating `MarketingAssistantRequestPayload`.
