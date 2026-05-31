@@ -150,10 +150,10 @@ class GeminiPayloads {
     );
   }
 
-  static (String, List<JsonPropery>) marketingAssistant() {
+  static (String, List<JsonPropery>) marketingAssistant(String additionalIns) {
     final instr = 'You are an expert marketing assistant. Provide an executive summary, generic marketing tasks, and campaign updates containing budget and bids, keywords, and ad copy based on the user prompt and context images.';
     return (
-      instr,
+      _addAdditional(instr, additionalIns),
       MarketingAssistantResult.payloadProperties(),
     );
   }
@@ -164,4 +164,3 @@ class GeminiPayloads {
     return '$base\n\n$a';
   }
 }
-//TODO Update `GeminiPayloads.marketingAssistant` to accept a `String additionalIns` parameter, and wrap the returned instruction using `_addAdditional(instr, additionalIns)`.

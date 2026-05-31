@@ -394,7 +394,7 @@ class GeminiDataSource extends AiDataSource {
     String prompt, {
     required List<ContextImage> contextImages,
   }) async {
-    final (instr, props) = GeminiPayloads.marketingAssistant();
+    final (instr, props) = GeminiPayloads.marketingAssistant(_addIns);
     final extraParts = await _buildContextParts(contextImages);
 
     final payload = GeminiRequestPayload(
@@ -411,4 +411,3 @@ class GeminiDataSource extends AiDataSource {
     return result;
   }
 }
-//TODO In `GeminiDataSource.marketingAssistant`, pass `_addIns` as an argument to `GeminiPayloads.marketingAssistant`.

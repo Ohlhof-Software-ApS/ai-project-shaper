@@ -6,6 +6,7 @@ class MarketingAssistantRequestPayload extends OpenAiRequestPayload {
   MarketingAssistantRequestPayload({
     required super.input,
     super.images,
+    super.additionalInstructions,
   }) : super(
           instructions: 'You are an expert marketing assistant. Analyze the provided context images and prompt to create a comprehensive marketing plan including an executive summary, generic todos, and detailed campaign updates with budget/bids, keywords, and ad copy.',
           outputName: 'marketing_plan',
@@ -14,4 +15,3 @@ class MarketingAssistantRequestPayload extends OpenAiRequestPayload {
           model: 'gpt-5.5',
         );
 }
-//TODO Update `MarketingAssistantRequestPayload`'s constructor to include `super.additionalInstructions`.

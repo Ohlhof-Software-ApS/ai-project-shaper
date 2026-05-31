@@ -92,6 +92,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
 
   bool _cleanupBusy = false;
   bool _alwaysAutoRun = true;
+  bool _usePersistantMarketingImages = false;
   bool _visualReviewEnabled = true;
   String? _pickedFolderPath;
   String _displayCoreFolder = 'lib';
@@ -585,12 +586,49 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
   }
 
   Future<void> _askMarketingAssistant() async {
-    if (_contextImages.isEmpty) {
+    final currentContext = List<ContextImage>.from(_contextImages);
+
+    if (_usePersistantMarketingImages) {
+      final persistantDir = Directory('$currentGlobalEditorRootPath/ai_marketing_assistant/persistant_images');
+      if (await persistantDir.exists()) {
+        try {
+          await for (final entity in persistantDir.list()) {
+            if (entity is File) {
+              final path = entity.path;
+              final lower = path.toLowerCase();
+              if (lower.endsWith('.png') ||
+                  lower.endsWith('.jpg') ||
+                  lower.endsWith('.jpeg') ||
+                  lower.endsWith('.webp')) {
+                String mime = 'image/png';
+                if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) mime = 'image/jpeg';
+                if (lower.endsWith('.webp')) mime = 'image/webp';
+
+                final fileName = path.split(Platform.pathSeparator).last;
+                final nameWithoutExt = fileName.lastIndexOf('.') != -1 ? fileName.substring(0, fileName.lastIndexOf('.')) : fileName;
+                final description = nameWithoutExt.replaceAll('_', ' ');
+
+                currentContext.add(ContextImage(
+                  id: DateTime.now().microsecondsSinceEpoch.toString() + '_' + fileName,
+                  path: path,
+                  description: description,
+                  mimeType: mime,
+                ));
+              }
+            }
+          }
+        } catch (e) {
+          print('Error reading persistant marketing images: $e');
+        }
+      }
+    }
+
+    if (currentContext.isEmpty) {
       _jobManager.startJob(
         type: JobType.marketingAssistant,
         prompt: _controller.text.trim(),
         generator: (_) async => FailedJobResult(
-          errorMessage: 'Marketing Assistant requires at least one context image (e.g., a screenshot).',
+          errorMessage: 'Marketing Assistant requires at least one context image (e.g., a screenshot or persistent image).',
         ),
         basePathSnapshot: currentGlobalEditorRootPath,
       );
@@ -598,7 +636,6 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
     }
 
     final prompt = _controller.text.trim();
-    final currentContext = List<ContextImage>.from(_contextImages);
 
     final job = await _startJob(
       JobType.marketingAssistant,
@@ -1434,6 +1471,20 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                       child: Row(
                                         children: [
                                           Checkbox(
+                                            value: _usePersistantMarketingImages,
+                                            onChanged: (v) => setState(() =>
+                                                _usePersistantMarketingImages =
+                                                    v ?? _usePersistantMarketingImages),
+                                          ),
+                                          const Text('use persistant marketing images'),
+                                        ],
+                                      ),
+                                    ),
+                                    Align(
+                                      alignment: Alignment.centerLeft,
+                                      child: Row(
+                                        children: [
+                                          Checkbox(
                                             value: _alwaysAutoRun,
                                             onChanged: (v) =>
                                                 setState(() => _alwaysAutoRun = v ?? _alwaysAutoRun),
@@ -1817,4 +1868,3 @@ class _PlanStatusBanner extends StatelessWidget {
     }
   }
 }
-//TODO In `_AiCodeAssistantPageState`: 1. Add a `bool _usePersistantMarketingImages = false;` state variable. 2. Add a `Checkbox` for `_usePersistantMarketingImages` with the text 'use persistant marketing images' directly above the 'always auto-run' checkbox. 3. Update `_askMarketingAssistant()`: - Create a local `currentContext` list copying `_contextImages`. - If `_usePersistantMarketingImages` is true, check for the folder `'$currentGlobalEditorRootPath/ai_marketing_assistant/persistant_images'`. - If it exists, iterate its files. For each file ending in `.png`, `.jpg`, `.jpeg`, or `.webp`, add it to `currentContext` as a `ContextImage`. - Set the `description` property of each persistent `ContextImage` to the file name (without extension) where all `_` are replaced with spaces (e.g., `a_b.png` -> `a b`). - Change the validation check to fail if `currentContext.isEmpty` (update the error message to mention persistent images). - Pass `currentContext` to the `marketingAssistant` job generation.
