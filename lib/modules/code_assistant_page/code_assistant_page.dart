@@ -1766,3 +1766,4 @@ class _PlanStatusBanner extends StatelessWidget {
     }
   }
 }
+//TODO Add the 'Marketing Assistant' button to the UI under the existing 'Project Discussion' and 'General Assistant' buttons. Add `_askMarketingAssistant()` which checks if `_contextImages.isEmpty`. If empty, start a job returning `FailedJobResult` with an error message and return (keeping UI intact). Otherwise, use `_startJob` and `marketingAssistant` source method, then clear controller and `_clearContextImages(restoreScreenshots: false)`.

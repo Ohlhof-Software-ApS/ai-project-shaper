@@ -59,3 +59,4 @@ abstract class AiDataSource {
     List<String>? contextSections,
   });
 }
+//TODO Add `Future<MarketingAssistantResult> marketingAssistant(String prompt, {required List<ContextImage> contextImages});` method signature to the `AiDataSource` interface and import `MarketingAssistantResult`.

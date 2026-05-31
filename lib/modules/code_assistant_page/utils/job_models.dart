@@ -291,3 +291,4 @@ extension JobStatusX on JobStatus {
     }
   }
 }
+//TODO Add `marketingAssistant` to `JobType` enum. Update `JobTypeX.label` to 'Marketing Assistant' and `JobTypeX.icon` to `Icons.campaign`.

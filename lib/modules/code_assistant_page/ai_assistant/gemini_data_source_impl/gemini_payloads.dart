@@ -155,3 +155,4 @@ class GeminiPayloads {
     return '$base\n\n$a';
   }
 }
+//TODO Add `marketingAssistant()` method in `GeminiPayloads` returning a tuple with the instruction string and `MarketingAssistantResult.payloadProperties()`.

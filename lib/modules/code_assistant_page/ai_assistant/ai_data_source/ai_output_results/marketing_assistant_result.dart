@@ -1,0 +1,2 @@
+
+//TODO Create `MarketingAssistantResult` extending `PersistableResult`. Implement `payloadProperties()` returning the JSON schema (executive_summary, generic_todos, campaign_updates with nested budget_and_bids, keywords, and ad_copy). Implement `filesToPersist()` to return a 'marketing_plan.md' and 'result.json'. Override `saveToDisk` to write to `$basePath/ai_marketing_assistant/{timestamp}` and move the `ContextImage` files into this directory.

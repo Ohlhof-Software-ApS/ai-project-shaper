@@ -388,3 +388,4 @@ class GeminiDataSource extends AiDataSource {
     return result;
   }
 }
+//TODO Implement `marketingAssistant()` in `GeminiDataSource` resolving instructions from `GeminiPayloads`, combining `contextImages` via `_buildContextParts`, and parsing the JSON to `MarketingAssistantResult`.

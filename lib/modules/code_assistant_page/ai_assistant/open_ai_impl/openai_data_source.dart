@@ -599,3 +599,4 @@ class OpenAiDataSource implements AiDataSource {
     }
   }
 }
+//TODO Implement `marketingAssistant()` in `OpenAiDataSource` using `MarketingAssistantRequestPayload` and `_executePayload<MarketingAssistantResult>`.
