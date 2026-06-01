@@ -589,7 +589,8 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
     final currentContext = List<ContextImage>.from(_contextImages);
 
     if (_usePersistantMarketingImages) {
-      final persistantDir = Directory('$currentGlobalEditorRootPath/ai_marketing_assistant/persistant_images');
+      final persistantDir =
+          Directory('$currentGlobalEditorRootPath/ai_marketing_assistant/persistent_images');
       if (await persistantDir.exists()) {
         try {
           await for (final entity in persistantDir.list()) {
@@ -605,7 +606,9 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                 if (lower.endsWith('.webp')) mime = 'image/webp';
 
                 final fileName = path.split(Platform.pathSeparator).last;
-                final nameWithoutExt = fileName.lastIndexOf('.') != -1 ? fileName.substring(0, fileName.lastIndexOf('.')) : fileName;
+                final nameWithoutExt = fileName.lastIndexOf('.') != -1
+                    ? fileName.substring(0, fileName.lastIndexOf('.'))
+                    : fileName;
                 final description = nameWithoutExt.replaceAll('_', ' ');
 
                 currentContext.add(ContextImage(
@@ -628,7 +631,8 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
         type: JobType.marketingAssistant,
         prompt: _controller.text.trim(),
         generator: (_) async => FailedJobResult(
-          errorMessage: 'Marketing Assistant requires at least one context image (e.g., a screenshot or persistent image).',
+          errorMessage:
+              'Marketing Assistant requires at least one context image (e.g., a screenshot or persistent image).',
         ),
         basePathSnapshot: currentGlobalEditorRootPath,
       );
@@ -1472,9 +1476,8 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                         children: [
                                           Checkbox(
                                             value: _usePersistantMarketingImages,
-                                            onChanged: (v) => setState(() =>
-                                                _usePersistantMarketingImages =
-                                                    v ?? _usePersistantMarketingImages),
+                                            onChanged: (v) => setState(() => _usePersistantMarketingImages =
+                                                v ?? _usePersistantMarketingImages),
                                           ),
                                           const Text('use persistant marketing images'),
                                         ],
