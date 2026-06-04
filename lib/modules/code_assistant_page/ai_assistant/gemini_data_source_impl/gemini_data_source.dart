@@ -411,3 +411,4 @@ class GeminiDataSource extends AiDataSource {
     return result;
   }
 }
+//TODO Update the `createImage` method to accept `String? aspectRatio` and `String? resolution`. Remove `aspectRatioToString`. Pass the `aspectRatio` (default to '1:1') and `resolution` (default to '1K') directly into the Gemini `'imageConfig'` JSON map.

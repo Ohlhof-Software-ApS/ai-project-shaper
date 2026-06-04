@@ -1154,3 +1154,4 @@ class _ImageGenerationBatchResult {
     required this.wasCancelled,
   });
 }
+//TODO Remove the local `_parseAspectRatio` method (which returned the deleted enum type). In `_handleImageGenerations`, pass `asset.aspectRatio.trim().isNotEmpty ? asset.aspectRatio : '1:1'` and `resolution: '1K'` to `createImage` directly. In `runAutoPlanCycle`, right after `updateJob` returns a success status (`if (updateJob.status != JobStatus.success)` exit), add a try-catch block executing `MarkerCommentCleaner.cleanProject(rootPath: root, kinds: {MarkerKind.plan, MarkerKind.todo, MarkerKind.question})` to automatically clean standard AI markers before code snapshotting for the review phase.

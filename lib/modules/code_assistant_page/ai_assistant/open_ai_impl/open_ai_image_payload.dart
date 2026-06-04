@@ -45,3 +45,4 @@ class ImageRequestPayload implements BaseRequestPayload {
     }
   }
 }
+//TODO Update `ImageRequestPayload` to use `String? aspectRatio` and `String? resolution`. Add a `mapOpenAiAspectRatio(String? ratio)` method returning '1536x1024' (for 16:9, 3:2, 21:9), '1024x1536' (for 9:16, 2:3, 3:4, 4:5), and '1024x1024' as fallback. Use the mapped aspect ratio string in the JSON payload `size` property.

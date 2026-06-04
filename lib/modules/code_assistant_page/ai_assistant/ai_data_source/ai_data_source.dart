@@ -62,3 +62,4 @@ abstract class AiDataSource {
   
   Future<MarketingAssistantResult> marketingAssistant(String prompt, {required List<ContextImage> contextImages});
 }
+//TODO Remove `enum ImageGenerationAspectRatio`. Change the `createImage` signature to use `String? aspectRatio` and `String? resolution` instead of the removed enum type.

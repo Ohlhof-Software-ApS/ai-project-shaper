@@ -190,3 +190,4 @@ class ProjectSnapshotBuilder {
     return RegExp(r'^[A-Za-z]:[\\/]').hasMatch(p);
   }
 }
+//TODO Modify `buildAssetListSnapshot` to recursively traverse the entire `rootPath` (using `Directory(base)` and skipping directories flagged by `DevPathFilter.shouldExcludePath`). Collect all files that possess a standard image extension ('.png', '.jpg', '.jpeg', '.webp', '.gif', '.svg', '.ico') OR are located anywhere inside a folder named 'assets', 'asset', 'images', 'image', or 'public'. Return the formatted list string. Add a private helper `static String _extensionOf(String path)` to extract extensions safely.

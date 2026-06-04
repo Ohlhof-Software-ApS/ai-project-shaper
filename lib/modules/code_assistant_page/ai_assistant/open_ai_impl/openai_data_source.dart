@@ -615,3 +615,4 @@ class OpenAiDataSource implements AiDataSource {
     }
   }
 }
+//TODO Update `createImage` to use `String? aspectRatio` and `String? resolution`. Update `_generateEditedImage` to accept and use the same parameters by applying a `mapOpenAiAspectRatio(String? ratio)` method identical to the one in `ImageRequestPayload`. Remove the `aspectRatioToString` method.
