@@ -120,7 +120,7 @@ class ProjectSnapshotBuilder {
   }
 
   /// Scans the {rootPath} directory recursively.
-  /// Collects any files that have a standard image extension or live inside 
+  /// Collects any files that have a standard image extension or live inside
   /// an 'assets', 'asset', 'images', 'image', or 'public' folder.
   /// Excludes any folder named 'generated' but explicitly includes 'generated_in_flow'.
   /// Returns a formatted string listing existing assets.
@@ -151,14 +151,14 @@ class ProjectSnapshotBuilder {
         await for (final entity in dir.list(recursive: false, followLinks: false)) {
           final path = entity.path;
           final type = await FileSystemEntity.type(path, followLinks: false);
-          
+
           if (type == FileSystemEntityType.directory) {
             if (!DevPathFilter.shouldExcludePath(path, isDirectory: true)) {
               dirs.add(Directory(path));
             }
             continue;
           }
-          
+
           if (type != FileSystemEntityType.file) continue;
           if (DevPathFilter.shouldExcludePath(path, isDirectory: false)) continue;
 
