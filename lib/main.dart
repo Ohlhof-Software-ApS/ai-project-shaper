@@ -29,3 +29,4 @@ class MyApp extends StatelessWidget {
     );
   }
 }
+//TODO Move the attachment of AiCodeJobManager to GlobalJobStarter out of AiCodeAssistantPage and into main. Add `GlobalJobStarter.instance.attach(AiCodeJobManager.instance);` to the `main` function before `runApp()`. Furthermore, remove the `attach` call from `initState` and `detach` call from `dispose` inside `/Users/frankohlhof/Development/internal/ai_project_shaper/lib/modules/code_assistant_page/code_assistant_page.dart`.
