@@ -46,6 +46,7 @@ import 'ai_assistant/ai_source_factory.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/models/context_image.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/widgets/context_images_selector.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/widgets/latest_screenshot_button.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/services/assistant_workflow_service.dart';
 
 /// Page: prompt input + multiple generation buttons; supports parallel jobs with a job list.
 class AiCodeAssistantPage extends StatefulWidget {
@@ -87,7 +88,6 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
   final _controller = TextEditingController();
   final _focusNode = FocusNode();
 
-  late final AiCodeJobManager _jobManager;
   final ConversationManager _conversationManager = ConversationManager.instance;
 
   bool _cleanupBusy = false;
@@ -109,8 +109,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
   @override
   void initState() {
     super.initState();
-    _jobManager = AiCodeJobManager();
-    GlobalJobStarter.instance.attach(_jobManager);
+    GlobalJobStarter.instance.attach(AiCodeJobManager.instance);
     _updateDisplayCoreFolder();
   }
 
@@ -134,8 +133,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
   void dispose() {
     _controller.dispose();
     _focusNode.dispose();
-    _jobManager.dispose();
-    GlobalJobStarter.instance.detach(_jobManager);
+    GlobalJobStarter.instance.detach(AiCodeJobManager.instance);
     super.dispose();
   }
 
@@ -230,161 +228,30 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
     );
   }
 
-  Future<String> _resolveOrchestrationScopeFolder(
-    String root, {
-    required bool applyOverrideSelection,
-  }) async {
-    final picked = (_pickedFolderPath ?? '').trim();
-    final overrideIsActive = picked.isNotEmpty;
-
-    if (applyOverrideSelection) {
-      ProjectConfigProvider.setOverrideCoreProjectFolder(root, overrideIsActive ? picked : null);
-    }
-
-    if (overrideIsActive) {
-      return picked;
-    }
-
-    return await ProjectConfigProvider.getCoreProjectFolderPath(
-      root,
-      scopeFolderPath: picked.isNotEmpty ? picked : null,
-      useOverrideCoreFolder: applyOverrideSelection,
-    );
-  }
-
   Future<String> _prepareGenericScopeAndRefresh(String root) async {
     final scope = await _resolveGenericScopeFolder(root);
     await ProjectConfigProvider.setCurrentForRoot(root, scopeFolderPath: scope);
     return scope;
   }
 
-  Future<String> _prepareOrchestrationScopeAndRefresh(String root) async {
-    final scope = await _resolveOrchestrationScopeFolder(
-      root,
-      applyOverrideSelection: true,
-    );
-    await ProjectConfigProvider.setCurrentForRoot(root, scopeFolderPath: scope);
-    return scope;
-  }
-
-  Future<GenerationJob> _startJob(
-    JobType type,
-    String prompt, {
-    required Future<PersistableResult> Function(String) overrideGenerator,
-    String? titleSuffix,
-    String? conversationId,
-    String? conversationAnswerId,
-    String? scopeFolderPath,
-  }) async {
-    final basePath = currentGlobalEditorRootPath;
-    await ProjectConfigProvider.setCurrentForRoot(basePath, scopeFolderPath: scopeFolderPath);
-
-    if (prompt.trim().isEmpty && type != JobType.update && type != JobType.plan) {
-      return _jobManager.startJob(
-        type: type,
-        prompt: prompt,
-        generator: (_) async => SimpleTextResult(fileName: 'noop.md', content: '', commitMessage: 'noop.md'),
-        basePathSnapshot: basePath,
-        conversationId: conversationId,
-        conversationAnswerId: conversationAnswerId,
-      );
-    }
-
-    return _jobManager.startJob(
-      type: type,
-      prompt: prompt,
-      generator: overrideGenerator,
-      basePathSnapshot: basePath,
-      titleSuffix: titleSuffix,
-      conversationId: conversationId,
-      conversationAnswerId: conversationAnswerId,
-    );
-  }
-
-  Future<void> _awaitJob(GenerationJob job) async {
-    while (true) {
-      if (job.status == JobStatus.success ||
-          job.status == JobStatus.error ||
-          job.status == JobStatus.cancelled) break;
-      await Future.delayed(const Duration(milliseconds: 250));
-    }
-  }
-
   Future<void> _runArtworkPipeline() async {
     String promptInput = _controller.text.trim();
-    String fileName = 'image';
-    if (promptInput.contains('::')) {
-      var split = promptInput.split('::');
-      promptInput = split.last;
-      fileName = split.first;
-      print('split prompt: $promptInput');
-      print('split name: $fileName');
-    }
     if (promptInput.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Please enter a subject/description for the artwork pipeline.')),
       );
+      return;
     }
 
-    final currentContext = List<ContextImage>.from(_contextImages);
-    final currentAspectRatio = _imageAspectRatio;
-    final currentResolution = _imageResolution;
-
-    final summary = StringBuffer()
-      ..writeln('# Artwork Pipeline Run')
-      ..writeln('- images per scene: $_imagesPerScene')
-      ..writeln('- scenes: $_numberOfScenes')
-      ..writeln('- started: ${DateTime.now()}');
-
-    final parentJob = _jobManager.startJob(
-      type: JobType.artworkPipeline,
-      prompt: promptInput,
-      generator: (_) async => SimpleTextResult(
-          fileName: 'artwork_pipeline_summary.md',
-          content: summary.toString(),
-          commitMessage: 'added artwork summary pipeline files'),
-      basePathSnapshot: currentGlobalEditorRootPath,
-      titleSuffix: '',
+    await AssistantWorkflowService.instance.runArtworkPipeline(
+      promptInput: promptInput,
+      contextImages: _contextImages,
+      imageAspectRatio: _imageAspectRatio,
+      imageResolution: _imageResolution,
+      imagesPerScene: _imagesPerScene,
+      numberOfScenes: _numberOfScenes,
+      rootPath: currentGlobalEditorRootPath,
     );
-
-    for (int i = 1; i <= _numberOfScenes; i++) {
-      GlobalJobStarter.instance.startSubJob(
-        type: JobType.artworkImagine,
-        prompt: 'Imagine artwork for scene $i',
-        generator: (_) async {
-          final ds = AiSourceFactory.preferred();
-          final imagineRes = await ds.imagineArtwork(input: promptInput, contextImages: currentContext);
-
-          for (int j = 1; j <= _imagesPerScene; j++) {
-            final batchIndex = j;
-            GlobalJobStarter.instance.startSubJob(
-              type: JobType.imageCreate,
-              prompt: imagineRes.description,
-              generator: (p) async {
-                final dsImage = AiSourceFactory.preferredImageGenerator();
-                final res = await dsImage.createImage(p, contextImages: currentContext, aspectRatio: currentAspectRatio, resolution: currentResolution);
-                res.styleFolderName = 'pipeline';
-                res.baseFileName = fileName;
-                res.batchIndex = batchIndex;
-                res.batchSize = _imagesPerScene;
-                res.pairedText = imagineRes.description;
-                return res;
-              },
-              titleSuffix: 'scene $i • image $j',
-              parentId: parentJob.id,
-              groupId: parentJob.id,
-              iteration: i,
-            );
-          }
-
-          return imagineRes;
-        },
-        titleSuffix: 'scene $i',
-        parentId: parentJob.id,
-        groupId: parentJob.id,
-        iteration: i,
-      );
-    }
   }
 
   Future<void> _confirmAndRunCleanup(Set<MarkerKind> kinds, String label) async {
@@ -482,102 +349,21 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
     required List<ContextImage> contextImages,
     required String? overrideConversationId,
   }) async {
-    final provider = AiSourceFactory.effectiveProvider();
-    if (prompt.isEmpty) return null;
-
-    final root = currentGlobalEditorRootPath;
-    String finalScope = scopeFolderPath ?? await _resolveGenericScopeFolder(root);
-    await ProjectConfigProvider.setCurrentForRoot(root, scopeFolderPath: finalScope);
-
-    final selectedConversationId = overrideConversationId ?? _selectedConversation?.id;
-
-    final conversation = selectedConversationId != null
-        ? await _conversationManager.loadConversation(
-            selectedConversationId,
-            rootPath: root,
-          )
-        : await _conversationManager.createConversation(
-            rootPath: root,
-          );
-
-    final conversationId =
-        conversation?.id ?? (await _conversationManager.createConversation(rootPath: root)).id;
-
-    final historyJson = await _conversationManager.buildHistoryJsonForIds(
-      [conversationId],
-      root,
-    );
-
-    final snapshotContext = !attachCode
-        ? null
-        : await ProjectSnapshotBuilder.buildStructuredCoreSnapshot(
-            rootPath: root,
-            explicitCorePath: finalScope,
-            scopeFolderPath: finalScope,
-          );
-
-    List<String>? extraContextSections;
-    if (attachCode) {
-      final assetList = await ProjectSnapshotBuilder.buildAssetListSnapshot(rootPath: root);
-      if (assetList.isNotEmpty) {
-        extraContextSections = ['### AVAILABLE ASSET LIST ### \n\n $assetList'];
-      }
-    }
-
-    await _conversationManager.addPrompt(
-      conversationId: conversationId,
+    final job = await AssistantWorkflowService.instance.askGenericAssistantWithParams(
       prompt: prompt,
-      rootPath: root,
+      attachCode: attachCode,
+      scopeFolderPath: scopeFolderPath,
+      useGoogleSearch: useGoogleSearch,
+      contextImages: contextImages,
+      overrideConversationId: overrideConversationId,
+      rootPath: currentGlobalEditorRootPath,
+      selectedConversation: _selectedConversation,
     );
 
-    if (overrideConversationId == null) {
-      await _addConversationReference(conversationId);
-      await _refreshConversationSummary(conversationId);
-    }
-
-    final answerId = _conversationManager.newAnswerId();
-    final currentContext = List<ContextImage>.from(contextImages);
-
-    final job = await _startJob(
-      JobType.generic,
-      prompt,
-      conversationId: conversationId,
-      conversationAnswerId: answerId,
-      scopeFolderPath: finalScope,
-      overrideGenerator: (p) async {
-        final ds = AiSourceFactory.preferred();
-        final res = await ds.genericPrompt(
-          p,
-          contextImages: currentContext,
-          useGoogleSearch: useGoogleSearch,
-          conversationHistoryJson: historyJson,
-          projectFiles: snapshotContext,
-          contextSections: extraContextSections,
-        );
-
-        final fileName =
-            '$kPlanningMetaDir/conversation_$conversationId/answer_${conversationId}_$answerId.md';
-        final updated = SimpleTextResult(
-          fileName: fileName,
-          content: res.content,
-          commitMessage: res.commitMessage,
-          rawJson: res.rawJson,
-        );
-
-        await _conversationManager.addAnswer(
-          conversationId: conversationId,
-          answer: res.content,
-          rootPath: root,
-          modelLabel: AiSourceFactory.providerLabel(provider),
-          answerId: answerId,
-        );
-
-        return updated;
-      },
-    );
-
-    if (overrideConversationId == null) {
-      _scheduleConversationSummaryRefresh(job, conversationId);
+    if (overrideConversationId == null && job != null && job.conversationId != null) {
+      await _addConversationReference(job.conversationId!);
+      await _refreshConversationSummary(job.conversationId!);
+      _scheduleConversationSummaryRefresh(job, job.conversationId!);
     }
 
     return job;
@@ -641,7 +427,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
     }
 
     if (currentContext.isEmpty) {
-      _jobManager.startJob(
+      AiCodeJobManager.instance.startJob(
         type: JobType.marketingAssistant,
         prompt: _controller.text.trim(),
         generator: (_) async => FailedJobResult(
@@ -655,10 +441,11 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
 
     final prompt = _controller.text.trim();
 
-    final job = await _startJob(
-      JobType.marketingAssistant,
-      prompt,
-      overrideGenerator: (p) async {
+    final job = AiCodeJobManager.instance.startJob(
+      type: JobType.marketingAssistant,
+      prompt: prompt,
+      basePathSnapshot: currentGlobalEditorRootPath,
+      generator: (p) async {
         final ds = AiSourceFactory.preferred();
         return await ds.marketingAssistant(p, contextImages: currentContext);
       },
@@ -680,10 +467,18 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
     final wrappedPrompt =
         '### PLAN PROMPT MULTILINE ###\n\n $promptRaw\n\n ### PLAN PROMPT MULTILINE END ###';
 
-    await _startPlanWorkflow(
+    await AssistantWorkflowService.instance.startPlanWorkflow(
       flowName: 'plan-from-prompt',
       jobPrompt: wrappedPrompt,
       planDataSourceInput: wrappedPrompt,
+      rootPath: currentGlobalEditorRootPath,
+      scopeFolderPath: _pickedFolderPath,
+      applyOverrideSelection: true,
+      contextImages: _contextImages,
+      alwaysAutoRun: _alwaysAutoRun,
+      visualReviewEnabled: _visualReviewEnabled,
+      conversationHistoryJson: await _buildSelectedConversationHistoryJsonForPlan(),
+      onVisualReviewRequest: _onVisualReviewRequest,
     );
   }
 
@@ -694,270 +489,19 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
       return;
     }
 
-    final scopeForScan = await _resolveOrchestrationScopeFolder(
-      root,
-      applyOverrideSelection: false,
-    );
-
-    final hasPlanComments = await _projectContainsPlanComments(
-      projectRootPath: root,
-      scanRootPath: scopeForScan,
-      scopeFolderPath: scopeForScan,
-    );
-    if (!hasPlanComments) {
-      _showErrorSnackBar('No //PLAN comments found in the active scope.');
-      return;
-    }
-
-    await _startPlanWorkflow(
+    await AssistantWorkflowService.instance.startPlanWorkflow(
       flowName: 'plan-from-comments',
       jobPrompt: 'Plan implementation from //PLAN comments',
       planDataSourceInput: '',
+      rootPath: currentGlobalEditorRootPath,
+      scopeFolderPath: _pickedFolderPath,
+      applyOverrideSelection: false,
+      contextImages: _contextImages,
+      alwaysAutoRun: _alwaysAutoRun,
+      visualReviewEnabled: _visualReviewEnabled,
+      conversationHistoryJson: await _buildSelectedConversationHistoryJsonForPlan(),
+      onVisualReviewRequest: _onVisualReviewRequest,
     );
-  }
-
-  Future<void> _startPlanWorkflow({
-    required String flowName,
-    required String jobPrompt,
-    required String planDataSourceInput,
-  }) async {
-    try {
-      await _prepareOrchestrationGitBranch(flowName: flowName);
-
-      final orchestrationScope = await _prepareOrchestrationScopeAndRefresh(currentGlobalEditorRootPath);
-      final conversationHistoryJson = await _buildSelectedConversationHistoryJsonForPlan();
-
-      final currentContext = List<ContextImage>.from(_contextImages);
-
-      final projectFiles = await ProjectSnapshotBuilder.buildStructuredCoreSnapshot(
-        rootPath: currentGlobalEditorRootPath,
-        explicitCorePath: orchestrationScope,
-        scopeFolderPath: orchestrationScope,
-      );
-
-      final assetList =
-          await ProjectSnapshotBuilder.buildAssetListSnapshot(rootPath: currentGlobalEditorRootPath);
-
-      final job = await _startJob(
-        JobType.plan,
-        jobPrompt,
-        scopeFolderPath: orchestrationScope,
-        overrideGenerator: (_) async {
-          final AiDataSource ds = AiSourceFactory.preferred();
-          return ds.planImplementation(
-            planDataSourceInput,
-            contextImages: currentContext,
-            projectFiles: projectFiles,
-            conversationHistoryJson: conversationHistoryJson,
-            contextSections: ['### AVAILABLE ASSET LIST ### \n\n $assetList'],
-          );
-        },
-      );
-
-      await _awaitJob(job);
-      if (!mounted) return;
-
-      if (job.status == JobStatus.success && job.result is CodePlanResult && _alwaysAutoRun) {
-        await GlobalJobStarter.instance.runPlanWorkflowAuto(
-          job,
-          maxIterations: 10,
-          globalContextImages: _contextImages,
-          onVisualReview: _onVisualReviewRequest,
-          isVisualReviewEnabled: () => _visualReviewEnabled,
-          scopeFolderPath: orchestrationScope,
-        );
-      }
-    } catch (e) {
-      if (mounted) {
-        _showErrorSnackBar('Failed to start plan workflow: $e');
-      }
-    }
-  }
-
-  Future<void> _prepareOrchestrationGitBranch({required String flowName}) async {
-    final root = currentGlobalEditorRootPath.trim();
-    if (root.isEmpty || !Directory(root).existsSync()) {
-      throw Exception('Pick a project first from the top-left project picker.');
-    }
-
-    final git = const GitClient();
-
-    final inside = await git.run(['rev-parse', '--is-inside-work-tree'], workingDirectory: root);
-    if (!inside.isSuccess) {
-      throw Exception('Selected project is not a git repository. Initialize git first.');
-    }
-
-    await _ensureDevBranchCheckedOut(git: git, root: root);
-
-    final baseCommitRes = await git.run(['rev-parse', 'HEAD'], workingDirectory: root);
-    if (!baseCommitRes.isSuccess || baseCommitRes.stdout.trim().isEmpty) {
-      throw Exception('Failed to read dev HEAD commit.');
-    }
-    final baseCommit = baseCommitRes.stdout.trim();
-
-    final safeFlowName = _sanitizeFlowName(flowName);
-    final tempBranch = 'ai/${safeFlowName}_${DateTime.now().millisecondsSinceEpoch}';
-
-    final createTemp = await git.run(['checkout', '-b', tempBranch], workingDirectory: root);
-    if (!createTemp.isSuccess) {
-      throw Exception(
-        'Failed to create temporary branch "$tempBranch": '
-        '${createTemp.stderr.trim().isEmpty ? createTemp.stdout.trim() : createTemp.stderr.trim()}',
-      );
-    }
-
-    GitWorkflowContext.instance.setAllForRoot(
-      root,
-      workingBranch: tempBranch,
-      baseBranch: 'dev',
-      baseCommit: baseCommit,
-      integrationBranch: 'dev',
-    );
-  }
-
-  Future<void> _ensureDevBranchCheckedOut({
-    required GitClient git,
-    required String root,
-  }) async {
-    final devExists = await _localBranchExists(git: git, root: root, branch: 'dev');
-
-    if (devExists) {
-      final checkoutDev = await git.run(['checkout', 'dev'], workingDirectory: root);
-      if (!checkoutDev.isSuccess) {
-        throw Exception('Failed to checkout "dev": ${checkoutDev.stderr}');
-      }
-      return;
-    }
-
-    String seedBranch = 'master';
-    final masterExists = await _localBranchExists(git: git, root: root, branch: 'master');
-    if (!masterExists) {
-      final mainExists = await _localBranchExists(git: git, root: root, branch: 'main');
-      if (!mainExists) {
-        throw Exception('Cannot create "dev": neither "master" nor "main" exists.');
-      }
-      seedBranch = 'main';
-    }
-
-    final checkoutSeed = await git.run(['checkout', seedBranch], workingDirectory: root);
-    if (!checkoutSeed.isSuccess) {
-      throw Exception('Failed to checkout "$seedBranch": ${checkoutSeed.stderr}');
-    }
-
-    final createDev = await git.run(['checkout', '-b', 'dev'], workingDirectory: root);
-    if (!createDev.isSuccess) {
-      throw Exception('Failed to create "dev" from "$seedBranch": ${createDev.stderr}');
-    }
-  }
-
-  Future<bool> _localBranchExists({
-    required GitClient git,
-    required String root,
-    required String branch,
-  }) async {
-    final res = await git.run(
-      ['show-ref', '--verify', '--quiet', 'refs/heads/$branch'],
-      workingDirectory: root,
-    );
-    return res.isSuccess;
-  }
-
-  String _sanitizeFlowName(String flowName) {
-    var out = flowName.trim().toLowerCase();
-    out = out.replaceAll(RegExp(r'[^a-z0-9-]+'), '-');
-    out = out.replaceAll(RegExp(r'-+'), '-');
-    out = out.replaceAll(RegExp(r'^-+'), '');
-    out = out.replaceAll(RegExp(r'-+$'), '');
-    if (out.isEmpty) return 'orchestration';
-    return out;
-  }
-
-  Future<bool> _projectContainsPlanComments({
-    required String projectRootPath,
-    required String scanRootPath,
-    required String scopeFolderPath,
-  }) async {
-    var scanRoot = Directory(scanRootPath);
-    if (!await scanRoot.exists()) {
-      final candidateFile = File(scanRootPath);
-      if (await candidateFile.exists()) {
-        scanRoot = candidateFile.parent;
-      }
-    }
-    if (!await scanRoot.exists()) return false;
-
-    final Set<String> scopedAllowedExtensions;
-    try {
-      scopedAllowedExtensions = _normalizeExtensions(
-        await ProjectConfigProvider.getAllowedFileExtensions(
-          projectRootPath,
-          scopeFolderPath: scopeFolderPath,
-        ),
-      );
-    } catch (_) {
-      // Deterministic behavior: if scoped extension policy cannot be resolved,
-      // do not scan any files.
-      return false;
-    }
-
-    // Deterministic behavior: empty scoped allowed extension set means no files are scanned.
-    if (scopedAllowedExtensions.isEmpty) {
-      return false;
-    }
-
-    final visited = <String>{};
-    final stack = <Directory>[scanRoot];
-
-    while (stack.isNotEmpty) {
-      final dir = stack.removeLast();
-      final dirPath = dir.path;
-      if (!visited.add(dirPath)) continue;
-
-      try {
-        await for (final entity in dir.list(recursive: false, followLinks: false)) {
-          final path = entity.path;
-
-          FileSystemEntityType type;
-          try {
-            type = await FileSystemEntity.type(path, followLinks: false);
-          } catch (_) {
-            continue;
-          }
-
-          if (type == FileSystemEntityType.directory) {
-            if (!DevPathFilter.shouldExcludePath(path, isDirectory: true)) {
-              stack.add(Directory(path));
-            }
-            continue;
-          }
-
-          if (type != FileSystemEntityType.file) continue;
-          if (DevPathFilter.shouldExcludePath(path, isDirectory: false)) continue;
-          if (!_isLikelyPlanScanTextFile(path, scopedAllowedExtensions)) continue;
-
-          try {
-            final lineStream = File(path).openRead().transform(utf8.decoder).transform(const LineSplitter());
-            await for (final line in lineStream) {
-              if (PlanDetector.isPlanLine(line)) {
-                return true;
-              }
-            }
-          } catch (_) {
-            // Skip unreadable/non-text files.
-          }
-        }
-      } catch (_) {
-        // Ignore traversal errors in this folder and continue.
-      }
-    }
-
-    return false;
-  }
-
-  bool _isLikelyPlanScanTextFile(String path, Set<String> allowedExtensions) {
-    final ext = _extensionOfPath(path);
-    if (ext.isEmpty) return false;
-    return allowedExtensions.contains(ext);
   }
 
   Future<void> _savePlan() async {
@@ -967,72 +511,43 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
       return;
     }
 
-    final singleLinePlanComment = '//PLAN $singleLinePrompt';
-
-    List<String> allowedExtensions;
     try {
-      final scopeFolderPath = await _prepareGenericScopeAndRefresh(currentGlobalEditorRootPath);
-      allowedExtensions = await ProjectConfigProvider.getAllowedFileExtensions(
+      final scopeFolderPath = _pickedFolderPath ?? await ProjectConfigProvider.getCoreProjectFolderPath(currentGlobalEditorRootPath, useOverrideCoreFolder: false);
+      await ProjectConfigProvider.setCurrentForRoot(currentGlobalEditorRootPath, scopeFolderPath: scopeFolderPath);
+      
+      final allowedExtensions = await ProjectConfigProvider.getAllowedFileExtensions(
         currentGlobalEditorRootPath,
         scopeFolderPath: scopeFolderPath,
       );
-    } catch (e) {
-      _showErrorSnackBar('Failed to resolve allowed file extensions: $e');
-      return;
-    }
 
-    final normalizedAllowedExtensions = _normalizeExtensions(allowedExtensions);
+      final normalizedAllowedExtensions = _normalizeExtensions(allowedExtensions);
 
-    List<String>? picked;
-    try {
-      picked = await EditorFilePickerModalPage.show(
+      List<String>? picked = await EditorFilePickerModalPage.show(
         context,
         selectedProjectRoot: currentGlobalEditorRootPath,
         maxSelectableFiles: 1,
         onlyFromAllowedFileExtensions: true,
         allowedFileExtensions: normalizedAllowedExtensions.toList(growable: false),
       );
-    } catch (e) {
-      _showErrorSnackBar('Save Plan failed to open restricted picker: $e');
-      return;
-    }
 
-    if (picked == null || picked.isEmpty) {
-      // User cancelled.
-      return;
-    }
+      if (picked == null || picked.isEmpty) {
+        return;
+      }
 
-    final selectedFilePath = picked.first;
-    final selectedExtension = _extensionOfPath(selectedFilePath);
-    if (!normalizedAllowedExtensions.contains(selectedExtension)) {
-      _showErrorSnackBar(
-        'Selected file extension "$selectedExtension" is not allowed. Allowed: ${normalizedAllowedExtensions.join(', ')}',
-      );
-      return;
-    }
+      final selectedFilePath = picked.first;
+      final selectedExtension = _extensionOfPath(selectedFilePath);
+      if (!normalizedAllowedExtensions.contains(selectedExtension)) {
+        _showErrorSnackBar(
+          'Selected file extension "$selectedExtension" is not allowed. Allowed: ${normalizedAllowedExtensions.join(', ')}',
+        );
+        return;
+      }
 
-    final file = File(selectedFilePath);
-    if (!await file.exists()) {
-      _showErrorSnackBar('Selected file does not exist: $selectedFilePath');
-      return;
-    }
-
-    try {
-      final existingContent = await file.readAsString();
-      final updatedContent =
-          existingContent.isEmpty ? '$singleLinePlanComment\n' : '$singleLinePlanComment\n$existingContent';
-
-      await file.writeAsString(updatedContent);
-
-      final verifiedContent = await file.readAsString();
-      final occurrences = RegExp(RegExp.escape(singleLinePlanComment)).allMatches(verifiedContent).length;
-
+      await AssistantWorkflowService.instance.savePlan(targetPath: selectedFilePath, prompt: singleLinePrompt);
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(
-            'Saved PLAN comment to ${_baseName(selectedFilePath)}; file contains $occurrences occurrence(s) of "$singleLinePlanComment".',
-          ),
+          content: Text('Saved PLAN comment to ${_baseName(selectedFilePath)}'),
         ),
       );
     } catch (e) {
@@ -1118,7 +633,12 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
   }
 
   Future<void> _scheduleConversationSummaryRefresh(GenerationJob job, String conversationId) async {
-    await _awaitJob(job);
+    while (true) {
+      if (job.status == JobStatus.success ||
+          job.status == JobStatus.error ||
+          job.status == JobStatus.cancelled) break;
+      await Future.delayed(const Duration(milliseconds: 250));
+    }
     if (!mounted) return;
     await _refreshConversationSummary(conversationId);
   }
@@ -1325,7 +845,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                           conversationId: _selectedConversation!.id,
                                           rootPath: currentGlobalEditorRootPath,
                                           onAskAssistant: _askGenericAssistantWithParams,
-                                          jobManager: _jobManager,
+                                          jobManager: AiCodeJobManager.instance,
                                           displayCoreFolder: _displayCoreFolder,
                                         );
                                       }
@@ -1655,12 +1175,12 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                         final currentContext = List<ContextImage>.from(_contextImages);
                                         final currentAspectRatio = _imageAspectRatio;
                                         final currentResolution = _imageResolution;
-                                        await _startJob(
-                                          JobType.imageCreate,
-                                          raw,
+                                        AiCodeJobManager.instance.startJob(
+                                          type: JobType.imageCreate,
+                                          prompt: raw,
                                           titleSuffix: '',
-                                          scopeFolderPath: scope,
-                                          overrideGenerator: (p) async {
+                                          basePathSnapshot: currentGlobalEditorRootPath,
+                                          generator: (p) async {
                                             final res = await widget.onCreateImage(p, currentContext, currentAspectRatio, currentResolution);
                                             res.styleFolderName = 'generated';
                                             final base = _slugFromText(_firstWords(raw, 6));
@@ -1688,7 +1208,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
             ),
             const SizedBox(height: 0),
             _PlanStatusBanner(
-              jobManager: _jobManager,
+              jobManager: AiCodeJobManager.instance,
               onEditStart: () {
                 if (!_visualReviewEnabled) {
                   setState(() => _visualReviewEnabled = true);
@@ -1698,7 +1218,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
             Expanded(
                 flex: 3,
                 child: JobList(
-                  manager: _jobManager,
+                  manager: AiCodeJobManager.instance,
                   onRespondToResult: _handleRespondToResult,
                 )),
           ],
@@ -1924,4 +1444,3 @@ class _PlanStatusBanner extends StatelessWidget {
     }
   }
 }
-//TODO Update to use `AiCodeJobManager.instance` and remove `_jobManager.dispose()`. Refactor `_startPlanWorkflow`, `_runArtworkPipeline`, `_askGenericAssistantWithParams`, and `_savePlan` to delegate entirely to the newly created `AssistantWorkflowService.instance`, passing all necessary UI state as arguments.

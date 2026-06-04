@@ -1,12 +1,15 @@
 import 'package:ai_project_shaper/constants.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/code_assistant_page.dart';
+import 'package:ai_project_shaper/local_server/local_server.dart';
 import 'package:flutter/material.dart';
 
-void main() {
+void main() async {
+  WidgetsFlutterBinding.ensureInitialized();
   final keyIsUnknown = kOpenAiApiKey.contains(kUnknown);
   print('open ai key is know: ${!keyIsUnknown}');
   final geminiKeyIsUnknown = kGeminiApiKey.contains(kUnknown);
   print('gemini key is know: ${!geminiKeyIsUnknown}');
+  await LocalServer.instance.start();
   runApp(const MyApp());
 }
 
@@ -26,4 +29,3 @@ class MyApp extends StatelessWidget {
     );
   }
 }
-//TODO Modify `main()` to be `async`. Add `WidgetsFlutterBinding.ensureInitialized();` and call `await LocalServer.instance.start();` before `runApp`.

@@ -251,20 +251,12 @@ class WorkflowOrchestrator {
           humanReviewJob.status = JobStatus.waiting;
           manager.notifyListeners();
 
-          GlobalJobStarter.instance.registerPendingUI(humanReviewJob.id, (context) async {
-            if (GlobalJobStarter.instance.isGroupCancelled(groupId)) {
-              if (!completer.isCompleted) {
-                completer.complete(null);
-              }
-              return;
-            }
-            try {
-              final modifiedImages = await VisualReviewDialog.show(context, initialImages: reviewContext);
-              completer.complete(modifiedImages);
-            } catch (e) {
-              completer.completeError(e);
-            }
-          }, groupId: groupId);
+          GlobalJobStarter.instance.registerPendingAction<List<ContextImage>?>(
+            humanReviewJob.id,
+            reviewContext,
+            completer,
+            groupId: groupId,
+          );
 
           await _waitForCompletion(humanReviewJob);
 
@@ -1157,4 +1149,3 @@ class _ImageGenerationBatchResult {
     required this.wasCancelled,
   });
 }
-//TODO Update the visual review job generation to use the new `PendingAction` system. Create a `Completer<List<ContextImage>?>`, call `GlobalJobStarter.instance.registerPendingAction` passing `humanReviewJob.id`, `reviewContext` (as the payload), and the `completer`. Inside the generator, simply `await completer.future` to get the result.

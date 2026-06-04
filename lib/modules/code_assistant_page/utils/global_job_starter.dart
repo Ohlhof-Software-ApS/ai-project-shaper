@@ -12,6 +12,20 @@ import 'package:flutter/widgets.dart';
 
 import '../ai_assistant/ai_source_factory.dart';
 
+class PendingAction<T> {
+  final String jobId;
+  final dynamic payload;
+  final Completer<T> completer;
+  final String? groupId;
+
+  PendingAction({
+    required this.jobId,
+    required this.payload,
+    required this.completer,
+    this.groupId,
+  });
+}
+
 /// Global starter to allow starting new jobs from deeper parts of the UI (e.g. result viewers, editors)
 class GlobalJobStarter {
   GlobalJobStarter._();
@@ -29,8 +43,7 @@ class GlobalJobStarter {
   final Map<String, String> _groupScopeById = <String, String>{};
 
   // Registry for pending UI actions that need to be triggered by user interaction (e.g., waiting jobs).
-  final Map<String, Function(BuildContext)> _pendingUiActions = {};
-  final Map<String, String> _pendingUiActionGroupByJobId = <String, String>{};
+  final Map<String, PendingAction> _pendingActions = {};
 
   void attach(AiCodeJobManager manager) {
     _manager = manager;
@@ -75,15 +88,17 @@ class GlobalJobStarter {
     _groupScopeById.remove(g);
 
     final toRemove = <String>[];
-    _pendingUiActionGroupByJobId.forEach((jobId, mappedGroup) {
-      if (mappedGroup == g) {
+    _pendingActions.forEach((jobId, action) {
+      if (action.groupId == g) {
         toRemove.add(jobId);
       }
     });
 
     for (final jobId in toRemove) {
-      _pendingUiActions.remove(jobId);
-      _pendingUiActionGroupByJobId.remove(jobId);
+      final action = _pendingActions.remove(jobId);
+      if (action != null && !action.completer.isCompleted) {
+        action.completer.complete(null);
+      }
     }
 
     final m = _manager;
@@ -113,29 +128,29 @@ class GlobalJobStarter {
     print('GlobalJobStarter: group "$g" marked cancelled ($reason).');
   }
 
-  /// Registers a UI action for a job that is in waiting status.
-  void registerPendingUI(String jobId, Function(BuildContext) action, {String? groupId}) {
-    _pendingUiActions[jobId] = action;
-    final g = (groupId ?? '').trim();
-    if (g.isNotEmpty) {
-      _pendingUiActionGroupByJobId[jobId] = g;
+  void registerPendingAction<T>(
+    String jobId,
+    dynamic payload,
+    Completer<T> completer, {
+    String? groupId,
+  }) {
+    _pendingActions[jobId] = PendingAction<T>(
+      jobId: jobId,
+      payload: payload,
+      completer: completer,
+      groupId: groupId,
+    );
+  }
+
+  void resolvePendingAction(String jobId, dynamic result) {
+    final action = _pendingActions.remove(jobId);
+    if (action != null && !action.completer.isCompleted) {
+      action.completer.complete(result);
     }
   }
 
-  /// Executes and removes a pending UI action if available.
-  void executePendingUI(String jobId, BuildContext context) {
-    final groupId = _pendingUiActionGroupByJobId[jobId];
-    if (isGroupCancelled(groupId)) {
-      _pendingUiActions.remove(jobId);
-      _pendingUiActionGroupByJobId.remove(jobId);
-      return;
-    }
-
-    final action = _pendingUiActions.remove(jobId);
-    _pendingUiActionGroupByJobId.remove(jobId);
-    if (action != null) {
-      action(context);
-    }
+  PendingAction? getPendingAction(String jobId) {
+    return _pendingActions[jobId];
   }
 
   /// Generic helper to start any sub-job tied to a group (e.g. a plan workflow).
@@ -303,4 +318,3 @@ class GlobalJobStarter {
     return null;
   }
 }
-//TODO Refactor to abstract pending UI callbacks. Create a `PendingAction<T>` class with properties `String jobId`, `dynamic payload`, and `Completer<T> completer`. Replace the `_pendingUiActions` map with `Map<String, PendingAction> _pendingActions`. Add `registerPendingAction<T>(String jobId, dynamic payload, Completer<T> completer, {String? groupId})`, `resolvePendingAction(String jobId, dynamic result)`, and `PendingAction? getPendingAction(String jobId)`. Remove the old `registerPendingUI` and `executePendingUI` methods.

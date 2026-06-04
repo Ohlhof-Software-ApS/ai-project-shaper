@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import '../utils/job_models.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/image_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/screenshot_review_result.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/models/context_image.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/widgets/visual_review_dialog.dart';
 import 'thumb.dart' as thumb;
 import 'more_thumb.dart' as more_thumb;
 import 'working_preview.dart';
@@ -129,7 +131,16 @@ class JobTile extends StatelessWidget {
 
     final tile = ListTile(
       tileColor: tileColor,
-      onTap: isWaiting ? () => GlobalJobStarter.instance.executePendingUI(job.id, context) : onOpenResults,
+      onTap: isWaiting
+          ? () async {
+              final action = GlobalJobStarter.instance.getPendingAction(job.id);
+              if (action != null) {
+                final initialImages = action.payload as List<ContextImage>?;
+                final result = await VisualReviewDialog.show(context, initialImages: initialImages);
+                GlobalJobStarter.instance.resolvePendingAction(job.id, result);
+              }
+            }
+          : onOpenResults,
       contentPadding: EdgeInsets.only(
         left: isChild ? 20 : 8,
         right: 8,
@@ -364,4 +375,3 @@ class JobTile extends StatelessWidget {
     return '$h:$m:$s';
   }
 }
-//TODO Update the `onTap` handler for the `isWaiting` state. Instead of calling `executePendingUI`, retrieve the pending action using `GlobalJobStarter.instance.getPendingAction(job.id)`. Extract the `initialImages` from `action.payload`. Await `VisualReviewDialog.show(context, initialImages: ...)` and then call `GlobalJobStarter.instance.resolvePendingAction(job.id, result)`.

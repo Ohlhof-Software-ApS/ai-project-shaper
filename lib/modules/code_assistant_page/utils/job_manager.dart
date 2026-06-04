@@ -15,6 +15,9 @@ import 'package:http/http.dart' as http;
 
 /// Manages AI code generation jobs. Supports running multiple jobs in parallel.
 class AiCodeJobManager extends ChangeNotifier {
+  AiCodeJobManager._internal();
+  static final AiCodeJobManager instance = AiCodeJobManager._internal();
+
   final List<GenerationJob> _jobs = <GenerationJob>[];
 
   List<GenerationJob> get jobs => List.unmodifiable(_jobs);
@@ -541,4 +544,3 @@ class AiCodeJobManager extends ChangeNotifier {
     notifyListeners();
   }
 }
-//TODO Make `AiCodeJobManager` a singleton by adding `static final AiCodeJobManager instance = AiCodeJobManager._internal();` and a private constructor. Update any internal instantiations.
