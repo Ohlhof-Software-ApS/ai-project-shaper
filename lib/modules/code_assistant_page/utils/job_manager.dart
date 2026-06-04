@@ -541,3 +541,4 @@ class AiCodeJobManager extends ChangeNotifier {
     notifyListeners();
   }
 }
+//TODO Make `AiCodeJobManager` a singleton by adding `static final AiCodeJobManager instance = AiCodeJobManager._internal();` and a private constructor. Update any internal instantiations.

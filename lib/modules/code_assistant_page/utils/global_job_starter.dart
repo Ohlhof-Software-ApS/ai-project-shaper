@@ -303,3 +303,4 @@ class GlobalJobStarter {
     return null;
   }
 }
+//TODO Refactor to abstract pending UI callbacks. Create a `PendingAction<T>` class with properties `String jobId`, `dynamic payload`, and `Completer<T> completer`. Replace the `_pendingUiActions` map with `Map<String, PendingAction> _pendingActions`. Add `registerPendingAction<T>(String jobId, dynamic payload, Completer<T> completer, {String? groupId})`, `resolvePendingAction(String jobId, dynamic result)`, and `PendingAction? getPendingAction(String jobId)`. Remove the old `registerPendingUI` and `executePendingUI` methods.

@@ -26,3 +26,4 @@ class MyApp extends StatelessWidget {
     );
   }
 }
+//TODO Modify `main()` to be `async`. Add `WidgetsFlutterBinding.ensureInitialized();` and call `await LocalServer.instance.start();` before `runApp`.

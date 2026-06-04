@@ -1924,3 +1924,4 @@ class _PlanStatusBanner extends StatelessWidget {
     }
   }
 }
+//TODO Update to use `AiCodeJobManager.instance` and remove `_jobManager.dispose()`. Refactor `_startPlanWorkflow`, `_runArtworkPipeline`, `_askGenericAssistantWithParams`, and `_savePlan` to delegate entirely to the newly created `AssistantWorkflowService.instance`, passing all necessary UI state as arguments.

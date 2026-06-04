@@ -364,3 +364,4 @@ class JobTile extends StatelessWidget {
     return '$h:$m:$s';
   }
 }
+//TODO Update the `onTap` handler for the `isWaiting` state. Instead of calling `executePendingUI`, retrieve the pending action using `GlobalJobStarter.instance.getPendingAction(job.id)`. Extract the `initialImages` from `action.payload`. Await `VisualReviewDialog.show(context, initialImages: ...)` and then call `GlobalJobStarter.instance.resolvePendingAction(job.id, result)`.

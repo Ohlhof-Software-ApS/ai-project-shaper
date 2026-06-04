@@ -1157,3 +1157,4 @@ class _ImageGenerationBatchResult {
     required this.wasCancelled,
   });
 }
+//TODO Update the visual review job generation to use the new `PendingAction` system. Create a `Completer<List<ContextImage>?>`, call `GlobalJobStarter.instance.registerPendingAction` passing `humanReviewJob.id`, `reviewContext` (as the payload), and the `completer`. Inside the generator, simply `await completer.future` to get the result.

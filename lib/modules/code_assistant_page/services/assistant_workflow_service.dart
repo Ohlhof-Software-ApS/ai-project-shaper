@@ -1,0 +1,2 @@
+
+//TODO Create a new `AssistantWorkflowService` singleton class. Move `_startPlanWorkflow`, `_runArtworkPipeline`, `_askGenericAssistantWithParams`, `_prepareOrchestrationGitBranch`, `_ensureDevBranchCheckedOut`, `_localBranchExists`, and `_sanitizeFlowName` from `AiCodeAssistantPage` into this service. Add a new `savePlan({required String targetPath, required String prompt})` method to handle writing '//PLAN' comments to a file. Ensure all UI-dependent state (like `pickedFolderPath`, `contextImages`, `useGoogleSearch`, etc.) are passed as explicit method arguments.
