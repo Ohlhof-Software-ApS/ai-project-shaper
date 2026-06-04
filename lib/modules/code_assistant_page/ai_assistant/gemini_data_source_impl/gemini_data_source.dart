@@ -234,7 +234,8 @@ class GeminiDataSource extends AiDataSource {
     int n = 3,
     String background = 'auto',
     List<ContextImage>? contextImages,
-    ImageGenerationAspectRatio aspectRatio = ImageGenerationAspectRatio.square,
+    String? aspectRatio,
+    String? resolution,
   }) async {
     final extraParts = await _buildContextParts(contextImages);
 
@@ -249,7 +250,10 @@ class GeminiDataSource extends AiDataSource {
       ],
       'generationConfig': {
         'candidateCount': 1,
-        'imageConfig': {'aspectRatio': aspectRatioToString(aspectRatio), 'imageSize': '1K'}
+        'imageConfig': {
+          'aspectRatio': aspectRatio ?? '1:1', 
+          'imageSize': resolution ?? '1K'
+        }
       }
     };
 
@@ -289,17 +293,6 @@ class GeminiDataSource extends AiDataSource {
     final result = ImageResult.fromBase64List(b64s, rawJson: jsonEncode(resp));
     result.rawJson = jsonEncode(resp);
     return result;
-  }
-
-  String aspectRatioToString(ImageGenerationAspectRatio aspectRatio) {
-    switch (aspectRatio) {
-      case ImageGenerationAspectRatio.square:
-        return '1:1';
-      case ImageGenerationAspectRatio.landscape:
-        return '16:9';
-      case ImageGenerationAspectRatio.portrait:
-        return '9:16';
-    }
   }
 
   @override
@@ -411,4 +404,3 @@ class GeminiDataSource extends AiDataSource {
     return result;
   }
 }
-//TODO Update the `createImage` method to accept `String? aspectRatio` and `String? resolution`. Remove `aspectRatioToString`. Pass the `aspectRatio` (default to '1:1') and `resolution` (default to '1K') directly into the Gemini `'imageConfig'` JSON map.

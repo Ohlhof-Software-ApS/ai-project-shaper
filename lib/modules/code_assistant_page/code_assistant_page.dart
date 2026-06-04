@@ -56,18 +56,18 @@ class AiCodeAssistantPage extends StatefulWidget {
     this.onGenerateGeneric = _genericGenerator,
   });
   // New: image generation
-  final Future<ImageResult> Function(String prompt, List<ContextImage>? contextImages) onCreateImage;
+  final Future<ImageResult> Function(String prompt, List<ContextImage>? contextImages, String? aspectRatio, String? resolution) onCreateImage;
   // New: generic prompt
   final Future<SimpleTextResult> Function(String prompt, List<ContextImage>? contextImages) onGenerateGeneric;
 
-  static Future<ImageResult> _createImageGenerator(String prompt, List<ContextImage>? contextImages) async {
+  static Future<ImageResult> _createImageGenerator(String prompt, List<ContextImage>? contextImages, String? aspectRatio, String? resolution) async {
     final AiDataSource ds = AiSourceFactory.preferredImageGenerator();
     try {
-      return await ds.createImage(prompt, contextImages: contextImages);
+      return await ds.createImage(prompt, contextImages: contextImages, aspectRatio: aspectRatio, resolution: resolution);
     } catch (e) {
       return await ds.createImage(
           'generate a visual image response to this user input (might be in other languages, then stay in the language the following text is in regarding potential text in the image): $prompt',
-          contextImages: contextImages);
+          contextImages: contextImages, aspectRatio: aspectRatio, resolution: resolution);
     }
   }
 
@@ -93,12 +93,15 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
   bool _cleanupBusy = false;
   bool _alwaysAutoRun = true;
   bool _usePersistantMarketingImages = false;
-  bool _visualReviewEnabled = true;
+  bool _visualReviewEnabled = false;
   String? _pickedFolderPath;
   String _displayCoreFolder = 'lib';
-  bool _useGoogleSearch = false;
+  bool _useGoogleSearch = true;
   int _imagesPerScene = 3;
-  int _numberOfScenes = 20;
+  int _numberOfScenes = 3;
+
+  String _imageResolution = '1K';
+  String _imageAspectRatio = '1:1';
 
   final List<ContextImage> _contextImages = List<ContextImage>.empty(growable: true);
   ConversationSummary? _selectedConversation;
@@ -324,6 +327,8 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
     }
 
     final currentContext = List<ContextImage>.from(_contextImages);
+    final currentAspectRatio = _imageAspectRatio;
+    final currentResolution = _imageResolution;
 
     final summary = StringBuffer()
       ..writeln('# Artwork Pipeline Run')
@@ -357,7 +362,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
               prompt: imagineRes.description,
               generator: (p) async {
                 final dsImage = AiSourceFactory.preferredImageGenerator();
-                final res = await dsImage.createImage(p, contextImages: currentContext);
+                final res = await dsImage.createImage(p, contextImages: currentContext, aspectRatio: currentAspectRatio, resolution: currentResolution);
                 res.styleFolderName = 'pipeline';
                 res.baseFileName = fileName;
                 res.batchIndex = batchIndex;
@@ -511,6 +516,14 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
             scopeFolderPath: finalScope,
           );
 
+    List<String>? extraContextSections;
+    if (attachCode) {
+      final assetList = await ProjectSnapshotBuilder.buildAssetListSnapshot(rootPath: root);
+      if (assetList.isNotEmpty) {
+        extraContextSections = ['### AVAILABLE ASSET LIST ### \n\n $assetList'];
+      }
+    }
+
     await _conversationManager.addPrompt(
       conversationId: conversationId,
       prompt: prompt,
@@ -539,6 +552,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
           useGoogleSearch: useGoogleSearch,
           conversationHistoryJson: historyJson,
           projectFiles: snapshotContext,
+          contextSections: extraContextSections,
         );
 
         final fileName =
@@ -1545,6 +1559,43 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                         ),
                                       ],
                                     ),
+                                    ValueListenableBuilder<AiProvider>(
+                                      valueListenable: AiSourceFactory.imageProviderNotifier,
+                                      builder: (context, provider, _) {
+                                        if (provider != AiProvider.gemini) return const SizedBox.shrink();
+                                        return Column(
+                                          children: [
+                                            const SizedBox(height: 8),
+                                            Row(
+                                              children: [
+                                                Expanded(child: Text('Resolution', style: Theme.of(context).textTheme.bodySmall)),
+                                                DropdownButton<String>(
+                                                  value: _imageResolution,
+                                                  isDense: true,
+                                                  items: ['1K', '2K', '4K']
+                                                      .map((v) => DropdownMenuItem(value: v, child: Text(v)))
+                                                      .toList(),
+                                                  onChanged: (v) => setState(() => _imageResolution = v ?? _imageResolution),
+                                                ),
+                                              ],
+                                            ),
+                                            Row(
+                                              children: [
+                                                Expanded(child: Text('Aspect Ratio', style: Theme.of(context).textTheme.bodySmall)),
+                                                DropdownButton<String>(
+                                                  value: _imageAspectRatio,
+                                                  isDense: true,
+                                                  items: ['1:1', '2:3', '3:2', '3:4', '4:3', '4:5', '5:4', '9:16', '16:9', '21:9']
+                                                      .map((v) => DropdownMenuItem(value: v, child: Text(v)))
+                                                      .toList(),
+                                                  onChanged: (v) => setState(() => _imageAspectRatio = v ?? _imageAspectRatio),
+                                                ),
+                                              ],
+                                            ),
+                                          ],
+                                        );
+                                      },
+                                    ),
                                     const SizedBox(height: 8),
                                     Row(
                                       children: [
@@ -1602,13 +1653,15 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                         final scope =
                                             await _prepareGenericScopeAndRefresh(currentGlobalEditorRootPath);
                                         final currentContext = List<ContextImage>.from(_contextImages);
+                                        final currentAspectRatio = _imageAspectRatio;
+                                        final currentResolution = _imageResolution;
                                         await _startJob(
                                           JobType.imageCreate,
                                           raw,
                                           titleSuffix: '',
                                           scopeFolderPath: scope,
                                           overrideGenerator: (p) async {
-                                            final res = await widget.onCreateImage(p, currentContext);
+                                            final res = await widget.onCreateImage(p, currentContext, currentAspectRatio, currentResolution);
                                             res.styleFolderName = 'generated';
                                             final base = _slugFromText(_firstWords(raw, 6));
                                             if (base.trim().isNotEmpty) res.baseFileName = base;
@@ -1871,4 +1924,3 @@ class _PlanStatusBanner extends StatelessWidget {
     }
   }
 }
-//TODO Update default state values: - `_visualReviewEnabled` to `false` - `_useGoogleSearch` to `true` - `_imagesPerScene` to `3` - `_numberOfScenes` to `3` Add new state variables: - `String _imageResolution = '1K';` - `String _imageAspectRatio = '1:1';` Update `onCreateImage` callback signature to `Future<ImageResult> Function(String prompt, List<ContextImage>? contextImages, String? aspectRatio, String? resolution)`. Update `_createImageGenerator` accordingly and pass the new strings down. In `_runArtworkPipeline`, capture `_imageAspectRatio` and `_imageResolution` variables to pass into `dsImage.createImage`. Inside the build method (Artwork Pipeline UI section), directly below the 'Image Gen AI' dropdown row, inject a `ValueListenableBuilder<AiProvider>` listening to `AiSourceFactory.imageProviderNotifier`. If it equals `AiProvider.gemini`, render two dropdowns: - Resolution (options: '1K', '2K', '4K') bound to `_imageResolution`. - Aspect Ratio (options: '1:1', '2:3', '3:2', '3:4', '4:3', '4:5', '5:4', '9:16', '16:9', '21:9') bound to `_imageAspectRatio`. In `_askGenericAssistantWithParams`, if `attachCode` is true, invoke `ProjectSnapshotBuilder.buildAssetListSnapshot(rootPath: root)`. If not empty, initialize `contextSections` with `['### AVAILABLE ASSET LIST ### \n\n $assetList']` and pass it to `genericPrompt`. Pass `_imageAspectRatio` and `_imageResolution` into the `widget.onCreateImage` call within the 'Create Image(s)' button.

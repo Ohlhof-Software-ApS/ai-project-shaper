@@ -15,6 +15,7 @@ import 'package:ai_project_shaper/modules/code_assistant_page/utils/global_job_s
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/job_manager.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/job_models.dart';
 import 'package:ai_project_shaper/modules/editor_browser/data/utils/plan_host_scope_guard.dart';
+import 'package:ai_project_shaper/modules/editor_browser/data/utils/marker_comment_cleaner.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/project_snapshot_builder.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/task_applicator.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/widgets/visual_review_dialog.dart';
@@ -183,6 +184,15 @@ class WorkflowOrchestrator {
         if (updateJob.status != JobStatus.success) {
           cycleFailed = true;
           break;
+        }
+
+        try {
+          await MarkerCommentCleaner.cleanProject(
+            rootPath: root, 
+            kinds: {MarkerKind.plan, MarkerKind.todo, MarkerKind.question}
+          );
+        } catch (e) {
+          print('Failed to clean AI markers before review: $e');
         }
 
         if (updateJob.result is CodeUpdateResult) {
@@ -395,7 +405,6 @@ class WorkflowOrchestrator {
       if (rawAssetName.isEmpty) continue;
 
       final prompt = asset.prompt.trim().isNotEmpty ? asset.prompt.trim() : rawAssetName;
-      final ratio = _parseAspectRatio(asset.aspectRatio);
 
       final imageJob = await _startWithRetries(
         type: JobType.imageCreate,
@@ -404,7 +413,8 @@ class WorkflowOrchestrator {
           final ds = AiSourceFactory.preferredImageGenerator();
           return ds.createImage(
             p,
-            aspectRatio: ratio,
+            aspectRatio: asset.aspectRatio.trim().isNotEmpty ? asset.aspectRatio : '1:1',
+            resolution: '1K',
           );
         },
         root: root,
@@ -751,13 +761,6 @@ class WorkflowOrchestrator {
       print('Error while copying generated asset "$assetName": $e');
       return null;
     }
-  }
-
-  ImageGenerationAspectRatio _parseAspectRatio(String input) {
-    final lower = input.trim().toLowerCase();
-    if (lower.contains('portrait')) return ImageGenerationAspectRatio.portrait;
-    if (lower.contains('landscape')) return ImageGenerationAspectRatio.landscape;
-    return ImageGenerationAspectRatio.square;
   }
 
   Future<void> _runFlutterPubGet(String root) async {
@@ -1154,4 +1157,3 @@ class _ImageGenerationBatchResult {
     required this.wasCancelled,
   });
 }
-//TODO Remove the local `_parseAspectRatio` method (which returned the deleted enum type). In `_handleImageGenerations`, pass `asset.aspectRatio.trim().isNotEmpty ? asset.aspectRatio : '1:1'` and `resolution: '1K'` to `createImage` directly. In `runAutoPlanCycle`, right after `updateJob` returns a success status (`if (updateJob.status != JobStatus.success)` exit), add a try-catch block executing `MarkerCommentCleaner.cleanProject(rootPath: root, kinds: {MarkerKind.plan, MarkerKind.todo, MarkerKind.question})` to automatically clean standard AI markers before code snapshotting for the review phase.

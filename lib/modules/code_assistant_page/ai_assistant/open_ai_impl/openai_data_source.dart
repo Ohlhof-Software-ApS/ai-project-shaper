@@ -205,7 +205,8 @@ class OpenAiDataSource implements AiDataSource {
       {int n = 1,
       String background = 'auto',
       List<ContextImage>? contextImages,
-      ImageGenerationAspectRatio aspectRatio = ImageGenerationAspectRatio.square}) async {
+      String? aspectRatio,
+      String? resolution}) async {
     final parts = await contextImagesToPathList(contextImages);
 
     // If context images are present, use the EditImageRequestPayload flow.
@@ -215,13 +216,14 @@ class OpenAiDataSource implements AiDataSource {
         imagePaths: parts,
         prompt: input,
         aspectRatio: aspectRatio,
+        resolution: resolution,
       );
       final result = _parseImageResponse(resp);
       result.rawJson = jsonEncode(resp);
       return result;
     } else {
       final payload =
-          ImageRequestPayload(prompt: input, background: background, n: n, aspectRatio: aspectRatio);
+          ImageRequestPayload(prompt: input, background: background, n: n, aspectRatio: aspectRatio, resolution: resolution);
       final resp = await _post(payload);
       final result = _parseImageResponse(resp);
       result.rawJson = jsonEncode(resp);
@@ -233,7 +235,8 @@ class OpenAiDataSource implements AiDataSource {
     required String apiKey,
     required List<String> imagePaths,
     required String prompt,
-    required ImageGenerationAspectRatio aspectRatio,
+    String? aspectRatio,
+    String? resolution,
   }) async {
     final uri = Uri.parse('https://api.openai.com/v1/images/edits');
 
@@ -245,7 +248,7 @@ class OpenAiDataSource implements AiDataSource {
     // The request object handles the boundary automatically.
     request.headers['Authorization'] = 'Bearer $apiKey';
 
-    final aspectRatioString = aspectRatioToString(aspectRatio);
+    final aspectRatioString = mapOpenAiAspectRatio(aspectRatio);
 
     // 3. Add Fields (Text data)
     request.fields['prompt'] = prompt;
@@ -315,6 +318,12 @@ class OpenAiDataSource implements AiDataSource {
         detailsCode: 'OPENAI_IMAGE_EDIT_INVALID_JSON',
       );
     }
+  }
+
+  String mapOpenAiAspectRatio(String? ratio) {
+    if (ratio == '16:9' || ratio == '3:2' || ratio == '21:9') return '1536x1024';
+    if (ratio == '9:16' || ratio == '2:3' || ratio == '3:4' || ratio == '4:5') return '1024x1536';
+    return '1024x1024';
   }
 
   ImageResult _parseImageResponse(Map<String, dynamic> resp) {
@@ -603,16 +612,4 @@ class OpenAiDataSource implements AiDataSource {
     } catch (_) {}
     return body;
   }
-
-  String aspectRatioToString(ImageGenerationAspectRatio aspectRatio) {
-    switch (aspectRatio) {
-      case ImageGenerationAspectRatio.square:
-        return '1024x1024';
-      case ImageGenerationAspectRatio.landscape:
-        return '1536x1024';
-      case ImageGenerationAspectRatio.portrait:
-        return '1024x1536';
-    }
-  }
 }
-//TODO Update `createImage` to use `String? aspectRatio` and `String? resolution`. Update `_generateEditedImage` to accept and use the same parameters by applying a `mapOpenAiAspectRatio(String? ratio)` method identical to the one in `ImageRequestPayload`. Remove the `aspectRatioToString` method.

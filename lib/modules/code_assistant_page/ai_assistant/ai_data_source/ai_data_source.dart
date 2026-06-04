@@ -11,12 +11,6 @@ import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_da
 /// Methods now accept an optional list of [ContextImage]s for general context.
 ///
 /// - [conversationHistoryJson] is currently only relevant for plan generation.
-enum ImageGenerationAspectRatio {
-  square,
-  landscape,
-  portrait,
-}
-
 abstract class AiDataSource {
   Future<CodeUpdateResult> continueCode({
     List<ContextImage>? contextImages,
@@ -42,7 +36,8 @@ abstract class AiDataSource {
     String input, {
     int n = 1,
     String background,
-    ImageGenerationAspectRatio aspectRatio,
+    String? aspectRatio,
+    String? resolution,
     List<ContextImage>? contextImages,
   });
 
@@ -62,4 +57,3 @@ abstract class AiDataSource {
   
   Future<MarketingAssistantResult> marketingAssistant(String prompt, {required List<ContextImage> contextImages});
 }
-//TODO Remove `enum ImageGenerationAspectRatio`. Change the `createImage` signature to use `String? aspectRatio` and `String? resolution` instead of the removed enum type.

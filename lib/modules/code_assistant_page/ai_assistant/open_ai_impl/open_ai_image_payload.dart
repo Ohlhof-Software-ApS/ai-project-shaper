@@ -10,13 +10,15 @@ class ImageRequestPayload implements BaseRequestPayload {
   final String prompt;
   final String background;
   final int n;
-  final ImageGenerationAspectRatio aspectRatio;
+  final String? aspectRatio;
+  final String? resolution;
 
   ImageRequestPayload({
     required this.prompt,
     this.background = 'auto',
     this.n = 1,
-    required this.aspectRatio,
+    this.aspectRatio,
+    this.resolution,
   });
 
   @override
@@ -28,21 +30,15 @@ class ImageRequestPayload implements BaseRequestPayload {
       'model': 'gpt-image-1.5',
       'prompt': prompt,
       'n': n,
-      'size': aspectRatioToString(aspectRatio),
+      'size': mapOpenAiAspectRatio(aspectRatio),
       'background': 'transparent',
       'output_format': 'png',
     };
   }
 
-  String aspectRatioToString(ImageGenerationAspectRatio aspectRatio) {
-    switch (aspectRatio) {
-      case ImageGenerationAspectRatio.square:
-        return '1024x1024';
-      case ImageGenerationAspectRatio.landscape:
-        return '1536x1024';
-      case ImageGenerationAspectRatio.portrait:
-        return '1024x1536';
-    }
+  String mapOpenAiAspectRatio(String? ratio) {
+    if (ratio == '16:9' || ratio == '3:2' || ratio == '21:9') return '1536x1024';
+    if (ratio == '9:16' || ratio == '2:3' || ratio == '3:4' || ratio == '4:5') return '1024x1536';
+    return '1024x1024';
   }
 }
-//TODO Update `ImageRequestPayload` to use `String? aspectRatio` and `String? resolution`. Add a `mapOpenAiAspectRatio(String? ratio)` method returning '1536x1024' (for 16:9, 3:2, 21:9), '1024x1536' (for 9:16, 2:3, 3:4, 4:5), and '1024x1024' as fallback. Use the mapped aspect ratio string in the JSON payload `size` property.
