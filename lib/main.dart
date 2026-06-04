@@ -1,6 +1,8 @@
 import 'package:ai_project_shaper/constants.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/code_assistant_page.dart';
 import 'package:ai_project_shaper/local_server/local_server.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/utils/global_job_starter.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/utils/job_manager.dart';
 import 'package:flutter/material.dart';
 
 void main() async {
@@ -10,6 +12,9 @@ void main() async {
   final geminiKeyIsUnknown = kGeminiApiKey.contains(kUnknown);
   print('gemini key is know: ${!geminiKeyIsUnknown}');
   await LocalServer.instance.start();
+  
+  GlobalJobStarter.instance.attach(AiCodeJobManager.instance);
+  
   runApp(const MyApp());
 }
 
@@ -29,4 +34,3 @@ class MyApp extends StatelessWidget {
     );
   }
 }
-//TODO Move the attachment of AiCodeJobManager to GlobalJobStarter out of AiCodeAssistantPage and into main. Add `GlobalJobStarter.instance.attach(AiCodeJobManager.instance);` to the `main` function before `runApp()`. Furthermore, remove the `attach` call from `initState` and `detach` call from `dispose` inside `/Users/frankohlhof/Development/internal/ai_project_shaper/lib/modules/code_assistant_page/code_assistant_page.dart`.

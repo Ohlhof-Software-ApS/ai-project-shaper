@@ -109,7 +109,6 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
   @override
   void initState() {
     super.initState();
-    GlobalJobStarter.instance.attach(AiCodeJobManager.instance);
     _updateDisplayCoreFolder();
   }
 
@@ -133,7 +132,6 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
   void dispose() {
     _controller.dispose();
     _focusNode.dispose();
-    GlobalJobStarter.instance.detach(AiCodeJobManager.instance);
     super.dispose();
   }
 
