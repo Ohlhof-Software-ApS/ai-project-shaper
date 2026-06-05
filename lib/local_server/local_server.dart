@@ -14,8 +14,6 @@ import 'package:ai_project_shaper/modules/code_assistant_page/utils/job_manager.
 import 'package:ai_project_shaper/modules/code_assistant_page/services/assistant_workflow_service.dart';
 import 'package:ai_project_shaper/constants.dart';
 
-// pub get shelf shelf_router shelf_web_socket web_socket_channel
-
 class LocalServer {
   LocalServer._internal();
   static final LocalServer instance = LocalServer._internal();
@@ -28,18 +26,21 @@ class LocalServer {
 
     router.get('/api/projects', (Request request) async {
       final projects = await ProjectService.getProjectsWithSummaries(kAiProjectsFolderPath);
-      final jsonList = projects.map((p) => {'name': p.name, 'path': p.path, 'summary': p.summaryMarkdown}).toList();
+      final jsonList =
+          projects.map((p) => {'name': p.name, 'path': p.path, 'summary': p.summaryMarkdown}).toList();
       return Response.ok(jsonEncode(jsonList), headers: {'Content-Type': 'application/json'});
     });
 
     router.get('/api/fs/list', (Request request) async {
       final dir = request.url.queryParameters['dir'] ?? currentGlobalEditorRootPath;
       final nodes = await fs.listDirectory(dir);
-      final jsonList = nodes.map((n) => {
-        'name': n.name,
-        'path': n.path,
-        'isDirectory': n.isDirectory,
-      }).toList();
+      final jsonList = nodes
+          .map((n) => {
+                'name': n.name,
+                'path': n.path,
+                'isDirectory': n.isDirectory,
+              })
+          .toList();
       return Response.ok(jsonEncode(jsonList), headers: {'Content-Type': 'application/json'});
     });
 
@@ -48,7 +49,8 @@ class LocalServer {
       if (path == null) return Response.badRequest(body: 'Missing path parameter');
       final node = await fs.getNode(path);
       if (node == null || node.isDirectory) return Response.notFound('File not found');
-      return Response.ok(jsonEncode({'name': node.name, 'path': node.path}), headers: {'Content-Type': 'application/json'});
+      return Response.ok(jsonEncode({'name': node.name, 'path': node.path}),
+          headers: {'Content-Type': 'application/json'});
     });
 
     router.post('/api/workflows/generic', (Request request) async {
@@ -113,12 +115,14 @@ class LocalServer {
 
     router.get('/api/jobs', (Request request) {
       final jobs = AiCodeJobManager.instance.jobs;
-      final jsonList = jobs.map((j) => {
-        'id': j.id,
-        'type': j.type.name,
-        'status': j.status.name,
-        'prompt': j.prompt,
-      }).toList();
+      final jsonList = jobs
+          .map((j) => {
+                'id': j.id,
+                'type': j.type.name,
+                'status': j.status.name,
+                'prompt': j.prompt,
+              })
+          .toList();
       return Response.ok(jsonEncode(jsonList), headers: {'Content-Type': 'application/json'});
     });
 
@@ -127,21 +131,27 @@ class LocalServer {
       return Response.ok(jsonEncode({'status': 'ok'}), headers: {'Content-Type': 'application/json'});
     });
 
-    router.get('/api/jobs/stream', webSocketHandler((WebSocketChannel webSocket) {
+    router.get('/api/jobs/stream', webSocketHandler((WebSocketChannel webSocket, String? s) {
       _clients.add(webSocket);
-      webSocket.stream.listen((message) {}, onDone: () {
+      print('webSocket onConnection s is $s');
+      webSocket.stream.listen((message) {
+        print('webSocket.stream.listen s is $s');
+      }, onDone: () {
+        print('webSocket.stream.listen onDone s is $s');
         _clients.remove(webSocket);
       });
     }));
 
     AiCodeJobManager.instance.addListener(() {
       final jobs = AiCodeJobManager.instance.jobs;
-      final jsonList = jobs.map((j) => {
-        'id': j.id,
-        'type': j.type.name,
-        'status': j.status.name,
-        'prompt': j.prompt,
-      }).toList();
+      final jsonList = jobs
+          .map((j) => {
+                'id': j.id,
+                'type': j.type.name,
+                'status': j.status.name,
+                'prompt': j.prompt,
+              })
+          .toList();
       final payload = jsonEncode(jsonList);
       for (final client in _clients) {
         client.sink.add(payload);

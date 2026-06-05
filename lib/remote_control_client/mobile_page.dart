@@ -2,7 +2,6 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:web_socket_channel/web_socket_channel.dart';
-// pub get web_socket_channel http image_picker
 
 class MobilePage extends StatefulWidget {
   const MobilePage({super.key});
@@ -71,7 +70,7 @@ class _MobilePageState extends State<MobilePage> {
   Future<void> _pickFileAndSavePlan() async {
     final ip = _ipController.text.trim();
     String? targetPath;
-    
+
     try {
       final res = await http.get(Uri.parse('http://$ip/api/fs/list'));
       final nodes = jsonDecode(res.body) as List;
@@ -81,10 +80,7 @@ class _MobilePageState extends State<MobilePage> {
     } catch (_) {}
 
     if (targetPath != null) {
-      await _triggerWorkflow('save_plan', {
-        'targetPath': targetPath,
-        'prompt': 'Plan from remote'
-      });
+      await _triggerWorkflow('save_plan', {'targetPath': targetPath, 'prompt': 'Plan from remote'});
     }
   }
 
@@ -98,7 +94,11 @@ class _MobilePageState extends State<MobilePage> {
           children: [
             Row(
               children: [
-                Expanded(child: TextField(controller: _ipController, decoration: const InputDecoration(labelText: 'IP Address (e.g. 192.168.1.100:8080)'))),
+                Expanded(
+                    child: TextField(
+                        controller: _ipController,
+                        decoration:
+                            const InputDecoration(labelText: 'IP Address (e.g. 192.168.1.100:8080)'))),
                 const SizedBox(width: 8),
                 ElevatedButton(onPressed: _connect, child: Text(_connected ? 'Reconnect' : 'Connect')),
               ],
@@ -107,9 +107,15 @@ class _MobilePageState extends State<MobilePage> {
             Wrap(
               spacing: 8,
               children: [
-                ElevatedButton(onPressed: () => _triggerWorkflow('generic', {'prompt': 'Hello from remote'}), child: const Text('Generic')),
-                ElevatedButton(onPressed: () => _triggerWorkflow('plan', {'prompt': 'Build a feature'}), child: const Text('Plan')),
-                ElevatedButton(onPressed: () => _triggerWorkflow('artwork', {'prompt': 'Draw a cat'}), child: const Text('Artwork')),
+                ElevatedButton(
+                    onPressed: () => _triggerWorkflow('generic', {'prompt': 'Hello from remote'}),
+                    child: const Text('Generic')),
+                ElevatedButton(
+                    onPressed: () => _triggerWorkflow('plan', {'prompt': 'Build a feature'}),
+                    child: const Text('Plan')),
+                ElevatedButton(
+                    onPressed: () => _triggerWorkflow('artwork', {'prompt': 'Draw a cat'}),
+                    child: const Text('Artwork')),
                 ElevatedButton(onPressed: _pickFileAndSavePlan, child: const Text('Save Plan')),
               ],
             ),
@@ -123,7 +129,10 @@ class _MobilePageState extends State<MobilePage> {
                   return ListTile(
                     title: Text(job['type'] + ' - ' + job['status']),
                     subtitle: Text(job['prompt'], maxLines: 2),
-                    trailing: isWaiting ? ElevatedButton(onPressed: () => _resolveJob(job['id']), child: const Text('Resolve')) : null,
+                    trailing: isWaiting
+                        ? ElevatedButton(
+                            onPressed: () => _resolveJob(job['id']), child: const Text('Resolve'))
+                        : null,
                   );
                 },
               ),
