@@ -143,3 +143,4 @@ class _MobilePageState extends State<MobilePage> {
     );
   }
 }
+//TODO Refactor `_triggerWorkflow` to take a `LocalApiPayload` payload instead of a `Map<String, dynamic>` body, and call `jsonEncode(payload.toJson())`. Add specific wrapper methods: `_askGenericAssistant`, `_askPlanAssistant`, `_askArtworkAssistant`, and `_savePlan` that construct their corresponding payload classes and pass them to `_triggerWorkflow`. Update the UI buttons and `_pickFileAndSavePlan` to use these wrapper methods instead of raw maps. Finally, update the `_jobs` list to be `List<RemoteJob>`, parse the incoming JSON stream to this type, and update the `ListView.builder` to read from the typed `RemoteJob` instances.
