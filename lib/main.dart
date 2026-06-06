@@ -1,8 +1,11 @@
+import 'dart:io';
+
 import 'package:ai_project_shaper/constants.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/code_assistant_page.dart';
 import 'package:ai_project_shaper/local_server/local_server.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/global_job_starter.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/job_manager.dart';
+import 'package:ai_project_shaper/remote_control_client/mobile_page.dart';
 import 'package:flutter/material.dart';
 
 void main() async {
@@ -12,9 +15,9 @@ void main() async {
   final geminiKeyIsUnknown = kGeminiApiKey.contains(kUnknown);
   print('gemini key is know: ${!geminiKeyIsUnknown}');
   await LocalServer.instance.start();
-  
+
   GlobalJobStarter.instance.attach(AiCodeJobManager.instance);
-  
+
   runApp(const MyApp());
 }
 
@@ -30,7 +33,7 @@ class MyApp extends StatelessWidget {
         colorScheme: ColorScheme.fromSeed(seedColor: Colors.teal),
         useMaterial3: true,
       ),
-      home: const AiCodeAssistantPage(),
+      home: Platform.isMacOS ? AiCodeAssistantPage() : MobilePage(),
     );
   }
 }

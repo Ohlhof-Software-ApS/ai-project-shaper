@@ -57,18 +57,24 @@ class AiCodeAssistantPage extends StatefulWidget {
     this.onGenerateGeneric = _genericGenerator,
   });
   // New: image generation
-  final Future<ImageResult> Function(String prompt, List<ContextImage>? contextImages, String? aspectRatio, String? resolution) onCreateImage;
+  final Future<ImageResult> Function(
+          String prompt, List<ContextImage>? contextImages, String? aspectRatio, String? resolution)
+      onCreateImage;
   // New: generic prompt
   final Future<SimpleTextResult> Function(String prompt, List<ContextImage>? contextImages) onGenerateGeneric;
 
-  static Future<ImageResult> _createImageGenerator(String prompt, List<ContextImage>? contextImages, String? aspectRatio, String? resolution) async {
+  static Future<ImageResult> _createImageGenerator(
+      String prompt, List<ContextImage>? contextImages, String? aspectRatio, String? resolution) async {
     final AiDataSource ds = AiSourceFactory.preferredImageGenerator();
     try {
-      return await ds.createImage(prompt, contextImages: contextImages, aspectRatio: aspectRatio, resolution: resolution);
+      return await ds.createImage(prompt,
+          contextImages: contextImages, aspectRatio: aspectRatio, resolution: resolution);
     } catch (e) {
       return await ds.createImage(
           'generate a visual image response to this user input (might be in other languages, then stay in the language the following text is in regarding potential text in the image): $prompt',
-          contextImages: contextImages, aspectRatio: aspectRatio, resolution: resolution);
+          contextImages: contextImages,
+          aspectRatio: aspectRatio,
+          resolution: resolution);
     }
   }
 
@@ -243,7 +249,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
 
     await AssistantWorkflowService.instance.runArtworkPipeline(
       promptInput: promptInput,
-      contextImages: _contextImages,
+      contextImages: List.from(_contextImages),
       imageAspectRatio: _imageAspectRatio,
       imageResolution: _imageResolution,
       imagesPerScene: _imagesPerScene,
@@ -373,7 +379,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
       attachCode: attachCode,
       scopeFolderPath: _pickedFolderPath,
       useGoogleSearch: _useGoogleSearch,
-      contextImages: _contextImages,
+      contextImages: List.from(_contextImages), // <-- FIX: Cloned list
       overrideConversationId: _selectedConversation?.id,
     );
 
@@ -472,7 +478,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
       rootPath: currentGlobalEditorRootPath,
       scopeFolderPath: _pickedFolderPath,
       applyOverrideSelection: true,
-      contextImages: _contextImages,
+      contextImages: List.from(_contextImages),
       alwaysAutoRun: _alwaysAutoRun,
       visualReviewEnabled: _visualReviewEnabled,
       conversationHistoryJson: await _buildSelectedConversationHistoryJsonForPlan(),
@@ -494,7 +500,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
       rootPath: currentGlobalEditorRootPath,
       scopeFolderPath: _pickedFolderPath,
       applyOverrideSelection: false,
-      contextImages: _contextImages,
+      contextImages: List.from(_contextImages),
       alwaysAutoRun: _alwaysAutoRun,
       visualReviewEnabled: _visualReviewEnabled,
       conversationHistoryJson: await _buildSelectedConversationHistoryJsonForPlan(),
@@ -510,9 +516,12 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
     }
 
     try {
-      final scopeFolderPath = _pickedFolderPath ?? await ProjectConfigProvider.getCoreProjectFolderPath(currentGlobalEditorRootPath, useOverrideCoreFolder: false);
-      await ProjectConfigProvider.setCurrentForRoot(currentGlobalEditorRootPath, scopeFolderPath: scopeFolderPath);
-      
+      final scopeFolderPath = _pickedFolderPath ??
+          await ProjectConfigProvider.getCoreProjectFolderPath(currentGlobalEditorRootPath,
+              useOverrideCoreFolder: false);
+      await ProjectConfigProvider.setCurrentForRoot(currentGlobalEditorRootPath,
+          scopeFolderPath: scopeFolderPath);
+
       final allowedExtensions = await ProjectConfigProvider.getAllowedFileExtensions(
         currentGlobalEditorRootPath,
         scopeFolderPath: scopeFolderPath,
@@ -541,7 +550,8 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
         return;
       }
 
-      await AssistantWorkflowService.instance.savePlan(targetPath: selectedFilePath, prompt: singleLinePrompt);
+      await AssistantWorkflowService.instance
+          .savePlan(targetPath: selectedFilePath, prompt: singleLinePrompt);
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -1086,27 +1096,44 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                             const SizedBox(height: 8),
                                             Row(
                                               children: [
-                                                Expanded(child: Text('Resolution', style: Theme.of(context).textTheme.bodySmall)),
+                                                Expanded(
+                                                    child: Text('Resolution',
+                                                        style: Theme.of(context).textTheme.bodySmall)),
                                                 DropdownButton<String>(
                                                   value: _imageResolution,
                                                   isDense: true,
                                                   items: ['1K', '2K', '4K']
                                                       .map((v) => DropdownMenuItem(value: v, child: Text(v)))
                                                       .toList(),
-                                                  onChanged: (v) => setState(() => _imageResolution = v ?? _imageResolution),
+                                                  onChanged: (v) => setState(
+                                                      () => _imageResolution = v ?? _imageResolution),
                                                 ),
                                               ],
                                             ),
                                             Row(
                                               children: [
-                                                Expanded(child: Text('Aspect Ratio', style: Theme.of(context).textTheme.bodySmall)),
+                                                Expanded(
+                                                    child: Text('Aspect Ratio',
+                                                        style: Theme.of(context).textTheme.bodySmall)),
                                                 DropdownButton<String>(
                                                   value: _imageAspectRatio,
                                                   isDense: true,
-                                                  items: ['1:1', '2:3', '3:2', '3:4', '4:3', '4:5', '5:4', '9:16', '16:9', '21:9']
+                                                  items: [
+                                                    '1:1',
+                                                    '2:3',
+                                                    '3:2',
+                                                    '3:4',
+                                                    '4:3',
+                                                    '4:5',
+                                                    '5:4',
+                                                    '9:16',
+                                                    '16:9',
+                                                    '21:9'
+                                                  ]
                                                       .map((v) => DropdownMenuItem(value: v, child: Text(v)))
                                                       .toList(),
-                                                  onChanged: (v) => setState(() => _imageAspectRatio = v ?? _imageAspectRatio),
+                                                  onChanged: (v) => setState(
+                                                      () => _imageAspectRatio = v ?? _imageAspectRatio),
                                                 ),
                                               ],
                                             ),
@@ -1179,7 +1206,8 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                           titleSuffix: '',
                                           basePathSnapshot: currentGlobalEditorRootPath,
                                           generator: (p) async {
-                                            final res = await widget.onCreateImage(p, currentContext, currentAspectRatio, currentResolution);
+                                            final res = await widget.onCreateImage(
+                                                p, currentContext, currentAspectRatio, currentResolution);
                                             res.styleFolderName = 'generated';
                                             final base = _slugFromText(_firstWords(raw, 6));
                                             if (base.trim().isNotEmpty) res.baseFileName = base;

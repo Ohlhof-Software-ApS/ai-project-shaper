@@ -11,7 +11,7 @@ class MobilePage extends StatefulWidget {
 }
 
 class _MobilePageState extends State<MobilePage> {
-  final TextEditingController _ipController = TextEditingController(text: '127.0.0.1:8080');
+  final TextEditingController _ipController = TextEditingController(text: '192.168.1.100:8080');
   WebSocketChannel? _channel;
   List<dynamic> _jobs = [];
   bool _connected = false;

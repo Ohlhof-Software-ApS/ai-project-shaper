@@ -55,10 +55,10 @@ class GeminiRequestPayload implements BaseRequestPayload {
 
   @override
   Map<String, dynamic> toJson() {
-    final mergedInstruction = ('${instructions.trim()}\n\n'
-            'Summarize your work in a short commit message and output it in the commit_message property.'
-            '${additionalInstructions.trim().isEmpty ? '' : '\n\n' + additionalInstructions.trim()}')
-        .trim();
+    final mergedInstruction = enforceJson
+        ? '$instructions. Summarize your work in a short commit message and output it in the commit_message property. $additionalInstructions'
+            .trim()
+        : '$instructions $additionalInstructions'.trim();
 
     final List<Map<String, dynamic>> currentUserParts = <Map<String, dynamic>>[
       ...extraParts,
