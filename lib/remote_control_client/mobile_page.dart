@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:web_socket_channel/web_socket_channel.dart';
+import 'client_models/local_api_payload.dart';
 
 class MobilePage extends StatefulWidget {
   const MobilePage({super.key});
@@ -13,7 +14,7 @@ class MobilePage extends StatefulWidget {
 class _MobilePageState extends State<MobilePage> {
   final TextEditingController _ipController = TextEditingController(text: '192.168.1.100:8080');
   WebSocketChannel? _channel;
-  List<dynamic> _jobs = [];
+  List<RemoteJob> _jobs = [];
   bool _connected = false;
 
   void _connect() {
@@ -25,7 +26,7 @@ class _MobilePageState extends State<MobilePage> {
     _channel!.stream.listen((data) {
       if (mounted) {
         setState(() {
-          _jobs = jsonDecode(data);
+          _jobs = (jsonDecode(data) as List).map((j) => RemoteJob.fromJson(j)).toList();
         });
       }
     }, onError: (e) {
@@ -43,17 +44,33 @@ class _MobilePageState extends State<MobilePage> {
     super.dispose();
   }
 
-  Future<void> _triggerWorkflow(String path, Map<String, dynamic> body) async {
+  Future<void> _triggerWorkflow(String path, LocalApiPayload payload) async {
     final ip = _ipController.text.trim();
     try {
       await http.post(
         Uri.parse('http://$ip/api/workflows/$path'),
         headers: {'Content-Type': 'application/json'},
-        body: jsonEncode(body),
+        body: jsonEncode(payload.toJson()),
       );
     } catch (e) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: $e')));
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: $e')));
     }
+  }
+
+  Future<void> _askGenericAssistant(String prompt) async {
+    await _triggerWorkflow('generic', LocalApiGenericPayload(prompt: prompt));
+  }
+
+  Future<void> _askPlanAssistant(String prompt) async {
+    await _triggerWorkflow('plan', LocalApiPlanPayload(prompt: prompt));
+  }
+
+  Future<void> _askArtworkAssistant(String prompt) async {
+    await _triggerWorkflow('artwork', LocalApiArtworkPayload(prompt: prompt));
+  }
+
+  Future<void> _savePlan(String targetPath, String prompt) async {
+    await _triggerWorkflow('save_plan', LocalApiSavePlanPayload(targetPath: targetPath, prompt: prompt));
   }
 
   Future<void> _resolveJob(String id) async {
@@ -61,9 +78,11 @@ class _MobilePageState extends State<MobilePage> {
     try {
       await http.post(
         Uri.parse('http://$ip/api/jobs/$id/resolve'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({'contextImages': []}),
       );
     } catch (e) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: $e')));
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: $e')));
     }
   }
 
@@ -80,7 +99,7 @@ class _MobilePageState extends State<MobilePage> {
     } catch (_) {}
 
     if (targetPath != null) {
-      await _triggerWorkflow('save_plan', {'targetPath': targetPath, 'prompt': 'Plan from remote'});
+      await _savePlan(targetPath, 'Plan from remote');
     }
   }
 
@@ -108,13 +127,13 @@ class _MobilePageState extends State<MobilePage> {
               spacing: 8,
               children: [
                 ElevatedButton(
-                    onPressed: () => _triggerWorkflow('generic', {'prompt': 'Hello from remote'}),
+                    onPressed: () => _askGenericAssistant('Hello from remote'),
                     child: const Text('Generic')),
                 ElevatedButton(
-                    onPressed: () => _triggerWorkflow('plan', {'prompt': 'Build a feature'}),
+                    onPressed: () => _askPlanAssistant('Build a feature'),
                     child: const Text('Plan')),
                 ElevatedButton(
-                    onPressed: () => _triggerWorkflow('artwork', {'prompt': 'Draw a cat'}),
+                    onPressed: () => _askArtworkAssistant('Draw a cat'),
                     child: const Text('Artwork')),
                 ElevatedButton(onPressed: _pickFileAndSavePlan, child: const Text('Save Plan')),
               ],
@@ -125,13 +144,13 @@ class _MobilePageState extends State<MobilePage> {
                 itemCount: _jobs.length,
                 itemBuilder: (context, index) {
                   final job = _jobs[index];
-                  final isWaiting = job['status'] == 'waiting';
+                  final isWaiting = job.status == 'waiting';
                   return ListTile(
-                    title: Text(job['type'] + ' - ' + job['status']),
-                    subtitle: Text(job['prompt'], maxLines: 2),
+                    title: Text('${job.type} - ${job.status}'),
+                    subtitle: Text(job.prompt, maxLines: 2),
                     trailing: isWaiting
                         ? ElevatedButton(
-                            onPressed: () => _resolveJob(job['id']), child: const Text('Resolve'))
+                            onPressed: () => _resolveJob(job.id), child: const Text('Resolve'))
                         : null,
                   );
                 },
@@ -143,4 +162,3 @@ class _MobilePageState extends State<MobilePage> {
     );
   }
 }
-//TODO Refactor `_triggerWorkflow` to take a `LocalApiPayload` payload instead of a `Map<String, dynamic>` body, and call `jsonEncode(payload.toJson())`. Add specific wrapper methods: `_askGenericAssistant`, `_askPlanAssistant`, `_askArtworkAssistant`, and `_savePlan` that construct their corresponding payload classes and pass them to `_triggerWorkflow`. Update the UI buttons and `_pickFileAndSavePlan` to use these wrapper methods instead of raw maps. Finally, update the `_jobs` list to be `List<RemoteJob>`, parse the incoming JSON stream to this type, and update the `ListView.builder` to read from the typed `RemoteJob` instances.
