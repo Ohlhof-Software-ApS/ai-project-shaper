@@ -207,3 +207,4 @@ class _SettingsTabState extends State<SettingsTab> {
     );
   }
 }
+//TODO Introduce a boolean `_isLoadingProjects` in the state to accurately track the fetching phase. Set it to `true` before awaiting `widget.dataSource!.getProjects()` and ensure it is set to `false` in a `finally` block. Update the UI to render the `CircularProgressIndicator` only when `_isLoadingProjects` is `true`. If `!_isLoadingProjects` and `_projects.isEmpty`, render a fallback message (e.g., 'No projects found') so the loading spinner does not persist indefinitely.
