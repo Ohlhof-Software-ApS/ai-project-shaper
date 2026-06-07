@@ -22,6 +22,7 @@ class LocalServer {
   final List<WebSocketChannel> _clients = [];
 
   Future<void> start({int port = 8090}) async {
+    if (!Platform.isMacOS) return;
     final router = Router();
     const fs = FileSystemDataSourceIo();
 
