@@ -19,6 +19,7 @@ import 'package:ai_project_shaper/modules/editor_browser/data/datasources/file_s
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/global_job_starter.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/job_manager.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/services/assistant_workflow_service.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_source_factory.dart';
 import 'package:ai_project_shaper/constants.dart';
 
 class LocalServer {
@@ -53,6 +54,31 @@ class LocalServer {
         return Response.ok(jsonEncode({'status': 'ok'}), headers: {'Content-Type': 'application/json'});
       }
       return Response.badRequest();
+    });
+
+    // ==========================================
+    // SETTINGS / PROVIDERS
+    // ==========================================
+    router.get('/api/settings/providers', (Request request) {
+      final general = AiSourceFactory.effectiveProvider().name;
+      final image = AiSourceFactory.effectiveImageProvider().name;
+      return Response.ok(jsonEncode({'general': general, 'image': image}), headers: {'Content-Type': 'application/json'});
+    });
+
+    router.post('/api/settings/providers', (Request request) async {
+      final body = await request.readAsString();
+      final data = jsonDecode(body);
+      if (data['general'] != null) {
+        final provName = data['general'];
+        final prov = AiProvider.values.firstWhere((e) => e.name == provName, orElse: () => AiProvider.gemini);
+        AiSourceFactory.setPreferredProvider(prov);
+      }
+      if (data['image'] != null) {
+        final provName = data['image'];
+        final prov = AiProvider.values.firstWhere((e) => e.name == provName, orElse: () => AiProvider.gemini);
+        AiSourceFactory.setImagePreferredProvider(prov);
+      }
+      return Response.ok(jsonEncode({'status': 'ok'}), headers: {'Content-Type': 'application/json'});
     });
 
     // ==========================================
@@ -214,6 +240,16 @@ class LocalServer {
 
     router.get('/api/jobs/stream', webSocketHandler((WebSocketChannel webSocket, String? s) {
       _clients.add(webSocket);
+      final jsonList = AiCodeJobManager.instance.jobs
+          .map((j) => {
+                'id': j.id,
+                'type': j.type.name,
+                'status': j.status.name,
+                'prompt': j.prompt,
+              })
+          .toList();
+      webSocket.sink.add(jsonEncode(jsonList));
+
       webSocket.stream.listen((message) {
         print('S? is $s');
       }, onDone: () => _clients.remove(webSocket));
@@ -254,4 +290,3 @@ class LocalServer {
         .toList();
   }
 }
-//TODO Update `LocalServer` to support new settings APIs and immediate WebSocket state. In `start()`, add `GET /api/settings/providers` returning JSON with `general` and `image` provider names from `AiSourceFactory.effectiveProvider()` and `effectiveImageProvider()`. Add `POST /api/settings/providers` to update them via `AiSourceFactory.setPreferredProvider` and `setImagePreferredProvider`. In the `/api/jobs/stream` route, immediately add the current serialized job list into `webSocket.sink` inside the connection handler so clients don't wait for the next job change to be considered 'connected'.

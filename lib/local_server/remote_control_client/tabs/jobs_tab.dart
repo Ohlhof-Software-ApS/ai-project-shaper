@@ -1,6 +1,6 @@
-import 'dart:convert';
 import 'package:ai_project_shaper/local_server/remote_control_client/client_models/local_api_responses.dart';
 import 'package:ai_project_shaper/local_server/remote_control_client/data/local_server_data_source.dart';
+import 'package:ai_project_shaper/local_server/remote_control_client/ui/remote_job_result_viewer.dart';
 import 'package:flutter/material.dart';
 
 class JobsTab extends StatelessWidget {
@@ -14,16 +14,7 @@ class JobsTab extends StatelessWidget {
     try {
       final res = await dataSource!.getJobResult(jobId);
       if (!context.mounted) return;
-
-      showDialog(
-          context: context,
-          builder: (_) => AlertDialog(
-                title: const Text('Job Result'),
-                content: SingleChildScrollView(
-                  child: SelectableText(const JsonEncoder.withIndent('  ').convert(res)),
-                ),
-                actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close'))],
-              ));
+      RemoteJobResultViewer.show(context, res);
     } catch (e) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: $e')));
     }
@@ -75,4 +66,3 @@ class JobsTab extends StatelessWidget {
     );
   }
 }
-//TODO In `_viewResult`, instead of showing a raw JSON `AlertDialog`, call `RemoteJobResultViewer.show(context, res)` with the fetched job result map. Ensure you import the new `remote_job_result_viewer.dart` file.

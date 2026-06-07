@@ -62,28 +62,39 @@ class _MobileHomePageState extends State<MobileHomePage> {
       SettingsTab(dataSource: dataSource, isConnected: isConnected, onConnect: connectToServer),
     ];
 
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('AI Shaper Remote'),
-        actions: [
-          Icon(
-            isConnected ? Icons.cloud_done : Icons.cloud_off,
-            color: isConnected ? Colors.greenAccent : Colors.redAccent,
-          ),
-          const SizedBox(width: 16),
-        ],
+    return Theme(
+      data: ThemeData.dark(useMaterial3: true).copyWith(
+        colorScheme: ColorScheme.fromSeed(seedColor: Colors.teal, brightness: Brightness.dark),
+        cardTheme: const CardTheme(elevation: 4, margin: EdgeInsets.all(8)),
       ),
-      body: tabs[_currentIndex],
-      bottomNavigationBar: BottomNavigationBar(
-        currentIndex: _currentIndex,
-        onTap: (index) => setState(() => _currentIndex = index),
-        items: const [
-          BottomNavigationBarItem(icon: Icon(Icons.chat), label: 'Assistant'),
-          BottomNavigationBarItem(icon: Icon(Icons.list_alt), label: 'Jobs'),
-          BottomNavigationBarItem(icon: Icon(Icons.settings), label: 'Workspace'),
-        ],
+      child: GestureDetector(
+        onTap: () => FocusScope.of(context).unfocus(),
+        child: Scaffold(
+          appBar: AppBar(
+            title: const Text('AI Shaper Remote'),
+            actions: [
+              Icon(
+                isConnected ? Icons.cloud_done : Icons.cloud_off,
+                color: isConnected ? Colors.greenAccent : Colors.redAccent,
+              ),
+              const SizedBox(width: 16),
+            ],
+          ),
+          body: IndexedStack(
+            index: _currentIndex,
+            children: tabs,
+          ),
+          bottomNavigationBar: BottomNavigationBar(
+            currentIndex: _currentIndex,
+            onTap: (index) => setState(() => _currentIndex = index),
+            items: const [
+              BottomNavigationBarItem(icon: Icon(Icons.chat), label: 'Assistant'),
+              BottomNavigationBarItem(icon: Icon(Icons.list_alt), label: 'Jobs'),
+              BottomNavigationBarItem(icon: Icon(Icons.settings), label: 'Workspace'),
+            ],
+          ),
+        ),
       ),
     );
   }
 }
-//TODO Wrap the root widget (or `Scaffold`) of `MobileHomePage` in a `Theme` with `ThemeData.dark(useMaterial3: true)` and custom `ColorScheme` / `CardTheme` for a beautiful dark UI. Wrap the `Scaffold` in a `GestureDetector` that calls `FocusScope.of(context).unfocus()` `onTap` to allow dismissing the keyboard. Change the `body` from `tabs[_currentIndex]` to an `IndexedStack` to preserve the `AssistantTab`'s input state when switching to the `JobsTab`.

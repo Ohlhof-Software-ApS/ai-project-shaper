@@ -4,16 +4,16 @@ abstract class LocalApiPayload {
 
 class RemoteContextImage {
   final String? base64;
-  final String? macFilePath; // <-- ADD THIS
+  final String? macFilePath;
   final String? mimeType;
-  final String? description;
+  String? description;
 
   RemoteContextImage({this.base64, this.macFilePath, this.mimeType, this.description});
 
   Map<String, dynamic> toJson() {
     return {
       if (base64 != null) 'base64': base64,
-      if (macFilePath != null) 'macFilePath': macFilePath, // <-- ADD THIS
+      if (macFilePath != null) 'macFilePath': macFilePath,
       if (mimeType != null) 'mimeType': mimeType,
       if (description != null) 'description': description,
     };
@@ -150,4 +150,3 @@ class RemoteJob {
     );
   }
 }
-//TODO In `RemoteContextImage`, remove the `final` keyword from the `description` field to make it mutable, enabling the UI to bind a text field directly to it.

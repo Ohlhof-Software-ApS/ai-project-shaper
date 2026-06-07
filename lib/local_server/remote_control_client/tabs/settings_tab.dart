@@ -23,19 +23,43 @@ class _SettingsTabState extends State<SettingsTab> {
       TextEditingController(text: '192.168.1.100:8090'); // Adjust default
   List<RemoteProject> _projects = [];
   String? _selectedProjectPath;
+  String? _generalProvider;
+  String? _imageProvider;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.isConnected) {
+      _loadProjects();
+      _loadProviders();
+    }
+  }
 
   @override
   void didUpdateWidget(SettingsTab oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.isConnected && !oldWidget.isConnected) {
       _loadProjects();
+      _loadProviders();
     }
   }
 
   Future<void> _loadProjects() async {
     try {
       final projs = await widget.dataSource!.getProjects();
-      setState(() => _projects = projs);
+      if (mounted) setState(() => _projects = projs);
+    } catch (_) {}
+  }
+  
+  Future<void> _loadProviders() async {
+    try {
+      final providers = await widget.dataSource!.getProviders();
+      if (mounted) {
+        setState(() {
+          _generalProvider = providers['general'];
+          _imageProvider = providers['image'];
+        });
+      }
     } catch (_) {}
   }
 
@@ -50,59 +74,136 @@ class _SettingsTabState extends State<SettingsTab> {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Failed: $e')));
     }
   }
+  
+  void _setGeneralProvider(String? val) async {
+    if (val == null) return;
+    try {
+      await widget.dataSource!.setProviders(general: val);
+      setState(() => _generalProvider = val);
+    } catch (_) {}
+  }
+
+  void _setImageProvider(String? val) async {
+    if (val == null) return;
+    try {
+      await widget.dataSource!.setProviders(image: val);
+      setState(() => _imageProvider = val);
+    } catch (_) {}
+  }
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
+    return SingleChildScrollView(
       padding: const EdgeInsets.all(16.0),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Text('Server Connection', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: _ipController,
-                  decoration: const InputDecoration(
-                    labelText: 'Mac IP Address',
-                    border: OutlineInputBorder(),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16.0),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('Server Connection', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 16),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _ipController,
+                          decoration: const InputDecoration(
+                            labelText: 'Mac IP Address',
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      ElevatedButton(
+                        onPressed: () => widget.onConnect(_ipController.text),
+                        child: Text(widget.isConnected ? 'Reconnect' : 'Connect'),
+                      ),
+                    ],
                   ),
-                ),
+                ],
               ),
-              const SizedBox(width: 8),
-              ElevatedButton(
-                onPressed: () => widget.onConnect(_ipController.text),
-                child: Text(widget.isConnected ? 'Reconnect' : 'Connect'),
-              ),
-            ],
-          ),
-          const SizedBox(height: 32),
-          const Text('Active Workspace', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-          const SizedBox(height: 8),
-          if (!widget.isConnected)
-            const Text('Connect to server to load projects.')
-          else if (_projects.isEmpty)
-            const CircularProgressIndicator()
-          else
-            DropdownButtonFormField<String>(
-              value: _selectedProjectPath,
-              hint: const Text('Select Project'),
-              decoration: const InputDecoration(border: OutlineInputBorder()),
-              items: _projects
-                  .map((p) => DropdownMenuItem(
-                        value: p.path,
-                        child: Text(p.name),
-                      ))
-                  .toList(),
-              onChanged: (val) {
-                if (val != null) _selectProject(val);
-              },
             ),
+          ),
+          const SizedBox(height: 16),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16.0),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('Active Workspace', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 16),
+                  if (!widget.isConnected)
+                    const Text('Connect to server to load projects.')
+                  else if (_projects.isEmpty)
+                    const Center(child: CircularProgressIndicator())
+                  else
+                    DropdownButtonFormField<String>(
+                      value: _selectedProjectPath,
+                      hint: const Text('Select Project'),
+                      decoration: const InputDecoration(border: OutlineInputBorder(), isDense: true),
+                      items: _projects
+                          .map((p) => DropdownMenuItem(
+                                value: p.path,
+                                child: Text(p.name),
+                              ))
+                          .toList(),
+                      onChanged: _selectProject,
+                    ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16.0),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('AI Providers', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 16),
+                  if (!widget.isConnected)
+                    const Text('Connect to server to configure providers.')
+                  else
+                    Row(
+                      children: [
+                        Expanded(
+                          child: DropdownButtonFormField<String>(
+                            value: _generalProvider,
+                            hint: const Text('General AI'),
+                            decoration: const InputDecoration(labelText: 'General AI', border: OutlineInputBorder(), isDense: true),
+                            items: ['gemini', 'openai']
+                                .map((p) => DropdownMenuItem(value: p, child: Text(p.toUpperCase())))
+                                .toList(),
+                            onChanged: _setGeneralProvider,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: DropdownButtonFormField<String>(
+                            value: _imageProvider,
+                            hint: const Text('Image AI'),
+                            decoration: const InputDecoration(labelText: 'Image AI', border: OutlineInputBorder(), isDense: true),
+                            items: ['gemini', 'openai']
+                                .map((p) => DropdownMenuItem(value: p, child: Text(p.toUpperCase())))
+                                .toList(),
+                            onChanged: _setImageProvider,
+                          ),
+                        ),
+                      ],
+                    ),
+                ],
+              ),
+            ),
+          ),
         ],
       ),
     );
   }
 }
-//TODO Update `SettingsTab` to fully support a dark-themed card layout. In `initState`, if `widget.isConnected` is already true, call `_loadProjects()` and the new `_loadProviders()` to avoid an infinite spinner on mount. Add two dropdowns for 'General AI' and 'Image AI' bound to the values returned by `dataSource.getProviders()`, and trigger `dataSource.setProviders()` when changed.

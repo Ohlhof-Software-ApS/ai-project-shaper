@@ -14,6 +14,25 @@ class LocalServerDataSource {
   String get _wsUrl => 'ws://$ipAddress/api';
 
   // ==========================================
+  // SETTINGS & CONFIG
+  // ==========================================
+
+  Future<Map<String, dynamic>> getProviders() async {
+    final res = await http.get(Uri.parse('$_baseUrl/settings/providers'));
+    if (res.statusCode == 200) {
+      return jsonDecode(res.body) as Map<String, dynamic>;
+    }
+    throw Exception('Failed to fetch providers');
+  }
+
+  Future<void> setProviders({String? general, String? image}) async {
+    final body = <String, dynamic>{};
+    if (general != null) body['general'] = general;
+    if (image != null) body['image'] = image;
+    await _post('/settings/providers', body);
+  }
+
+  // ==========================================
   // READ DATA (Projects & File System)
   // ==========================================
 
@@ -176,4 +195,3 @@ class LocalServerDataSource {
     }
   }
 }
-//TODO Add `getProviders()` returning `Future<Map<String, dynamic>>` and `setProviders({String? general, String? image})` returning `Future<void>` to interact with the new `/api/settings/providers` GET/POST endpoints.
