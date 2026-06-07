@@ -340,3 +340,4 @@ class _AssistantTabState extends State<AssistantTab> {
     );
   }
 }
+//TODO Refactor the image attachments list inside `AssistantTab` to use a separate `StatefulWidget` for each image item. This new widget must instantiate its own `TextEditingController` within `initState` and clean it up inside `dispose` rather than creating a new `TextEditingController` directly inline inside the `ListView.builder`'s `build` method. This will prevent memory leaks and cursor position loss when parent rebuilds occur.
