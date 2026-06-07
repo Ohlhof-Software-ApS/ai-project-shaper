@@ -1,0 +1,2 @@
+
+//TODO Create a new file `remote_file_picker.dart` containing a `StatefulWidget` `RemoteFilePicker` dialog. It should use `LocalServerDataSource.getFsList(dirPath)` to browse files, keeping a local `_history` array to navigate back. Support `pickDirectory` (only show folders, add a 'Select Current Folder' button) and `imagesOnly` (filter out non-images based on file extension) modes. Provide a `static Future<String?> show(...)` method.

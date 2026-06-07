@@ -86,3 +86,4 @@ class _MobileHomePageState extends State<MobileHomePage> {
     );
   }
 }
+//TODO Wrap the root widget (or `Scaffold`) of `MobileHomePage` in a `Theme` with `ThemeData.dark(useMaterial3: true)` and custom `ColorScheme` / `CardTheme` for a beautiful dark UI. Wrap the `Scaffold` in a `GestureDetector` that calls `FocusScope.of(context).unfocus()` `onTap` to allow dismissing the keyboard. Change the `body` from `tabs[_currentIndex]` to an `IndexedStack` to preserve the `AssistantTab`'s input state when switching to the `JobsTab`.

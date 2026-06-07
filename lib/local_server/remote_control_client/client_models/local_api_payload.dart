@@ -150,3 +150,4 @@ class RemoteJob {
     );
   }
 }
+//TODO In `RemoteContextImage`, remove the `final` keyword from the `description` field to make it mutable, enabling the UI to bind a text field directly to it.

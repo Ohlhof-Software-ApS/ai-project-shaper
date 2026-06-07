@@ -254,3 +254,4 @@ class LocalServer {
         .toList();
   }
 }
+//TODO Update `LocalServer` to support new settings APIs and immediate WebSocket state. In `start()`, add `GET /api/settings/providers` returning JSON with `general` and `image` provider names from `AiSourceFactory.effectiveProvider()` and `effectiveImageProvider()`. Add `POST /api/settings/providers` to update them via `AiSourceFactory.setPreferredProvider` and `setImagePreferredProvider`. In the `/api/jobs/stream` route, immediately add the current serialized job list into `webSocket.sink` inside the connection handler so clients don't wait for the next job change to be considered 'connected'.

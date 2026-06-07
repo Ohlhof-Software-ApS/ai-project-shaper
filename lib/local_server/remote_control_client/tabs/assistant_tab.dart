@@ -158,3 +158,4 @@ class _AssistantTabState extends State<AssistantTab> {
     );
   }
 }
+//TODO Refactor `AssistantTab` layout to be scrollable or use `Expanded` efficiently. Add a guard in `_triggerWorkflow` to show an error snackbar and abort if `_promptController.text.trim().isEmpty`. Add a 'Mac Image' pick button calling `RemoteFilePicker` to attach images via `macFilePath`. Under each attached image, add a `TextField` bound to its `description` property. Add an `ExpansionTile` for 'Settings & Configuration' containing: a button to pick `scopeFolderPath` using `RemoteFilePicker` (directories only), checkboxes for `_useGoogleSearch`, `_alwaysAutoRun`, and `_visualReviewEnabled`, and dropdowns to configure artwork settings (`_imageAspectRatio`, `_imageResolution`, `_imagesPerScene`, `_numberOfScenes`).

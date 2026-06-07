@@ -1,0 +1,2 @@
+
+//TODO Create a new file `remote_job_result_viewer.dart` containing a `StatefulWidget` `RemoteJobResultViewer` that accepts a `Map<String, dynamic> result` payload. If the type indicates `SimpleTextResult` or `CodePlanResult`, use `MarkdownRender` (from `widgets/markdown_util.dart`) to display the text. For `CodeUpdateResult`, show a horizontal split with a selectable list of file names on the left and `CodeTextView` on the right. For `ImageResult`, show a grid of decoded base64 images.

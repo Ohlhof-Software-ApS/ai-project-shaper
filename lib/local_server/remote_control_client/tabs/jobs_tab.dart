@@ -75,3 +75,4 @@ class JobsTab extends StatelessWidget {
     );
   }
 }
+//TODO In `_viewResult`, instead of showing a raw JSON `AlertDialog`, call `RemoteJobResultViewer.show(context, res)` with the fetched job result map. Ensure you import the new `remote_job_result_viewer.dart` file.

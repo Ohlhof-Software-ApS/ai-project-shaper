@@ -176,3 +176,4 @@ class LocalServerDataSource {
     }
   }
 }
+//TODO Add `getProviders()` returning `Future<Map<String, dynamic>>` and `setProviders({String? general, String? image})` returning `Future<void>` to interact with the new `/api/settings/providers` GET/POST endpoints.

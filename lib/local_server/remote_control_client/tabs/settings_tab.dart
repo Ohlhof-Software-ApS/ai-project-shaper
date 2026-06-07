@@ -105,3 +105,4 @@ class _SettingsTabState extends State<SettingsTab> {
     );
   }
 }
+//TODO Update `SettingsTab` to fully support a dark-themed card layout. In `initState`, if `widget.isConnected` is already true, call `_loadProjects()` and the new `_loadProviders()` to avoid an infinite spinner on mount. Add two dropdowns for 'General AI' and 'Image AI' bound to the values returned by `dataSource.getProviders()`, and trigger `dataSource.setProviders()` when changed.
