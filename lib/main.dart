@@ -33,7 +33,7 @@ class MyApp extends StatelessWidget {
         colorScheme: ColorScheme.fromSeed(seedColor: Colors.teal),
         useMaterial3: true,
       ),
-      home: Platform.isMacOS ? AiCodeAssistantPage() : MobilePage(),
+      home: Platform.isMacOS ? AiCodeAssistantPage() : MobileHomePage(),
     );
   }
 }

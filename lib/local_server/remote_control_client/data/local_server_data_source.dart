@@ -26,6 +26,26 @@ class LocalServerDataSource {
     throw Exception('Failed to fetch projects');
   }
 
+  Future<void> selectProject(String path) async {
+    await _post('/projects/select', {'path': path});
+  }
+
+  Future<List<Map<String, dynamic>>> getConversations() async {
+    final res = await http.get(Uri.parse('$_baseUrl/conversations'));
+    if (res.statusCode == 200) {
+      return List<Map<String, dynamic>>.from(jsonDecode(res.body));
+    }
+    throw Exception('Failed to fetch conversations');
+  }
+
+  Future<Map<String, dynamic>> getJobResult(String jobId) async {
+    final res = await http.get(Uri.parse('$_baseUrl/jobs/$jobId/result'));
+    if (res.statusCode == 200) {
+      return jsonDecode(res.body) as Map<String, dynamic>;
+    }
+    throw Exception('Failed to fetch job result: ${res.body}');
+  }
+
   Future<List<RemoteFsNode>> getFsList({String? dirPath}) async {
     final uri =
         Uri.parse('$_baseUrl/fs/list').replace(queryParameters: dirPath != null ? {'dir': dirPath} : null);
