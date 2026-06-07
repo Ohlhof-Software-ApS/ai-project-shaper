@@ -4,14 +4,16 @@ abstract class LocalApiPayload {
 
 class RemoteContextImage {
   final String? base64;
+  final String? macFilePath; // <-- ADD THIS
   final String? mimeType;
   final String? description;
 
-  RemoteContextImage({this.base64, this.mimeType, this.description});
+  RemoteContextImage({this.base64, this.macFilePath, this.mimeType, this.description});
 
   Map<String, dynamic> toJson() {
     return {
       if (base64 != null) 'base64': base64,
+      if (macFilePath != null) 'macFilePath': macFilePath, // <-- ADD THIS
       if (mimeType != null) 'mimeType': mimeType,
       if (description != null) 'description': description,
     };
