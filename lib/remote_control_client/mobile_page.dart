@@ -1,8 +1,9 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
 import 'package:web_socket_channel/web_socket_channel.dart';
-import 'client_models/local_api_payload.dart';
+
+import 'client_models/local_api_responses.dart';
+import 'data/local_server_data_source.dart';
 
 class MobilePage extends StatefulWidget {
   const MobilePage({super.key});
@@ -13,6 +14,8 @@ class MobilePage extends StatefulWidget {
 
 class _MobilePageState extends State<MobilePage> {
   final TextEditingController _ipController = TextEditingController(text: '192.168.1.100:8090');
+
+  LocalServerDataSource? _dataSource;
   WebSocketChannel? _channel;
   List<RemoteJob> _jobs = [];
   bool _connected = false;
@@ -21,8 +24,13 @@ class _MobilePageState extends State<MobilePage> {
     final ip = _ipController.text.trim();
     if (ip.isEmpty) return;
 
+    // Initialize the new pristine data source
+    _dataSource = LocalServerDataSource(ipAddress: ip);
+
+    // Setup the websocket
     _channel?.sink.close();
-    _channel = WebSocketChannel.connect(Uri.parse('ws://$ip/api/jobs/stream'));
+    _channel = _dataSource!.streamJobs();
+
     _channel!.stream.listen((data) {
       if (mounted) {
         setState(() {
@@ -44,62 +52,27 @@ class _MobilePageState extends State<MobilePage> {
     super.dispose();
   }
 
-  Future<void> _triggerWorkflow(String path, LocalApiPayload payload) async {
-    final ip = _ipController.text.trim();
+  Future<void> _safeCall(Future<void> Function() apiCall) async {
+    if (_dataSource == null) return;
     try {
-      await http.post(
-        Uri.parse('http://$ip/api/workflows/$path'),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode(payload.toJson()),
-      );
-    } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: $e')));
-    }
-  }
-
-  Future<void> _askGenericAssistant(String prompt) async {
-    await _triggerWorkflow('generic', LocalApiGenericPayload(prompt: prompt));
-  }
-
-  Future<void> _askPlanAssistant(String prompt) async {
-    await _triggerWorkflow('plan', LocalApiPlanPayload(prompt: prompt));
-  }
-
-  Future<void> _askArtworkAssistant(String prompt) async {
-    await _triggerWorkflow('artwork', LocalApiArtworkPayload(prompt: prompt));
-  }
-
-  Future<void> _savePlan(String targetPath, String prompt) async {
-    await _triggerWorkflow('save_plan', LocalApiSavePlanPayload(targetPath: targetPath, prompt: prompt));
-  }
-
-  Future<void> _resolveJob(String id) async {
-    final ip = _ipController.text.trim();
-    try {
-      await http.post(
-        Uri.parse('http://$ip/api/jobs/$id/resolve'),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({'contextImages': []}),
-      );
+      await apiCall();
     } catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: $e')));
     }
   }
 
   Future<void> _pickFileAndSavePlan() async {
-    final ip = _ipController.text.trim();
+    if (_dataSource == null) return;
     String? targetPath;
-
     try {
-      final res = await http.get(Uri.parse('http://$ip/api/fs/list'));
-      final nodes = jsonDecode(res.body) as List;
+      final nodes = await _dataSource!.getFsList();
       if (nodes.isNotEmpty) {
-        targetPath = nodes.firstWhere((n) => !n['isDirectory'], orElse: () => null)?['path'];
+        targetPath = nodes.firstWhere((n) => !n.isDirectory).path;
       }
     } catch (_) {}
 
     if (targetPath != null) {
-      await _savePlan(targetPath, 'Plan from remote');
+      await _safeCall(() => _dataSource!.savePlan(targetPath: targetPath!, prompt: 'Plan from remote'));
     }
   }
 
@@ -117,7 +90,7 @@ class _MobilePageState extends State<MobilePage> {
                     child: TextField(
                         controller: _ipController,
                         decoration:
-                            const InputDecoration(labelText: 'IP Address (e.g. 192.168.1.100:8080)'))),
+                            const InputDecoration(labelText: 'IP Address (e.g. 192.168.1.100:8090)'))),
                 const SizedBox(width: 8),
                 ElevatedButton(onPressed: _connect, child: Text(_connected ? 'Reconnect' : 'Connect')),
               ],
@@ -127,11 +100,20 @@ class _MobilePageState extends State<MobilePage> {
               spacing: 8,
               children: [
                 ElevatedButton(
-                    onPressed: () => _askGenericAssistant('Hello from remote'), child: const Text('Generic')),
+                    onPressed: () =>
+                        _safeCall(() => _dataSource!.askGenericAssistant(prompt: 'Hello from remote')),
+                    child: const Text('Generic')),
                 ElevatedButton(
-                    onPressed: () => _askPlanAssistant('Build a feature'), child: const Text('Plan')),
+                    onPressed: () =>
+                        _safeCall(() => _dataSource!.projectDiscussion(prompt: 'Explain my architecture')),
+                    child: const Text('Project Discussion')),
                 ElevatedButton(
-                    onPressed: () => _askArtworkAssistant('Draw a cat'), child: const Text('Artwork')),
+                    onPressed: () =>
+                        _safeCall(() => _dataSource!.startPlanWorkflow(prompt: 'Build a feature')),
+                    child: const Text('Plan')),
+                ElevatedButton(
+                    onPressed: () => _safeCall(() => _dataSource!.runArtworkPipeline(prompt: 'Draw a cat')),
+                    child: const Text('Artwork')),
                 ElevatedButton(onPressed: _pickFileAndSavePlan, child: const Text('Save Plan')),
               ],
             ),
@@ -146,7 +128,9 @@ class _MobilePageState extends State<MobilePage> {
                     title: Text('${job.type} - ${job.status}'),
                     subtitle: Text(job.prompt, maxLines: 2),
                     trailing: isWaiting
-                        ? ElevatedButton(onPressed: () => _resolveJob(job.id), child: const Text('Resolve'))
+                        ? ElevatedButton(
+                            onPressed: () => _safeCall(() => _dataSource!.resolveHumanReview(job.id, [])),
+                            child: const Text('Resolve'))
                         : null,
                   );
                 },
