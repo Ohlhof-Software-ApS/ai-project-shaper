@@ -12,7 +12,7 @@ class MobilePage extends StatefulWidget {
 }
 
 class _MobilePageState extends State<MobilePage> {
-  final TextEditingController _ipController = TextEditingController(text: '192.168.1.100:8080');
+  final TextEditingController _ipController = TextEditingController(text: '192.168.1.100:8090');
   WebSocketChannel? _channel;
   List<RemoteJob> _jobs = [];
   bool _connected = false;
@@ -127,14 +127,11 @@ class _MobilePageState extends State<MobilePage> {
               spacing: 8,
               children: [
                 ElevatedButton(
-                    onPressed: () => _askGenericAssistant('Hello from remote'),
-                    child: const Text('Generic')),
+                    onPressed: () => _askGenericAssistant('Hello from remote'), child: const Text('Generic')),
                 ElevatedButton(
-                    onPressed: () => _askPlanAssistant('Build a feature'),
-                    child: const Text('Plan')),
+                    onPressed: () => _askPlanAssistant('Build a feature'), child: const Text('Plan')),
                 ElevatedButton(
-                    onPressed: () => _askArtworkAssistant('Draw a cat'),
-                    child: const Text('Artwork')),
+                    onPressed: () => _askArtworkAssistant('Draw a cat'), child: const Text('Artwork')),
                 ElevatedButton(onPressed: _pickFileAndSavePlan, child: const Text('Save Plan')),
               ],
             ),
@@ -149,8 +146,7 @@ class _MobilePageState extends State<MobilePage> {
                     title: Text('${job.type} - ${job.status}'),
                     subtitle: Text(job.prompt, maxLines: 2),
                     trailing: isWaiting
-                        ? ElevatedButton(
-                            onPressed: () => _resolveJob(job.id), child: const Text('Resolve'))
+                        ? ElevatedButton(onPressed: () => _resolveJob(job.id), child: const Text('Resolve'))
                         : null,
                   );
                 },
