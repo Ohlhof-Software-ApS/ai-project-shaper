@@ -137,52 +137,11 @@ class _AssistantTabState extends State<AssistantTab> {
                 itemCount: _attachedImages.length,
                 itemBuilder: (context, i) {
                   final img = _attachedImages[i];
-                  return Container(
-                    margin: const EdgeInsets.only(right: 8),
-                    width: 100,
-                    child: Column(
-                      children: [
-                        Stack(
-                          children: [
-                            Container(
-                              height: 80,
-                              decoration: BoxDecoration(
-                                image: img.base64 != null
-                                    ? DecorationImage(
-                                        image: MemoryImage(base64Decode(img.base64!)),
-                                        fit: BoxFit.cover,
-                                      )
-                                    : null,
-                                color: img.base64 == null ? Colors.grey : null,
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: img.base64 == null
-                                  ? const Center(child: Icon(Icons.image))
-                                  : null,
-                            ),
-                            Positioned(
-                              right: 0,
-                              top: 0,
-                              child: IconButton(
-                                icon: const Icon(Icons.cancel, color: Colors.red),
-                                onPressed: () => setState(() => _attachedImages.removeAt(i)),
-                              ),
-                            )
-                          ],
-                        ),
-                        const SizedBox(height: 4),
-                        TextField(
-                          controller: TextEditingController(text: img.description),
-                          onChanged: (v) => img.description = v,
-                          style: const TextStyle(fontSize: 10),
-                          decoration: const InputDecoration(
-                            isDense: true,
-                            contentPadding: EdgeInsets.all(4),
-                            border: OutlineInputBorder(),
-                          ),
-                        ),
-                      ],
-                    ),
+                  return _ContextImageItem(
+                    key: ObjectKey(img),
+                    image: img,
+                    onRemove: () => setState(() => _attachedImages.removeAt(i)),
+                    onDescriptionChanged: (v) => img.description = v,
                   );
                 },
               ),
@@ -340,4 +299,94 @@ class _AssistantTabState extends State<AssistantTab> {
     );
   }
 }
-//TODO Refactor the image attachments list inside `AssistantTab` to use a separate `StatefulWidget` for each image item. This new widget must instantiate its own `TextEditingController` within `initState` and clean it up inside `dispose` rather than creating a new `TextEditingController` directly inline inside the `ListView.builder`'s `build` method. This will prevent memory leaks and cursor position loss when parent rebuilds occur.
+
+class _ContextImageItem extends StatefulWidget {
+  final RemoteContextImage image;
+  final VoidCallback onRemove;
+  final ValueChanged<String> onDescriptionChanged;
+
+  const _ContextImageItem({
+    super.key,
+    required this.image,
+    required this.onRemove,
+    required this.onDescriptionChanged,
+  });
+
+  @override
+  State<_ContextImageItem> createState() => _ContextImageItemState();
+}
+
+class _ContextImageItemState extends State<_ContextImageItem> {
+  late TextEditingController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: widget.image.description);
+  }
+
+  @override
+  void didUpdateWidget(covariant _ContextImageItem oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.image.description != _controller.text) {
+      _controller.text = widget.image.description ?? '';
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.only(right: 8),
+      width: 100,
+      child: Column(
+        children: [
+          Stack(
+            children: [
+              Container(
+                height: 80,
+                decoration: BoxDecoration(
+                  image: widget.image.base64 != null
+                      ? DecorationImage(
+                          image: MemoryImage(base64Decode(widget.image.base64!)),
+                          fit: BoxFit.cover,
+                        )
+                      : null,
+                  color: widget.image.base64 == null ? Colors.grey : null,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: widget.image.base64 == null
+                    ? const Center(child: Icon(Icons.image))
+                    : null,
+              ),
+              Positioned(
+                right: 0,
+                top: 0,
+                child: IconButton(
+                  icon: const Icon(Icons.cancel, color: Colors.red),
+                  onPressed: widget.onRemove,
+                ),
+              )
+            ],
+          ),
+          const SizedBox(height: 4),
+          TextField(
+            controller: _controller,
+            onChanged: widget.onDescriptionChanged,
+            style: const TextStyle(fontSize: 10),
+            decoration: const InputDecoration(
+              isDense: true,
+              contentPadding: EdgeInsets.all(4),
+              border: OutlineInputBorder(),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
