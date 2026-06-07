@@ -22,6 +22,7 @@ class _SettingsTabState extends State<SettingsTab> {
   final TextEditingController _ipController =
       TextEditingController(text: '192.168.1.100:8090'); // Adjust default
   List<RemoteProject> _projects = [];
+  bool _isLoadingProjects = false;
   String? _selectedProjectPath;
   String? _generalProvider;
   String? _imageProvider;
@@ -45,10 +46,15 @@ class _SettingsTabState extends State<SettingsTab> {
   }
 
   Future<void> _loadProjects() async {
+    if (!mounted) return;
+    setState(() => _isLoadingProjects = true);
     try {
       final projs = await widget.dataSource!.getProjects();
       if (mounted) setState(() => _projects = projs);
-    } catch (_) {}
+    } catch (_) {
+    } finally {
+      if (mounted) setState(() => _isLoadingProjects = false);
+    }
   }
   
   Future<void> _loadProviders() async {
@@ -140,8 +146,10 @@ class _SettingsTabState extends State<SettingsTab> {
                   const SizedBox(height: 16),
                   if (!widget.isConnected)
                     const Text('Connect to server to load projects.')
-                  else if (_projects.isEmpty)
+                  else if (_isLoadingProjects)
                     const Center(child: CircularProgressIndicator())
+                  else if (_projects.isEmpty)
+                    const Text('No projects found.')
                   else
                     DropdownButtonFormField<String>(
                       value: _selectedProjectPath,
@@ -153,7 +161,9 @@ class _SettingsTabState extends State<SettingsTab> {
                                 child: Text(p.name),
                               ))
                           .toList(),
-                      onChanged: _selectProject,
+                      onChanged: (val) {
+                        if (val != null) _selectProject(val);
+                      },
                     ),
                 ],
               ),
@@ -207,4 +217,3 @@ class _SettingsTabState extends State<SettingsTab> {
     );
   }
 }
-//TODO Introduce a boolean `_isLoadingProjects` in the state to accurately track the fetching phase. Set it to `true` before awaiting `widget.dataSource!.getProjects()` and ensure it is set to `false` in a `finally` block. Update the UI to render the `CircularProgressIndicator` only when `_isLoadingProjects` is `true`. If `!_isLoadingProjects` and `_projects.isEmpty`, render a fallback message (e.g., 'No projects found') so the loading spinner does not persist indefinitely.
