@@ -65,7 +65,7 @@ class _MobileHomePageState extends State<MobileHomePage> {
     return Theme(
       data: ThemeData.dark(useMaterial3: true).copyWith(
         colorScheme: ColorScheme.fromSeed(seedColor: Colors.teal, brightness: Brightness.dark),
-        cardTheme: const CardTheme(elevation: 4, margin: EdgeInsets.all(8)),
+        cardTheme: const CardThemeData(elevation: 4, margin: EdgeInsets.all(8)),
       ),
       child: GestureDetector(
         onTap: () => FocusScope.of(context).unfocus(),
