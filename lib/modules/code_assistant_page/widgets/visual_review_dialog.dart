@@ -35,7 +35,7 @@ class _VisualReviewDialogState extends State<VisualReviewDialog> {
 
   void _addImages(List<String> paths) async {
     for (var p in paths) {
-      if (_images.length >= 10) {
+      if (_images.length >= 16) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(content: Text('Maximum 10 images allowed.')),
@@ -104,7 +104,7 @@ class _VisualReviewDialogState extends State<VisualReviewDialog> {
                       setState(() => _images.removeAt(index));
                     },
                     onClearAll: () {
-                      for(var img in _images) {
+                      for (var img in _images) {
                         ScreenshotMover.moveBackIfScreenshot(img.path);
                       }
                       setState(() => _images.clear());

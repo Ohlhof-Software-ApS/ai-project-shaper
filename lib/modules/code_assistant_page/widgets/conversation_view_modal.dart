@@ -157,7 +157,7 @@ class _ConversationViewModalState extends State<ConversationViewModal> {
 
   void _addContextImages(List<String> paths) async {
     for (var p in paths) {
-      if (_contextImages.length >= 10) break;
+      if (_contextImages.length >= 16) break;
       try {
         final file = File(p);
         if (await file.exists()) {
@@ -306,7 +306,7 @@ class _ConversationViewModalState extends State<ConversationViewModal> {
                             setState(() => _contextImages.removeAt(i));
                           },
                           onClearAll: () {
-                            for(var img in _contextImages) {
+                            for (var img in _contextImages) {
                               ScreenshotMover.moveBackIfScreenshot(img.path);
                             }
                             setState(() => _contextImages.clear());

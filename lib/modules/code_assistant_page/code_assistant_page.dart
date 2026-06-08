@@ -143,7 +143,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
 
   void _addContextImages(List<String> paths) async {
     for (var p in paths) {
-      if (_contextImages.length >= 10) break;
+      if (_contextImages.length >= 16) break;
 
       try {
         final file = File(p);
