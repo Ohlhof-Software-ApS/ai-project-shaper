@@ -23,11 +23,23 @@ class RemoteJobResultViewer extends StatefulWidget {
 
 class _RemoteJobResultViewerState extends State<RemoteJobResultViewer> {
   String? _selectedFile;
-  
+
+  // 1. ADD EXPLICIT SCROLL CONTROLLERS
+  final ScrollController _listController = ScrollController();
+  final ScrollController _codeController = ScrollController();
+
+  @override
+  void dispose() {
+    // 2. DISPOSE THEM CLEANLY
+    _listController.dispose();
+    _codeController.dispose();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     final type = widget.result['type']?.toString() ?? '';
-    
+
     Widget content;
     if (type.contains('SimpleTextResult') || type.contains('CodePlanResult')) {
       String mdContent = '';
@@ -49,27 +61,39 @@ class _RemoteJobResultViewerState extends State<RemoteJobResultViewer> {
         content = const Center(child: Text('No files'));
       } else {
         _selectedFile ??= files.first['fileName'];
-        final selectedCode = files.firstWhere((f) => f['fileName'] == _selectedFile, orElse: () => {'code': ''})['code'];
-        
+        final selectedCode =
+            files.firstWhere((f) => f['fileName'] == _selectedFile, orElse: () => {'code': ''})['code'];
+
         content = Row(
           children: [
             SizedBox(
               width: 120, // Small width for mobile
               child: ListView.builder(
+                controller: _listController, // 3. ASSIGN CONTROLLER TO AVOID CONFLICT
                 itemCount: files.length,
                 itemBuilder: (ctx, i) {
                   final f = files[i]['fileName'];
                   return ListTile(
                     title: Text(f, style: const TextStyle(fontSize: 12)),
                     selected: f == _selectedFile,
-                    onTap: () => setState(() => _selectedFile = f),
+                    onTap: () {
+                      setState(() => _selectedFile = f);
+                      // Optional UX bonus: Jump to top of code when switching files
+                      if (_codeController.hasClients) {
+                        _codeController.jumpTo(0);
+                      }
+                    },
                   );
                 },
               ),
             ),
             const VerticalDivider(width: 1),
             Expanded(
-              child: CodeTextView(text: selectedCode, showScrollbar: true),
+              child: CodeTextView(
+                text: selectedCode,
+                showScrollbar: true,
+                controller: _codeController, // 4. ASSIGN CONTROLLER TO AVOID CONFLICT
+              ),
             ),
           ],
         );
