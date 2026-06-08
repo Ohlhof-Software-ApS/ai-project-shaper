@@ -188,9 +188,7 @@ class WorkflowOrchestrator {
 
         try {
           await MarkerCommentCleaner.cleanProject(
-            rootPath: root, 
-            kinds: {MarkerKind.plan, MarkerKind.todo, MarkerKind.question}
-          );
+              rootPath: root, kinds: {MarkerKind.plan, MarkerKind.todo, MarkerKind.question});
         } catch (e) {
           print('Failed to clean AI markers before review: $e');
         }
@@ -398,6 +396,22 @@ class WorkflowOrchestrator {
 
       final prompt = asset.prompt.trim().isNotEmpty ? asset.prompt.trim() : rawAssetName;
 
+      // --- NEW: Map the AI's readable abstraction to strict API ratios ---
+      String mappedAspectRatio = '1:1';
+      final rawRatio = asset.aspectRatio.trim().toLowerCase();
+
+      if (rawRatio.contains('landscape')) {
+        mappedAspectRatio = '16:9';
+      } else if (rawRatio.contains('portrait')) {
+        mappedAspectRatio = '9:16';
+      } else if (rawRatio.contains('square')) {
+        mappedAspectRatio = '1:1';
+      } else if (rawRatio.isNotEmpty) {
+        // Fallback: If the AI output "16:9" directly, pass it through
+        mappedAspectRatio = rawRatio;
+      }
+      // -------------------------------------------------------------------
+
       final imageJob = await _startWithRetries(
         type: JobType.imageCreate,
         prompt: prompt,
@@ -405,7 +419,7 @@ class WorkflowOrchestrator {
           final ds = AiSourceFactory.preferredImageGenerator();
           return ds.createImage(
             p,
-            aspectRatio: asset.aspectRatio.trim().isNotEmpty ? asset.aspectRatio : '1:1',
+            aspectRatio: mappedAspectRatio,
             resolution: '1K',
           );
         },
