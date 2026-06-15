@@ -432,4 +432,3 @@ class _ConversationViewModalState extends State<ConversationViewModal> {
     );
   }
 }
-//TODO Same state and UI updates as done in `AiCodeAssistantPage` (change to `List<String> _pickedFolderPaths` and `List<String> _referenceFolderPaths`, add Wraps with Chips for selected paths, add 'Add Reference Folder' button reading from `kAiProjectsFolderPath`). Pass these lists to `widget.onAskAssistant`.

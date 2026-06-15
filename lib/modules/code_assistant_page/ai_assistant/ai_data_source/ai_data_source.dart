@@ -57,4 +57,3 @@ abstract class AiDataSource {
   
   Future<MarketingAssistantResult> marketingAssistant(String prompt, {required List<ContextImage> contextImages});
 }
-//TODO Update `planImplementation` and `reviewImplementation` signatures to accept `List<String> scopePaths = const []` instead of `String? scopeFolderPath`.

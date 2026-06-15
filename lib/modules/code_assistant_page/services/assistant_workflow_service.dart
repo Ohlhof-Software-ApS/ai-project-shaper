@@ -389,4 +389,3 @@ class AssistantWorkflowService {
     }
   }
 }
-//TODO Update `askGenericAssistantWithParams` and `startPlanWorkflow` to accept `List<String> scopeFolderPaths` and `List<String> referenceFolderPaths`. Pass `scopeFolderPaths` to the `buildStructuredCoreSnapshot` call. Call `buildReferenceSnapshot` using `referenceFolderPaths` and append its output to `projectFiles`. Pass `scopeFolderPaths` when calling `AiCodeJobManager.instance.startJob` (for `startPlanWorkflow`) and `planImplementation`/`reviewImplementation`/`continueCode`/`genericPrompt` calls.

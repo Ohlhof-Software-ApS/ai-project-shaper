@@ -220,4 +220,3 @@ class ProjectSnapshotBuilder {
     return RegExp(r'^[A-Za-z]:[\\/]').hasMatch(p);
   }
 }
-//TODO Change `buildStructuredCoreSnapshot` to accept `List<String> scopePaths = const []` instead of `String? scopeFolderPath` and `explicitCorePath`. Iterate through `scopePaths` to add all corresponding `Directory` objects (fallback to resolving default core if empty) and scan all of them instead of just one. Add `buildReferenceSnapshot(List<String> referenceFolderPaths)` which reads text files across directories, skips dev folders, prepends `### REFERENCE FILE $filename FROM OUTSIDE THE PROJECT. READ ONLY FOR CONTEXTUAL UNDERSTANDING ###\n\n` and appends `\n\n### END OF REFERENCE FILE ###`, and yields `ProjectFile`s with `filePath` set to `READ_ONLY_REFERENCE/$filename`.

@@ -613,4 +613,3 @@ class OpenAiDataSource implements AiDataSource {
     return body;
   }
 }
-//TODO Update `planImplementation` and `reviewImplementation` to accept `scopePaths`. Format the paths into `final formattedFolders = "folderList = ${foldersToFormat.map((f) => "' etryWait'").join(', ')};";` and pass this string into the payload's `coreFolder` parameter.

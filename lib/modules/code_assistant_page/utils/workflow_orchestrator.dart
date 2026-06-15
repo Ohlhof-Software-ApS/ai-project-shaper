@@ -1163,4 +1163,3 @@ class _ImageGenerationBatchResult {
     required this.wasCancelled,
   });
 }
-//TODO Update `runAutoPlanCycle` and `resumeFromJob` to accept `List<String> scopeFolderPaths = const []`. Pass `scopeFolderPaths` to all `ProjectSnapshotBuilder`, `PlanHostScopeGuard`, and `startWithRetries` calls.
