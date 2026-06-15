@@ -1470,3 +1470,4 @@ class _PlanStatusBanner extends StatelessWidget {
     }
   }
 }
+//TODO Refactor `_pickedFolderPath` to `List<String> _pickedFolderPaths = [];`. Update the UI where the scope folder is picked: - If `_pickedFolderPaths` is empty, show `EditorFilePickerButton` with label 'Pick Scope Folder' (maxSelectableFiles: 1). - If it's not empty, show a `Wrap` widget listing the selected folders as `Chip`s (label should be relative path, with an `onDeleted` handler to remove from the list). - Also, if it's not empty, show another `EditorFilePickerButton` with label '+ Folder' to append additional folders to the list (maxSelectableFiles: 1). Update references to pass `_pickedFolderPaths.isNotEmpty ? _pickedFolderPaths : null` as `scopeFolderPaths` to `_askGenericAssistantWithParams`, `_planFromPrompt`, and `_planFromComments`. In `_savePlan`, use `_pickedFolderPaths.first` as the primary scope if the list is not empty.

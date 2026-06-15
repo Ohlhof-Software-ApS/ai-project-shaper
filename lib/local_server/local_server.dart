@@ -290,3 +290,4 @@ class LocalServer {
         .toList();
   }
 }
+//TODO Update the `/api/workflows/generic` and `/api/workflows/plan` endpoints to accept `data['scopeFolderPaths']` (as a `List<String>`) in addition to falling back to the old `data['scopeFolderPath']`. Pass this as `scopeFolderPaths` to the `AssistantWorkflowService` calls.

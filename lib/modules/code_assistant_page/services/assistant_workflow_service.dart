@@ -389,3 +389,4 @@ class AssistantWorkflowService {
     }
   }
 }
+//TODO Update `askGenericAssistantWithParams` to accept `List<String>? scopeFolderPaths` instead of `String? scopeFolderPath`. Update `startPlanWorkflow` to accept `List<String>? scopeFolderPaths`. Update `_resolveOrchestrationScopeFolder` to `Future<List<String>> _resolveOrchestrationScopeFolders` that accepts `List<String>? pickedFolderPaths` and returns a list. If empty, return a list containing `getCoreProjectFolderPath`. Inside `startPlanWorkflow`, pass `orchestrationScopes` to `buildStructuredCoreSnapshot` and `planImplementation`.

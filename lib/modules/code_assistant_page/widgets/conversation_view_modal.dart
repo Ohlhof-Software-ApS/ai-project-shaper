@@ -432,3 +432,4 @@ class _ConversationViewModalState extends State<ConversationViewModal> {
     );
   }
 }
+//TODO Refactor `AskAssistantCallback` typedef to accept `List<String>? scopeFolderPaths` instead of `String? scopeFolderPath`. Change `_pickedFolderPath` state variable to `List<String> _pickedFolderPaths = [];`. Update the UI logic to match `code_assistant_page.dart`: show 'Scope Folder' button when empty, display chips for selected paths, and a '+' button when not empty. Pass `scopeFolderPaths: _pickedFolderPaths.isNotEmpty ? _pickedFolderPaths : null` to `widget.onAskAssistant`.

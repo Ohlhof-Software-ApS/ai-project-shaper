@@ -220,3 +220,4 @@ class ProjectSnapshotBuilder {
     return RegExp(r'^[A-Za-z]:[\\/]').hasMatch(p);
   }
 }
+//TODO Update `buildStructuredCoreSnapshot` method signature to accept `List<String>? scopeFolderPaths` instead of `String? explicitCorePath` and `String? scopeFolderPath`. Change the directory collection logic: - If `scopeFolderPaths` is provided and not empty, iterate through it and add each valid absolute directory to `dirs`. - Else, fallback to `_resolveCoreDirectory` (passing `scopeFolderPath: null`) and add it to `dirs`.

@@ -318,3 +318,4 @@ class GlobalJobStarter {
     return null;
   }
 }
+//TODO Update `runPlanWorkflowAuto` to accept `List<String>? scopeFolderPaths` instead of `String? scopeFolderPath`. Change `Map<String, String> _groupScopeById` to `Map<String, List<String>> _groupScopesById = <String, List<String>>{};`. Store the entire `scopeFolderPaths` in `_groupScopesById` when scheduling. Add a getter `List<String>? getGroupScopes(String? groupId)` that fetches the scope list. Use it in `watchAndMaybeResume` to pass down the list of scopes to `resumeFromJob`.

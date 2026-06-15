@@ -1444,3 +1444,4 @@ class _NotFoundResult {
 }
 
 enum _NotFoundAction { createNew, pickExisting }
+//TODO In `_onApplyAllTasks` and `_handleAddTask`, retrieve the group's scopes via `GlobalJobStarter.instance.getGroupScopes(_currentJob.groupId) ?? (scopeFolderPath != null ? [scopeFolderPath] : null)`. Pass this list to `PlanHostScopeGuard.filterPlanTasks` and `PlanHostScopeGuard.inspectTargetPath`.

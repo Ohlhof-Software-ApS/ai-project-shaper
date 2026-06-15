@@ -316,3 +316,4 @@ class PlanHostScopeGuard {
     return ordered.join(', ');
   }
 }
+//TODO Update `filterPlanTasks` and `inspectTargetPath` to accept `List<String>? scopeFolderPaths` instead of `String? scopeFolderPath`. In `_resolvePolicy`, accept `List<String>? scopeFolderPaths`. If provided, map them to project relative paths to use as `coreFoldersRaw`. Otherwise fallback to `getCoreProjectFolderPath` using the primary scope (the first item if any). Update `_ResolvedScopePolicy` to store `List<String> coreFolders` instead of `String coreFolder`. In `inspectTargetPath`, check if `normTarget` is inside *any* of the folders in `policy.coreFolders`. Update rejection reasons to list the folders.

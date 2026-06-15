@@ -150,3 +150,4 @@ class RemoteJob {
     );
   }
 }
+//TODO Update `LocalApiGenericPayload` and `LocalApiPlanPayload` classes: - Change `String? scopeFolderPath` to `List<String>? scopeFolderPaths`. - Update their `toJson` serialization.

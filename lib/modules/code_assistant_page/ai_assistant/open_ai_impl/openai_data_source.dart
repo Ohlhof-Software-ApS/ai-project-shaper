@@ -613,3 +613,4 @@ class OpenAiDataSource implements AiDataSource {
     return body;
   }
 }
+//TODO Update `planImplementation` and `reviewImplementation` to accept `List<String>? scopeFolderPaths`. Apply the same formatting logic as `GeminiDataSource` to build the `coreFolderStr` as `folderList = "'folderA', 'folderB'"`. Pass the string to `coreFolder` in `CreateImplementationPlanRequestPayload` and `ReviewImplementationRequestPayload`. Add private helper `_toProjectRelativePath(String absolute, String root)` to this file.

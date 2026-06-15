@@ -1163,3 +1163,4 @@ class _ImageGenerationBatchResult {
     required this.wasCancelled,
   });
 }
+//TODO Update `runAutoPlanCycle` to accept `List<String>? scopeFolderPaths` instead of `String? scopeFolderPath`. Update `resumeFromJob` to accept `List<String>? scopeFolderPaths` instead of `String? scopeFolderPath`. In `runAutoPlanCycle`, use `scopeFolderPaths?.first` as the primary scope where `scopeFolderPath` was passed to `_refreshScopedConfig` and pass `scopeFolderPaths` down to scope guards and snapshots.

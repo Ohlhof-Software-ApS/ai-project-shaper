@@ -404,3 +404,4 @@ class GeminiDataSource extends AiDataSource {
     return result;
   }
 }
+//TODO Update `planImplementation` and `reviewImplementation` to accept `List<String>? scopeFolderPaths`. Construct the `coreFolder` string for payload creation: If `scopeFolderPaths` is present, map them to relative paths and format them as `folderList = "'folderA', 'folderB'"`. If null/empty, resolve the primary core project folder, make it relative, and format it as `folderList = "'folderA'"`. Pass the string to `coreFolder` of the corresponding `GeminiPayloads`. Add private helper `_toProjectRelativePath(String absolute, String root)` identical to `OpenAiDataSource` if missing.

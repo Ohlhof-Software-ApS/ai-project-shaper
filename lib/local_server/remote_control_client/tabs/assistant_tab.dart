@@ -390,3 +390,4 @@ class _ContextImageItemState extends State<_ContextImageItem> {
     );
   }
 }
+//TODO Update `_scopeFolderPath` to `List<String> _scopeFolderPaths = [];`. Update the UI mapping logic to show the selected folders joined by comma. Allow selecting multiple folders incrementally by invoking `RemoteFilePicker` and appending to `_scopeFolderPaths` if not already present. Send `_scopeFolderPaths` when triggering workflows.

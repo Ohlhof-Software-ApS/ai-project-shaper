@@ -195,3 +195,4 @@ class LocalServerDataSource {
     }
   }
 }
+//TODO Update `askGenericAssistant`, `projectDiscussion`, and `startPlanWorkflow` methods in `LocalServerDataSource` to accept `List<String>? scopeFolderPaths` and map it to the payload models.
