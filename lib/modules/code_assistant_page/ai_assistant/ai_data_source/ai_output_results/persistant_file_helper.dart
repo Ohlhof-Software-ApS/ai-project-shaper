@@ -519,3 +519,4 @@ class PersistantFileHelper {
 }
 
 enum _ProjectKind { flutterDart, webReactLike, generic }
+//TODO In `ensureProjectRelative`: Add `/bin/`, `/tool/`, and `/example/` to the list of `stripPrefixes` (which already has `/test/` and `/integration_test/`). Also add `bin/`, `tool/`, and `example/` to the `exactStarts` list. In `_resolveFlutterRelative`: Rename `assetRoots` to `knownRoots` and add `bin`, `tool`, and `example` to it to ensure they bypass the `isDart` -> `lib/` prefix logic.

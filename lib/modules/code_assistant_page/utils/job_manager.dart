@@ -544,3 +544,4 @@ class AiCodeJobManager extends ChangeNotifier {
     notifyListeners();
   }
 }
+//TODO Modify `_hasChangesInsideEffectiveCoreFolder` to take an optional `String? groupId` parameter. If `groupId` is provided, call `GlobalJobStarter.instance.getGroupScopes(groupId)`. If group scopes exist, iterate over them and return true if any file in `changedFiles` is inside any of those normalized scopes. Fallback to the existing primary scope check if no group scopes are available. In `_run()`, update the call to `_hasChangesInsideEffectiveCoreFolder` to pass `groupId: job.groupId`.
