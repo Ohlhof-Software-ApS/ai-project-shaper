@@ -15,7 +15,7 @@ import 'dart:io';
 typedef AskAssistantCallback = Future<GenerationJob?> Function({
   required String prompt,
   required bool attachCode,
-  required String? scopeFolderPath,
+  required List<String>? scopeFolderPaths,
   required bool useGoogleSearch,
   required List<ContextImage> contextImages,
   required String? overrideConversationId,
@@ -71,7 +71,7 @@ class _ConversationViewModalState extends State<ConversationViewModal> {
   final TextEditingController _controller = TextEditingController();
   final FocusNode _focusNode = FocusNode();
   final List<ContextImage> _contextImages = [];
-  String? _pickedFolderPath;
+  List<String> _pickedFolderPaths = [];
   bool _useGoogleSearch = false;
 
   String? _trackedJobId;
@@ -181,7 +181,7 @@ class _ConversationViewModalState extends State<ConversationViewModal> {
     final job = await widget.onAskAssistant(
       prompt: prompt,
       attachCode: attachCode,
-      scopeFolderPath: _pickedFolderPath,
+      scopeFolderPaths: _pickedFolderPaths.isNotEmpty ? _pickedFolderPaths : null,
       useGoogleSearch: _useGoogleSearch,
       contextImages: List.from(_contextImages),
       overrideConversationId: widget.conversationId,
@@ -318,30 +318,52 @@ class _ConversationViewModalState extends State<ConversationViewModal> {
                     const SizedBox(height: 8),
                     Row(
                       children: [
-                        EditorFilePickerButton(
-                          label: 'Scope Folder',
-                          iconData: Icons.folder,
-                          pickDirectory: true,
-                          maxSelectableFiles: 1,
-                          onFilesPicked: (files) {
-                            if (files.isNotEmpty) setState(() => _pickedFolderPath = files.first);
-                          },
-                        ),
-                        const SizedBox(width: 8),
-                        Flexible(
-                          child: Text(
-                            _pickedFolderPath != null
-                                ? _pickedFolderPath!
-                                    .replaceFirst(widget.rootPath, '')
-                                    .replaceFirst(RegExp(r'^[/\\]'), '')
-                                : widget.displayCoreFolder,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                        if (_pickedFolderPath != null)
-                          IconButton(
-                            icon: const Icon(Icons.close, size: 16),
-                            onPressed: () => setState(() => _pickedFolderPath = null),
+                        if (_pickedFolderPaths.isEmpty)
+                          EditorFilePickerButton(
+                            label: 'Scope Folder',
+                            iconData: Icons.folder,
+                            pickDirectory: true,
+                            maxSelectableFiles: 1,
+                            onFilesPicked: (files) {
+                              if (files.isNotEmpty) setState(() => _pickedFolderPaths = [files.first]);
+                            },
+                          )
+                        else
+                          Expanded(
+                            child: Wrap(
+                              spacing: 8,
+                              runSpacing: 4,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                ..._pickedFolderPaths.map((path) {
+                                  final relPath = path
+                                      .replaceFirst(widget.rootPath, '')
+                                      .replaceFirst(RegExp(r'^[/\]'), '');
+                                  return Chip(
+                                    label: Text(relPath.isEmpty ? widget.displayCoreFolder : relPath,
+                                        overflow: TextOverflow.ellipsis),
+                                    onDeleted: () {
+                                      setState(() {
+                                        _pickedFolderPaths.remove(path);
+                                      });
+                                    },
+                                  );
+                                }),
+                                EditorFilePickerButton(
+                                  label: '+ Folder',
+                                  iconData: Icons.add,
+                                  pickDirectory: true,
+                                  maxSelectableFiles: 1,
+                                  onFilesPicked: (files) {
+                                    if (files.isNotEmpty && !_pickedFolderPaths.contains(files.first)) {
+                                      setState(() {
+                                        _pickedFolderPaths.add(files.first);
+                                      });
+                                    }
+                                  },
+                                ),
+                              ],
+                            ),
                           ),
                         ValueListenableBuilder(
                           valueListenable: AiSourceFactory.providerNotifier,
@@ -432,4 +454,3 @@ class _ConversationViewModalState extends State<ConversationViewModal> {
     );
   }
 }
-//TODO Refactor `AskAssistantCallback` typedef to accept `List<String>? scopeFolderPaths` instead of `String? scopeFolderPath`. Change `_pickedFolderPath` state variable to `List<String> _pickedFolderPaths = [];`. Update the UI logic to match `code_assistant_page.dart`: show 'Scope Folder' button when empty, display chips for selected paths, and a '+' button when not empty. Pass `scopeFolderPaths: _pickedFolderPaths.isNotEmpty ? _pickedFolderPaths : null` to `widget.onAskAssistant`.

@@ -85,7 +85,8 @@ class AssistantWorkflowService {
               prompt: imagineRes.description,
               generator: (p) async {
                 final dsImage = AiSourceFactory.preferredImageGenerator();
-                final res = await dsImage.createImage(p, contextImages: contextImages, aspectRatio: imageAspectRatio, resolution: imageResolution);
+                final res = await dsImage.createImage(p,
+                    contextImages: contextImages, aspectRatio: imageAspectRatio, resolution: imageResolution);
                 res.styleFolderName = 'pipeline';
                 res.baseFileName = fileName;
                 res.batchIndex = batchIndex;
@@ -113,7 +114,7 @@ class AssistantWorkflowService {
   Future<GenerationJob?> askGenericAssistantWithParams({
     required String prompt,
     required bool attachCode,
-    required String? scopeFolderPath,
+    required List<String>? scopeFolderPaths,
     required bool useGoogleSearch,
     required List<ContextImage> contextImages,
     required String? overrideConversationId,
@@ -123,7 +124,10 @@ class AssistantWorkflowService {
     final provider = AiSourceFactory.effectiveProvider();
     if (prompt.isEmpty) return null;
 
-    final finalScope = scopeFolderPath ?? await ProjectConfigProvider.getCoreProjectFolderPath(rootPath, useOverrideCoreFolder: false);
+    final primaryScope =
+        (scopeFolderPaths != null && scopeFolderPaths.isNotEmpty) ? scopeFolderPaths.first : null;
+    final finalScope = primaryScope ??
+        await ProjectConfigProvider.getCoreProjectFolderPath(rootPath, useOverrideCoreFolder: false);
     await ProjectConfigProvider.setCurrentForRoot(rootPath, scopeFolderPath: finalScope);
 
     final selectedConversationId = overrideConversationId ?? selectedConversation?.id;
@@ -133,15 +137,15 @@ class AssistantWorkflowService {
         ? await conversationManager.loadConversation(selectedConversationId, rootPath: rootPath)
         : await conversationManager.createConversation(rootPath: rootPath);
 
-    final conversationId = conversation?.id ?? (await conversationManager.createConversation(rootPath: rootPath)).id;
+    final conversationId =
+        conversation?.id ?? (await conversationManager.createConversation(rootPath: rootPath)).id;
     final historyJson = await conversationManager.buildHistoryJsonForIds([conversationId], rootPath);
 
     final snapshotContext = !attachCode
         ? null
         : await ProjectSnapshotBuilder.buildStructuredCoreSnapshot(
             rootPath: rootPath,
-            explicitCorePath: finalScope,
-            scopeFolderPath: finalScope,
+            scopeFolderPaths: scopeFolderPaths ?? (finalScope != null ? [finalScope] : null),
           );
 
     List<String>? extraContextSections;
@@ -177,7 +181,8 @@ class AssistantWorkflowService {
           contextSections: extraContextSections,
         );
 
-        final fileName = '$kPlanningMetaDir/conversation_$conversationId/answer_${conversationId}_$answerId.md';
+        final fileName =
+            '$kPlanningMetaDir/conversation_$conversationId/answer_${conversationId}_$answerId.md';
         final updated = SimpleTextResult(
           fileName: fileName,
           content: res.content,
@@ -205,7 +210,7 @@ class AssistantWorkflowService {
     required String jobPrompt,
     required String planDataSourceInput,
     required String rootPath,
-    required String? scopeFolderPath,
+    required List<String>? scopeFolderPaths,
     required bool applyOverrideSelection,
     required List<ContextImage> contextImages,
     required bool alwaysAutoRun,
@@ -215,17 +220,17 @@ class AssistantWorkflowService {
   }) async {
     await prepareOrchestrationGitBranch(flowName: flowName, root: rootPath);
 
-    final orchestrationScope = await _resolveOrchestrationScopeFolder(
+    final orchestrationScopes = await _resolveOrchestrationScopeFolders(
       rootPath,
-      pickedFolderPath: scopeFolderPath,
+      pickedFolderPaths: scopeFolderPaths,
       applyOverrideSelection: applyOverrideSelection,
     );
-    await ProjectConfigProvider.setCurrentForRoot(rootPath, scopeFolderPath: orchestrationScope);
+    final primaryScope = orchestrationScopes.isNotEmpty ? orchestrationScopes.first : null;
+    await ProjectConfigProvider.setCurrentForRoot(rootPath, scopeFolderPath: primaryScope);
 
     final projectFiles = await ProjectSnapshotBuilder.buildStructuredCoreSnapshot(
       rootPath: rootPath,
-      explicitCorePath: orchestrationScope,
-      scopeFolderPath: orchestrationScope,
+      scopeFolderPaths: orchestrationScopes,
     );
 
     final assetList = await ProjectSnapshotBuilder.buildAssetListSnapshot(rootPath: rootPath);
@@ -242,6 +247,7 @@ class AssistantWorkflowService {
           projectFiles: projectFiles,
           conversationHistoryJson: conversationHistoryJson,
           contextSections: ['### AVAILABLE ASSET LIST ### \n\n $assetList'],
+          scopeFolderPaths: orchestrationScopes,
         );
       },
     );
@@ -255,32 +261,29 @@ class AssistantWorkflowService {
         globalContextImages: contextImages,
         onVisualReview: onVisualReviewRequest,
         isVisualReviewEnabled: () => visualReviewEnabled,
-        scopeFolderPath: orchestrationScope,
+        scopeFolderPaths: orchestrationScopes,
       );
     }
   }
 
-  Future<String> _resolveOrchestrationScopeFolder(
+  Future<List<String>> _resolveOrchestrationScopeFolders(
     String root, {
-    required String? pickedFolderPath,
+    required List<String>? pickedFolderPaths,
     required bool applyOverrideSelection,
   }) async {
-    final picked = (pickedFolderPath ?? '').trim();
-    final overrideIsActive = picked.isNotEmpty;
-
-    if (applyOverrideSelection) {
-      ProjectConfigProvider.setOverrideCoreProjectFolder(root, overrideIsActive ? picked : null);
+    if (pickedFolderPaths != null && pickedFolderPaths.isNotEmpty) {
+      if (applyOverrideSelection) {
+        ProjectConfigProvider.setOverrideCoreProjectFolder(root, pickedFolderPaths.first);
+      }
+      return pickedFolderPaths;
     }
 
-    if (overrideIsActive) {
-      return picked;
-    }
-
-    return await ProjectConfigProvider.getCoreProjectFolderPath(
+    final primary = await ProjectConfigProvider.getCoreProjectFolderPath(
       root,
-      scopeFolderPath: picked.isNotEmpty ? picked : null,
+      scopeFolderPath: null,
       useOverrideCoreFolder: applyOverrideSelection,
     );
+    return [primary];
   }
 
   Future<void> prepareOrchestrationGitBranch({required String flowName, required String root}) async {
@@ -389,4 +392,3 @@ class AssistantWorkflowService {
     }
   }
 }
-//TODO Update `askGenericAssistantWithParams` to accept `List<String>? scopeFolderPaths` instead of `String? scopeFolderPath`. Update `startPlanWorkflow` to accept `List<String>? scopeFolderPaths`. Update `_resolveOrchestrationScopeFolder` to `Future<List<String>> _resolveOrchestrationScopeFolders` that accepts `List<String>? pickedFolderPaths` and returns a list. If empty, return a list containing `getCoreProjectFolderPath`. Inside `startPlanWorkflow`, pass `orchestrationScopes` to `buildStructuredCoreSnapshot` and `planImplementation`.

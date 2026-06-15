@@ -72,11 +72,11 @@ class PlanTaskFilterResult {
 }
 
 class _ResolvedScopePolicy {
-  final String coreFolder;
+  final List<String> coreFolders;
   final Set<String> allowedExtensions;
 
   const _ResolvedScopePolicy({
-    required this.coreFolder,
+    required this.coreFolders,
     required this.allowedExtensions,
   });
 }
@@ -94,7 +94,7 @@ class PlanHostScopeGuard {
     required List<String> tasks,
     required List<String> fileNames,
     required String projectRoot,
-    String? scopeFolderPath,
+    List<String>? scopeFolderPaths,
   }) async {
     final allowedTasks = <String>[];
     final allowedFileNames = <String>[];
@@ -107,7 +107,7 @@ class PlanHostScopeGuard {
       final decision = await inspectTargetPath(
         fileName,
         projectRoot: projectRoot,
-        scopeFolderPath: scopeFolderPath,
+        scopeFolderPaths: scopeFolderPaths,
       );
 
       if (decision.isBlocked) {
@@ -137,20 +137,21 @@ class PlanHostScopeGuard {
   static Future<PlanTaskPathDecision> inspectTargetPath(
     String rawPath, {
     required String projectRoot,
-    String? scopeFolderPath,
+    List<String>? scopeFolderPaths,
   }) async {
     final policy = await _resolvePolicy(
       projectRoot,
-      scopeFolderPath: scopeFolderPath,
+      scopeFolderPaths: scopeFolderPaths,
     );
     final trimmed = rawPath.trim();
 
     if (trimmed.isEmpty) {
+      final foldersStr = policy.coreFolders.map((f) => '"$f/"').join(', ');
       return PlanTaskPathDecision(
         isBlocked: true,
         normalizedRelativePath: '',
         reason:
-            'Missing target path. Scoped plan-task writes require an explicit file inside "${policy.coreFolder}/" with an allowed extension (${_formatExtensions(policy.allowedExtensions)}).',
+            'Missing target path. Scoped plan-task writes require an explicit file inside $foldersStr with an allowed extension (${_formatExtensions(policy.allowedExtensions)}).',
       );
     }
 
@@ -161,20 +162,30 @@ class PlanHostScopeGuard {
 
     final normTarget = _normalizeRelative(normalized);
     if (normTarget.isEmpty) {
+      final foldersStr = policy.coreFolders.map((f) => '"$f/"').join(', ');
       return PlanTaskPathDecision(
         isBlocked: true,
         normalizedRelativePath: normalized,
         reason:
-            'Target path could not be normalized into a safe relative file path. Scoped plan-task writes require files inside "${policy.coreFolder}/" with an allowed extension.',
+            'Target path could not be normalized into a safe relative file path. Scoped plan-task writes require files inside $foldersStr with an allowed extension.',
       );
     }
 
-    if (!_isInsideCoreFolder(normTarget, policy.coreFolder)) {
+    bool insideAny = false;
+    for (final folder in policy.coreFolders) {
+      if (_isInsideCoreFolder(normTarget, folder)) {
+        insideAny = true;
+        break;
+      }
+    }
+
+    if (!insideAny) {
+      final foldersStr = policy.coreFolders.map((f) => '"$f/"').join(', ');
       return PlanTaskPathDecision(
         isBlocked: true,
         normalizedRelativePath: normTarget,
         reason:
-            'Target is outside configured core folder "${policy.coreFolder}/". Scoped plan-task writes are limited to that folder.',
+            'Target is outside configured core folders $foldersStr. Scoped plan-task writes are limited to those folders.',
       );
     }
 
@@ -206,56 +217,67 @@ class PlanHostScopeGuard {
       );
     }
 
+    final foldersStr = policy.coreFolders.map((f) => '"$f/"').join(', ');
     return PlanTaskPathDecision(
       isBlocked: false,
       normalizedRelativePath: normTarget,
-      reason:
-          'Allowed: target is inside "${policy.coreFolder}/" and extension "$ext" is in allowedFileExtensions.',
+      reason: 'Allowed: target is inside $foldersStr and extension "$ext" is in allowedFileExtensions.',
     );
   }
 
   static Future<_ResolvedScopePolicy> _resolvePolicy(
     String projectRoot, {
-    String? scopeFolderPath,
+    List<String>? scopeFolderPaths,
   }) async {
-    String coreFolderRaw = 'lib';
+    List<String> coreFoldersRaw = [];
     List<String> allowedRaw = const [];
 
     try {
+      final primaryScope =
+          (scopeFolderPaths != null && scopeFolderPaths.isNotEmpty) ? scopeFolderPaths.first : null;
       final resolved = await ProjectConfigProvider.getEffectiveResolvedConfig(
         projectRoot,
-        scopeFolderPath: scopeFolderPath,
+        scopeFolderPath: primaryScope,
       );
       allowedRaw = List<String>.from(resolved.effectiveAllowedFileExtensions);
 
-      final coreAbs = await ProjectConfigProvider.getCoreProjectFolderPath(
-        projectRoot,
-        scopeFolderPath: scopeFolderPath,
-      );
-      coreFolderRaw = _toProjectRelativePath(coreAbs, projectRoot);
-
-      if (coreFolderRaw.trim().isEmpty) {
-        coreFolderRaw = resolved.coreProjectFolderName.trim();
+      if (scopeFolderPaths != null && scopeFolderPaths.isNotEmpty) {
+        for (final scope in scopeFolderPaths) {
+          coreFoldersRaw.add(_toProjectRelativePath(scope, projectRoot));
+        }
+      } else {
+        final coreAbs = await ProjectConfigProvider.getCoreProjectFolderPath(
+          projectRoot,
+          scopeFolderPath: primaryScope,
+        );
+        var fallback = _toProjectRelativePath(coreAbs, projectRoot);
+        if (fallback.trim().isEmpty) {
+          fallback = resolved.coreProjectFolderName.trim();
+        }
+        coreFoldersRaw.add(fallback);
       }
     } catch (_) {
       // Keep deterministic fallback below.
     }
 
-    if (coreFolderRaw.trim().isEmpty) {
-      coreFolderRaw = 'lib';
+    if (coreFoldersRaw.isEmpty || coreFoldersRaw.every((f) => f.trim().isEmpty)) {
+      coreFoldersRaw = ['lib'];
     }
 
-    final normalizedCore = _normalizeRelative(
-      PersistantFileHelper.resolveProjectPath(
-        coreFolderRaw,
-        projectRoot: projectRoot,
-      ),
-    );
+    final normalizedCores = <String>[];
+    for (final raw in coreFoldersRaw) {
+      final nCore = _normalizeRelative(
+        PersistantFileHelper.resolveProjectPath(
+          raw,
+          projectRoot: projectRoot,
+        ),
+      );
+      normalizedCores.add(nCore.trim().isEmpty ? 'lib' : nCore);
+    }
 
-    final core = normalizedCore.trim().isEmpty ? 'lib' : normalizedCore;
     final allowed = _normalizeExtensions(allowedRaw);
 
-    return _ResolvedScopePolicy(coreFolder: core, allowedExtensions: allowed);
+    return _ResolvedScopePolicy(coreFolders: normalizedCores, allowedExtensions: allowed);
   }
 
   static String _toProjectRelativePath(String maybeAbsolutePath, String projectRoot) {
@@ -316,4 +338,3 @@ class PlanHostScopeGuard {
     return ordered.join(', ');
   }
 }
-//TODO Update `filterPlanTasks` and `inspectTargetPath` to accept `List<String>? scopeFolderPaths` instead of `String? scopeFolderPath`. In `_resolvePolicy`, accept `List<String>? scopeFolderPaths`. If provided, map them to project relative paths to use as `coreFoldersRaw`. Otherwise fallback to `getCoreProjectFolderPath` using the primary scope (the first item if any). Update `_ResolvedScopePolicy` to store `List<String> coreFolders` instead of `String coreFolder`. In `inspectTargetPath`, check if `normTarget` is inside *any* of the folders in `policy.coreFolders`. Update rejection reasons to list the folders.

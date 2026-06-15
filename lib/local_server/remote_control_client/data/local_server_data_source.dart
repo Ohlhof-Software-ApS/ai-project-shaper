@@ -92,7 +92,7 @@ class LocalServerDataSource {
   /// General Assistant (No code context attached)
   Future<void> askGenericAssistant({
     required String prompt,
-    String? scopeFolderPath,
+    List<String>? scopeFolderPaths,
     bool useGoogleSearch = false,
     List<RemoteContextImage>? contextImages,
     String? conversationId,
@@ -100,7 +100,7 @@ class LocalServerDataSource {
     final payload = LocalApiGenericPayload(
       prompt: prompt,
       attachCode: false,
-      scopeFolderPath: scopeFolderPath,
+      scopeFolderPaths: scopeFolderPaths,
       useGoogleSearch: useGoogleSearch,
       contextImages: contextImages,
       conversationId: conversationId,
@@ -111,7 +111,7 @@ class LocalServerDataSource {
   /// Project Discussion (Attaches the whole project context)
   Future<void> projectDiscussion({
     required String prompt,
-    String? scopeFolderPath,
+    List<String>? scopeFolderPaths,
     bool useGoogleSearch = false,
     List<RemoteContextImage>? contextImages,
     String? conversationId,
@@ -119,7 +119,7 @@ class LocalServerDataSource {
     final payload = LocalApiGenericPayload(
       prompt: prompt,
       attachCode: true, // Automatically enforced here
-      scopeFolderPath: scopeFolderPath,
+      scopeFolderPaths: scopeFolderPaths,
       useGoogleSearch: useGoogleSearch,
       contextImages: contextImages,
       conversationId: conversationId,
@@ -130,7 +130,7 @@ class LocalServerDataSource {
   Future<void> startPlanWorkflow({
     required String prompt,
     String? flowName,
-    String? scopeFolderPath,
+    List<String>? scopeFolderPaths,
     List<RemoteContextImage>? contextImages,
     bool alwaysAutoRun = true,
     bool visualReviewEnabled = false,
@@ -138,7 +138,7 @@ class LocalServerDataSource {
     final payload = LocalApiPlanPayload(
       prompt: prompt,
       flowName: flowName,
-      scopeFolderPath: scopeFolderPath,
+      scopeFolderPaths: scopeFolderPaths,
       contextImages: contextImages,
       alwaysAutoRun: alwaysAutoRun,
       visualReviewEnabled: visualReviewEnabled,
@@ -195,4 +195,3 @@ class LocalServerDataSource {
     }
   }
 }
-//TODO Update `askGenericAssistant`, `projectDiscussion`, and `startPlanWorkflow` methods in `LocalServerDataSource` to accept `List<String>? scopeFolderPaths` and map it to the payload models.

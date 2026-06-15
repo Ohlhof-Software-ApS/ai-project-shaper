@@ -42,6 +42,18 @@ class OpenAiDataSource implements AiDataSource {
 
   String get _addIns => ProjectConfigProvider.currentAdditional;
 
+  String _toProjectRelativePath(String absolute, String root) {
+    var p = absolute.replaceAll('\\', '/').trim();
+    final r = root.replaceAll('\\', '/').trim();
+
+    if (p.startsWith(r)) {
+      p = p.substring(r.length);
+      if (p.startsWith('/')) p = p.substring(1);
+      return p;
+    }
+    return p;
+  }
+
   /// Helper to convert context images into OpenAI-compatible "input_image" parts.
   Future<List<Map<String, dynamic>>> _loadContextImagesAsOpenAiParts(
       List<ContextImage>? contextImages) async {
@@ -137,19 +149,30 @@ class OpenAiDataSource implements AiDataSource {
     List<ProjectFile>? projectFiles,
     List<String>? contextSections,
     String? conversationHistoryJson,
+    List<String>? scopeFolderPaths,
   }) async {
     final parts = await _loadContextImagesAsOpenAiParts(contextImages);
 
     final root = currentGlobalEditorRootPath;
-    final scopeFolderPath = ProjectConfigProvider.getCurrentScopeFolderPath(root);
+    final primaryScope =
+        (scopeFolderPaths != null && scopeFolderPaths.isNotEmpty) ? scopeFolderPaths.first : null;
+    final scopeFolderPathForConfig = ProjectConfigProvider.getCurrentScopeFolderPath(root) ?? primaryScope;
 
-    final coreFolder = await ProjectConfigProvider.getCoreProjectFolderPath(
-      root,
-      scopeFolderPath: scopeFolderPath,
-    );
+    String coreFolderStr = "'lib'";
+    if (scopeFolderPaths != null && scopeFolderPaths.isNotEmpty) {
+      final rels = scopeFolderPaths.map((f) => "'${_toProjectRelativePath(f, root)}'").toList();
+      coreFolderStr = rels.join(', ');
+    } else {
+      final coreFolder = await ProjectConfigProvider.getCoreProjectFolderPath(
+        root,
+        scopeFolderPath: scopeFolderPathForConfig,
+      );
+      coreFolderStr = "'${_toProjectRelativePath(coreFolder, root)}'";
+    }
+
     final allowedFileExtensions = await ProjectConfigProvider.getAllowedFileExtensions(
       root,
-      scopeFolderPath: scopeFolderPath,
+      scopeFolderPath: scopeFolderPathForConfig,
     );
 
     final payload = CreateImplementationPlanRequestPayload(
@@ -160,7 +183,7 @@ class OpenAiDataSource implements AiDataSource {
       contextSections: contextSections,
       conversationHistory: ConversationParser.parseConversationHistory(conversationHistoryJson),
       allowedExtensions: allowedFileExtensions,
-      coreFolder: coreFolder,
+      coreFolder: coreFolderStr,
     );
     return _executePayload<CodePlanResult>(payload, CodePlanResult.fromJson);
   }
@@ -172,19 +195,30 @@ class OpenAiDataSource implements AiDataSource {
     List<ContextImage>? contextImages,
     List<ProjectFile>? projectFiles,
     List<String>? contextSections,
+    List<String>? scopeFolderPaths,
   }) async {
     final parts = await _loadContextImagesAsOpenAiParts(contextImages);
 
     final root = currentGlobalEditorRootPath;
-    final scopeFolderPath = ProjectConfigProvider.getCurrentScopeFolderPath(root);
+    final primaryScope =
+        (scopeFolderPaths != null && scopeFolderPaths.isNotEmpty) ? scopeFolderPaths.first : null;
+    final scopeFolderPathForConfig = ProjectConfigProvider.getCurrentScopeFolderPath(root) ?? primaryScope;
 
-    final coreFolder = await ProjectConfigProvider.getCoreProjectFolderPath(
-      root,
-      scopeFolderPath: scopeFolderPath,
-    );
+    String coreFolderStr = "'lib'";
+    if (scopeFolderPaths != null && scopeFolderPaths.isNotEmpty) {
+      final rels = scopeFolderPaths.map((f) => "'${_toProjectRelativePath(f, root)}'").toList();
+      coreFolderStr = rels.join(', ');
+    } else {
+      final coreFolder = await ProjectConfigProvider.getCoreProjectFolderPath(
+        root,
+        scopeFolderPath: scopeFolderPathForConfig,
+      );
+      coreFolderStr = "'${_toProjectRelativePath(coreFolder, root)}'";
+    }
+
     final allowedFileExtensions = await ProjectConfigProvider.getAllowedFileExtensions(
       root,
-      scopeFolderPath: scopeFolderPath,
+      scopeFolderPath: scopeFolderPathForConfig,
     );
 
     final payload = ReviewImplementationRequestPayload(
@@ -194,7 +228,7 @@ class OpenAiDataSource implements AiDataSource {
       images: parts,
       projectFiles: projectFiles,
       contextSections: contextSections,
-      coreFolder: coreFolder,
+      coreFolder: coreFolderStr,
       allowedExtensions: allowedFileExtensions,
     );
     return _executePayload<CodePlanResult>(payload, CodePlanResult.fromJson);
@@ -222,8 +256,8 @@ class OpenAiDataSource implements AiDataSource {
       result.rawJson = jsonEncode(resp);
       return result;
     } else {
-      final payload =
-          ImageRequestPayload(prompt: input, background: background, n: n, aspectRatio: aspectRatio, resolution: resolution);
+      final payload = ImageRequestPayload(
+          prompt: input, background: background, n: n, aspectRatio: aspectRatio, resolution: resolution);
       final resp = await _post(payload);
       final result = _parseImageResponse(resp);
       result.rawJson = jsonEncode(resp);
@@ -421,7 +455,8 @@ class OpenAiDataSource implements AiDataSource {
 
     return _executePayload<MarketingAssistantResult>(
       payload,
-      (json, {rawJson}) => MarketingAssistantResult.fromJson(json, contextImages: contextImages, rawJson: rawJson),
+      (json, {rawJson}) =>
+          MarketingAssistantResult.fromJson(json, contextImages: contextImages, rawJson: rawJson),
     );
   }
 
@@ -613,4 +648,3 @@ class OpenAiDataSource implements AiDataSource {
     return body;
   }
 }
-//TODO Update `planImplementation` and `reviewImplementation` to accept `List<String>? scopeFolderPaths`. Apply the same formatting logic as `GeminiDataSource` to build the `coreFolderStr` as `folderList = "'folderA', 'folderB'"`. Pass the string to `coreFolder` in `CreateImplementationPlanRequestPayload` and `ReviewImplementationRequestPayload`. Add private helper `_toProjectRelativePath(String absolute, String root)` to this file.

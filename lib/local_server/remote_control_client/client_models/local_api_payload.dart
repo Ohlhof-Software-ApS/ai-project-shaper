@@ -23,7 +23,7 @@ class RemoteContextImage {
 class LocalApiGenericPayload implements LocalApiPayload {
   final String prompt;
   final bool? attachCode;
-  final String? scopeFolderPath;
+  final List<String>? scopeFolderPaths;
   final bool? useGoogleSearch;
   final List<RemoteContextImage>? contextImages;
   final String? conversationId;
@@ -31,7 +31,7 @@ class LocalApiGenericPayload implements LocalApiPayload {
   LocalApiGenericPayload({
     required this.prompt,
     this.attachCode,
-    this.scopeFolderPath,
+    this.scopeFolderPaths,
     this.useGoogleSearch,
     this.contextImages,
     this.conversationId,
@@ -42,7 +42,7 @@ class LocalApiGenericPayload implements LocalApiPayload {
     return {
       'prompt': prompt,
       if (attachCode != null) 'attachCode': attachCode,
-      if (scopeFolderPath != null) 'scopeFolderPath': scopeFolderPath,
+      if (scopeFolderPaths != null) 'scopeFolderPaths': scopeFolderPaths,
       if (useGoogleSearch != null) 'useGoogleSearch': useGoogleSearch,
       if (contextImages != null) 'contextImages': contextImages!.map((i) => i.toJson()).toList(),
       if (conversationId != null) 'conversationId': conversationId,
@@ -53,7 +53,7 @@ class LocalApiGenericPayload implements LocalApiPayload {
 class LocalApiPlanPayload implements LocalApiPayload {
   final String? flowName;
   final String prompt;
-  final String? scopeFolderPath;
+  final List<String>? scopeFolderPaths;
   final List<RemoteContextImage>? contextImages;
   final bool? alwaysAutoRun;
   final bool? visualReviewEnabled;
@@ -61,7 +61,7 @@ class LocalApiPlanPayload implements LocalApiPayload {
   LocalApiPlanPayload({
     this.flowName,
     required this.prompt,
-    this.scopeFolderPath,
+    this.scopeFolderPaths,
     this.contextImages,
     this.alwaysAutoRun,
     this.visualReviewEnabled,
@@ -72,7 +72,7 @@ class LocalApiPlanPayload implements LocalApiPayload {
     return {
       if (flowName != null) 'flowName': flowName,
       'prompt': prompt,
-      if (scopeFolderPath != null) 'scopeFolderPath': scopeFolderPath,
+      if (scopeFolderPaths != null) 'scopeFolderPaths': scopeFolderPaths,
       if (contextImages != null) 'contextImages': contextImages!.map((i) => i.toJson()).toList(),
       if (alwaysAutoRun != null) 'alwaysAutoRun': alwaysAutoRun,
       if (visualReviewEnabled != null) 'visualReviewEnabled': visualReviewEnabled,
@@ -150,4 +150,3 @@ class RemoteJob {
     );
   }
 }
-//TODO Update `LocalApiGenericPayload` and `LocalApiPlanPayload` classes: - Change `String? scopeFolderPath` to `List<String>? scopeFolderPaths`. - Update their `toJson` serialization.

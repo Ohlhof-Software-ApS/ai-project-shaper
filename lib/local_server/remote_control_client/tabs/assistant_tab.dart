@@ -20,7 +20,7 @@ class _AssistantTabState extends State<AssistantTab> {
   final List<RemoteContextImage> _attachedImages = [];
   final ImagePicker _picker = ImagePicker();
 
-  String? _scopeFolderPath;
+  List<String> _scopeFolderPaths = [];
   bool _useGoogleSearch = false;
   bool _alwaysAutoRun = true;
   bool _visualReviewEnabled = false;
@@ -36,10 +36,8 @@ class _AssistantTabState extends State<AssistantTab> {
       final bytes = await image.readAsBytes();
       final base64Str = base64Encode(bytes);
       setState(() {
-        _attachedImages.add(RemoteContextImage(
-            base64: base64Str,
-            mimeType: 'image/jpeg',
-            description: 'Mobile upload'));
+        _attachedImages
+            .add(RemoteContextImage(base64: base64Str, mimeType: 'image/jpeg', description: 'Mobile upload'));
       });
     }
   }
@@ -53,10 +51,8 @@ class _AssistantTabState extends State<AssistantTab> {
     );
     if (path != null) {
       setState(() {
-        _attachedImages.add(RemoteContextImage(
-            macFilePath: path,
-            mimeType: 'image/png',
-            description: 'Mac Image'));
+        _attachedImages
+            .add(RemoteContextImage(macFilePath: path, mimeType: 'image/png', description: 'Mac Image'));
       });
     }
   }
@@ -68,9 +64,9 @@ class _AssistantTabState extends State<AssistantTab> {
       dataSource: widget.dataSource!,
       pickDirectory: true,
     );
-    if (path != null) {
+    if (path != null && !_scopeFolderPaths.contains(path)) {
       setState(() {
-        _scopeFolderPath = path;
+        _scopeFolderPaths.add(path);
       });
     }
   }
@@ -153,16 +149,16 @@ class _AssistantTabState extends State<AssistantTab> {
             title: const Text('Settings & Configuration'),
             children: [
               ListTile(
-                title: const Text('Scope Folder'),
-                subtitle: Text(_scopeFolderPath ?? 'Not selected'),
+                title: const Text('Scope Folders'),
+                subtitle: Text(_scopeFolderPaths.isEmpty ? 'Not selected' : _scopeFolderPaths.join(', ')),
                 trailing: IconButton(
                   icon: const Icon(Icons.folder),
                   onPressed: _pickScopeFolder,
                 ),
               ),
-              if (_scopeFolderPath != null)
+              if (_scopeFolderPaths.isNotEmpty)
                 TextButton(
-                  onPressed: () => setState(() => _scopeFolderPath = null),
+                  onPressed: () => setState(() => _scopeFolderPaths.clear()),
                   child: const Text('Clear Scope'),
                 ),
               CheckboxListTile(
@@ -255,7 +251,7 @@ class _AssistantTabState extends State<AssistantTab> {
                 onPressed: () => _triggerWorkflow(() => widget.dataSource!.askGenericAssistant(
                       prompt: _promptController.text,
                       contextImages: _attachedImages,
-                      scopeFolderPath: _scopeFolderPath,
+                      scopeFolderPaths: _scopeFolderPaths.isNotEmpty ? _scopeFolderPaths : null,
                       useGoogleSearch: _useGoogleSearch,
                     )),
               ),
@@ -265,7 +261,7 @@ class _AssistantTabState extends State<AssistantTab> {
                 onPressed: () => _triggerWorkflow(() => widget.dataSource!.projectDiscussion(
                       prompt: _promptController.text,
                       contextImages: _attachedImages,
-                      scopeFolderPath: _scopeFolderPath,
+                      scopeFolderPaths: _scopeFolderPaths.isNotEmpty ? _scopeFolderPaths : null,
                       useGoogleSearch: _useGoogleSearch,
                     )),
               ),
@@ -275,7 +271,7 @@ class _AssistantTabState extends State<AssistantTab> {
                 onPressed: () => _triggerWorkflow(() => widget.dataSource!.startPlanWorkflow(
                       prompt: _promptController.text,
                       contextImages: _attachedImages,
-                      scopeFolderPath: _scopeFolderPath,
+                      scopeFolderPaths: _scopeFolderPaths.isNotEmpty ? _scopeFolderPaths : null,
                       alwaysAutoRun: _alwaysAutoRun,
                       visualReviewEnabled: _visualReviewEnabled,
                     )),
@@ -360,9 +356,7 @@ class _ContextImageItemState extends State<_ContextImageItem> {
                   color: widget.image.base64 == null ? Colors.grey : null,
                   borderRadius: BorderRadius.circular(8),
                 ),
-                child: widget.image.base64 == null
-                    ? const Center(child: Icon(Icons.image))
-                    : null,
+                child: widget.image.base64 == null ? const Center(child: Icon(Icons.image)) : null,
               ),
               Positioned(
                 right: 0,
@@ -390,4 +384,3 @@ class _ContextImageItemState extends State<_ContextImageItem> {
     );
   }
 }
-//TODO Update `_scopeFolderPath` to `List<String> _scopeFolderPaths = [];`. Update the UI mapping logic to show the selected folders joined by comma. Allow selecting multiple folders incrementally by invoking `RemoteFilePicker` and appending to `_scopeFolderPaths` if not already present. Send `_scopeFolderPaths` when triggering workflows.

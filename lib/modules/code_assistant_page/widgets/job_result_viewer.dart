@@ -842,12 +842,14 @@ class _JobResultViewerState extends State<JobResultViewer> {
 
     final root = _currentJob.basePathSnapshot;
     final scopeFolderPath = ProjectConfigProvider.getCurrentScopeFolderPath(root);
+    final scopeFolderPaths = GlobalJobStarter.instance.getGroupScopes(_currentJob.groupId) ??
+        (scopeFolderPath != null ? [scopeFolderPath] : null);
 
     final guarded = await PlanHostScopeGuard.filterPlanTasks(
       tasks: _planTasks,
       fileNames: _planFileNames,
       projectRoot: root,
-      scopeFolderPath: scopeFolderPath,
+      scopeFolderPaths: scopeFolderPaths,
     );
 
     final prompt = 'Apply ${_planTasks.length} tasks as //TODO comments to the project.';
@@ -899,7 +901,8 @@ class _JobResultViewerState extends State<JobResultViewer> {
     }
 
     if (guarded.hasBlocked) {
-      _showSnack('Started apply tasks job (${guarded.blocked.length} task(s) skipped by scoped write policy).');
+      _showSnack(
+          'Started apply tasks job (${guarded.blocked.length} task(s) skipped by scoped write policy).');
       return;
     }
 
@@ -1044,12 +1047,14 @@ class _JobResultViewerState extends State<JobResultViewer> {
 
   Future<void> _handleAddTask(_TaskItem item) async {
     final scopeFolderPath = ProjectConfigProvider.getCurrentScopeFolderPath(_currentJob.basePathSnapshot);
+    final scopeFolderPaths = GlobalJobStarter.instance.getGroupScopes(_currentJob.groupId) ??
+        (scopeFolderPath != null ? [scopeFolderPath] : null);
 
     if (item.source == _TaskSource.plan) {
       final initialDecision = await PlanHostScopeGuard.inspectTargetPath(
         item.fileLabel,
         projectRoot: _currentJob.basePathSnapshot,
-        scopeFolderPath: scopeFolderPath,
+        scopeFolderPaths: scopeFolderPaths,
       );
       if (initialDecision.isBlocked) {
         _showPlanGuardBlockedMessage(
@@ -1082,7 +1087,7 @@ class _JobResultViewerState extends State<JobResultViewer> {
           final createDecision = await PlanHostScopeGuard.inspectTargetPath(
             projectRel,
             projectRoot: _currentJob.basePathSnapshot,
-            scopeFolderPath: scopeFolderPath,
+            scopeFolderPaths: scopeFolderPaths,
           );
           if (createDecision.isBlocked) {
             _showPlanGuardBlockedMessage(
@@ -1118,7 +1123,7 @@ class _JobResultViewerState extends State<JobResultViewer> {
       final finalDecision = await PlanHostScopeGuard.inspectTargetPath(
         resolvedPath!,
         projectRoot: _currentJob.basePathSnapshot,
-        scopeFolderPath: scopeFolderPath,
+        scopeFolderPaths: scopeFolderPaths,
       );
       if (finalDecision.isBlocked) {
         _showPlanGuardBlockedMessage(
@@ -1444,4 +1449,3 @@ class _NotFoundResult {
 }
 
 enum _NotFoundAction { createNew, pickExisting }
-//TODO In `_onApplyAllTasks` and `_handleAddTask`, retrieve the group's scopes via `GlobalJobStarter.instance.getGroupScopes(_currentJob.groupId) ?? (scopeFolderPath != null ? [scopeFolderPath] : null)`. Pass this list to `PlanHostScopeGuard.filterPlanTasks` and `PlanHostScopeGuard.inspectTargetPath`.

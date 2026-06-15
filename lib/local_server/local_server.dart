@@ -62,7 +62,8 @@ class LocalServer {
     router.get('/api/settings/providers', (Request request) {
       final general = AiSourceFactory.effectiveProvider().name;
       final image = AiSourceFactory.effectiveImageProvider().name;
-      return Response.ok(jsonEncode({'general': general, 'image': image}), headers: {'Content-Type': 'application/json'});
+      return Response.ok(jsonEncode({'general': general, 'image': image}),
+          headers: {'Content-Type': 'application/json'});
     });
 
     router.post('/api/settings/providers', (Request request) async {
@@ -141,7 +142,9 @@ class LocalServer {
       await AssistantWorkflowService.instance.askGenericAssistantWithParams(
         prompt: data['prompt'] ?? '',
         attachCode: data['attachCode'] ?? false,
-        scopeFolderPath: data['scopeFolderPath'],
+        scopeFolderPaths: data['scopeFolderPaths'] != null
+            ? List<String>.from(data['scopeFolderPaths'])
+            : (data['scopeFolderPath'] != null ? [data['scopeFolderPath']] : null),
         useGoogleSearch: data['useGoogleSearch'] ?? false,
         contextImages: _parseImages(data),
         overrideConversationId: data['conversationId'],
@@ -157,7 +160,9 @@ class LocalServer {
         jobPrompt: data['prompt'] ?? '',
         planDataSourceInput: data['prompt'] ?? '',
         rootPath: currentGlobalEditorRootPath,
-        scopeFolderPath: data['scopeFolderPath'],
+        scopeFolderPaths: data['scopeFolderPaths'] != null
+            ? List<String>.from(data['scopeFolderPaths'])
+            : (data['scopeFolderPath'] != null ? [data['scopeFolderPath']] : null),
         applyOverrideSelection: true,
         contextImages: _parseImages(data),
         alwaysAutoRun: data['alwaysAutoRun'] ?? true,
@@ -290,4 +295,3 @@ class LocalServer {
         .toList();
   }
 }
-//TODO Update the `/api/workflows/generic` and `/api/workflows/plan` endpoints to accept `data['scopeFolderPaths']` (as a `List<String>`) in addition to falling back to the old `data['scopeFolderPath']`. Pass this as `scopeFolderPaths` to the `AssistantWorkflowService` calls.
