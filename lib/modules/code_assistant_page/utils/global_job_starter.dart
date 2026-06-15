@@ -318,3 +318,4 @@ class GlobalJobStarter {
     return null;
   }
 }
+//TODO Update `watchAndMaybeResume` and `runPlanWorkflowAuto` to utilize `job.scopeFolderPaths` instead of looking up a single scope path from config when delegating to `WorkflowOrchestrator`.

@@ -404,3 +404,4 @@ class GeminiDataSource extends AiDataSource {
     return result;
   }
 }
+//TODO Update `planImplementation` and `reviewImplementation` to accept `scopePaths`. Format the paths into `final formattedFolders = "folderList = ${foldersToFormat.map((f) => "' etryWait'").join(', ')};";` and pass this string to `GeminiPayloads` instead of the single `coreFolder`.

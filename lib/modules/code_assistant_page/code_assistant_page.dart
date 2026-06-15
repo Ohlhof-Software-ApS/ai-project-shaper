@@ -1470,3 +1470,4 @@ class _PlanStatusBanner extends StatelessWidget {
     }
   }
 }
+//TODO Replace `String? _pickedFolderPath` with `List<String> _pickedFolderPaths = []` and add `List<String> _referenceFolderPaths = []`. Update the UI to show a Wrap of Chips for selected scope folders and another Wrap for reference folders. Add a 'Add Scope Folder' button when one is already picked. Call `EditorFilePickerModalPage.show` with `kAiProjectsFolderPath` for the reference folder picker. Update calls to workflows to pass the two new lists.

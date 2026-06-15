@@ -544,3 +544,4 @@ class AiCodeJobManager extends ChangeNotifier {
     notifyListeners();
   }
 }
+//TODO Update `startJob` to accept `List<String>? scopeFolderPaths` and pass it to `GenerationJob`. Update `_hasChangesInsideEffectiveCoreFolder` to accept `List<String> scopeFolderPaths = const []`. Inside it, iterate over `scopeFolderPaths` (or use the primary/default if empty) to resolve core folders, returning true if changes match ANY of the resolved core folders. Pass `job.scopeFolderPaths ?? const []` to this method inside `_run`.

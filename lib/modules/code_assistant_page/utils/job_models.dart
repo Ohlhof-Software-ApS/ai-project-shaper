@@ -296,3 +296,4 @@ extension JobStatusX on JobStatus {
     }
   }
 }
+//TODO Add `final List<String>? scopeFolderPaths;` to `GenerationJob` and include it in its constructor and `rerunJob` duplication method in `AiCodeJobManager`.

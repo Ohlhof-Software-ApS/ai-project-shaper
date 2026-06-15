@@ -316,3 +316,4 @@ class PlanHostScopeGuard {
     return ordered.join(', ');
   }
 }
+//TODO Update `inspectTargetPath` and `filterPlanTasks` to accept `List<String> scopeFolderPaths = const []`. Inside `inspectTargetPath`, loop over `scopeFolderPaths` (or default if empty) to resolve `policies` and return an unblocked decision if the target path is inside ANY of the policies' `coreFolder` and matches its `allowedExtensions`.

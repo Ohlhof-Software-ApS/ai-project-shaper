@@ -1444,3 +1444,4 @@ class _NotFoundResult {
 }
 
 enum _NotFoundAction { createNew, pickExisting }
+//TODO In `_onApplyAllTasks` and `_handleAddTask`, use `_currentJob.scopeFolderPaths ?? const []` instead of fetching a single string scope from `ProjectConfigProvider`. Pass it to `PlanHostScopeGuard`.
