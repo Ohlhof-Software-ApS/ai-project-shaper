@@ -155,24 +155,38 @@ class PersistantFileHelper {
       return sanitizeRelativePath('$kPlanningMetaDir/$baseName');
     }
 
-    // Check for explicit test/integration_test folder paths to prevent lib/ prefixing
-    // If the path looks like it belongs to test or integration_test, strip possible leading prefixes like lib/ or src/
-    if (normRel.contains('/test/') ||
-        normRel.contains('/integration_test/') ||
-        normRel.startsWith('test/') ||
-        normRel.startsWith('integration_test/')) {
-      // Look for the index of test/ or integration_test/
-      int testIdx = normRel.indexOf('/test/');
-      if (testIdx != -1) {
-        return sanitizeRelativePath(normRel.substring(testIdx + 1));
+    // Check for explicit test/integration_test/bin/tool/example folder paths to prevent lib/ prefixing
+    // If the path looks like it belongs to them, strip possible leading prefixes like lib/ or src/
+    final stripPrefixes = ['/test/', '/integration_test/', '/bin/', '/tool/', '/example/'];
+    final exactStarts = ['test/', 'integration_test/', 'bin/', 'tool/', 'example/'];
+
+    bool matchesStripOrStart = false;
+    for (final prefix in stripPrefixes) {
+      if (normRel.contains(prefix)) {
+        matchesStripOrStart = true;
+        break;
       }
-      int integIdx = normRel.indexOf('/integration_test/');
-      if (integIdx != -1) {
-        return sanitizeRelativePath(normRel.substring(integIdx + 1));
+    }
+    if (!matchesStripOrStart) {
+      for (final start in exactStarts) {
+        if (normRel.startsWith(start)) {
+          matchesStripOrStart = true;
+          break;
+        }
       }
-      // If it starts with them, it's fine
-      if (normRel.startsWith('test/') || normRel.startsWith('integration_test/')) {
-        return sanitizeRelativePath(normRel);
+    }
+
+    if (matchesStripOrStart) {
+      for (final prefix in stripPrefixes) {
+        int idx = normRel.indexOf(prefix);
+        if (idx != -1) {
+          return sanitizeRelativePath(normRel.substring(idx + 1));
+        }
+      }
+      for (final start in exactStarts) {
+        if (normRel.startsWith(start)) {
+          return sanitizeRelativePath(normRel);
+        }
       }
     }
 
@@ -348,7 +362,7 @@ class PersistantFileHelper {
     final lower = normRel.toLowerCase();
 
     // Assets and platform folders pass through untouched if folder exists.
-    const assetRoots = [
+    const knownRoots = [
       'assets',
       'web',
       'test',
@@ -359,9 +373,12 @@ class PersistantFileHelper {
       'macos',
       'linux',
       'windows',
+      'bin',
+      'tool',
+      'example',
     ];
 
-    for (final root in assetRoots) {
+    for (final root in knownRoots) {
       if (normRel == root || normRel.startsWith('$root/')) {
         return sanitizeRelativePath(normRel);
       }
@@ -519,4 +536,3 @@ class PersistantFileHelper {
 }
 
 enum _ProjectKind { flutterDart, webReactLike, generic }
-//TODO In `ensureProjectRelative`: Add `/bin/`, `/tool/`, and `/example/` to the list of `stripPrefixes` (which already has `/test/` and `/integration_test/`). Also add `bin/`, `tool/`, and `example/` to the `exactStarts` list. In `_resolveFlutterRelative`: Rename `assetRoots` to `knownRoots` and add `bin`, `tool`, and `example` to it to ensure they bypass the `isDart` -> `lib/` prefix logic.

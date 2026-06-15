@@ -6,6 +6,7 @@ import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_da
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/failed_job_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistable_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/image_result.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/utils/global_job_starter.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/job_models.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/project_config.dart';
 import 'package:ai_project_shaper/modules/git/git_client.dart';
@@ -179,6 +180,7 @@ class AiCodeJobManager extends ChangeNotifier {
                 shouldCommit = await _hasChangesInsideEffectiveCoreFolder(
                   rootPath: job.basePathSnapshot,
                   changedFiles: changedFiles,
+                  groupId: job.groupId,
                 );
               }
 
@@ -291,8 +293,33 @@ class AiCodeJobManager extends ChangeNotifier {
   Future<bool> _hasChangesInsideEffectiveCoreFolder({
     required String rootPath,
     required List<String> changedFiles,
+    String? groupId,
   }) async {
     try {
+      if (groupId != null) {
+        final groupScopes = GlobalJobStarter.instance.getGroupScopes(groupId);
+        if (groupScopes != null && groupScopes.isNotEmpty) {
+          for (final scope in groupScopes) {
+            final effectiveCoreAbs = await ProjectConfigProvider.getCoreProjectFolderPath(
+              rootPath,
+              scopeFolderPath: scope,
+            );
+            final coreRelative = _toProjectRelativePath(effectiveCoreAbs, rootPath);
+            final normalizedCore = _normalizeFolderPath(coreRelative);
+            
+            if (normalizedCore.isEmpty) return changedFiles.isNotEmpty;
+
+            for (final file in changedFiles) {
+              final normalizedFile = file.replaceAll('\\', '/').trim();
+              if (normalizedFile == normalizedCore || normalizedFile.startsWith('$normalizedCore/')) {
+                return true;
+              }
+            }
+          }
+          return false;
+        }
+      }
+
       final scopeFolderPath = ProjectConfigProvider.getCurrentScopeFolderPath(rootPath);
       final effectiveCoreAbs = await ProjectConfigProvider.getCoreProjectFolderPath(
         rootPath,
@@ -544,4 +571,3 @@ class AiCodeJobManager extends ChangeNotifier {
     notifyListeners();
   }
 }
-//TODO Modify `_hasChangesInsideEffectiveCoreFolder` to take an optional `String? groupId` parameter. If `groupId` is provided, call `GlobalJobStarter.instance.getGroupScopes(groupId)`. If group scopes exist, iterate over them and return true if any file in `changedFiles` is inside any of those normalized scopes. Fallback to the existing primary scope check if no group scopes are available. In `_run()`, update the call to `_hasChangesInsideEffectiveCoreFolder` to pass `groupId: job.groupId`.
