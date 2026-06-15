@@ -1,0 +1,8 @@
+{
+  "reasonLabel": "HTTP 200",
+  "message": "Structured JSON not found in Gemini response.",
+  "outcomeDiagnostics": {
+    "exceptionType": "UnexpectedResponseException",
+    "rawResponsePreview": "{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"{\\n  \\\"files\\\": [\\n    {\\n      \\\"fileName\\\": \\\"lib/modules/code_assistant_page/utils/job_models.dart\\\",\\n      \\\"code\\\": \\\"import 'package:flutter/material.dart';\\\\n\\\\nimport 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistable_result.dart';\\\\n\\\\n/// Represents a generator function used to produce a job's result.\\\\ntypedef JobGenerator = Future<PersistableResult> Function(String prompt);\\\\n\\\\n/// Types of AI code generation jobs supported by the page.\\\\nenum JobType {\\\\n  update,\\\\n  plan,\\\\n  review,\\\\n  taskApply,\\\\n  imageCreate,\\\\n\\\\n  artworkPipeline,\\\\n  artworkImagine,\\\\n  gitSummary,\\\\n  generic,\\\\n  visualReview,\\\\n  marketingAssistant,\\\\n}\\\\n\\\\n/// Status of a job in the job ..."
+  }
+}
