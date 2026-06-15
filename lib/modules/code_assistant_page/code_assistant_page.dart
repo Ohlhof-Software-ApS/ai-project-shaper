@@ -895,7 +895,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                               ..._pickedFolderPaths.map((path) {
                                                 final relPath = path
                                                     .replaceFirst(currentGlobalEditorRootPath, '')
-                                                    .replaceFirst(RegExp(r'^[/\]'), '');
+                                                    .replaceFirst(RegExp(r'^[/\\]'), '');
                                                 return Chip(
                                                   label: Text(relPath.isEmpty ? _displayCoreFolder : relPath,
                                                       overflow: TextOverflow.ellipsis),

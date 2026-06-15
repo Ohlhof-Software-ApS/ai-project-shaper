@@ -338,7 +338,7 @@ class _ConversationViewModalState extends State<ConversationViewModal> {
                                 ..._pickedFolderPaths.map((path) {
                                   final relPath = path
                                       .replaceFirst(widget.rootPath, '')
-                                      .replaceFirst(RegExp(r'^[/\]'), '');
+                                      .replaceFirst(RegExp(r'^[/\\]'), '');
                                   return Chip(
                                     label: Text(relPath.isEmpty ? widget.displayCoreFolder : relPath,
                                         overflow: TextOverflow.ellipsis),
