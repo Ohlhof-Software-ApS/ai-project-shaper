@@ -40,7 +40,7 @@ class GlobalJobStarter {
   final Set<String> _cancelledGroups = <String>{};
 
   // Group scope context captured at orchestration start; reused by auto-resume.
-  final Map<String, String> _groupScopeById = <String, String>{};
+  final Map<String, List<String>> _groupScopesById = <String, List<String>>{};
 
   // Registry for pending UI actions that need to be triggered by user interaction (e.g., waiting jobs).
   final Map<String, PendingAction> _pendingActions = {};
@@ -78,6 +78,11 @@ class GlobalJobStarter {
     _cancelledGroups.remove(g);
   }
 
+  List<String>? getGroupScopes(String? groupId) {
+    if (groupId == null || groupId.trim().isEmpty) return null;
+    return _groupScopesById[groupId.trim()];
+  }
+
   /// Marks a group as cancelled and disables auto-resume + pending UI actions for that group.
   void markGroupCancelled(String? groupId, {String reason = 'cancelled'}) {
     final g = (groupId ?? '').trim();
@@ -85,7 +90,7 @@ class GlobalJobStarter {
 
     _cancelledGroups.add(g);
     _autoResumeGroups.remove(g);
-    _groupScopeById.remove(g);
+    _groupScopesById.remove(g);
 
     final toRemove = <String>[];
     _pendingActions.forEach((jobId, action) {
@@ -212,25 +217,30 @@ class GlobalJobStarter {
     List<ContextImage>? globalContextImages,
     Future<List<ContextImage>?> Function(List<ContextImage>)? onVisualReview,
     bool Function()? isVisualReviewEnabled,
-    String? scopeFolderPath,
+    List<String>? scopeFolderPaths,
   }) async {
     final m = _manager;
     if (m == null) return;
 
     final root = planJob.basePathSnapshot;
+    final primaryScope = scopeFolderPaths?.isNotEmpty == true ? scopeFolderPaths!.first : null;
     final effectiveScope = _resolveEffectiveScopeForRoot(
       root,
-      preferredScopeFolderPath: scopeFolderPath,
+      preferredScopeFolderPath: primaryScope,
     );
 
     // Ensure project config for additional instructions in the same scope context.
     await ProjectConfigProvider.setCurrentForRoot(root, scopeFolderPath: effectiveScope);
 
-    final capturedScope = ProjectConfigProvider.getCurrentScopeFolderPath(root);
-    if ((capturedScope ?? '').trim().isNotEmpty) {
-      _groupScopeById[planJob.id] = capturedScope!;
+    if (scopeFolderPaths != null && scopeFolderPaths.isNotEmpty) {
+      _groupScopesById[planJob.id] = scopeFolderPaths;
     } else {
-      _groupScopeById.remove(planJob.id);
+      final capturedScope = ProjectConfigProvider.getCurrentScopeFolderPath(root);
+      if ((capturedScope ?? '').trim().isNotEmpty) {
+        _groupScopesById[planJob.id] = [capturedScope!];
+      } else {
+        _groupScopesById.remove(planJob.id);
+      }
     }
 
     // This is an explicit fresh auto-run request for this group.
@@ -245,7 +255,7 @@ class GlobalJobStarter {
       globalContextImages: globalContextImages,
       onVisualReview: onVisualReview,
       isVisualReviewEnabled: isVisualReviewEnabled,
-      scopeFolderPath: capturedScope,
+      scopeFolderPaths: getGroupScopes(planJob.id),
     );
   }
 
@@ -292,17 +302,22 @@ class GlobalJobStarter {
     if (job.type != JobType.update && job.type != JobType.review && job.type != JobType.taskApply) return;
 
     final root = job.basePathSnapshot;
-    final groupScope = _groupScopeById[job.groupId!] ??
-        _resolveEffectiveScopeForRoot(
+    
+    final groupScopes = getGroupScopes(job.groupId!);
+    final primaryScope = groupScopes?.isNotEmpty == true ? groupScopes!.first : null;
+    
+    final resolvedPrimaryScope = primaryScope ?? _resolveEffectiveScopeForRoot(
           root,
           preferredScopeFolderPath: ProjectConfigProvider.getCurrentScopeFolderPath(root),
         );
 
-    await ProjectConfigProvider.setCurrentForRoot(root, scopeFolderPath: groupScope);
+    await ProjectConfigProvider.setCurrentForRoot(root, scopeFolderPath: resolvedPrimaryScope);
+
+    final finalScopes = groupScopes ?? (resolvedPrimaryScope != null ? [resolvedPrimaryScope] : null);
 
     final ds = AiSourceFactory.preferred();
     final orchestrator = WorkflowOrchestrator(manager: m, aiDataSource: ds);
-    await orchestrator.resumeFromJob(job, scopeFolderPath: groupScope);
+    await orchestrator.resumeFromJob(job, scopeFolderPaths: finalScopes);
   }
 
   String? _resolveEffectiveScopeForRoot(
@@ -318,5 +333,3 @@ class GlobalJobStarter {
     return null;
   }
 }
-//TODO Update `runPlanWorkflowAuto` to accept `List<String>? scopeFolderPaths` instead of `String? scopeFolderPath`. Change `Map<String, String> _groupScopeById` to `Map<String, List<String>> _groupScopesById = <String, List<String>>{};`. Store the entire `scopeFolderPaths` in `_groupScopesById` when scheduling. Add a getter `List<String>? getGroupScopes(String? groupId)` that fetches the scope list. Use it in `watchAndMaybeResume` to pass down the list of scopes to `resumeFromJob`.
-//TODO Update `runPlanWorkflowAuto` to accept `List<String>? scopeFolderPaths` instead of `String? scopeFolderPath`. Change `Map<String, String> _groupScopeById` to `Map<String, List<String>> _groupScopesById = <String, List<String>>{};`. Store the entire `scopeFolderPaths` in `_groupScopesById` when scheduling. Add a getter `List<String>? getGroupScopes(String? groupId)` that fetches the scope list. Use it in `watchAndMaybeResume` to pass down the list of scopes to `resumeFromJob`. Update `markGroupCancelled` to remove from `_groupScopesById`.

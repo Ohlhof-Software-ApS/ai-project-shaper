@@ -56,8 +56,8 @@ class GeminiPayloads {
 
               Scope rules:
               - UNLESS ANY COMMENT OR PROMPT SAYS OTHERWISE: Keep it simple! Avoid premature optimization at all costs. An implementation that's readable and understandable in a few moments that's unoptimized but works (robustly) is always preferred. This rule applies always as a default, unless a comment explicit says other wise.
-              - IMPORTANT: Your scope of planning updates is limited to the follow folders: '$coreFolder/' of the project AND only files with these file extension(s) '${allowedExtensions.toString()}'. Any task with a corresponding filename of the same index of a file not adhereing to allowed folder and extensions rules will be ignored.
-              - IMPORTANT: Define acceptance criteria ONLY for code implementation that can be checked against by only reviewing the code of the follow folders scope: '$coreFolder/'.
+              - IMPORTANT: Your scope of planning updates is limited to the following folders: $coreFolder of the project AND only files with these file extension(s) '${allowedExtensions.toString()}'. Any task with a corresponding filename of the same index of a file not adhereing to allowed folder and extensions rules will be ignored.
+              - IMPORTANT: Define acceptance criteria ONLY for code implementation that can be checked against by only reviewing the code of the following folders scope: $coreFolder.
               - If you want to write documentations, runbooks etc. do so as comments in code files (may be entire 'code' files just for text) as you're limited to the used file extensions in the project.
 
               Output contract (strict):
@@ -92,13 +92,13 @@ class GeminiPayloads {
               
               Acceptance criteria can be fully met, partially met or not met.
 
-              When one or more acceptance criteria are not fully met, formulate a new set of tasks for the implementation team to implement in the next iteration and select a filename for each task where the task refers to best (if no singular file fit's the task well enough, choose the project's entry file in one of the following folders '$coreFolder'). A task and a file path are a mandatory pair and the indicies of the output in 'tasks' and 'fileNameToAddTheTaskTo' must always match in their index as the tasks will be automatically added as comments inside the given file of the same index automatically when you are done.
+              When one or more acceptance criteria are not fully met, formulate a new set of tasks for the implementation team to implement in the next iteration and select a filename for each task where the task refers to best (if no singular file fit's the task well enough, choose the project's entry file in one of the following folders $coreFolder). A task and a file path are a mandatory pair and the indicies of the output in 'tasks' and 'fileNameToAddTheTaskTo' must always match in their index as the tasks will be automatically added as comments inside the given file of the same index automatically when you are done.
 
               New tasks must include all relevant details and information required to implement them in adherence to the acceptance criteria. The implementation team has no direct access to the acceptance criteria and only sees the formulated tasks.
 
-              Your review scope is entire inside the folders '$coreFolder' of the project and limited to '${allowedExtensions.toString()}' file extensions.
+              Your review scope is entire inside the folders $coreFolder of the project and limited to '${allowedExtensions.toString()}' file extensions.
 
-              Despite best effort of limiting acceptance criteria to the allowed folders '$coreFolder/' and '${allowedExtensions.toString()}' file extensions in the available code snapshot, they sometimes do accidentally include checks of things outside the code snapshot scope (for example criteria like making sure all images are in the asset folder and in the asset config file or external depency x has been added to the dependency config file or automated test xy is there).
+              Despite best effort of limiting acceptance criteria to the allowed folders $coreFolder and '${allowedExtensions.toString()}' file extensions in the available code snapshot, they sometimes do accidentally include checks of things outside the code snapshot scope (for example criteria like making sure all images are in the asset folder and in the asset config file or external depency x has been added to the dependency config file or automated test xy is there).
 
               If one or more acceptance criteria are therefore impossible for you to check against, ignore the impossible parts regarding new tasks.
               
@@ -165,4 +165,3 @@ class GeminiPayloads {
     return '$base\n\n$a';
   }
 }
-//TODO Update `createImplementationPlan` and `reviewImplementation` prompts. Replace occurrences of `the '$coreFolder/' folder` or similar with grammar suitable for a list: `the follow folders: $coreFolder of the project`. Replace `the follow folders scope: $coreFolder.` where appropriate.

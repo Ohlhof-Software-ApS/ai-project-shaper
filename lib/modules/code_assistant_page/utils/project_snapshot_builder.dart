@@ -39,35 +39,35 @@ class ProjectSnapshotBuilder {
 
   static Future<List<ProjectFile>> buildStructuredCoreSnapshot({
     String? rootPath,
-    String? explicitCorePath,
-    String? scopeFolderPath,
+    List<String>? scopeFolderPaths,
   }) async {
     final base = (rootPath ?? currentGlobalEditorRootPath).replaceAll('\\', '/');
     final files = <ProjectFile>[];
 
-    Directory? coreDir;
-    final explicit = (explicitCorePath ?? '').trim();
-    if (explicit.isNotEmpty) {
-      final abs = _isAbsolutePath(explicit) ? explicit : '$base/$explicit';
-      coreDir = Directory(abs);
-      if (!await coreDir.exists()) {
-        return files;
+    final dirsToProcess = <Directory>[];
+    if (scopeFolderPaths != null && scopeFolderPaths.isNotEmpty) {
+      for (final p in scopeFolderPaths) {
+        final abs = _isAbsolutePath(p) ? p : '$base/$p';
+        final d = Directory(abs);
+        if (await d.exists()) {
+          dirsToProcess.add(d);
+        }
       }
     } else {
-      coreDir = await _resolveCoreDirectory(
+      final coreDir = await _resolveCoreDirectory(
         base,
-        scopeFolderPath: scopeFolderPath,
+        scopeFolderPath: null,
       );
-      if (coreDir == null) {
-        return files;
+      if (coreDir != null) {
+        dirsToProcess.add(coreDir);
       }
     }
 
     final visited = <String>{};
-    final dirs = <Directory>[coreDir];
+    final queue = <Directory>[...dirsToProcess.reversed];
 
-    while (dirs.isNotEmpty) {
-      final dir = dirs.removeLast();
+    while (queue.isNotEmpty) {
+      final dir = queue.removeLast();
       final dirPath = dir.path;
       if (!visited.add(dirPath)) continue;
 
@@ -83,7 +83,7 @@ class ProjectSnapshotBuilder {
 
           if (type == FileSystemEntityType.directory) {
             if (!DevPathFilter.shouldExcludePath(path, isDirectory: true)) {
-              dirs.add(Directory(path));
+              queue.add(Directory(path));
             }
             continue;
           }
@@ -95,7 +95,7 @@ class ProjectSnapshotBuilder {
             allowedFileExtension = await ProjectConfigProvider.isAllowedExtension(
               base,
               path,
-              scopeFolderPath: scopeFolderPath,
+              scopeFolderPath: scopeFolderPaths?.isNotEmpty == true ? scopeFolderPaths!.first : null,
             );
           } catch (_) {
             allowedFileExtension = true; // legacy compatibility fallback
@@ -220,5 +220,3 @@ class ProjectSnapshotBuilder {
     return RegExp(r'^[A-Za-z]:[\\/]').hasMatch(p);
   }
 }
-//TODO Update `buildStructuredCoreSnapshot` method signature to accept `List<String>? scopeFolderPaths` instead of `String? explicitCorePath` and `String? scopeFolderPath`. Change the directory collection logic: - If `scopeFolderPaths` is provided and not empty, iterate through it and add each valid absolute directory to `dirs`. - Else, fallback to `_resolveCoreDirectory` (passing `scopeFolderPath: null`) and add it to `dirs`.
-//TODO Update `buildStructuredCoreSnapshot` method signature to accept `List<String>? scopeFolderPaths` instead of `String? explicitCorePath` and `String? scopeFolderPath`. Change the directory collection logic: If `scopeFolderPaths` is provided and not empty, iterate through it and add each valid absolute directory to `dirs`. Else, fallback to `_resolveCoreDirectory` (passing `scopeFolderPath: null`) and add it to `dirs`. Use `scopeFolderPaths?.isNotEmpty == true ? scopeFolderPaths!.first : null` as the `scopeFolderPath` param for `ProjectConfigProvider.isAllowedExtension`.

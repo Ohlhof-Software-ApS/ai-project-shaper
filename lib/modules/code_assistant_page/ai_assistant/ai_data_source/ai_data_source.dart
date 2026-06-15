@@ -23,6 +23,7 @@ abstract class AiDataSource {
     List<ProjectFile>? projectFiles,
     List<String>? contextSections,
     String? conversationHistoryJson,
+    List<String>? scopeFolderPaths,
   });
   Future<CodePlanResult> reviewImplementation({
     required String input,
@@ -30,6 +31,7 @@ abstract class AiDataSource {
     List<ContextImage>? contextImages,
     List<ProjectFile>? projectFiles,
     List<String>? contextSections,
+    List<String>? scopeFolderPaths,
   });
 
   Future<ImageResult> createImage(
@@ -57,5 +59,3 @@ abstract class AiDataSource {
   
   Future<MarketingAssistantResult> marketingAssistant(String prompt, {required List<ContextImage> contextImages});
 }
-//TODO Update the signatures of `planImplementation` and `reviewImplementation` to accept `List<String>? scopeFolderPaths`.
-//TODO Update the signatures of `planImplementation` and `reviewImplementation` to accept `List<String>? scopeFolderPaths` instead of `String? scopeFolderPath` if any exist or add it if missing.

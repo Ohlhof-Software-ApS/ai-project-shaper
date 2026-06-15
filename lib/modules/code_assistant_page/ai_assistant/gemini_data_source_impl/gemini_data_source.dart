@@ -39,6 +39,18 @@ class GeminiDataSource extends AiDataSource {
 
   String get _addIns => ProjectConfigProvider.currentAdditional;
 
+  String _toProjectRelativePath(String absolute, String root) {
+    var p = absolute.replaceAll('\\', '/').trim();
+    final r = root.replaceAll('\\', '/').trim();
+
+    if (p.startsWith(r)) {
+      p = p.substring(r.length);
+      if (p.startsWith('/')) p = p.substring(1);
+      return p;
+    }
+    return p;
+  }
+
   Future<List<Map<String, dynamic>>> _buildContextParts(List<ContextImage>? contextImages) async {
     if (contextImages == null || contextImages.isEmpty) {
       return List<Map<String, dynamic>>.empty(growable: true);
@@ -121,22 +133,32 @@ class GeminiDataSource extends AiDataSource {
     List<ProjectFile>? projectFiles,
     List<String>? contextSections,
     String? conversationHistoryJson,
+    List<String>? scopeFolderPaths,
   }) async {
     final root = currentGlobalEditorRootPath;
-    final scopeFolderPath = ProjectConfigProvider.getCurrentScopeFolderPath(root);
+    final primaryScope = (scopeFolderPaths != null && scopeFolderPaths.isNotEmpty) ? scopeFolderPaths.first : null;
+    final scopeFolderPathForConfig = ProjectConfigProvider.getCurrentScopeFolderPath(root) ?? primaryScope;
 
-    final coreFolder = await ProjectConfigProvider.getCoreProjectFolderPath(
-      root,
-      scopeFolderPath: scopeFolderPath,
-    );
+    String coreFolderStr = "'lib'";
+    if (scopeFolderPaths != null && scopeFolderPaths.isNotEmpty) {
+      final rels = scopeFolderPaths.map((f) => "'${_toProjectRelativePath(f, root)}'").toList();
+      coreFolderStr = rels.join(', ');
+    } else {
+      final coreFolder = await ProjectConfigProvider.getCoreProjectFolderPath(
+        root,
+        scopeFolderPath: scopeFolderPathForConfig,
+      );
+      coreFolderStr = "'${_toProjectRelativePath(coreFolder, root)}'";
+    }
+
     final allowedFileExtensions = await ProjectConfigProvider.getAllowedFileExtensions(
       root,
-      scopeFolderPath: scopeFolderPath,
+      scopeFolderPath: scopeFolderPathForConfig,
     );
 
     final (instr, props) = GeminiPayloads.createImplementationPlan(
       _addIns,
-      coreFolder: coreFolder,
+      coreFolder: coreFolderStr,
       allowedExtensions: allowedFileExtensions,
     );
     final extraParts = await _buildContextParts(contextImages);
@@ -165,23 +187,33 @@ class GeminiDataSource extends AiDataSource {
     List<ContextImage>? contextImages,
     List<ProjectFile>? projectFiles,
     List<String>? contextSections,
+    List<String>? scopeFolderPaths,
   }) async {
     final root = currentGlobalEditorRootPath;
-    final scopeFolderPath = ProjectConfigProvider.getCurrentScopeFolderPath(root);
+    final primaryScope = (scopeFolderPaths != null && scopeFolderPaths.isNotEmpty) ? scopeFolderPaths.first : null;
+    final scopeFolderPathForConfig = ProjectConfigProvider.getCurrentScopeFolderPath(root) ?? primaryScope;
 
-    final coreFolder = await ProjectConfigProvider.getCoreProjectFolderPath(
-      root,
-      scopeFolderPath: scopeFolderPath,
-    );
+    String coreFolderStr = "'lib'";
+    if (scopeFolderPaths != null && scopeFolderPaths.isNotEmpty) {
+      final rels = scopeFolderPaths.map((f) => "'${_toProjectRelativePath(f, root)}'").toList();
+      coreFolderStr = rels.join(', ');
+    } else {
+      final coreFolder = await ProjectConfigProvider.getCoreProjectFolderPath(
+        root,
+        scopeFolderPath: scopeFolderPathForConfig,
+      );
+      coreFolderStr = "'${_toProjectRelativePath(coreFolder, root)}'";
+    }
+
     final allowedFileExtensions = await ProjectConfigProvider.getAllowedFileExtensions(
       root,
-      scopeFolderPath: scopeFolderPath,
+      scopeFolderPath: scopeFolderPathForConfig,
     );
 
     final (instr, props) = GeminiPayloads.reviewImplementation(
       additionalIns: _addIns,
       acceptanceCriteria: acceptanceCriteria,
-      coreFolder: coreFolder,
+      coreFolder: coreFolderStr,
       allowedExtensions: allowedFileExtensions,
     );
     final extraParts = await _buildContextParts(contextImages);
@@ -404,5 +436,3 @@ class GeminiDataSource extends AiDataSource {
     return result;
   }
 }
-//TODO Update `planImplementation` and `reviewImplementation` to accept `List<String>? scopeFolderPaths`. Construct the `coreFolder` string for payload creation: If `scopeFolderPaths` is present, map them to relative paths and format them as `folderList = "'folderA', 'folderB'"`. If null/empty, resolve the primary core project folder, make it relative, and format it as `folderList = "'folderA'"`. Pass the string to `coreFolder` of the corresponding `GeminiPayloads`. Add private helper `_toProjectRelativePath(String absolute, String root)` identical to `OpenAiDataSource` if missing.
-//TODO Update `planImplementation` and `reviewImplementation` to accept `List<String>? scopeFolderPaths`. Construct the `coreFolder` string for payload creation: If `scopeFolderPaths` is present, map them to relative paths and format them as `folderList = "'folderA', 'folderB'"`. If null/empty, resolve the primary core project folder, make it relative, and format it as `folderList = "'folderA'"`. Pass the string to `coreFolder` of the corresponding `GeminiPayloads`. Add private helper `_toProjectRelativePath(String absolute, String root)` identical to `OpenAiDataSource` if missing.
