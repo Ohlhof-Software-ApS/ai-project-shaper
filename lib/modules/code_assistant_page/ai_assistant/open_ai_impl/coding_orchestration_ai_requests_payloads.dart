@@ -128,3 +128,4 @@ class ReviewImplementationRequestPayload extends OpenAiRequestPayload {
           model: 'gpt-5.5',
         );
 }
+//TODO Update `CreateImplementationPlanRequestPayload` and `ReviewImplementationRequestPayload` prompts. Replace occurrences of `the '$coreFolder/' folder` or similar with grammar suitable for a list: `the follow folders: $coreFolder of the project` or `the folders $coreFolder`. Ensure grammar makes sense when `$coreFolder` is a comma-separated list of quoted strings.

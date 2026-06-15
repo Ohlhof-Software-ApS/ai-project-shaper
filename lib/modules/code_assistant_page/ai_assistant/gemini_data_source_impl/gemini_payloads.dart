@@ -165,3 +165,4 @@ class GeminiPayloads {
     return '$base\n\n$a';
   }
 }
+//TODO Update `createImplementationPlan` and `reviewImplementation` prompts. Replace occurrences of `the '$coreFolder/' folder` or similar with grammar suitable for a list: `the follow folders: $coreFolder of the project`. Replace `the follow folders scope: $coreFolder.` where appropriate.
