@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 
@@ -27,7 +28,40 @@ class JobTile extends StatelessWidget {
 
     // Handle waiting state styling
     final isWaiting = job.status == JobStatus.waiting;
-    final tileColor = isWaiting ? Colors.amber.withOpacity(0.15) : null;
+
+    // 1. Generate a deterministic color based on the Orchestration Group ID
+    Color? groupTint;
+    if (isWaiting) {
+      groupTint = Colors.amber.withOpacity(0.15);
+    } else if (job.groupId != null) {
+      // Hash the groupId to get a stable angle on the 360-degree color wheel
+      final int hash = job.groupId!.hashCode.abs();
+      final double hue = (hash % 360).toDouble();
+
+      // HSL is perfect here: low saturation (0.5), high lightness (0.7 for dark mode, adjust if needed), low opacity (0.12)
+      groupTint = HSLColor.fromAHSL(0.12, hue, 0.6, 0.5).toColor();
+    }
+
+    final tileColor = groupTint;
+
+    // 2. Extract Project Name and Scope Folders
+    final String projectName = job.basePathSnapshot.split(Platform.pathSeparator).last;
+    final List<String> scopes = GlobalJobStarter.instance.getGroupScopes(job.groupId ?? job.id) ?? [];
+    final String scopeLabel = scopes.isEmpty ? 'Root' : scopes.map((s) => s.split('/').last).join(', ');
+
+    // 3. Update the Chips to include Project and Scope
+    final isChild = job.parentId != null;
+    final chipTexts = <String>[
+      projectName,
+      scopeLabel,
+    ];
+
+    if (job.groupId != null) {
+      final gid = job.groupId!;
+      chipTexts.add('grp ${gid.substring(0, gid.length >= 4 ? 4 : gid.length)}');
+    }
+    if (job.iteration != null) chipTexts.add('iter ${job.iteration}');
+    chipTexts.add(job.type.label.toLowerCase());
 
     Widget leadingIconFor(JobStatus s) {
       switch (s) {
@@ -117,8 +151,6 @@ class JobTile extends StatelessWidget {
     final head = StringBuffer(job.type.label);
     if ((job.titleSuffix ?? '').isNotEmpty) head.write(' - ${job.titleSuffix}');
 
-    final isChild = job.parentId != null;
-    final chipTexts = <String>[];
     if (job.groupId != null) {
       final gid = job.groupId!;
       chipTexts.add('group ${gid.substring(0, gid.length >= 6 ? 6 : gid.length)}');
