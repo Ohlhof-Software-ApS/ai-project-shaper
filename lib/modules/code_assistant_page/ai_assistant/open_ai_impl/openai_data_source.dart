@@ -32,6 +32,8 @@ class OpenAiDataSource implements AiDataSource {
   final Duration _requestTimeout;
 
   OpenAiDataSource({
+    required this.projectRoot,
+    required this.additionalInstructions,
     required this.apiKey,
     http.Client? httpClient,
     String baseUrl = 'https://api.openai.com/v1/responses',
@@ -40,7 +42,10 @@ class OpenAiDataSource implements AiDataSource {
         _defaultEndpoint = Uri.parse(baseUrl),
         _requestTimeout = requestTimeout;
 
-  String get _addIns => ProjectConfigProvider.currentAdditional;
+  @override
+  final String projectRoot;
+  @override
+  final String additionalInstructions;
 
   String _toProjectRelativePath(String absolute, String root) {
     var p = absolute.replaceAll('\\', '/').trim();
@@ -134,7 +139,7 @@ class OpenAiDataSource implements AiDataSource {
     final parts = await _loadContextImagesAsOpenAiParts(contextImages);
 
     final payload = ContinueCodingRequestPayload(
-      additionalInstructions: _addIns,
+      additionalInstructions: additionalInstructions,
       images: parts,
       projectFiles: projectFiles,
       contextSections: contextSections,
@@ -153,31 +158,28 @@ class OpenAiDataSource implements AiDataSource {
   }) async {
     final parts = await _loadContextImagesAsOpenAiParts(contextImages);
 
-    final root = currentGlobalEditorRootPath;
-    final primaryScope =
-        (scopeFolderPaths != null && scopeFolderPaths.isNotEmpty) ? scopeFolderPaths.first : null;
-    final scopeFolderPathForConfig = ProjectConfigProvider.getCurrentScopeFolderPath(root) ?? primaryScope;
+    final primaryScope = (scopeFolderPaths != null && scopeFolderPaths.isNotEmpty) ? scopeFolderPaths.first : null;
 
     String coreFolderStr = "'lib'";
     if (scopeFolderPaths != null && scopeFolderPaths.isNotEmpty) {
-      final rels = scopeFolderPaths.map((f) => "'${_toProjectRelativePath(f, root)}'").toList();
+      final rels = scopeFolderPaths.map((f) => "'${_toProjectRelativePath(f, projectRoot)}'").toList();
       coreFolderStr = rels.join(', ');
     } else {
       final coreFolder = await ProjectConfigProvider.getCoreProjectFolderPath(
-        root,
-        scopeFolderPath: scopeFolderPathForConfig,
+        projectRoot,
+        scopeFolderPath: primaryScope,
       );
-      coreFolderStr = "'${_toProjectRelativePath(coreFolder, root)}'";
+      coreFolderStr = "'${_toProjectRelativePath(coreFolder, projectRoot)}'";
     }
 
     final allowedFileExtensions = await ProjectConfigProvider.getAllowedFileExtensions(
-      root,
-      scopeFolderPath: scopeFolderPathForConfig,
+      projectRoot,
+      scopeFolderPath: primaryScope,
     );
 
     final payload = CreateImplementationPlanRequestPayload(
       input: input,
-      additionalInstructions: _addIns,
+      additionalInstructions: additionalInstructions,
       images: parts,
       projectFiles: projectFiles,
       contextSections: contextSections,
@@ -199,31 +201,28 @@ class OpenAiDataSource implements AiDataSource {
   }) async {
     final parts = await _loadContextImagesAsOpenAiParts(contextImages);
 
-    final root = currentGlobalEditorRootPath;
-    final primaryScope =
-        (scopeFolderPaths != null && scopeFolderPaths.isNotEmpty) ? scopeFolderPaths.first : null;
-    final scopeFolderPathForConfig = ProjectConfigProvider.getCurrentScopeFolderPath(root) ?? primaryScope;
+    final primaryScope = (scopeFolderPaths != null && scopeFolderPaths.isNotEmpty) ? scopeFolderPaths.first : null;
 
     String coreFolderStr = "'lib'";
     if (scopeFolderPaths != null && scopeFolderPaths.isNotEmpty) {
-      final rels = scopeFolderPaths.map((f) => "'${_toProjectRelativePath(f, root)}'").toList();
+      final rels = scopeFolderPaths.map((f) => "'${_toProjectRelativePath(f, projectRoot)}'").toList();
       coreFolderStr = rels.join(', ');
     } else {
       final coreFolder = await ProjectConfigProvider.getCoreProjectFolderPath(
-        root,
-        scopeFolderPath: scopeFolderPathForConfig,
+        projectRoot,
+        scopeFolderPath: primaryScope,
       );
-      coreFolderStr = "'${_toProjectRelativePath(coreFolder, root)}'";
+      coreFolderStr = "'${_toProjectRelativePath(coreFolder, projectRoot)}'";
     }
 
     final allowedFileExtensions = await ProjectConfigProvider.getAllowedFileExtensions(
-      root,
-      scopeFolderPath: scopeFolderPathForConfig,
+      projectRoot,
+      scopeFolderPath: primaryScope,
     );
 
     final payload = ReviewImplementationRequestPayload(
       input: input,
-      additionalInstructions: _addIns,
+      additionalInstructions: additionalInstructions,
       acceptanceCriteria: acceptanceCriteria,
       images: parts,
       projectFiles: projectFiles,
@@ -416,7 +415,7 @@ class OpenAiDataSource implements AiDataSource {
 
     final payload = GenericPromptRequestPayload(
       input: prompt,
-      additionalInstructions: _addIns,
+      additionalInstructions: additionalInstructions,
       images: parts,
       conversationHistory: ConversationParser.parseConversationHistory(conversationHistoryJson),
       projectFiles: projectFiles,
@@ -450,7 +449,7 @@ class OpenAiDataSource implements AiDataSource {
     final payload = MarketingAssistantRequestPayload(
       input: prompt,
       images: parts,
-      additionalInstructions: _addIns,
+      additionalInstructions: additionalInstructions,
     );
 
     return _executePayload<MarketingAssistantResult>(
@@ -648,4 +647,3 @@ class OpenAiDataSource implements AiDataSource {
     return body;
   }
 }
-//TODO 1) Add `projectRoot` and `additionalInstructions` as `final String` properties to the class and require them in the constructor. 2) Delete the `_addIns` getter. 3) Replace all uses of `currentGlobalEditorRootPath` in this file with `projectRoot`. 4) Replace all uses of `_addIns` with `additionalInstructions`. 5) In `planImplementation` and `reviewImplementation`, aggressively remove `ProjectConfigProvider.getCurrentScopeFolderPath(root)` as a fallback for missing scopes. Purely use the extracted `primaryScope` (derived from `scopeFolderPaths`) when calling `ProjectConfigProvider.getCoreProjectFolderPath(...)` and `ProjectConfigProvider.getAllowedFileExtensions(...)`.

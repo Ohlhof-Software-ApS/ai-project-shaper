@@ -26,6 +26,8 @@ class GeminiDataSource extends AiDataSource {
   /// Backward-compatible behavior is preserved: if [apiClient] is not provided,
   /// a regular [GeminiApiClient] is created internally from [apiKey].
   GeminiDataSource({
+    required this.projectRoot,
+    required this.additionalInstructions,
     required this.apiKey,
     // String model = 'gemini-3.5-flash',
     String model = 'gemini-3.1-pro-preview',
@@ -33,11 +35,14 @@ class GeminiDataSource extends AiDataSource {
   })  : _client = apiClient ?? GeminiApiClient(apiKey: apiKey),
         _model = model;
 
+  @override
+  final String projectRoot;
+  @override
+  final String additionalInstructions;
+
   final String apiKey;
   final GeminiApiClient _client;
   final String _model;
-
-  String get _addIns => ProjectConfigProvider.currentAdditional;
 
   String _toProjectRelativePath(String absolute, String root) {
     var p = absolute.replaceAll('\\', '/').trim();
@@ -51,6 +56,7 @@ class GeminiDataSource extends AiDataSource {
     return p;
   }
 
+  /// Helper to convert context images into Gemini-compatible "inline_data" parts.
   Future<List<Map<String, dynamic>>> _buildContextParts(List<ContextImage>? contextImages) async {
     if (contextImages == null || contextImages.isEmpty) {
       return List<Map<String, dynamic>>.empty(growable: true);
@@ -107,7 +113,7 @@ class GeminiDataSource extends AiDataSource {
     required List<ProjectFile> projectFiles,
     List<String>? contextSections,
   }) async {
-    final (instr, props) = GeminiPayloads.continueCoding(_addIns);
+    final (instr, props) = GeminiPayloads.continueCoding(additionalInstructions);
     final extraParts = await _buildContextParts(contextImages);
 
     final payload = GeminiRequestPayload(
@@ -135,29 +141,27 @@ class GeminiDataSource extends AiDataSource {
     String? conversationHistoryJson,
     List<String>? scopeFolderPaths,
   }) async {
-    final root = currentGlobalEditorRootPath;
     final primaryScope = (scopeFolderPaths != null && scopeFolderPaths.isNotEmpty) ? scopeFolderPaths.first : null;
-    final scopeFolderPathForConfig = ProjectConfigProvider.getCurrentScopeFolderPath(root) ?? primaryScope;
 
     String coreFolderStr = "'lib'";
     if (scopeFolderPaths != null && scopeFolderPaths.isNotEmpty) {
-      final rels = scopeFolderPaths.map((f) => "'${_toProjectRelativePath(f, root)}'").toList();
+      final rels = scopeFolderPaths.map((f) => "'${_toProjectRelativePath(f, projectRoot)}'").toList();
       coreFolderStr = rels.join(', ');
     } else {
       final coreFolder = await ProjectConfigProvider.getCoreProjectFolderPath(
-        root,
-        scopeFolderPath: scopeFolderPathForConfig,
+        projectRoot,
+        scopeFolderPath: primaryScope,
       );
-      coreFolderStr = "'${_toProjectRelativePath(coreFolder, root)}'";
+      coreFolderStr = "'${_toProjectRelativePath(coreFolder, projectRoot)}'";
     }
 
     final allowedFileExtensions = await ProjectConfigProvider.getAllowedFileExtensions(
-      root,
-      scopeFolderPath: scopeFolderPathForConfig,
+      projectRoot,
+      scopeFolderPath: primaryScope,
     );
 
     final (instr, props) = GeminiPayloads.createImplementationPlan(
-      _addIns,
+      additionalInstructions,
       coreFolder: coreFolderStr,
       allowedExtensions: allowedFileExtensions,
     );
@@ -189,29 +193,27 @@ class GeminiDataSource extends AiDataSource {
     List<String>? contextSections,
     List<String>? scopeFolderPaths,
   }) async {
-    final root = currentGlobalEditorRootPath;
     final primaryScope = (scopeFolderPaths != null && scopeFolderPaths.isNotEmpty) ? scopeFolderPaths.first : null;
-    final scopeFolderPathForConfig = ProjectConfigProvider.getCurrentScopeFolderPath(root) ?? primaryScope;
 
     String coreFolderStr = "'lib'";
     if (scopeFolderPaths != null && scopeFolderPaths.isNotEmpty) {
-      final rels = scopeFolderPaths.map((f) => "'${_toProjectRelativePath(f, root)}'").toList();
+      final rels = scopeFolderPaths.map((f) => "'${_toProjectRelativePath(f, projectRoot)}'").toList();
       coreFolderStr = rels.join(', ');
     } else {
       final coreFolder = await ProjectConfigProvider.getCoreProjectFolderPath(
-        root,
-        scopeFolderPath: scopeFolderPathForConfig,
+        projectRoot,
+        scopeFolderPath: primaryScope,
       );
-      coreFolderStr = "'${_toProjectRelativePath(coreFolder, root)}'";
+      coreFolderStr = "'${_toProjectRelativePath(coreFolder, projectRoot)}'";
     }
 
     final allowedFileExtensions = await ProjectConfigProvider.getAllowedFileExtensions(
-      root,
-      scopeFolderPath: scopeFolderPathForConfig,
+      projectRoot,
+      scopeFolderPath: primaryScope,
     );
 
     final (instr, props) = GeminiPayloads.reviewImplementation(
-      additionalIns: _addIns,
+      additionalIns: additionalInstructions,
       acceptanceCriteria: acceptanceCriteria,
       coreFolder: coreFolderStr,
       allowedExtensions: allowedFileExtensions,
@@ -336,7 +338,7 @@ class GeminiDataSource extends AiDataSource {
     List<ProjectFile>? projectFiles,
     List<String>? contextSections,
   }) async {
-    final (instr, props) = GeminiPayloads.genericPrompt(_addIns);
+    final (instr, props) = GeminiPayloads.genericPrompt(additionalInstructions);
     final extraParts = await _buildContextParts(contextImages);
 
     final List<Map<String, dynamic>>? tools = useGoogleSearch
@@ -419,7 +421,7 @@ class GeminiDataSource extends AiDataSource {
     String prompt, {
     required List<ContextImage> contextImages,
   }) async {
-    final (instr, props) = GeminiPayloads.marketingAssistant(_addIns);
+    final (instr, props) = GeminiPayloads.marketingAssistant(additionalInstructions);
     final extraParts = await _buildContextParts(contextImages);
 
     final payload = GeminiRequestPayload(
@@ -436,4 +438,3 @@ class GeminiDataSource extends AiDataSource {
     return result;
   }
 }
-//TODO 1) Add `projectRoot` and `additionalInstructions` as `final String` properties to the class and require them in the constructor. 2) Delete the `_addIns` getter. 3) Replace all uses of `currentGlobalEditorRootPath` in this file with `projectRoot`. 4) Replace all uses of `_addIns` with `additionalInstructions`. 5) In `planImplementation` and `reviewImplementation`, aggressively remove `ProjectConfigProvider.getCurrentScopeFolderPath(root)` as a fallback for missing scopes. Purely use the extracted `primaryScope` (derived from `scopeFolderPaths`) when calling `ProjectConfigProvider.getCoreProjectFolderPath(...)` and `ProjectConfigProvider.getAllowedFileExtensions(...)`.

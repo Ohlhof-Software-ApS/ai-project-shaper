@@ -65,7 +65,9 @@ class AiCodeAssistantPage extends StatefulWidget {
 
   static Future<ImageResult> _createImageGenerator(
       String prompt, List<ContextImage>? contextImages, String? aspectRatio, String? resolution) async {
-    final AiDataSource ds = AiSourceFactory.preferredImageGenerator();
+    final rootPath = currentGlobalEditorRootPath;
+    final addIns = ProjectConfigProvider.currentAdditional;
+    final AiDataSource ds = AiSourceFactory.createImageGenerator(projectRoot: rootPath, additionalInstructions: addIns);
     try {
       return await ds.createImage(prompt,
           contextImages: contextImages, aspectRatio: aspectRatio, resolution: resolution);
@@ -79,7 +81,9 @@ class AiCodeAssistantPage extends StatefulWidget {
   }
 
   static Future<SimpleTextResult> _genericGenerator(String prompt, List<ContextImage>? contextImages) async {
-    final AiDataSource ds = AiSourceFactory.preferred();
+    final rootPath = currentGlobalEditorRootPath;
+    final addIns = ProjectConfigProvider.currentAdditional;
+    final AiDataSource ds = AiSourceFactory.create(projectRoot: rootPath, additionalInstructions: addIns);
     final result = await ds.genericPrompt(prompt, contextImages: contextImages);
     return result;
   }
@@ -449,7 +453,8 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
       prompt: prompt,
       basePathSnapshot: currentGlobalEditorRootPath,
       generator: (p) async {
-        final ds = AiSourceFactory.preferred();
+        final addIns = await ProjectConfigProvider.getAdditionalAiInstructions(currentGlobalEditorRootPath);
+        final ds = AiSourceFactory.create(projectRoot: currentGlobalEditorRootPath, additionalInstructions: addIns);
         return await ds.marketingAssistant(p, contextImages: currentContext);
       },
     );
@@ -1489,4 +1494,3 @@ class _PlanStatusBanner extends StatelessWidget {
     }
   }
 }
-//TODO 1) In `_createImageGenerator`, fetch `currentGlobalEditorRootPath` and `ProjectConfigProvider.currentAdditional`, then use them to instantiate `AiSourceFactory.createImageGenerator` before the try-catch block. Use the instance for both normal execution and fallback catch execution. 2) In `_genericGenerator`, instantiate the data source via `AiSourceFactory.create` using `currentGlobalEditorRootPath` and `ProjectConfigProvider.currentAdditional`. 3) In `_askMarketingAssistant`, inside the `generator` closure, await `ProjectConfigProvider.getAdditionalAiInstructions(currentGlobalEditorRootPath)` to fetch fresh add-ins, then instantiate `AiSourceFactory.create` before running `marketingAssistant`.

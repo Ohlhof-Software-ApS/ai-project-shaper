@@ -37,24 +37,24 @@ class AiSourceFactory {
   static AiProvider effectiveImageProvider() => imageProviderNotifier.value;
 
   /// Create a new AiDataSource instance for the current effective provider (Text/Code).
-  static AiDataSource preferred() {
+  static AiDataSource create({required String projectRoot, required String additionalInstructions}) {
     final p = effectiveProvider();
     switch (p) {
       case AiProvider.gemini:
-        return GeminiDataSource(apiKey: kGeminiApiKey);
+        return GeminiDataSource(apiKey: kGeminiApiKey, projectRoot: projectRoot, additionalInstructions: additionalInstructions);
       case AiProvider.openai:
-        return OpenAiDataSource(apiKey: kOpenAiApiKey);
+        return OpenAiDataSource(apiKey: kOpenAiApiKey, projectRoot: projectRoot, additionalInstructions: additionalInstructions);
     }
   }
 
   /// Create a new AiDataSource instance for the current effective image provider.
-  static AiDataSource preferredImageGenerator() {
+  static AiDataSource createImageGenerator({required String projectRoot, required String additionalInstructions}) {
     final p = effectiveImageProvider();
     switch (p) {
       case AiProvider.gemini:
-        return GeminiDataSource(apiKey: kGeminiApiKey);
+        return GeminiDataSource(apiKey: kGeminiApiKey, projectRoot: projectRoot, additionalInstructions: additionalInstructions);
       case AiProvider.openai:
-        return OpenAiDataSource(apiKey: kOpenAiApiKey);
+        return OpenAiDataSource(apiKey: kOpenAiApiKey, projectRoot: projectRoot, additionalInstructions: additionalInstructions);
     }
   }
 
@@ -138,4 +138,3 @@ class AiSourceFactory {
     return AiProvider.gemini;
   }
 }
-//TODO Rename `preferred()` to `create({required String projectRoot, required String additionalInstructions})` and `preferredImageGenerator()` to `createImageGenerator({required String projectRoot, required String additionalInstructions})`. Pass `projectRoot` and `additionalInstructions` into the constructors of `GeminiDataSource` and `OpenAiDataSource` in both switch cases.

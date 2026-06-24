@@ -12,6 +12,9 @@ import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_da
 ///
 /// - [conversationHistoryJson] is currently only relevant for plan generation.
 abstract class AiDataSource {
+  String get projectRoot;
+  String get additionalInstructions;
+
   Future<CodeUpdateResult> continueCode({
     List<ContextImage>? contextImages,
     required List<ProjectFile> projectFiles,
@@ -59,4 +62,3 @@ abstract class AiDataSource {
   
   Future<MarketingAssistantResult> marketingAssistant(String prompt, {required List<ContextImage> contextImages});
 }
-//TODO Add two new properties to the interface: `String get projectRoot;` and `String get additionalInstructions;`.

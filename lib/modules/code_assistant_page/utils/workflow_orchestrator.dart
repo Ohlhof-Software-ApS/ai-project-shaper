@@ -29,9 +29,8 @@ import 'project_config.dart';
 /// Orchestrates automatic cycles: apply tasks -> update -> review.
 class WorkflowOrchestrator {
   final AiCodeJobManager manager;
-  final AiDataSource aiDataSource;
 
-  WorkflowOrchestrator({required this.manager, required this.aiDataSource});
+  WorkflowOrchestrator({required this.manager});
 
   Future<void> runAutoPlanCycle({
     required GenerationJob planJob,
@@ -164,10 +163,15 @@ class WorkflowOrchestrator {
         final updateJob = await _startWithRetries(
           type: JobType.update,
           prompt: 'Continue implementation based on attached project snapshot.',
-          generator: (_) => aiDataSource.continueCode(
-            contextImages: reviewContext,
-            projectFiles: updatedProjectFileList,
-          ),
+          generator: (_) async {
+            final primaryScope = scopeFolderPaths?.isNotEmpty == true ? scopeFolderPaths!.first : null;
+            final addIns = await ProjectConfigProvider.getAdditionalAiInstructions(root, scopeFolderPath: primaryScope);
+            final ds = AiSourceFactory.create(projectRoot: root, additionalInstructions: addIns);
+            return ds.continueCode(
+              contextImages: reviewContext,
+              projectFiles: updatedProjectFileList,
+            );
+          },
           root: root,
           titleSuffix: 'update • iter $iteration',
           parentId: planJob.id,
@@ -283,11 +287,16 @@ class WorkflowOrchestrator {
         final reviewJob = await _startWithRetries(
           type: JobType.review,
           prompt: 'Review project vs acceptance criteria',
-          generator: (_) => aiDataSource.reviewImplementation(
+          generator: (_) async {
+            final primaryScope = scopeFolderPaths?.isNotEmpty == true ? scopeFolderPaths!.first : null;
+            final addIns = await ProjectConfigProvider.getAdditionalAiInstructions(root, scopeFolderPath: primaryScope);
+            final ds = AiSourceFactory.create(projectRoot: root, additionalInstructions: addIns);
+            return ds.reviewImplementation(
               input: 'Review attached project context against acceptance criteria.',
               acceptanceCriteria: freshCriteria,
               contextImages: reviewContext,
-              projectFiles: reviewProjectFiles),
+              projectFiles: reviewProjectFiles);
+          },
           root: root,
           titleSuffix: 'review • iter $iteration',
           parentId: planJob.id,
@@ -416,7 +425,9 @@ class WorkflowOrchestrator {
         type: JobType.imageCreate,
         prompt: prompt,
         generator: (p) async {
-          final ds = AiSourceFactory.preferredImageGenerator();
+          final primaryScope = scopeFolderPaths?.isNotEmpty == true ? scopeFolderPaths!.first : null;
+          final addIns = await ProjectConfigProvider.getAdditionalAiInstructions(root, scopeFolderPath: primaryScope);
+          final ds = AiSourceFactory.createImageGenerator(projectRoot: root, additionalInstructions: addIns);
           return ds.createImage(
             p,
             aspectRatio: mappedAspectRatio,
@@ -824,10 +835,15 @@ class WorkflowOrchestrator {
       final reviewJob = await _startWithRetries(
         type: JobType.review,
         prompt: 'Review project vs acceptance criteria',
-        generator: (_) => aiDataSource.reviewImplementation(
-            input: 'Review attached project context against acceptance criteria.',
-            acceptanceCriteria: criteria,
-            projectFiles: reviewSnapshotProjectFileList),
+        generator: (_) async {
+            final primaryScope = scopeFolderPaths?.isNotEmpty == true ? scopeFolderPaths!.first : null;
+            final addIns = await ProjectConfigProvider.getAdditionalAiInstructions(root, scopeFolderPath: primaryScope);
+            final ds = AiSourceFactory.create(projectRoot: root, additionalInstructions: addIns);
+            return ds.reviewImplementation(
+                input: 'Review attached project context against acceptance criteria.',
+                acceptanceCriteria: criteria,
+                projectFiles: reviewSnapshotProjectFileList);
+        },
         root: root,
         titleSuffix: 'review (resume)',
         parentId: planJob.id,
@@ -913,9 +929,14 @@ class WorkflowOrchestrator {
       final upd = await _startWithRetries(
         type: JobType.update,
         prompt: 'Continue implementation (resume)',
-        generator: (_) => aiDataSource.continueCode(
-          projectFiles: updatedProjectFileList,
-        ),
+        generator: (_) async {
+          final primaryScope = scopeFolderPaths?.isNotEmpty == true ? scopeFolderPaths!.first : null;
+          final addIns = await ProjectConfigProvider.getAdditionalAiInstructions(root, scopeFolderPath: primaryScope);
+          final ds = AiSourceFactory.create(projectRoot: root, additionalInstructions: addIns);
+          return ds.continueCode(
+            projectFiles: updatedProjectFileList,
+          );
+        },
         root: root,
         titleSuffix: 'update (resume)',
         parentId: planJob.id,
@@ -934,11 +955,16 @@ class WorkflowOrchestrator {
       await _startWithRetries(
         type: JobType.review,
         prompt: 'Review project vs acceptance criteria',
-        generator: (_) => aiDataSource.reviewImplementation(
-          input: 'Review attached project context against acceptance criteria.',
-          acceptanceCriteria: criteria,
-          projectFiles: reviewProjectFileList,
-        ),
+        generator: (_) async {
+          final primaryScope = scopeFolderPaths?.isNotEmpty == true ? scopeFolderPaths!.first : null;
+          final addIns = await ProjectConfigProvider.getAdditionalAiInstructions(root, scopeFolderPath: primaryScope);
+          final ds = AiSourceFactory.create(projectRoot: root, additionalInstructions: addIns);
+          return ds.reviewImplementation(
+            input: 'Review attached project context against acceptance criteria.',
+            acceptanceCriteria: criteria,
+            projectFiles: reviewProjectFileList,
+          );
+        },
         root: root,
         titleSuffix: 'review (resume)',
         parentId: planJob.id,
@@ -1164,4 +1190,3 @@ class _ImageGenerationBatchResult {
     required this.wasCancelled,
   });
 }
-//TODO 1) Remove the `AiDataSource aiDataSource;` property from the class and its constructor. 2) In `runAutoPlanCycle`, locate the `generator` closures for the `updateJob`, and `reviewJob`. In each closure, extract `primaryScope` from `scopeFolderPaths`, await `ProjectConfigProvider.getAdditionalAiInstructions(root, scopeFolderPath: primaryScope)`, and instantiate the data source via `AiSourceFactory.create`. 3) In `_handleImageGenerations`, do the same in the `imageJob` generator but use `AiSourceFactory.createImageGenerator`. 4) In `resumeFromJob`, do the exact same dynamic resolution and instantiation for the `upd` job's generator and the final `reviewJob`'s generator.

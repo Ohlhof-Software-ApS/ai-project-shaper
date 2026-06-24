@@ -75,7 +75,8 @@ class AssistantWorkflowService {
         type: JobType.artworkImagine,
         prompt: 'Imagine artwork for scene $i',
         generator: (_) async {
-          final ds = AiSourceFactory.preferred();
+          final addIns = await ProjectConfigProvider.getAdditionalAiInstructions(rootPath);
+          final ds = AiSourceFactory.create(projectRoot: rootPath, additionalInstructions: addIns);
           final imagineRes = await ds.imagineArtwork(input: promptInput, contextImages: contextImages);
 
           for (int j = 1; j <= imagesPerScene; j++) {
@@ -84,7 +85,8 @@ class AssistantWorkflowService {
               type: JobType.imageCreate,
               prompt: imagineRes.description,
               generator: (p) async {
-                final dsImage = AiSourceFactory.preferredImageGenerator();
+                final imgAddIns = await ProjectConfigProvider.getAdditionalAiInstructions(rootPath);
+                final dsImage = AiSourceFactory.createImageGenerator(projectRoot: rootPath, additionalInstructions: imgAddIns);
                 final res = await dsImage.createImage(p,
                     contextImages: contextImages, aspectRatio: imageAspectRatio, resolution: imageResolution);
                 res.styleFolderName = 'pipeline';
@@ -171,7 +173,8 @@ class AssistantWorkflowService {
       conversationAnswerId: answerId,
       basePathSnapshot: rootPath,
       generator: (p) async {
-        final ds = AiSourceFactory.preferred();
+        final addIns = await ProjectConfigProvider.getAdditionalAiInstructions(rootPath, scopeFolderPath: primaryScope);
+        final ds = AiSourceFactory.create(projectRoot: rootPath, additionalInstructions: addIns);
         final res = await ds.genericPrompt(
           p,
           contextImages: contextImages,
@@ -240,7 +243,9 @@ class AssistantWorkflowService {
       prompt: jobPrompt,
       basePathSnapshot: rootPath,
       generator: (_) async {
-        final ds = AiSourceFactory.preferred();
+        final primaryScope = orchestrationScopes.isNotEmpty ? orchestrationScopes.first : null;
+        final addIns = await ProjectConfigProvider.getAdditionalAiInstructions(rootPath, scopeFolderPath: primaryScope);
+        final ds = AiSourceFactory.create(projectRoot: rootPath, additionalInstructions: addIns);
         return ds.planImplementation(
           planDataSourceInput,
           contextImages: contextImages,
@@ -392,4 +397,3 @@ class AssistantWorkflowService {
     }
   }
 }
-//TODO 1) In `runArtworkPipeline`'s first `generator` closure, await `ProjectConfigProvider.getAdditionalAiInstructions(rootPath)` and use `AiSourceFactory.create`. 2) In `runArtworkPipeline`'s inner `generator` closure (for image creation), await `ProjectConfigProvider.getAdditionalAiInstructions(rootPath)` and use `AiSourceFactory.createImageGenerator`. 3) In `askGenericAssistantWithParams`'s `generator`, await `ProjectConfigProvider.getAdditionalAiInstructions(rootPath, scopeFolderPath: primaryScope)` and use `AiSourceFactory.create`. 4) In `startPlanWorkflow`'s `generator`, extract `primaryScope` from `orchestrationScopes`, await `getAdditionalAiInstructions` with it, and use `AiSourceFactory.create`.

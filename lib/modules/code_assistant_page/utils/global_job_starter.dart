@@ -247,8 +247,7 @@ class GlobalJobStarter {
     clearGroupCancellation(planJob.id);
     registerAutoResumeForGroup(planJob.id, true);
 
-    final ds = AiSourceFactory.preferred();
-    final orchestrator = WorkflowOrchestrator(manager: m, aiDataSource: ds);
+    final orchestrator = WorkflowOrchestrator(manager: m);
     await orchestrator.runAutoPlanCycle(
       planJob: planJob,
       maxIterations: maxIterations,
@@ -315,8 +314,7 @@ class GlobalJobStarter {
 
     final finalScopes = groupScopes ?? (resolvedPrimaryScope != null ? [resolvedPrimaryScope] : null);
 
-    final ds = AiSourceFactory.preferred();
-    final orchestrator = WorkflowOrchestrator(manager: m, aiDataSource: ds);
+    final orchestrator = WorkflowOrchestrator(manager: m);
     await orchestrator.resumeFromJob(job, scopeFolderPaths: finalScopes);
   }
 
@@ -333,4 +331,3 @@ class GlobalJobStarter {
     return null;
   }
 }
-//TODO In `runPlanWorkflowAuto` and `watchAndMaybeResume`, remove the lines creating `ds = AiSourceFactory.preferred()` and remove `aiDataSource` from the `WorkflowOrchestrator` constructor parameters.
