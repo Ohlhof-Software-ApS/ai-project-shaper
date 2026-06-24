@@ -1,25 +1,18 @@
-import 'dart:io';
+// lib/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistant_file_helper.dart
 
+import 'dart:io';
 import 'package:ai_project_shaper/constants.dart';
 
-/// Helper for all persistence-related concerns: directory resolution, timestamp
-/// formatting, file/path normalization, and writing files.
 class PersistantFileHelper {
-  // Default path preserved from the original implementation
-  static String defaultBasePath = '$currentGlobalEditorRootPath' '/ai_output';
+  static String defaultBasePath = '$currentGlobalEditorRootPath/ai_output';
 
-  /// Resolves the base directory in the following priority:
-  /// 1) [overridePath] if provided
-  /// 2) [defaultBasePath]
   static Directory resolveBaseDir({String? overridePath}) {
     if (overridePath != null && overridePath.trim().isNotEmpty) {
       return Directory(overridePath);
     }
-
     return Directory(defaultBasePath);
   }
 
-  /// Creates a timestamped directory "yyyyMMddHHmm" under the resolved base dir.
   static Future<Directory> createTimestampedOutputDirectory({
     String? basePath,
     DateTime? now,
@@ -31,8 +24,6 @@ class PersistantFileHelper {
     return outDir;
   }
 
-  /// Ensures a .dart extension on the last path segment (case-insensitive check).
-  /// Works with relative paths that may include '/'.
   static String ensureDartExtension(String filePath) {
     final idx = filePath.lastIndexOf('/');
     final dir = idx == -1 ? '' : filePath.substring(0, idx + 1);
@@ -42,7 +33,6 @@ class PersistantFileHelper {
     return '$dir$ensured';
   }
 
-  /// Simple sanitizer for a single file name (segment). Does not permit path separators.
   static String sanitizeFileName(String name) {
     var n = name.trim();
     n = n.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_');
@@ -50,22 +40,16 @@ class PersistantFileHelper {
     return n;
   }
 
-  /// Sanitizes a relative path by cleaning each segment, while preserving '/'.
-  /// Prevents path traversal by normalizing '.' and '..' to safe segment names.
   static String sanitizeRelativePath(String path) {
     final norm = path.replaceAll('\\\\', '/').replaceAll('\\', '/');
     final parts = norm.split('/');
     final cleaned = parts.map(sanitizeFileName).toList();
-    // Remove potential leading empty segment created by absolute paths
     while (cleaned.isNotEmpty && cleaned.first.isEmpty) {
       cleaned.removeAt(0);
     }
     return cleaned.join('/');
   }
 
-  /// Legacy helper used when writing into non-project `ai_output/` folders.
-  ///
-  /// For project-aware resolution use [ensureProjectRelative].
   static String ensureCorrectRelative(String path) {
     final startingFolder = path.endsWith('.dart') ? 'lib' : 'src';
     if (path.trim().isEmpty) return 'lib/unknown.dart';
@@ -75,7 +59,7 @@ class PersistantFileHelper {
 
     final idx = p.indexOf('/$startingFolder/');
     if (idx >= 0) {
-      return p.substring(idx + 1); // keep starting at '$startingFolder/'
+      return p.substring(idx + 1);
     }
     final idx2 = p.indexOf('$startingFolder/');
     if (idx2 >= 0) {
@@ -87,28 +71,15 @@ class PersistantFileHelper {
   }
 
   static String _two(int n) => n.toString().padLeft(2, '0');
-
   static String _three(int n) => n.toString().padLeft(3, '0');
 
   static String timestampYYYYMMddHHmmsss(DateTime dt) => '${dt.year.toString().padLeft(4, '0')}'
-      '${_two(dt.month)}'
-      '${_two(dt.day)}'
-      '${_two(dt.hour)}'
-      '${_two(dt.minute)}'
-      '${_three(dt.microsecond)}';
+      '${_two(dt.month)}${_two(dt.day)}${_two(dt.hour)}${_two(dt.minute)}${_three(dt.microsecond)}';
 
-  /// Project-aware resolver for AI-generated paths.
-  ///
-  /// - Accepts raw AI paths (absolute or relative).
-  /// - Always returns a path *relative to* [projectRoot], without leading
-  ///   separators.
-  /// - Avoids creating obviously wrong lib/src prefixes for root files and
-  ///   assets.
-  /// - Detects a few common project layouts (Flutter vs web React/Tailwind).
-  static String ensureProjectRelative(String rawPath, {required String projectRoot}) {
+  static String ensureProjectRelative(String rawPath,
+      {required String projectRoot, List<String>? scopeFolderPaths}) {
     final root = projectRoot.replaceAll('\\', '/').trim();
     if (root.isEmpty) {
-      // Fall back to old behavior if root is not available.
       return sanitizeRelativePath(ensureCorrectRelative(rawPath));
     }
 
@@ -118,83 +89,76 @@ class PersistantFileHelper {
     }
 
     p = p.replaceAll('\\\\', '/').replaceAll('\\', '/');
+    if (p.startsWith('./')) {
+      p = p.substring(2);
+    }
 
-    // 1) If absolute and inside project root -> strip root prefix.
+    // Safely and aggressively strip project root
+    final rootNoLeading = root.startsWith('/') ? root.substring(1) : root;
+
+    if (root.isNotEmpty && p.startsWith(root)) {
+      p = p.substring(root.length);
+    } else if (rootNoLeading.isNotEmpty && p.startsWith(rootNoLeading)) {
+      p = p.substring(rootNoLeading.length);
+    }
+
+    while (p.startsWith('/')) {
+      p = p.substring(1);
+    }
+
+    if (p.isEmpty) {
+      return 'lib/unknown.dart';
+    }
+
     if (_isAbsolute(p)) {
-      final absNorm = File(p).absolute.path.replaceAll('\\', '/');
-      final rootAbs = Directory(root).absolute.path.replaceAll('\\', '/');
-      if (absNorm.startsWith(rootAbs)) {
-        final rel = absNorm.substring(rootAbs.length).replaceFirst(RegExp(r'^/'), '');
-        return sanitizeRelativePath(_dedupeLeadingSegments(rel, const ['lib', 'src']));
-      }
-      // If it's absolute but outside root, treat as filename only (root-level).
       p = _basename(p);
     }
 
-    // From here `p` is treated as project-scoped (relative) candidate.
     final normRel = p.replaceAll('\\', '/');
 
-    // Special rule: route markdown files without explicit folders to planning meta dir.
+    // Special rule: Markdown routing
     final lowerNorm = normRel.toLowerCase();
     final isMarkdown =
         lowerNorm.endsWith('.md') || lowerNorm.endsWith('.markdown') || lowerNorm.endsWith('.mdown');
+
     if (isMarkdown) {
       final baseName = _basename(normRel);
       final lowerBase = baseName.toLowerCase();
-      // Keep special markdown at root
       if (lowerBase == 'readme.md' || lowerBase == 'summary.md') {
         return sanitizeRelativePath(baseName);
-      }
-      // Respect explicit folders and existing meta dir
-      if (normRel.contains('/')) {
-        return sanitizeRelativePath(normRel);
       }
       if (normRel.startsWith('$kPlanningMetaDir/')) {
         return sanitizeRelativePath(normRel);
       }
-      return sanitizeRelativePath('$kPlanningMetaDir/$baseName');
-    }
-
-    // Check for explicit test/integration_test/bin/tool/example folder paths to prevent lib/ prefixing
-    // If the path looks like it belongs to them, strip possible leading prefixes like lib/ or src/
-    final stripPrefixes = ['/test/', '/integration_test/', '/bin/', '/tool/', '/example/'];
-    final exactStarts = ['test/', 'integration_test/', 'bin/', 'tool/', 'example/'];
-
-    bool matchesStripOrStart = false;
-    for (final prefix in stripPrefixes) {
-      if (normRel.contains(prefix)) {
-        matchesStripOrStart = true;
-        break;
+      if (!normRel.contains('/')) {
+        return sanitizeRelativePath('$kPlanningMetaDir/$baseName');
       }
     }
-    if (!matchesStripOrStart) {
-      for (final start in exactStarts) {
-        if (normRel.startsWith(start)) {
-          matchesStripOrStart = true;
-          break;
+
+    // Determine target scopes dynamically
+    List<String> normalizedScopes = [];
+    if (scopeFolderPaths != null && scopeFolderPaths.isNotEmpty) {
+      for (final s in scopeFolderPaths) {
+        String sNorm = s.replaceAll('\\', '/');
+        if (sNorm.startsWith(root)) {
+          sNorm = sNorm.substring(root.length);
+        }
+        while (sNorm.startsWith('/')) sNorm = sNorm.substring(1);
+        if (sNorm.isNotEmpty) {
+          normalizedScopes.add(sNorm);
         }
       }
     }
 
-    if (matchesStripOrStart) {
-      for (final prefix in stripPrefixes) {
-        int idx = normRel.indexOf(prefix);
-        if (idx != -1) {
-          return sanitizeRelativePath(normRel.substring(idx + 1));
-        }
-      }
-      for (final start in exactStarts) {
-        if (normRel.startsWith(start)) {
-          return sanitizeRelativePath(normRel);
-        }
-      }
+    // 1. Strictly enforce target folder scopes
+    if (normalizedScopes.isNotEmpty) {
+      return _resolveToScopes(normRel, normalizedScopes);
     }
 
-    // Early-accept if it already starts with an existing top-level folder.
+    // 2. Fallback to generic project-kind detection if no explicit scopes are given
     final projectKind = _detectProjectKind(root);
     final existingTop = _existingTopLevelDirs(root);
 
-    // Known root files per project kind.
     final rootLike = <String>{
       'README.md',
       'readme.md',
@@ -215,9 +179,7 @@ class PersistantFileHelper {
     };
 
     final baseName = _basename(p);
-    if (rootLike.contains(baseName)) {
-      return sanitizeRelativePath(baseName);
-    }
+    if (rootLike.contains(baseName)) return sanitizeRelativePath(baseName);
 
     for (final dir in existingTop) {
       if (normRel == dir || normRel.startsWith('$dir/')) {
@@ -225,35 +187,28 @@ class PersistantFileHelper {
       }
     }
 
-    // Try to strip anything before lib/ or src/ if those exist in the project.
     final hasLib = existingTop.contains('lib');
     final hasSrc = existingTop.contains('src');
 
     if (hasLib && normRel.contains('/lib/')) {
       final idx = normRel.indexOf('/lib/');
-      final rel = normRel.substring(idx + 1); // from 'lib/...'
-      return sanitizeRelativePath(_dedupeLeadingSegments(rel, const ['lib', 'src']));
+      return sanitizeRelativePath(_dedupeLeadingSegments(normRel.substring(idx + 1), const ['lib', 'src']));
     }
     if (!normRel.startsWith('lib/') && hasLib && normRel.contains('lib/')) {
       final idx = normRel.indexOf('lib/');
-      final rel = normRel.substring(idx);
-      return sanitizeRelativePath(_dedupeLeadingSegments(rel, const ['lib', 'src']));
+      return sanitizeRelativePath(_dedupeLeadingSegments(normRel.substring(idx), const ['lib', 'src']));
     }
-
     if (!hasLib && hasSrc) {
       if (normRel.contains('/src/')) {
         final idx = normRel.indexOf('/src/');
-        final rel = normRel.substring(idx + 1);
-        return sanitizeRelativePath(_dedupeLeadingSegments(rel, const ['src']));
+        return sanitizeRelativePath(_dedupeLeadingSegments(normRel.substring(idx + 1), const ['src']));
       }
       if (normRel.contains('src/')) {
         final idx = normRel.indexOf('src/');
-        final rel = normRel.substring(idx);
-        return sanitizeRelativePath(_dedupeLeadingSegments(rel, const ['src']));
+        return sanitizeRelativePath(_dedupeLeadingSegments(normRel.substring(idx), const ['src']));
       }
     }
 
-    // Framework-specific rules.
     switch (projectKind) {
       case _ProjectKind.flutterDart:
         return _resolveFlutterRelative(normRel, existingTop);
@@ -265,8 +220,65 @@ class PersistantFileHelper {
     }
   }
 
-  /// Collapse repeated leading segments such as `lib/lib/foo.dart` -> `lib/foo.dart`.
-  /// Safe to call on any relative path and preserves non-allowed segments.
+  /// Dissects the path string by / elements and ensures it is securely nested inside one of the given scopes.
+  static String _resolveToScopes(String normRel, List<String> scopes) {
+    final parts = normRel.split('/');
+
+    // Attempt 1: Direct match (AI hallucinated absolute path that contains the scope as a sub-chain)
+    for (final scope in scopes) {
+      final scopeParts = scope.split('/');
+
+      for (int i = 0; i < parts.length; i++) {
+        bool match = true;
+        for (int j = 0; j < scopeParts.length; j++) {
+          if (i + j >= parts.length) {
+            match = false;
+            break;
+          }
+          if (parts[i + j] != scopeParts[j]) {
+            match = false;
+            break;
+          }
+        }
+
+        if (match) {
+          final resolved = parts.sublist(i).join('/');
+          return sanitizeRelativePath(resolved);
+        }
+      }
+    }
+
+    // Attempt 2: Partial overlap match (AI output started right after a piece of the scope)
+    for (final scope in scopes) {
+      final scopeParts = scope.split('/');
+
+      for (int overlap = scopeParts.length; overlap > 0; overlap--) {
+        if (parts.length >= overlap) {
+          bool match = true;
+          for (int k = 0; k < overlap; k++) {
+            if (scopeParts[scopeParts.length - overlap + k] != parts[k]) {
+              match = false;
+              break;
+            }
+          }
+          if (match) {
+            final missingPrefix = scopeParts.sublist(0, scopeParts.length - overlap);
+            final fullParts = [...missingPrefix, ...parts];
+            return sanitizeRelativePath(fullParts.join('/'));
+          }
+        }
+      }
+    }
+
+    // Fallback: If it's a completely arbitrary folder path that isn't picked (e.g. moduleB instead of moduleA)
+    // we block the overwriting functionality by dumping it securely in an out of scope bucket!
+    if (parts.length == 1) {
+      return sanitizeRelativePath('${scopes.first}/${parts.first}');
+    }
+
+    return sanitizeRelativePath('$kPlanningMetaDir/out_of_scope/${parts.join('_')}');
+  }
+
   static String _dedupeLeadingSegments(String input, List<String> allowedSegments) {
     if (input.isEmpty) return input;
     final norm = input.replaceAll('\\', '/');
@@ -283,13 +295,11 @@ class PersistantFileHelper {
       }
       final last = out.last;
       if (allowed.contains(segment) && allowed.contains(last) && segment == last) {
-        // Skip duplicate consecutive allowed segments.
         continue;
       }
       out.add(segment);
     }
 
-    // Special handling: collapse patterns like lib/src/lib/src at the very front.
     if (out.length >= 4 &&
         allowed.contains(out[0]) &&
         allowed.contains(out[1]) &&
@@ -310,14 +320,12 @@ class PersistantFileHelper {
     return out.join('/');
   }
 
-  /// Public helper so other modules can reuse the de-duplication logic.
   static String dedupeLeadingSegments(String input, List<String> allowedSegments) =>
       _dedupeLeadingSegments(input, allowedSegments);
 
   static bool _isAbsolute(String p) {
     if (p.startsWith('/')) return true;
-    if (RegExp(r'^[A-Za-z]:/').hasMatch(p)) return true;
-    return false;
+    return RegExp(r'^[A-Za-z]:/').hasMatch(p);
   }
 
   static String _basename(String p) {
@@ -326,33 +334,22 @@ class PersistantFileHelper {
     return idx == -1 ? norm : norm.substring(idx + 1);
   }
 
-  /// Detects a basic project kind using cheap heuristics.
   static _ProjectKind _detectProjectKind(String root) {
     final rootDir = Directory(root);
     final pubspec = File('${rootDir.path}/pubspec.yaml');
     final packageJson = File('${rootDir.path}/package.json');
-
-    if (pubspec.existsSync()) {
-      return _ProjectKind.flutterDart;
-    }
-    if (packageJson.existsSync()) {
-      return _ProjectKind.webReactLike;
-    }
+    if (pubspec.existsSync()) return _ProjectKind.flutterDart;
+    if (packageJson.existsSync()) return _ProjectKind.webReactLike;
     return _ProjectKind.generic;
   }
 
-  /// Returns existing top-level directory names under [root].
-  ///
-  /// Note: this could be cached per project root if we want to optimize many
-  /// calls in one session.
   static Set<String> _existingTopLevelDirs(String root) {
     final dir = Directory(root);
     if (!dir.existsSync()) return <String>{};
     final set = <String>{};
     for (final entity in dir.listSync(followLinks: false)) {
       if (entity is Directory) {
-        final name = _basename(entity.path);
-        set.add(name);
+        set.add(_basename(entity.path));
       }
     }
     return set;
@@ -360,8 +357,6 @@ class PersistantFileHelper {
 
   static String _resolveFlutterRelative(String normRel, Set<String> existingTop) {
     final lower = normRel.toLowerCase();
-
-    // Assets and platform folders pass through untouched if folder exists.
     const knownRoots = [
       'assets',
       'web',
@@ -375,39 +370,25 @@ class PersistantFileHelper {
       'windows',
       'bin',
       'tool',
-      'example',
+      'example'
     ];
-
     for (final root in knownRoots) {
-      if (normRel == root || normRel.startsWith('$root/')) {
-        return sanitizeRelativePath(normRel);
-      }
+      if (normRel == root || normRel.startsWith('$root/')) return sanitizeRelativePath(normRel);
     }
-
     final isDart = lower.endsWith('.dart');
     if (isDart) {
       String rel = normRel;
-      if (!rel.startsWith('lib/')) {
-        rel = 'lib/${rel.replaceFirst(RegExp(r'^/'), '')}';
-      }
-      rel = _dedupeLeadingSegments(rel, const ['lib', 'src']);
-      return sanitizeRelativePath(rel);
+      if (!rel.startsWith('lib/')) rel = 'lib/${rel.replaceFirst(RegExp(r'^/'), '')}';
+      return sanitizeRelativePath(_dedupeLeadingSegments(rel, const ['lib', 'src']));
     }
-
-    // Non-Dart files: if they start with a known top-level folder, keep as-is.
     for (final root in existingTop) {
-      if (normRel == root || normRel.startsWith('$root/')) {
-        return sanitizeRelativePath(normRel);
-      }
+      if (normRel == root || normRel.startsWith('$root/')) return sanitizeRelativePath(normRel);
     }
-
-    // Otherwise keep at project root or relative subpath without forcing lib/src.
     return sanitizeRelativePath(normRel);
   }
 
   static String _resolveWebRelative(String normRel, Set<String> existingTop) {
     final lower = normRel.toLowerCase();
-
     const rootFiles = [
       'package.json',
       'tsconfig.json',
@@ -416,85 +397,52 @@ class PersistantFileHelper {
       'vite.config.js',
       'vite.config.ts',
       'next.config.js',
-      'next.config.mjs',
+      'next.config.mjs'
     ];
-
-    if (rootFiles.contains(_basename(normRel))) {
-      return sanitizeRelativePath(_basename(normRel));
-    }
-
+    if (rootFiles.contains(_basename(normRel))) return sanitizeRelativePath(_basename(normRel));
     const allowedTops = ['src', 'public', 'assets'];
     for (final top in allowedTops) {
-      if (normRel == top || normRel.startsWith('$top/')) {
-        return sanitizeRelativePath(normRel);
-      }
+      if (normRel == top || normRel.startsWith('$top/')) return sanitizeRelativePath(normRel);
     }
-
-    if (normRel.contains('/src/')) {
-      final idx = normRel.indexOf('/src/');
-      final rel = normRel.substring(idx + 1);
-      return sanitizeRelativePath(rel);
-    }
-    if (normRel.contains('src/')) {
-      final idx = normRel.indexOf('src/');
-      final rel = normRel.substring(idx);
-      return sanitizeRelativePath(rel);
-    }
-
+    if (normRel.contains('/src/'))
+      return sanitizeRelativePath(normRel.substring(normRel.indexOf('/src/') + 1));
+    if (normRel.contains('src/')) return sanitizeRelativePath(normRel.substring(normRel.indexOf('src/')));
     final isTsLike =
         lower.endsWith('.js') || lower.endsWith('.jsx') || lower.endsWith('.ts') || lower.endsWith('.tsx');
-
-    if (isTsLike) {
-      final rel = 'src/${normRel.replaceFirst(RegExp(r'^/'), '')}';
-      return sanitizeRelativePath(_dedupeLeadingSegments(rel, const ['src']));
-    }
-
+    if (isTsLike)
+      return sanitizeRelativePath(
+          _dedupeLeadingSegments('src/${normRel.replaceFirst(RegExp(r'^/'), '')}', const ['src']));
     return sanitizeRelativePath(normRel);
   }
 
   static String _resolveGenericRelative(String normRel, Set<String> existingTop) {
-    // If already under an existing top-level directory, keep as-is.
     for (final top in existingTop) {
-      if (normRel == top || normRel.startsWith('$top/')) {
-        return sanitizeRelativePath(normRel);
-      }
+      if (normRel == top || normRel.startsWith('$top/')) return sanitizeRelativePath(normRel);
     }
-
-    // Default to lib/ for Dart; otherwise keep at root.
-    final lower = normRel.toLowerCase();
-    if (lower.endsWith('.dart')) {
-      final rel = 'lib/${normRel.replaceFirst(RegExp(r'^/'), '')}';
-      return sanitizeRelativePath(_dedupeLeadingSegments(rel, const ['lib', 'src']));
+    if (normRel.toLowerCase().endsWith('.dart')) {
+      return sanitizeRelativePath(
+          _dedupeLeadingSegments('lib/${normRel.replaceFirst(RegExp(r'^/'), '')}', const ['lib', 'src']));
     }
-
     return sanitizeRelativePath(normRel);
   }
 
-  /// Convenience helper for callers (tasks, viewer, tests) that want the
-  /// fully normalized project-relative path in one step.
-  static String resolveProjectPath(String rawPath, {required String projectRoot}) {
-    final rel = ensureProjectRelative(rawPath, projectRoot: projectRoot);
+  static String resolveProjectPath(String rawPath,
+      {required String projectRoot, List<String>? scopeFolderPaths}) {
+    final rel = ensureProjectRelative(rawPath, projectRoot: projectRoot, scopeFolderPaths: scopeFolderPaths);
     return sanitizeRelativePath(rel);
   }
 
-  /// Writes a file with [relativePath] (which may be a raw AI logical path)
-  /// and [contents] under [dir].
-  ///
-  /// When [projectRoot] is non-null and non-empty, [relativePath] is first
-  /// normalized via [ensureProjectRelative] for the given [projectRoot].
-  /// Otherwise legacy [ensureCorrectRelative] behavior is used.
-  ///
-  /// Path traversal is prevented by checking that the final absolute file path
-  /// starts with [dir].absolute.path.
   static Future<File> writeFile(
     Directory dir,
     String relativePath,
     String contents, {
     String? projectRoot,
+    List<String>? scopeFolderPaths,
   }) async {
     final String relPath;
     if (projectRoot != null && projectRoot.trim().isNotEmpty) {
-      final projectRel = ensureProjectRelative(relativePath, projectRoot: projectRoot);
+      final projectRel =
+          ensureProjectRelative(relativePath, projectRoot: projectRoot, scopeFolderPaths: scopeFolderPaths);
       relPath = sanitizeRelativePath(projectRel);
     } else {
       final libScoped = ensureCorrectRelative(relativePath);
@@ -502,8 +450,6 @@ class PersistantFileHelper {
     }
 
     final file = File('${dir.path}/$relPath').absolute;
-
-    // Safety: prevent escaping the base directory
     final baseAbs = dir.absolute.path;
     if (!file.path.startsWith(baseAbs)) {
       throw StateError('Refusing to write outside of base directory: ${file.path}');
@@ -514,23 +460,17 @@ class PersistantFileHelper {
     return file;
   }
 
-  /// Returns a snake_case style folder/name from input: lower-case
-  /// letters/numbers and underscores only. Multiple separators are collapsed,
-  /// leading/trailing underscores removed. Ensures non-empty string.
   static String toSnakeSlug(String input) {
-    var s = input.trim().toLowerCase();
-    // Replace any non-alphanumeric with underscore
-    s = s.replaceAll(RegExp(r'[^a-z0-9]+'), '_');
-    // Collapse multiple underscores
-    s = s.replaceAll(RegExp(r'_+'), '_');
-    // Trim leading/trailing underscores
-    s = s.replaceAll(RegExp(r'^_+'), '').replaceAll(RegExp(r'_+\u0024'), '');
-    if (s.isEmpty) return 'no_specific_style';
-    return s;
+    var s = input
+        .trim()
+        .toLowerCase()
+        .replaceAll(RegExp(r'[^a-z0-9]+'), '_')
+        .replaceAll(RegExp(r'_+'), '_')
+        .replaceAll(RegExp(r'^_+'), '')
+        .replaceAll(RegExp(r'_+\u0024'), '');
+    return s.isEmpty ? 'no_specific_style' : s;
   }
 
-  /// Helper for tests and small harnesses to exercise the project-aware
-  /// resolver directly.
   static String resolveForTest(String rawPath, String projectRoot) =>
       sanitizeRelativePath(ensureProjectRelative(rawPath, projectRoot: projectRoot));
 }

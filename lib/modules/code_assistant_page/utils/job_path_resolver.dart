@@ -13,9 +13,11 @@ import 'package:ai_project_shaper/modules/editor_browser/data/utils/path_filters
 /// - Falls back to a basename scan across the project, skipping
 ///   dev/metadata paths via DevPathFilter.
 class JobPathResolver {
+// Inside JobPathResolver constructor/fields:
   final String projectRoot;
+  final List<String>? scopeFolderPaths;
 
-  JobPathResolver(this.projectRoot);
+  JobPathResolver(this.projectRoot, {this.scopeFolderPaths});
 
   /// Locate a file in [projectRoot] using a "smart" strategy:
   ///
@@ -42,7 +44,8 @@ class JobPathResolver {
 
     // 2) Normalize using shared project-aware resolver.
     final logical = trimmed.isNotEmpty ? trimmed : 'lib/main.dart';
-    final rel = PersistantFileHelper.resolveProjectPath(logical, projectRoot: root);
+    final rel = PersistantFileHelper.resolveProjectPath(logical,
+        projectRoot: root, scopeFolderPaths: scopeFolderPaths);
     final candidate = '$root/$rel';
     if (await File(candidate).exists()) return candidate;
 
@@ -56,7 +59,8 @@ class JobPathResolver {
   /// [locateFilePathSmart].
   String absPath(String relative) {
     final root = projectRoot.replaceAll('\\', '/');
-    final rel = PersistantFileHelper.resolveProjectPath(relative, projectRoot: root);
+    final rel = PersistantFileHelper.resolveProjectPath(relative,
+        projectRoot: root, scopeFolderPaths: scopeFolderPaths);
     return '$root/$rel';
   }
 

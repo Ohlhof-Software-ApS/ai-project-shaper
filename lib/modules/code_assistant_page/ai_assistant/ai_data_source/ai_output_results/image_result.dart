@@ -44,7 +44,8 @@ class ImageResult extends PersistableResult {
   }
 
   @override
-  Future<String> saveToDisk({required String basePath, bool treatBaseAsProjectRoot = true}) async {
+  Future<String> saveToDisk(
+      {required String basePath, bool treatBaseAsProjectRoot = true, List<String>? scopeFolderPaths}) async {
     // Save into project assets directory as required.
     final ts = PersistantFileHelper.timestampYYYYMMddHHmmsss(DateTime.now());
     final reverseTimestamp = ts.split('').reversed.join();

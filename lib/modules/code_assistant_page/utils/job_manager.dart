@@ -137,6 +137,17 @@ class AiCodeJobManager extends ChangeNotifier {
         return;
       }
 
+      List<String>? scopeFolderPaths = GlobalJobStarter.instance.getGroupScopes(job.groupId);
+      if (scopeFolderPaths == null || scopeFolderPaths.isEmpty) {
+        final currentScope = ProjectConfigProvider.getCurrentScopeFolderPath(job.basePathSnapshot);
+        if (currentScope != null && currentScope.isNotEmpty) {
+          scopeFolderPaths = [currentScope];
+        } else {
+          final coreAbs = await ProjectConfigProvider.getCoreProjectFolderPath(job.basePathSnapshot);
+          scopeFolderPaths = [coreAbs];
+        }
+      }
+
       // --- Git branch safety and persistence ---
       final String? desiredBranch = GitWorkflowContext.instance.getBranchForRoot(job.basePathSnapshot);
       GitClient? git;
@@ -152,8 +163,7 @@ class AiCodeJobManager extends ChangeNotifier {
         // Ignore failures before saving.
       }
 
-      // Keep persistence behavior unchanged.
-      await res.saveToDisk(basePath: job.basePathSnapshot);
+      await res.saveToDisk(basePath: job.basePathSnapshot, scopeFolderPaths: scopeFolderPaths);
 
       // Commit rules
       final canAttemptCommit =
@@ -306,7 +316,7 @@ class AiCodeJobManager extends ChangeNotifier {
             );
             final coreRelative = _toProjectRelativePath(effectiveCoreAbs, rootPath);
             final normalizedCore = _normalizeFolderPath(coreRelative);
-            
+
             if (normalizedCore.isEmpty) return changedFiles.isNotEmpty;
 
             for (final file in changedFiles) {

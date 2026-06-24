@@ -150,7 +150,9 @@ class _JobResultViewerState extends State<JobResultViewer> {
     }
 
     _currentJob = _allJobs[_jobIndex];
-    _pathResolver = JobPathResolver(_currentJob.basePathSnapshot);
+    _pathResolver = JobPathResolver(_currentJob.basePathSnapshot,
+        scopeFolderPaths: GlobalJobStarter.instance.getGroupScopes(_currentJob.groupId));
+
     _refreshFromJob(_currentJob);
   }
 

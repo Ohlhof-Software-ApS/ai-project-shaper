@@ -37,7 +37,8 @@ class MarketingAssistantResult extends PersistableResult {
         ),
       ];
 
-  factory MarketingAssistantResult.fromJson(Map<String, dynamic> json, {required List<ContextImage> contextImages, String? rawJson}) {
+  factory MarketingAssistantResult.fromJson(Map<String, dynamic> json,
+      {required List<ContextImage> contextImages, String? rawJson}) {
     final cm = (json['commit_message'] ?? kEmptyCm).toString();
     return MarketingAssistantResult(
       executiveSummary: (json['executive_summary'] ?? '').toString(),
@@ -72,7 +73,7 @@ class MarketingAssistantResult extends PersistableResult {
       sb.writeln('**Ad Copy:** $adCopy');
       sb.writeln();
     }
-    
+
     return {
       'marketing_plan.md': sb.toString(),
       'result.json': jsonEncode({
@@ -84,7 +85,8 @@ class MarketingAssistantResult extends PersistableResult {
   }
 
   @override
-  Future<String> saveToDisk({required String basePath, bool treatBaseAsProjectRoot = true}) async {
+  Future<String> saveToDisk(
+      {required String basePath, bool treatBaseAsProjectRoot = true, List<String>? scopeFolderPaths}) async {
     final ts = PersistantFileHelper.timestampYYYYMMddHHmmsss(DateTime.now());
     final outDir = Directory('$basePath/ai_marketing_assistant/$ts');
     await outDir.create(recursive: true);
@@ -94,7 +96,7 @@ class MarketingAssistantResult extends PersistableResult {
       final file = File('${outDir.path}/${entry.key}');
       await file.writeAsString(entry.value);
     }
-    
+
     for (int i = 0; i < contextImages.length; i++) {
       final img = contextImages[i];
       final srcFile = File(img.path);
@@ -107,7 +109,7 @@ class MarketingAssistantResult extends PersistableResult {
         } catch (_) {}
       }
     }
-    
+
     return outDir.path;
   }
 }

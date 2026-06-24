@@ -87,10 +87,8 @@ class ScreenshotReviewResult extends PersistableResult {
   }
 
   @override
-  Future<String> saveToDisk({
-    required String basePath,
-    bool treatBaseAsProjectRoot = true,
-  }) async {
+  Future<String> saveToDisk(
+      {required String basePath, bool treatBaseAsProjectRoot = true, List<String>? scopeFolderPaths}) async {
     final outDir = Directory(basePath);
     final files = filesToPersistWithRaw();
 
