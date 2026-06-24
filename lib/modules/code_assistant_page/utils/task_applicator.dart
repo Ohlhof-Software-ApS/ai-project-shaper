@@ -9,12 +9,14 @@ class TaskApplyReport {
   final List<String> createdFiles;
   final List<String> failures; // human-readable failures
   final Map<String, List<String>> tasksPerFile; // abs path -> list of tasks added
+  final String rootPath;
 
   const TaskApplyReport({
     required this.appliedCount,
     required this.createdFiles,
     required this.failures,
     required this.tasksPerFile,
+    required this.rootPath,
   });
 
   String toMarkdown() {
@@ -49,7 +51,7 @@ class TaskApplyReport {
   }
 
   String _relPath(String absolute) {
-    final root = currentGlobalEditorRootPath.replaceAll('\\', '/');
+    final root = rootPath.replaceAll('\\', '/'); // Use the injected rootPath
     final a = absolute.replaceAll('\\', '/');
     if (a.startsWith(root)) return a.substring(root.length + 1);
     return absolute;
@@ -107,6 +109,7 @@ class TaskApplicator {
       createdFiles: createdFiles,
       failures: failures,
       tasksPerFile: tasksPerFile,
+      rootPath: rootPath,
     );
   }
 
