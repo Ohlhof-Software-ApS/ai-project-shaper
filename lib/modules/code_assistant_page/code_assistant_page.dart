@@ -1489,3 +1489,4 @@ class _PlanStatusBanner extends StatelessWidget {
     }
   }
 }
+//TODO 1) In `_createImageGenerator`, fetch `currentGlobalEditorRootPath` and `ProjectConfigProvider.currentAdditional`, then use them to instantiate `AiSourceFactory.createImageGenerator` before the try-catch block. Use the instance for both normal execution and fallback catch execution. 2) In `_genericGenerator`, instantiate the data source via `AiSourceFactory.create` using `currentGlobalEditorRootPath` and `ProjectConfigProvider.currentAdditional`. 3) In `_askMarketingAssistant`, inside the `generator` closure, await `ProjectConfigProvider.getAdditionalAiInstructions(currentGlobalEditorRootPath)` to fetch fresh add-ins, then instantiate `AiSourceFactory.create` before running `marketingAssistant`.

@@ -59,3 +59,4 @@ abstract class AiDataSource {
   
   Future<MarketingAssistantResult> marketingAssistant(String prompt, {required List<ContextImage> contextImages});
 }
+//TODO Add two new properties to the interface: `String get projectRoot;` and `String get additionalInstructions;`.

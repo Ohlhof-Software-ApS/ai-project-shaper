@@ -1164,3 +1164,4 @@ class _ImageGenerationBatchResult {
     required this.wasCancelled,
   });
 }
+//TODO 1) Remove the `AiDataSource aiDataSource;` property from the class and its constructor. 2) In `runAutoPlanCycle`, locate the `generator` closures for the `updateJob`, and `reviewJob`. In each closure, extract `primaryScope` from `scopeFolderPaths`, await `ProjectConfigProvider.getAdditionalAiInstructions(root, scopeFolderPath: primaryScope)`, and instantiate the data source via `AiSourceFactory.create`. 3) In `_handleImageGenerations`, do the same in the `imageJob` generator but use `AiSourceFactory.createImageGenerator`. 4) In `resumeFromJob`, do the exact same dynamic resolution and instantiation for the `upd` job's generator and the final `reviewJob`'s generator.

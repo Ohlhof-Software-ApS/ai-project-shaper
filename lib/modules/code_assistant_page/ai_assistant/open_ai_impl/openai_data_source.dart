@@ -648,3 +648,4 @@ class OpenAiDataSource implements AiDataSource {
     return body;
   }
 }
+//TODO 1) Add `projectRoot` and `additionalInstructions` as `final String` properties to the class and require them in the constructor. 2) Delete the `_addIns` getter. 3) Replace all uses of `currentGlobalEditorRootPath` in this file with `projectRoot`. 4) Replace all uses of `_addIns` with `additionalInstructions`. 5) In `planImplementation` and `reviewImplementation`, aggressively remove `ProjectConfigProvider.getCurrentScopeFolderPath(root)` as a fallback for missing scopes. Purely use the extracted `primaryScope` (derived from `scopeFolderPaths`) when calling `ProjectConfigProvider.getCoreProjectFolderPath(...)` and `ProjectConfigProvider.getAllowedFileExtensions(...)`.

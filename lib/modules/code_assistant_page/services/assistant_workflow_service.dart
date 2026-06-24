@@ -392,3 +392,4 @@ class AssistantWorkflowService {
     }
   }
 }
+//TODO 1) In `runArtworkPipeline`'s first `generator` closure, await `ProjectConfigProvider.getAdditionalAiInstructions(rootPath)` and use `AiSourceFactory.create`. 2) In `runArtworkPipeline`'s inner `generator` closure (for image creation), await `ProjectConfigProvider.getAdditionalAiInstructions(rootPath)` and use `AiSourceFactory.createImageGenerator`. 3) In `askGenericAssistantWithParams`'s `generator`, await `ProjectConfigProvider.getAdditionalAiInstructions(rootPath, scopeFolderPath: primaryScope)` and use `AiSourceFactory.create`. 4) In `startPlanWorkflow`'s `generator`, extract `primaryScope` from `orchestrationScopes`, await `getAdditionalAiInstructions` with it, and use `AiSourceFactory.create`.

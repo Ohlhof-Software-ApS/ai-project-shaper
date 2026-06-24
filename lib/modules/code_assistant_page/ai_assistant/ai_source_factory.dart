@@ -138,3 +138,4 @@ class AiSourceFactory {
     return AiProvider.gemini;
   }
 }
+//TODO Rename `preferred()` to `create({required String projectRoot, required String additionalInstructions})` and `preferredImageGenerator()` to `createImageGenerator({required String projectRoot, required String additionalInstructions})`. Pass `projectRoot` and `additionalInstructions` into the constructors of `GeminiDataSource` and `OpenAiDataSource` in both switch cases.
