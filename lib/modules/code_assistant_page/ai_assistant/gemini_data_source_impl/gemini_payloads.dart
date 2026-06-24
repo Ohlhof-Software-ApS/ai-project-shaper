@@ -13,7 +13,7 @@ const String kGeminiImageGenerationInstructions =
 class GeminiPayloads {
   GeminiPayloads._();
 
-  static (String, List<JsonPropery>) continueCoding(String additionalIns, List<String> scopeFolders) {
+  static (String, List<JsonPropery>) continueCoding(String additionalIns, List<String>? scopeFolders) {
     final instr =
         '''You are an expert Flutter, Web and game developer. You are given existing project input with one or more TODO comments. The project context can be delivered as one singular string (with markers about where files begin/end and their file path) or multiple discrete payload entries (for example one entry per file) plus optional additional context sections. Treat all provided entries as one coherent project snapshot.
 

@@ -55,6 +55,13 @@ class PersistantFileHelper {
     if (path.trim().isEmpty) return 'lib/unknown.dart';
     String p = path.trim().replaceAll('\\\\', '/').replaceAll('\\', '/');
 
+    // --- NEW: Special rule for raw JSON logs in legacy paths ---
+    if (p.toLowerCase() == '_raw.json' || p.toLowerCase().endsWith('/_raw.json')) {
+      if (p.startsWith('$kPlanningMetaDir/')) return p;
+      return '$kPlanningMetaDir/_raw.json';
+    }
+    // -----------------------------------------------------------
+
     if (p.startsWith('$startingFolder/')) return p;
 
     final idx = p.indexOf('/$startingFolder/');
@@ -134,6 +141,15 @@ class PersistantFileHelper {
         return sanitizeRelativePath('$kPlanningMetaDir/$baseName');
       }
     }
+
+    // --- NEW: Special rule: Raw JSON routing (Log files) ---
+    if (lowerNorm == '_raw.json' || lowerNorm.endsWith('/_raw.json')) {
+      if (normRel.startsWith('$kPlanningMetaDir/')) {
+        return sanitizeRelativePath(normRel);
+      }
+      return sanitizeRelativePath('$kPlanningMetaDir/${_basename(normRel)}');
+    }
+    // -------------------------------------------------------
 
     // Determine target scopes dynamically
     List<String> normalizedScopes = [];

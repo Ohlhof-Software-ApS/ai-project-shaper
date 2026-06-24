@@ -113,7 +113,7 @@ class GeminiDataSource extends AiDataSource {
     required List<ProjectFile> projectFiles,
     List<String>? contextSections,
   }) async {
-    final (instr, props) = GeminiPayloads.continueCoding(additionalInstructions);
+    final (instr, props) = GeminiPayloads.continueCoding(additionalInstructions, null);
     final extraParts = await _buildContextParts(contextImages);
 
     final payload = GeminiRequestPayload(
@@ -141,7 +141,8 @@ class GeminiDataSource extends AiDataSource {
     String? conversationHistoryJson,
     List<String>? scopeFolderPaths,
   }) async {
-    final primaryScope = (scopeFolderPaths != null && scopeFolderPaths.isNotEmpty) ? scopeFolderPaths.first : null;
+    final primaryScope =
+        (scopeFolderPaths != null && scopeFolderPaths.isNotEmpty) ? scopeFolderPaths.first : null;
 
     String coreFolderStr = "'lib'";
     if (scopeFolderPaths != null && scopeFolderPaths.isNotEmpty) {
@@ -193,7 +194,8 @@ class GeminiDataSource extends AiDataSource {
     List<String>? contextSections,
     List<String>? scopeFolderPaths,
   }) async {
-    final primaryScope = (scopeFolderPaths != null && scopeFolderPaths.isNotEmpty) ? scopeFolderPaths.first : null;
+    final primaryScope =
+        (scopeFolderPaths != null && scopeFolderPaths.isNotEmpty) ? scopeFolderPaths.first : null;
 
     String coreFolderStr = "'lib'";
     if (scopeFolderPaths != null && scopeFolderPaths.isNotEmpty) {
@@ -284,10 +286,7 @@ class GeminiDataSource extends AiDataSource {
       ],
       'generationConfig': {
         'candidateCount': 1,
-        'imageConfig': {
-          'aspectRatio': aspectRatio ?? '1:1', 
-          'imageSize': resolution ?? '1K'
-        }
+        'imageConfig': {'aspectRatio': aspectRatio ?? '1:1', 'imageSize': resolution ?? '1K'}
       }
     };
 
@@ -433,7 +432,8 @@ class GeminiDataSource extends AiDataSource {
 
     final resp = await _client.generateContent(model: _model, payload: payload.toJson());
     final jsonOut = _requireJson(resp);
-    final result = MarketingAssistantResult.fromJson(jsonOut, contextImages: contextImages, rawJson: jsonEncode(resp));
+    final result =
+        MarketingAssistantResult.fromJson(jsonOut, contextImages: contextImages, rawJson: jsonEncode(resp));
     result.rawJson = jsonEncode(resp);
     return result;
   }
