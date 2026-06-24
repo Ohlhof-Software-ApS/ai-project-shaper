@@ -13,7 +13,7 @@ const String kGeminiImageGenerationInstructions =
 class GeminiPayloads {
   GeminiPayloads._();
 
-  static (String, List<JsonPropery>) continueCoding(String additionalIns) {
+  static (String, List<JsonPropery>) continueCoding(String additionalIns, List<String> scopeFolders) {
     final instr =
         '''You are an expert Flutter, Web and game developer. You are given existing project input with one or more TODO comments. The project context can be delivered as one singular string (with markers about where files begin/end and their file path) or multiple discrete payload entries (for example one entry per file) plus optional additional context sections. Treat all provided entries as one coherent project snapshot.
 
@@ -22,7 +22,7 @@ class GeminiPayloads {
               UNLESS A TODO COMMENT SAYS EXPLICITLY OTHERWISE: Keep implementations simple! Avoid premature optimization at all costs. An implementation that's readable and understandable in a few moments that's unoptimized but works (robustly) is always preferred. This rule applies always as a default, unless a comment explicit says other wise.
               The received project snapshot can be huge as it's the entire project's code. Most of it is likely only provided for your understanding and will likely not require changes. Therefore: for each code file you may leave it unchanged when no modification is needed to fulfill TODO tasks.
 
-              If you want to change code in a file to implement TODO tasks add an entry to the 'files' output property with the entire updated code (in 'code') and its fileName (path). Each entry must contain 'fileName' and full 'code'. A slash in fileName creates subfolders. Output overrides existing files 1:1, so always output ENTIRE code for changed files. ONLY output files explicitly modified or created. Do NOT output unchanged files.
+              If you want to change code in a file to implement TODO tasks add an entry to the 'files' output property with the entire updated code (in 'code') and its fileName (path). Each entry must contain 'fileName' and full 'code'. A slash in fileName creates subfolders. Output only the relative path beginning with one of the following allow scope folders: ${scopeFolders.toString()}. Output overrides existing files 1:1, so always output ENTIRE code for changed files. ONLY output files explicitly modified or created. Do NOT output unchanged files.
               $kGeminiImageGenerationInstructions
              ''';
     return (
@@ -86,9 +86,9 @@ class GeminiPayloads {
         '''You are a senior dev doing a code review and code based completeness check. You are given the entire project's code which can be provided as one combined string (with markers where a new file begins, ends and it's file path) or as multiple discrete file/context entries. Treat all file entries as one coherent snapshot from the same project. The given code is the result of what the implementation team produced based on the tasks they were given in the latest implementation iteration.
               The process is currently in review phase and it's your job to thoroughly review the current code state against the acceptance criteria below.
 
-              ### Acceptance Criteria START ###
+              [Acceptance Criteria START]
               $acceptanceCriteria
-              ### Acceptance Criteria END ###
+              [Acceptance Criteria END]
               
               Acceptance criteria can be fully met, partially met or not met.
 
