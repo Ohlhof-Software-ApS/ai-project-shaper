@@ -135,15 +135,30 @@ class OpenAiDataSource implements AiDataSource {
     List<ContextImage>? contextImages,
     required List<ProjectFile> projectFiles,
     List<String>? contextSections,
+    List<String>? scopeFolderPaths,
   }) async {
     final parts = await _loadContextImagesAsOpenAiParts(contextImages);
 
+    final primaryScope =
+        (scopeFolderPaths != null && scopeFolderPaths.isNotEmpty) ? scopeFolderPaths.first : null;
+    String scopeFoldersStr = "'lib'";
+    if (scopeFolderPaths != null && scopeFolderPaths.isNotEmpty) {
+      final rels = scopeFolderPaths.map((f) => "'${_toProjectRelativePath(f, projectRoot)}'").toList();
+      scopeFoldersStr = rels.join(', ');
+    } else {
+      final coreFolder = await ProjectConfigProvider.getCoreProjectFolderPath(
+        projectRoot,
+        scopeFolderPath: primaryScope,
+      );
+      scopeFoldersStr = "'${_toProjectRelativePath(coreFolder, projectRoot)}'";
+    }
+
     final payload = ContinueCodingRequestPayload(
-      additionalInstructions: additionalInstructions,
-      images: parts,
-      projectFiles: projectFiles,
-      contextSections: contextSections,
-    );
+        additionalInstructions: additionalInstructions,
+        images: parts,
+        projectFiles: projectFiles,
+        contextSections: contextSections,
+        scopeFoldersStr: scopeFoldersStr);
     return _executePayload<CodeUpdateResult>(payload, CodeUpdateResult.fromJson);
   }
 
@@ -158,7 +173,8 @@ class OpenAiDataSource implements AiDataSource {
   }) async {
     final parts = await _loadContextImagesAsOpenAiParts(contextImages);
 
-    final primaryScope = (scopeFolderPaths != null && scopeFolderPaths.isNotEmpty) ? scopeFolderPaths.first : null;
+    final primaryScope =
+        (scopeFolderPaths != null && scopeFolderPaths.isNotEmpty) ? scopeFolderPaths.first : null;
 
     String coreFolderStr = "'lib'";
     if (scopeFolderPaths != null && scopeFolderPaths.isNotEmpty) {
@@ -201,7 +217,8 @@ class OpenAiDataSource implements AiDataSource {
   }) async {
     final parts = await _loadContextImagesAsOpenAiParts(contextImages);
 
-    final primaryScope = (scopeFolderPaths != null && scopeFolderPaths.isNotEmpty) ? scopeFolderPaths.first : null;
+    final primaryScope =
+        (scopeFolderPaths != null && scopeFolderPaths.isNotEmpty) ? scopeFolderPaths.first : null;
 
     String coreFolderStr = "'lib'";
     if (scopeFolderPaths != null && scopeFolderPaths.isNotEmpty) {

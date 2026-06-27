@@ -13,7 +13,10 @@ const String kGeminiImageGenerationInstructions =
 class GeminiPayloads {
   GeminiPayloads._();
 
-  static (String, List<JsonPropery>) continueCoding(String additionalIns, List<String>? scopeFolders) {
+  static (String, List<JsonPropery>) continueCoding(
+    String additionalIns,
+    String scopeFoldersStr,
+  ) {
     final instr =
         '''You are an expert Flutter, Web and game developer. You are given existing project input with one or more TODO comments. The project context can be delivered as one singular string (with markers about where files begin/end and their file path) or multiple discrete payload entries (for example one entry per file) plus optional additional context sections. Treat all provided entries as one coherent project snapshot.
 
@@ -22,9 +25,9 @@ class GeminiPayloads {
               UNLESS A TODO COMMENT SAYS EXPLICITLY OTHERWISE: Keep implementations simple! Avoid premature optimization at all costs. An implementation that's readable and understandable in a few moments that's unoptimized but works (robustly) is always preferred. This rule applies always as a default, unless a comment explicit says other wise.
               The received project snapshot can be huge as it's the entire project's code. Most of it is likely only provided for your understanding and will likely not require changes. Therefore: for each code file you may leave it unchanged when no modification is needed to fulfill TODO tasks.
 
-              If you want to change code in a file to implement TODO tasks add an entry to the 'files' output property with the entire updated code (in 'code') and its fileName (path). Each entry must contain 'fileName' and full 'code'. A slash in fileName creates subfolders. Output only the relative path beginning with one of the following allow scope folders: ${scopeFolders.toString()}. Output overrides existing files 1:1, so always output ENTIRE code for changed files. ONLY output files explicitly modified or created. Do NOT output unchanged files.
+              If you want to change code in a file to implement TODO tasks add an entry to the 'files' output property with the entire updated code (in 'code') and its fileName (path). Each entry must contain 'fileName' and full 'code'. A slash in fileName creates subfolders. Output only the relative path beginning with one of the following allowed scope folders: $scopeFoldersStr. Output overrides existing files 1:1, so always output ENTIRE code for changed files. ONLY output files explicitly modified or created. Do NOT output unchanged files.
               $kGeminiImageGenerationInstructions
-             ''';
+      ''';
     return (
       _addAdditional(instr, additionalIns),
       CodeUpdateResult.payloadProperties(),
@@ -34,7 +37,7 @@ class GeminiPayloads {
   static (String, List<JsonPropery>) createImplementationPlan(
     String additionalIns, {
     required List<String> allowedExtensions,
-    required String coreFolder,
+    required String scopeFoldersStr,
   }) {
     final instr = '''
               You are a technical project lead, tasked to prepare a detailed software implementation or update plan for a human or AI to implement in a next step.
@@ -56,8 +59,8 @@ class GeminiPayloads {
 
               Scope rules:
               - UNLESS ANY COMMENT OR PROMPT SAYS OTHERWISE: Keep it simple! Avoid premature optimization at all costs. An implementation that's readable and understandable in a few moments that's unoptimized but works (robustly) is always preferred. This rule applies always as a default, unless a comment explicit says other wise.
-              - IMPORTANT: Your scope of planning updates is limited to the following folders: $coreFolder of the project AND only files with these file extension(s) '${allowedExtensions.toString()}'. Any task with a corresponding filename of the same index of a file not adhereing to allowed folder and extensions rules will be ignored.
-              - IMPORTANT: Define acceptance criteria ONLY for code implementation that can be checked against by only reviewing the code of the following folders scope: $coreFolder.
+              - IMPORTANT: Your scope of planning updates is limited to the following folders: $scopeFoldersStr of the project AND only files with these file extension(s) '${allowedExtensions.toString()}'. Any task with a corresponding filename of the same index of a file not adhereing to allowed folder and extensions rules will be ignored.
+              - IMPORTANT: Define acceptance criteria ONLY for code implementation that can be checked against by only reviewing the code of the following folders scope: $scopeFoldersStr.
               - If you want to write documentations, runbooks etc. do so as comments in code files (may be entire 'code' files just for text) as you're limited to the used file extensions in the project.
 
               Output contract (strict):

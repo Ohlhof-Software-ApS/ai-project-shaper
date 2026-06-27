@@ -14,12 +14,13 @@ import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_da
 abstract class AiDataSource {
   String get projectRoot;
   String get additionalInstructions;
-
   Future<CodeUpdateResult> continueCode({
     List<ContextImage>? contextImages,
     required List<ProjectFile> projectFiles,
     List<String>? contextSections,
+    List<String>? scopeFolderPaths,
   });
+
   Future<CodePlanResult> planImplementation(
     String input, {
     List<ContextImage>? contextImages,
@@ -59,6 +60,7 @@ abstract class AiDataSource {
     List<ProjectFile>? projectFiles,
     List<String>? contextSections,
   });
-  
-  Future<MarketingAssistantResult> marketingAssistant(String prompt, {required List<ContextImage> contextImages});
+
+  Future<MarketingAssistantResult> marketingAssistant(String prompt,
+      {required List<ContextImage> contextImages});
 }

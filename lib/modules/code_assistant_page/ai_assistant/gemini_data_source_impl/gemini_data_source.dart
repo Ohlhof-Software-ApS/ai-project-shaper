@@ -112,8 +112,23 @@ class GeminiDataSource extends AiDataSource {
     List<ContextImage>? contextImages,
     required List<ProjectFile> projectFiles,
     List<String>? contextSections,
+    List<String>? scopeFolderPaths,
   }) async {
-    final (instr, props) = GeminiPayloads.continueCoding(additionalInstructions, null);
+    final primaryScope =
+        (scopeFolderPaths != null && scopeFolderPaths.isNotEmpty) ? scopeFolderPaths.first : null;
+    String scopeFoldersStr = "'lib'";
+    if (scopeFolderPaths != null && scopeFolderPaths.isNotEmpty) {
+      final rels = scopeFolderPaths.map((f) => "'${_toProjectRelativePath(f, projectRoot)}'").toList();
+      scopeFoldersStr = rels.join(', ');
+    } else {
+      final coreFolder = await ProjectConfigProvider.getCoreProjectFolderPath(
+        projectRoot,
+        scopeFolderPath: primaryScope,
+      );
+      scopeFoldersStr = "'${_toProjectRelativePath(coreFolder, projectRoot)}'";
+    }
+
+    final (instr, props) = GeminiPayloads.continueCoding(additionalInstructions, scopeFoldersStr);
     final extraParts = await _buildContextParts(contextImages);
 
     final payload = GeminiRequestPayload(
@@ -163,7 +178,7 @@ class GeminiDataSource extends AiDataSource {
 
     final (instr, props) = GeminiPayloads.createImplementationPlan(
       additionalInstructions,
-      coreFolder: coreFolderStr,
+      scopeFoldersStr: coreFolderStr,
       allowedExtensions: allowedFileExtensions,
     );
     final extraParts = await _buildContextParts(contextImages);

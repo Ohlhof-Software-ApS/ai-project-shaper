@@ -7,6 +7,7 @@ const String kImageGenerationInstructions =
 
 class ContinueCodingRequestPayload extends OpenAiRequestPayload {
   ContinueCodingRequestPayload({
+    required String scopeFoldersStr,
     super.input = '',
     super.additionalInstructions,
     super.images,
@@ -22,7 +23,7 @@ class ContinueCodingRequestPayload extends OpenAiRequestPayload {
               UNLESS A TODO COMMENT SAYS EXPLICITLY OTHERWISE: Keep implementations simple! Avoid premature optimization at all costs. An implementation that's readable and understandable in a few moments that's unoptimized but works (robustly) is always preferred. This rule applies always as a default, unless a comment explicit says other wise.
               The received project snapshot can be huge as it's the entire project's code. Most of it is likely only provided for your understanding and will likely not require changes. Therefore: for each code file you may leave it unchanged when no modification is needed to fulfill TODO tasks.
 
-              If you want to change code in a file to implement TODO tasks add an entry to the 'files' output property with the entire updated code (in 'code') and its fileName (path). Each entry must contain 'fileName' and full 'code'. A slash in fileName creates subfolders. Output overrides existing files 1:1, so always output ENTIRE code for changed files. ONLY output files explicitly modified or created. Do NOT output unchanged files.
+              If you want to change code in a file to implement TODO tasks add an entry to the 'files' output property with the entire updated code (in 'code') and its fileName (path). Each entry must contain 'fileName' and full 'code'. A slash in fileName creates subfolders. Output only the relative path beginning with one of the following allowed scope folders: $scopeFoldersStr. Output overrides existing files 1:1, so always output ENTIRE code for changed files. ONLY output files explicitly modified or created. Do NOT output unchanged files.
               $kImageGenerationInstructions
              ''',
           outputName: 'flutter_artifacts',
