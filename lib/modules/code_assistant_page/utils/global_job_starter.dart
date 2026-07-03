@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:ai_project_shaper/constants.dart';
-import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/image_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistable_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/models/context_image.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/job_manager.dart';
@@ -33,6 +32,7 @@ class PendingAction<T> {
 ///   to stale global/current scope state.
 class GlobalJobStarter {
   GlobalJobStarter._();
+
   static final GlobalJobStarter instance = GlobalJobStarter._();
 
   AiCodeJobManager? _manager;
@@ -80,6 +80,7 @@ class GlobalJobStarter {
   void clearGroupScopes(String? groupId) {
     final g = (groupId ?? '').trim();
     if (g.isEmpty) return;
+
     _groupScopesById.remove(g);
   }
 
@@ -109,12 +110,14 @@ class GlobalJobStarter {
   bool isGroupCancelled(String? groupId) {
     final g = (groupId ?? '').trim();
     if (g.isEmpty) return false;
+
     return _cancelledGroups.contains(g);
   }
 
   void clearGroupCancellation(String? groupId) {
     final g = (groupId ?? '').trim();
     if (g.isEmpty) return;
+
     _cancelledGroups.remove(g);
   }
 
@@ -277,10 +280,11 @@ class GlobalJobStarter {
 
     final primaryScope = requestedScopes.isNotEmpty ? requestedScopes.first : null;
 
-    final effectiveScope = _resolveEffectiveScopeForRoot(
-      root,
-      preferredScopeFolderPath: primaryScope,
-    );
+    final effectiveScope = primaryScope ??
+        await ProjectConfigProvider.getCoreProjectFolderPath(
+          root,
+          useOverrideCoreFolder: false,
+        );
 
     await ProjectConfigProvider.setCurrentForRoot(
       root,
@@ -289,8 +293,8 @@ class GlobalJobStarter {
 
     if (requestedScopes.isNotEmpty) {
       registerGroupScopes(planJob.id, requestedScopes);
-    } else if ((effectiveScope ?? '').trim().isNotEmpty) {
-      registerGroupScopes(planJob.id, [effectiveScope!]);
+    } else if (effectiveScope.trim().isNotEmpty) {
+      registerGroupScopes(planJob.id, [effectiveScope]);
     } else {
       clearGroupScopes(planJob.id);
     }
@@ -359,9 +363,9 @@ class GlobalJobStarter {
     final primaryScope = (groupScopes != null && groupScopes.isNotEmpty) ? groupScopes.first : null;
 
     final resolvedPrimaryScope = primaryScope ??
-        _resolveEffectiveScopeForRoot(
+        await ProjectConfigProvider.getCoreProjectFolderPath(
           root,
-          preferredScopeFolderPath: ProjectConfigProvider.getCurrentScopeFolderPath(root),
+          useOverrideCoreFolder: false,
         );
 
     await ProjectConfigProvider.setCurrentForRoot(
@@ -369,7 +373,7 @@ class GlobalJobStarter {
       scopeFolderPath: resolvedPrimaryScope,
     );
 
-    final finalScopes = groupScopes ?? (resolvedPrimaryScope != null ? [resolvedPrimaryScope] : null);
+    final finalScopes = groupScopes ?? [resolvedPrimaryScope];
 
     final orchestrator = WorkflowOrchestrator(manager: m);
 
@@ -377,19 +381,6 @@ class GlobalJobStarter {
       job,
       scopeFolderPaths: finalScopes,
     );
-  }
-
-  String? _resolveEffectiveScopeForRoot(
-    String root, {
-    String? preferredScopeFolderPath,
-  }) {
-    final preferred = (preferredScopeFolderPath ?? '').trim();
-    if (preferred.isNotEmpty) return preferred;
-
-    final existing = (ProjectConfigProvider.getCurrentScopeFolderPath(root) ?? '').trim();
-    if (existing.isNotEmpty) return existing;
-
-    return null;
   }
 
   List<String> _normalizeScopeList(List<String>? scopes) {

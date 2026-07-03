@@ -1,4 +1,5 @@
 import 'dart:io';
+
 import 'package:ai_project_shaper/constants.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_plan_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/simple_text_result.dart';
@@ -16,9 +17,13 @@ import 'package:ai_project_shaper/modules/git/git_workflow_context.dart';
 
 class AssistantWorkflowService {
   AssistantWorkflowService._internal();
+
   static final AssistantWorkflowService instance = AssistantWorkflowService._internal();
 
-  Future<void> savePlan({required String targetPath, required String prompt}) async {
+  Future<void> savePlan({
+    required String targetPath,
+    required String prompt,
+  }) async {
     final singleLinePrompt = prompt.replaceAll(RegExp(r'\s+'), ' ').trim();
     if (singleLinePrompt.isEmpty) {
       throw Exception('Please enter a plan prompt before saving.');
@@ -84,7 +89,10 @@ class AssistantWorkflowService {
         basePathSnapshot: rootPath,
         generator: (_) async {
           final addIns = await ProjectConfigProvider.getAdditionalAiInstructions(rootPath);
-          final ds = AiSourceFactory.create(projectRoot: rootPath, additionalInstructions: addIns);
+          final ds = AiSourceFactory.create(
+            projectRoot: rootPath,
+            additionalInstructions: addIns,
+          );
 
           final imagineRes = await ds.imagineArtwork(
             input: promptInput,
@@ -150,8 +158,8 @@ class AssistantWorkflowService {
     final provider = AiSourceFactory.effectiveProvider();
     if (prompt.isEmpty) return null;
 
-    final primaryScope =
-        (scopeFolderPaths != null && scopeFolderPaths.isNotEmpty) ? scopeFolderPaths.first : null;
+    final explicitScopes = _dedupeScopeFolders(scopeFolderPaths);
+    final primaryScope = explicitScopes.isNotEmpty ? explicitScopes.first : null;
 
     final finalScope = primaryScope ??
         await ProjectConfigProvider.getCoreProjectFolderPath(
@@ -175,8 +183,7 @@ class AssistantWorkflowService {
         conversation?.id ?? (await conversationManager.createConversation(rootPath: rootPath)).id;
     final historyJson = await conversationManager.buildHistoryJsonForIds([conversationId], rootPath);
 
-    final effectiveSnapshotScopes =
-        (scopeFolderPaths != null && scopeFolderPaths.isNotEmpty) ? scopeFolderPaths : [finalScope];
+    final effectiveSnapshotScopes = explicitScopes.isNotEmpty ? explicitScopes : [finalScope];
 
     final snapshotContext = !attachCode
         ? null
@@ -208,6 +215,10 @@ class AssistantWorkflowService {
       conversationAnswerId: answerId,
       basePathSnapshot: rootPath,
       generator: (p) async {
+        // Important: use finalScope, not primaryScope.
+        //
+        // primaryScope is null when no explicit scope was selected.
+        // finalScope is the resolved actual fallback scope/core folder.
         final addIns = await ProjectConfigProvider.getAdditionalAiInstructions(
           rootPath,
           scopeFolderPath: finalScope,
@@ -265,7 +276,10 @@ class AssistantWorkflowService {
     String? conversationHistoryJson,
     Future<List<ContextImage>?> Function(List<ContextImage>)? onVisualReviewRequest,
   }) async {
-    await prepareOrchestrationGitBranch(flowName: flowName, root: rootPath);
+    await prepareOrchestrationGitBranch(
+      flowName: flowName,
+      root: rootPath,
+    );
 
     final orchestrationScopes = await _resolveOrchestrationScopeFolders(
       rootPath,
@@ -313,8 +327,9 @@ class AssistantWorkflowService {
       },
     );
 
-    // Critical: capture the exact selected multi-scope context against this plan
-    // group before any child update/review/apply job can start or be manually resumed.
+    // Critical: register scopes as soon as the plan job exists.
+    // This allows manual auto-loop / resume / rerun paths to recover the exact
+    // original multi-scope selection even when the plan job itself has no groupId.
     GlobalJobStarter.instance.registerGroupScopes(job.id, orchestrationScopes);
 
     await _awaitJob(job);
@@ -340,16 +355,12 @@ class AssistantWorkflowService {
 
     if (picked.isNotEmpty) {
       // Important:
-      // Older single-scope behavior used:
-      //   ProjectConfigProvider.setOverrideCoreProjectFolder(root, picked.first)
+      // Do NOT collapse multi-scope orchestration into a first-scope global
+      // override. The old single-scope override mechanism is still useful for
+      // config editing and generic single-scope flows, but plan orchestration
+      // must keep its scope context explicit and order-independent.
       //
-      // That is exactly what made multi-scope workflows order-dependent and caused
-      // generated files to land in the first selected folder, e.g. bin/.
-      //
-      // The selected scopes are now an explicit orchestration context and must be
-      // passed through the workflow instead of mutating global override state.
-      //
-      // [applyOverrideSelection] is intentionally kept for API compatibility only.
+      // applyOverrideSelection is intentionally kept for API compatibility only.
       return picked;
     }
 
@@ -392,24 +403,38 @@ class AssistantWorkflowService {
 
     final git = const GitClient();
 
-    final inside = await git.run(['rev-parse', '--is-inside-work-tree'], workingDirectory: root);
+    final inside = await git.run(
+      ['rev-parse', '--is-inside-work-tree'],
+      workingDirectory: root,
+    );
+
     if (!inside.isSuccess) {
       throw Exception('Selected project is not a git repository. Initialize git first.');
     }
 
-    await ensureDevBranchCheckedOut(git: git, root: root);
+    await ensureDevBranchCheckedOut(
+      git: git,
+      root: root,
+    );
 
-    final baseCommitRes = await git.run(['rev-parse', 'HEAD'], workingDirectory: root);
+    final baseCommitRes = await git.run(
+      ['rev-parse', 'HEAD'],
+      workingDirectory: root,
+    );
+
     if (!baseCommitRes.isSuccess || baseCommitRes.stdout.trim().isEmpty) {
       throw Exception('Failed to read dev HEAD commit.');
     }
 
     final baseCommit = baseCommitRes.stdout.trim();
-
     final safeFlowName = sanitizeFlowName(flowName);
     final tempBranch = 'ai/${safeFlowName}_${DateTime.now().millisecondsSinceEpoch}';
 
-    final createTemp = await git.run(['checkout', '-b', tempBranch], workingDirectory: root);
+    final createTemp = await git.run(
+      ['checkout', '-b', tempBranch],
+      workingDirectory: root,
+    );
+
     if (!createTemp.isSuccess) {
       throw Exception(
         'Failed to create temporary branch "$tempBranch": '
@@ -430,33 +455,61 @@ class AssistantWorkflowService {
     required GitClient git,
     required String root,
   }) async {
-    final devExists = await localBranchExists(git: git, root: root, branch: 'dev');
+    final devExists = await localBranchExists(
+      git: git,
+      root: root,
+      branch: 'dev',
+    );
 
     if (devExists) {
-      final checkoutDev = await git.run(['checkout', 'dev'], workingDirectory: root);
+      final checkoutDev = await git.run(
+        ['checkout', 'dev'],
+        workingDirectory: root,
+      );
+
       if (!checkoutDev.isSuccess) {
         throw Exception('Failed to checkout "dev": ${checkoutDev.stderr}');
       }
+
       return;
     }
 
     String seedBranch = 'master';
 
-    final masterExists = await localBranchExists(git: git, root: root, branch: 'master');
+    final masterExists = await localBranchExists(
+      git: git,
+      root: root,
+      branch: 'master',
+    );
+
     if (!masterExists) {
-      final mainExists = await localBranchExists(git: git, root: root, branch: 'main');
+      final mainExists = await localBranchExists(
+        git: git,
+        root: root,
+        branch: 'main',
+      );
+
       if (!mainExists) {
         throw Exception('Cannot create "dev": neither "master" nor "main" exists.');
       }
+
       seedBranch = 'main';
     }
 
-    final checkoutSeed = await git.run(['checkout', seedBranch], workingDirectory: root);
+    final checkoutSeed = await git.run(
+      ['checkout', seedBranch],
+      workingDirectory: root,
+    );
+
     if (!checkoutSeed.isSuccess) {
       throw Exception('Failed to checkout "$seedBranch": ${checkoutSeed.stderr}');
     }
 
-    final createDev = await git.run(['checkout', '-b', 'dev'], workingDirectory: root);
+    final createDev = await git.run(
+      ['checkout', '-b', 'dev'],
+      workingDirectory: root,
+    );
+
     if (!createDev.isSuccess) {
       throw Exception('Failed to create "dev" from "$seedBranch": ${createDev.stderr}');
     }

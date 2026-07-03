@@ -4,8 +4,8 @@ import 'dart:io';
 import 'package:ai_project_shaper/constants.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_exceptions.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/failed_job_result.dart';
-import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistable_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/image_result.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistable_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/global_job_starter.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/job_models.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/project_config.dart';
@@ -17,6 +17,7 @@ import 'package:http/http.dart' as http;
 /// Manages AI code generation jobs. Supports running multiple jobs in parallel.
 class AiCodeJobManager extends ChangeNotifier {
   AiCodeJobManager._internal();
+
   static final AiCodeJobManager instance = AiCodeJobManager._internal();
 
   final List<GenerationJob> _jobs = <GenerationJob>[];
@@ -29,7 +30,6 @@ class AiCodeJobManager extends ChangeNotifier {
       _jobs.where((j) => j.status == JobStatus.running || j.status == JobStatus.saving).length;
 
   /// Starts a job immediately. Multiple jobs can run in parallel.
-  /// [generator] returns either a CodeResult or a CodeUpdateResult that supports saveToDisk.
   GenerationJob startJob({
     required JobType type,
     required String prompt,
@@ -57,7 +57,8 @@ class AiCodeJobManager extends ChangeNotifier {
       conversationAnswerId: conversationAnswerId,
       autoCommitEnabled: autoCommitEnabled,
     );
-    _jobs.insert(0, job); // newest first
+
+    _jobs.insert(0, job);
     notifyListeners();
 
     _run(job);
@@ -80,6 +81,7 @@ class AiCodeJobManager extends ChangeNotifier {
       conversationAnswerId: source.conversationAnswerId,
       autoCommitEnabled: source.autoCommitEnabled,
     );
+
     _jobs.insert(0, newJob);
     notifyListeners();
 
@@ -89,9 +91,17 @@ class AiCodeJobManager extends ChangeNotifier {
 
   /// Convenience helper to rerun by job id. Returns null if not found.
   GenerationJob? rerunJobById(String id) {
-    final src = _jobs.firstWhere((j) => j.id == id, orElse: () => null as GenerationJob);
-    if (src == null) return null;
-    return rerunJob(src);
+    GenerationJob? source;
+
+    for (final job in _jobs) {
+      if (job.id == id) {
+        source = job;
+        break;
+      }
+    }
+
+    if (source == null) return null;
+    return rerunJob(source);
   }
 
   /// Updates the result of an existing job by ID. Used for manual edits to plans etc.
@@ -104,7 +114,6 @@ class AiCodeJobManager extends ChangeNotifier {
   }
 
   Future<void> _run(GenerationJob job) async {
-    // If the job was cancelled before it even started, bail early
     if (job.isCancelled) {
       _markCancelled(job, reason: 'User cancelled before start');
       notifyListeners();
@@ -119,7 +128,6 @@ class AiCodeJobManager extends ChangeNotifier {
 
       final res = await job.generator(job.prompt);
 
-      // If cancelled while the network call was inflight, stop here and do not persist anything.
       if (job.isCancelled) {
         _markCancelled(job, reason: 'User cancelled while request was running');
         notifyListeners();
@@ -127,7 +135,6 @@ class AiCodeJobManager extends ChangeNotifier {
       }
 
       job.result = res;
-
       job.status = JobStatus.saving;
       notifyListeners();
 
@@ -137,18 +144,24 @@ class AiCodeJobManager extends ChangeNotifier {
         return;
       }
 
-      List<String>? scopeFolderPaths = GlobalJobStarter.instance.getGroupScopes(job.groupId);
+      final groupKey = (job.groupId ?? job.id).trim();
+
+      List<String>? scopeFolderPaths = GlobalJobStarter.instance.getGroupScopes(groupKey);
+
       if (scopeFolderPaths == null || scopeFolderPaths.isEmpty) {
         final currentScope = ProjectConfigProvider.getCurrentScopeFolderPath(job.basePathSnapshot);
+
         if (currentScope != null && currentScope.isNotEmpty) {
           scopeFolderPaths = [currentScope];
         } else {
-          final coreAbs = await ProjectConfigProvider.getCoreProjectFolderPath(job.basePathSnapshot);
+          final coreAbs = await ProjectConfigProvider.getCoreProjectFolderPath(
+            job.basePathSnapshot,
+            useOverrideCoreFolder: false,
+          );
           scopeFolderPaths = [coreAbs];
         }
       }
 
-      // --- Git branch safety and persistence ---
       final String? desiredBranch = GitWorkflowContext.instance.getBranchForRoot(job.basePathSnapshot);
       GitClient? git;
       bool onBranchBefore = false;
@@ -160,12 +173,14 @@ class AiCodeJobManager extends ChangeNotifier {
               await GitWorkflowContext.instance.ensureOnBranch(client: git, root: job.basePathSnapshot);
         }
       } catch (_) {
-        // Ignore failures before saving.
+        // Ignore branch check failure before saving. The job result should still persist.
       }
 
-      await res.saveToDisk(basePath: job.basePathSnapshot, scopeFolderPaths: scopeFolderPaths);
+      await res.saveToDisk(
+        basePath: job.basePathSnapshot,
+        scopeFolderPaths: scopeFolderPaths,
+      );
 
-      // Commit rules
       final canAttemptCommit =
           job.autoCommitEnabled && desiredBranch != null && desiredBranch.trim().isNotEmpty && git != null;
 
@@ -180,17 +195,15 @@ class AiCodeJobManager extends ChangeNotifier {
             if (changedFiles.isNotEmpty) {
               final isImageJob = job.type == JobType.imageCreate || res is ImageResult;
 
-              // Keep normal auto-commit behavior scope-restricted for regular jobs.
-              // Broad finalize commits (`git add -A` across lingering files) are
-              // intentionally handled only in WorkflowOrchestrator finalize merge prep.
               bool shouldCommit = false;
+
               if (isImageJob) {
                 shouldCommit = true;
               } else {
-                shouldCommit = await _hasChangesInsideEffectiveCoreFolder(
+                shouldCommit = await _hasChangesInsideEffectiveWriteScopes(
                   rootPath: job.basePathSnapshot,
                   changedFiles: changedFiles,
-                  groupId: job.groupId,
+                  groupId: groupKey,
                 );
               }
 
@@ -223,7 +236,6 @@ class AiCodeJobManager extends ChangeNotifier {
       job.outcome = const JobOutcomeDetails.success();
       notifyListeners();
     } catch (e, st) {
-      // If we errored but the job had been cancelled meanwhile, prefer cancelled state.
       if (job.isCancelled) {
         _markCancelled(job, reason: 'User cancelled');
         notifyListeners();
@@ -235,6 +247,7 @@ class AiCodeJobManager extends ChangeNotifier {
 
       String? rawJson;
       int? statusCode;
+
       if (e is AiApiException) {
         rawJson = e.rawResponse;
         statusCode = e.statusCode > 0 ? e.statusCode : null;
@@ -254,6 +267,7 @@ class AiCodeJobManager extends ChangeNotifier {
         },
         rawJson: rawJson,
       );
+
       job.result = failedResult;
 
       try {
@@ -281,78 +295,116 @@ class AiCodeJobManager extends ChangeNotifier {
       var pathPart = line.length > 3 ? line.substring(3).trim() : '';
       if (pathPart.isEmpty) continue;
 
-      // Rename format: old -> new
       final arrowIdx = pathPart.indexOf('->');
       if (arrowIdx != -1) {
         pathPart = pathPart.substring(arrowIdx + 2).trim();
       }
 
-      // Remove git quoting when present
       if (pathPart.startsWith('"') && pathPart.endsWith('"') && pathPart.length > 1) {
         pathPart = pathPart.substring(1, pathPart.length - 1);
       }
 
       final normalized = pathPart.replaceAll('\\', '/').trim();
       if (normalized.isEmpty) continue;
+
       out.add(normalized);
     }
 
     return out;
   }
 
-  Future<bool> _hasChangesInsideEffectiveCoreFolder({
+  Future<bool> _hasChangesInsideEffectiveWriteScopes({
     required String rootPath,
     required List<String> changedFiles,
     String? groupId,
   }) async {
     try {
-      if (groupId != null) {
+      final normalizedChanged = changedFiles.map((f) => f.replaceAll('\\', '/').trim()).where((f) {
+        return f.isNotEmpty;
+      }).toList(growable: false);
+
+      if (normalizedChanged.isEmpty) return false;
+
+      if ((groupId ?? '').trim().isNotEmpty) {
         final groupScopes = GlobalJobStarter.instance.getGroupScopes(groupId);
+
         if (groupScopes != null && groupScopes.isNotEmpty) {
           for (final scope in groupScopes) {
-            final effectiveCoreAbs = await ProjectConfigProvider.getCoreProjectFolderPath(
-              rootPath,
-              scopeFolderPath: scope,
-            );
-            final coreRelative = _toProjectRelativePath(effectiveCoreAbs, rootPath);
-            final normalizedCore = _normalizeFolderPath(coreRelative);
+            final scopeRel = _scopeToProjectRelativePath(scope, rootPath);
+            final normalizedScope = _normalizeFolderPath(scopeRel);
 
-            if (normalizedCore.isEmpty) return changedFiles.isNotEmpty;
+            if (normalizedScope.isEmpty) {
+              return normalizedChanged.isNotEmpty;
+            }
 
-            for (final file in changedFiles) {
-              final normalizedFile = file.replaceAll('\\', '/').trim();
-              if (normalizedFile == normalizedCore || normalizedFile.startsWith('$normalizedCore/')) {
+            for (final file in normalizedChanged) {
+              if (file == normalizedScope || file.startsWith('$normalizedScope/')) {
                 return true;
               }
             }
           }
+
           return false;
         }
       }
 
-      final scopeFolderPath = ProjectConfigProvider.getCurrentScopeFolderPath(rootPath);
+      final currentScope = ProjectConfigProvider.getCurrentScopeFolderPath(rootPath);
+
+      if ((currentScope ?? '').trim().isNotEmpty) {
+        final currentScopeRel = _scopeToProjectRelativePath(currentScope!, rootPath);
+        final normalizedCurrentScope = _normalizeFolderPath(currentScopeRel);
+
+        if (normalizedCurrentScope.isEmpty) {
+          return normalizedChanged.isNotEmpty;
+        }
+
+        for (final file in normalizedChanged) {
+          if (file == normalizedCurrentScope || file.startsWith('$normalizedCurrentScope/')) {
+            return true;
+          }
+        }
+
+        return false;
+      }
+
       final effectiveCoreAbs = await ProjectConfigProvider.getCoreProjectFolderPath(
         rootPath,
-        scopeFolderPath: scopeFolderPath,
+        useOverrideCoreFolder: false,
       );
 
       final coreRelative = _toProjectRelativePath(effectiveCoreAbs, rootPath);
       final normalizedCore = _normalizeFolderPath(coreRelative);
-      if (normalizedCore.isEmpty) return changedFiles.isNotEmpty;
 
-      for (final file in changedFiles) {
-        final normalizedFile = file.replaceAll('\\', '/').trim();
-        if (normalizedFile == normalizedCore || normalizedFile.startsWith('$normalizedCore/')) {
+      if (normalizedCore.isEmpty) return normalizedChanged.isNotEmpty;
+
+      for (final file in normalizedChanged) {
+        if (file == normalizedCore || file.startsWith('$normalizedCore/')) {
           return true;
         }
       }
 
       return false;
     } catch (_) {
-      // Conservative fallback: if we cannot resolve scoped core boundary,
-      // don't block commits for non-image jobs.
+      // Conservative fallback: if scope resolution itself fails, do not block commits.
       return changedFiles.isNotEmpty;
     }
+  }
+
+  String _scopeToProjectRelativePath(String rawScope, String rootPath) {
+    var scope = rawScope.replaceAll('\\', '/').trim();
+    final root = rootPath.replaceAll('\\', '/').trim();
+
+    if (scope.isEmpty) return '';
+
+    if (_isAbsolutePath(scope)) {
+      return _toProjectRelativePath(scope, root);
+    }
+
+    while (scope.startsWith('/')) {
+      scope = scope.substring(1);
+    }
+
+    return scope;
   }
 
   String _toProjectRelativePath(String maybeAbsolutePath, String rootPath) {
@@ -360,6 +412,7 @@ class AiCodeJobManager extends ChangeNotifier {
     final pathNorm = maybeAbsolutePath.replaceAll('\\', '/').trim();
 
     if (pathNorm == rootNorm) return '';
+
     if (pathNorm.startsWith('$rootNorm/')) {
       return pathNorm.substring(rootNorm.length + 1);
     }
@@ -369,20 +422,30 @@ class AiCodeJobManager extends ChangeNotifier {
 
   String _normalizeFolderPath(String raw) {
     var v = raw.replaceAll('\\', '/').trim();
+
     while (v.startsWith('/')) {
       v = v.substring(1);
     }
-    while (v.endsWith('/')) {
+
+    while (v.endsWith('/') && v.length > 1) {
       v = v.substring(0, v.length - 1);
     }
+
     return v;
+  }
+
+  bool _isAbsolutePath(String p) {
+    if (p.startsWith('/')) return true;
+    return RegExp(r'^[A-Za-z]:[\\/]').hasMatch(p);
   }
 
   bool _isPlaceholderCommitMessage(String message) {
     final trimmed = message.trim().toLowerCase();
+
     if (trimmed.isEmpty) return true;
     if (trimmed == kEmptyCm.toLowerCase()) return true;
     if (trimmed == 'empty commit message') return true;
+
     return false;
   }
 
@@ -398,6 +461,7 @@ class AiCodeJobManager extends ChangeNotifier {
     }
 
     if (placeholder) return null;
+
     return raw.trim();
   }
 
@@ -405,6 +469,7 @@ class AiCodeJobManager extends ChangeNotifier {
     if (error is AiApiException) {
       final category = _mapAiFailureCategory(error.failureCategory);
       final status = error.statusCode > 0 ? error.statusCode : null;
+
       return JobOutcomeDetails(
         category: category,
         terminal: true,
@@ -540,8 +605,7 @@ class AiCodeJobManager extends ChangeNotifier {
   ///
   /// Group cancellation propagation:
   /// - If this job belongs to a group, all active jobs in the same group are
-  ///   marked cancelled (terminal, non-retryable) so downstream orchestration
-  ///   can stop deterministically.
+  ///   marked cancelled so downstream orchestration can stop deterministically.
   void removeJob(String id) {
     final idx = _jobs.indexWhere((j) => j.id == id);
     if (idx == -1) return;
@@ -562,6 +626,7 @@ class AiCodeJobManager extends ChangeNotifier {
         if (!isActive) continue;
 
         sibling.isCancelled = true;
+
         _markCancelled(
           sibling,
           reason: sibling.id == job.id
@@ -576,8 +641,10 @@ class AiCodeJobManager extends ChangeNotifier {
   }
 
   void clearFinished() {
-    _jobs.removeWhere((j) =>
-        j.status == JobStatus.success || j.status == JobStatus.error || j.status == JobStatus.cancelled);
+    _jobs.removeWhere(
+      (j) => j.status == JobStatus.success || j.status == JobStatus.error || j.status == JobStatus.cancelled,
+    );
+
     notifyListeners();
   }
 }

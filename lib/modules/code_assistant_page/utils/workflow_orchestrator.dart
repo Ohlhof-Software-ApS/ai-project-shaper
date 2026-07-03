@@ -13,10 +13,10 @@ import 'package:ai_project_shaper/modules/code_assistant_page/models/context_ima
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/global_job_starter.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/job_manager.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/job_models.dart';
-import 'package:ai_project_shaper/modules/editor_browser/data/utils/marker_comment_cleaner.dart';
-import 'package:ai_project_shaper/modules/editor_browser/data/utils/plan_host_scope_guard.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/project_snapshot_builder.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/task_applicator.dart';
+import 'package:ai_project_shaper/modules/editor_browser/data/utils/marker_comment_cleaner.dart';
+import 'package:ai_project_shaper/modules/editor_browser/data/utils/plan_host_scope_guard.dart';
 import 'package:ai_project_shaper/modules/git/git_client.dart';
 import 'package:ai_project_shaper/modules/git/git_summary_service.dart';
 import 'package:ai_project_shaper/modules/git/git_workflow_context.dart';
@@ -393,6 +393,7 @@ class WorkflowOrchestrator {
             tasks: nextTasks,
             acceptanceCriteria: currentPlanJobAsCodePlanResult.acceptanceCriteria,
             commitMessage: currentPlanJobAsCodePlanResult.commitMessage,
+            rawJson: currentPlanJobAsCodePlanResult.rawJson,
           );
 
           manager.updateJobResult(planJob.id, updatedPlanResult);
@@ -515,7 +516,11 @@ class WorkflowOrchestrator {
       }
 
       if (imageJob.status == JobStatus.cancelled || imageJob.isCancelled) {
-        GlobalJobStarter.instance.markGroupCancelled(groupId, reason: 'asset generation cancelled');
+        GlobalJobStarter.instance.markGroupCancelled(
+          groupId,
+          reason: 'asset generation cancelled',
+        );
+
         return _ImageGenerationBatchResult(
           generatedImagePaths: successfulPaths,
           wasCancelled: true,
@@ -569,13 +574,21 @@ class WorkflowOrchestrator {
     final git = const GitClient();
 
     try {
-      final onDesiredBranch = await GitWorkflowContext.instance.ensureOnBranch(client: git, root: root);
+      final onDesiredBranch = await GitWorkflowContext.instance.ensureOnBranch(
+        client: git,
+        root: root,
+      );
+
       if (!onDesiredBranch) {
         print('Image batch commit skipped: cannot ensure desired working branch.');
         return;
       }
 
-      final statusRes = await git.run(['status', '--porcelain'], workingDirectory: root);
+      final statusRes = await git.run(
+        ['status', '--porcelain'],
+        workingDirectory: root,
+      );
+
       if (!statusRes.isSuccess) {
         print('Image batch commit skipped: git status failed.');
         return;
@@ -590,7 +603,10 @@ class WorkflowOrchestrator {
 
       if (!hasGeneratedInFlowChange) return;
 
-      await git.run(['add', '-A'], workingDirectory: root);
+      await git.run(
+        ['add', '-A'],
+        workingDirectory: root,
+      );
 
       final commitRes = await git.run(
         ['commit', '-m', 'add newly generated images'],
@@ -648,7 +664,11 @@ class WorkflowOrchestrator {
     final git = const GitClient();
 
     try {
-      final inside = await git.run(['rev-parse', '--is-inside-work-tree'], workingDirectory: root);
+      final inside = await git.run(
+        ['rev-parse', '--is-inside-work-tree'],
+        workingDirectory: root,
+      );
+
       if (!inside.isSuccess) return;
 
       final workingExists = await _localBranchExists(
@@ -658,11 +678,16 @@ class WorkflowOrchestrator {
       );
 
       if (!workingExists) {
-        final checkoutIntegration = await git.run(['checkout', integrationBranch!], workingDirectory: root);
+        final checkoutIntegration = await git.run(
+          ['checkout', integrationBranch!],
+          workingDirectory: root,
+        );
+
         if (checkoutIntegration.isSuccess) {
           GitWorkflowContext.instance.setBranchForRoot(root, integrationBranch);
           GitWorkflowContext.instance.setIntegrationBranchForRoot(root, integrationBranch);
         }
+
         return;
       }
 
@@ -677,7 +702,11 @@ class WorkflowOrchestrator {
         return;
       }
 
-      final checkoutIntegration = await git.run(['checkout', integrationBranch!], workingDirectory: root);
+      final checkoutIntegration = await git.run(
+        ['checkout', integrationBranch!],
+        workingDirectory: root,
+      );
+
       if (!checkoutIntegration.isSuccess) {
         print(
           'Finalize merge skipped: failed to checkout "$integrationBranch": ${checkoutIntegration.stderr}',
@@ -685,15 +714,31 @@ class WorkflowOrchestrator {
         return;
       }
 
-      final mergeRes = await git.run(['merge', workingBranch], workingDirectory: root);
+      final mergeRes = await git.run(
+        ['merge', workingBranch],
+        workingDirectory: root,
+      );
+
       if (!mergeRes.isSuccess) {
-        await git.run(['merge', '--abort'], workingDirectory: root);
-        await git.run(['checkout', workingBranch], workingDirectory: root);
+        await git.run(
+          ['merge', '--abort'],
+          workingDirectory: root,
+        );
+
+        await git.run(
+          ['checkout', workingBranch],
+          workingDirectory: root,
+        );
+
         print('Finalize merge failed for "$workingBranch" -> "$integrationBranch": ${mergeRes.stderr}');
         return;
       }
 
-      final deleteRes = await git.run(['branch', '-D', workingBranch], workingDirectory: root);
+      final deleteRes = await git.run(
+        ['branch', '-D', workingBranch],
+        workingDirectory: root,
+      );
+
       if (!deleteRes.isSuccess) {
         print('Merged branch but failed to delete "$workingBranch": ${deleteRes.stderr}');
       }
@@ -719,14 +764,22 @@ class WorkflowOrchestrator {
     }
 
     try {
-      final inside = await git.run(['rev-parse', '--is-inside-work-tree'], workingDirectory: root);
+      final inside = await git.run(
+        ['rev-parse', '--is-inside-work-tree'],
+        workingDirectory: root,
+      );
+
       if (!inside.isSuccess) {
         return _FinalizePreparationResult.failure(
           'not a git repository at "$root"',
         );
       }
 
-      final currentRes = await git.run(['rev-parse', '--abbrev-ref', 'HEAD'], workingDirectory: root);
+      final currentRes = await git.run(
+        ['rev-parse', '--abbrev-ref', 'HEAD'],
+        workingDirectory: root,
+      );
+
       if (!currentRes.isSuccess) {
         return _FinalizePreparationResult.failure(
           'failed to determine current branch: ${_gitErrorSummary(currentRes)}',
@@ -736,7 +789,11 @@ class WorkflowOrchestrator {
       final currentBranch = currentRes.stdout.trim();
 
       if (currentBranch != targetBranch) {
-        final checkoutRes = await git.run(['checkout', targetBranch], workingDirectory: root);
+        final checkoutRes = await git.run(
+          ['checkout', targetBranch],
+          workingDirectory: root,
+        );
+
         if (!checkoutRes.isSuccess) {
           return _FinalizePreparationResult.failure(
             'failed to checkout orchestration working branch "$targetBranch": ${_gitErrorSummary(checkoutRes)}',
@@ -744,7 +801,11 @@ class WorkflowOrchestrator {
         }
       }
 
-      final statusRes = await git.run(['status', '--porcelain'], workingDirectory: root);
+      final statusRes = await git.run(
+        ['status', '--porcelain'],
+        workingDirectory: root,
+      );
+
       if (!statusRes.isSuccess) {
         return _FinalizePreparationResult.failure(
           'failed to inspect working tree status: ${_gitErrorSummary(statusRes)}',
@@ -757,7 +818,11 @@ class WorkflowOrchestrator {
         );
       }
 
-      final addRes = await git.run(['add', '-A'], workingDirectory: root);
+      final addRes = await git.run(
+        ['add', '-A'],
+        workingDirectory: root,
+      );
+
       if (!addRes.isSuccess) {
         return _FinalizePreparationResult.failure(
           'failed to stage pending changes: ${_gitErrorSummary(addRes)}',
@@ -765,7 +830,10 @@ class WorkflowOrchestrator {
       }
 
       const commitMessage = 'chore: finalize orchestration pending changes';
-      final commitRes = await git.run(['commit', '-m', commitMessage], workingDirectory: root);
+      final commitRes = await git.run(
+        ['commit', '-m', commitMessage],
+        workingDirectory: root,
+      );
 
       if (commitRes.isSuccess) {
         return const _FinalizePreparationResult.success(
@@ -918,7 +986,10 @@ class WorkflowOrchestrator {
     final criteria = (planJob.result as CodePlanResult).acceptanceCriteria.join('\n');
 
     if (lastJob.type == JobType.update) {
-      await _refreshScopedConfig(root, scopeFolderPath: primaryScope);
+      await _refreshScopedConfig(
+        root,
+        scopeFolderPath: primaryScope,
+      );
 
       final reviewSnapshotProjectFileList = await ProjectSnapshotBuilder.buildStructuredCoreSnapshot(
         rootPath: root,
@@ -955,7 +1026,10 @@ class WorkflowOrchestrator {
       );
 
       if (reviewJob?.status == JobStatus.cancelled) {
-        GlobalJobStarter.instance.markGroupCancelled(planJob.id, reason: 'resume review cancelled');
+        GlobalJobStarter.instance.markGroupCancelled(
+          planJob.id,
+          reason: 'resume review cancelled',
+        );
       }
 
       return;
@@ -968,7 +1042,10 @@ class WorkflowOrchestrator {
 
       if (tasks.isEmpty) return;
 
-      await _refreshScopedConfig(root, scopeFolderPath: primaryScope);
+      await _refreshScopedConfig(
+        root,
+        scopeFolderPath: primaryScope,
+      );
 
       final guarded = await PlanHostScopeGuard.filterPlanTasks(
         tasks: tasks,
@@ -1031,7 +1108,10 @@ class WorkflowOrchestrator {
         return;
       }
 
-      await _refreshScopedConfig(root, scopeFolderPath: primaryScope);
+      await _refreshScopedConfig(
+        root,
+        scopeFolderPath: primaryScope,
+      );
 
       final updatedProjectFileList = await ProjectSnapshotBuilder.buildStructuredCoreSnapshot(
         rootPath: root,
@@ -1067,7 +1147,10 @@ class WorkflowOrchestrator {
 
       if (upd == null || upd.status != JobStatus.success) return;
 
-      await _refreshScopedConfig(root, scopeFolderPath: primaryScope);
+      await _refreshScopedConfig(
+        root,
+        scopeFolderPath: primaryScope,
+      );
 
       final reviewProjectFileList = await ProjectSnapshotBuilder.buildStructuredCoreSnapshot(
         rootPath: root,
@@ -1128,7 +1211,10 @@ class WorkflowOrchestrator {
 
     while (attempt < maxAttempts) {
       if (_isGroupTerminated(groupId, parentId)) {
-        GlobalJobStarter.instance.markGroupCancelled(groupId, reason: 'group terminated before retry');
+        GlobalJobStarter.instance.markGroupCancelled(
+          groupId,
+          reason: 'group terminated before retry',
+        );
         return null;
       }
 
@@ -1182,7 +1268,10 @@ class WorkflowOrchestrator {
       if (job.status == JobStatus.success) return job;
 
       if (job.status == JobStatus.cancelled || job.isCancelled) {
-        GlobalJobStarter.instance.markGroupCancelled(groupId, reason: 'job cancelled during retry flow');
+        GlobalJobStarter.instance.markGroupCancelled(
+          groupId,
+          reason: 'job cancelled during retry flow',
+        );
         return job;
       }
 
@@ -1199,7 +1288,10 @@ class WorkflowOrchestrator {
     return null;
   }
 
-  Future<void> _refreshScopedConfig(String root, {String? scopeFolderPath}) async {
+  Future<void> _refreshScopedConfig(
+    String root, {
+    String? scopeFolderPath,
+  }) async {
     await ProjectConfigProvider.setCurrentForRoot(
       root,
       scopeFolderPath: scopeFolderPath,

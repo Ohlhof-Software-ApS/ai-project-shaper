@@ -2,28 +2,25 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:ai_project_shaper/constants.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_data_source.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_exceptions.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/artwork_description_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_plan_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_update_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/image_result.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/marketing_assistant_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistable_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/simple_text_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/base_request_payload.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/imagine_artwork_request_payload.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/open_ai_image_payload.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/open_ai_request_payload.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/models/context_image.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/models/project_file.dart';
-import 'package:ai_project_shaper/modules/code_assistant_page/utils/structured_input_normalizer.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/conversation_parser.dart';
-import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/marketing_assistant_result.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/utils/project_config.dart';
 import 'package:http/http.dart' as http;
 import 'package:http_parser/http_parser.dart';
-
-import '../../utils/project_config.dart';
-import 'package:ai_project_shaper/modules/code_assistant_page/models/context_image.dart';
 
 class OpenAiDataSource implements AiDataSource {
   final String apiKey;
@@ -44,27 +41,34 @@ class OpenAiDataSource implements AiDataSource {
 
   @override
   final String projectRoot;
+
   @override
   final String additionalInstructions;
 
-  String _toProjectRelativePath(String absolute, String root) {
-    var p = absolute.replaceAll('\\', '/').trim();
+  String _toProjectRelativePath(String path, String root) {
+    var p = path.replaceAll('\\', '/').trim();
     final r = root.replaceAll('\\', '/').trim();
 
-    if (p.startsWith(r)) {
-      p = p.substring(r.length);
-      if (p.startsWith('/')) p = p.substring(1);
-      return p;
+    if (p == r) return '';
+
+    if (p.startsWith('$r/')) {
+      p = p.substring(r.length + 1);
+      return _normalizeRelative(p);
     }
-    return p;
+
+    while (p.startsWith('/')) {
+      p = p.substring(1);
+    }
+
+    return _normalizeRelative(p);
   }
 
-  /// Helper to convert context images into OpenAI-compatible "input_image" parts.
   Future<List<Map<String, dynamic>>> _loadContextImagesAsOpenAiParts(
-      List<ContextImage>? contextImages) async {
+    List<ContextImage>? contextImages,
+  ) async {
     if (contextImages == null || contextImages.isEmpty) return [];
-    final parts = <Map<String, dynamic>>[];
 
+    final parts = <Map<String, dynamic>>[];
     final limit = contextImages.length > 20 ? 20 : contextImages.length;
 
     for (var i = 0; i < limit; i++) {
@@ -89,33 +93,38 @@ class OpenAiDataSource implements AiDataSource {
 
       if (b64 != null) {
         final dataUrl = _asDataUrl(b64, img.mimeType);
+
         parts.add({
           'type': 'input_image',
           'image_url': dataUrl,
         });
       }
     }
+
     return parts;
   }
 
   Future<List<String>> contextImagesToPathList(List<ContextImage>? contextImages) async {
     if (contextImages == null || contextImages.isEmpty) return [];
-    final parts = List<String>.empty(growable: true);
 
+    final parts = List<String>.empty(growable: true);
     final limit = contextImages.length > 20 ? 20 : contextImages.length;
 
     for (var i = 0; i < limit; i++) {
       final img = contextImages[i];
       parts.add(img.path);
     }
+
     return parts;
   }
 
   String _asDataUrl(String b64, String mime) {
     final trimmed = b64.trim();
+
     if (trimmed.startsWith('data:') || trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
       return trimmed;
     }
+
     return 'data:$mime;base64,$trimmed';
   }
 
@@ -138,28 +147,25 @@ class OpenAiDataSource implements AiDataSource {
     List<String>? scopeFolderPaths,
   }) async {
     final parts = await _loadContextImagesAsOpenAiParts(contextImages);
-
-    final primaryScope =
-        (scopeFolderPaths != null && scopeFolderPaths.isNotEmpty) ? scopeFolderPaths.first : null;
-    String scopeFoldersStr = "'lib'";
-    if (scopeFolderPaths != null && scopeFolderPaths.isNotEmpty) {
-      final rels = scopeFolderPaths.map((f) => "'${_toProjectRelativePath(f, projectRoot)}'").toList();
-      scopeFoldersStr = rels.join(', ');
-    } else {
-      final coreFolder = await ProjectConfigProvider.getCoreProjectFolderPath(
-        projectRoot,
-        scopeFolderPath: primaryScope,
-      );
-      scopeFoldersStr = "'${_toProjectRelativePath(coreFolder, projectRoot)}'";
-    }
+    final scopes = await _resolvePromptScopes(scopeFolderPaths);
+    final scopeFoldersStr = _scopeFoldersString(scopes);
+    final scopedContextSections = _withScopePolicyContextSection(
+      contextSections,
+      scopes,
+    );
 
     final payload = ContinueCodingRequestPayload(
-        additionalInstructions: additionalInstructions,
-        images: parts,
-        projectFiles: projectFiles,
-        contextSections: contextSections,
-        scopeFoldersStr: scopeFoldersStr);
-    return _executePayload<CodeUpdateResult>(payload, CodeUpdateResult.fromJson);
+      additionalInstructions: additionalInstructions,
+      images: parts,
+      projectFiles: projectFiles,
+      contextSections: scopedContextSections,
+      scopeFoldersStr: scopeFoldersStr,
+    );
+
+    return _executePayload<CodeUpdateResult>(
+      payload,
+      CodeUpdateResult.fromJson,
+    );
   }
 
   @override
@@ -172,25 +178,12 @@ class OpenAiDataSource implements AiDataSource {
     List<String>? scopeFolderPaths,
   }) async {
     final parts = await _loadContextImagesAsOpenAiParts(contextImages);
-
-    final primaryScope =
-        (scopeFolderPaths != null && scopeFolderPaths.isNotEmpty) ? scopeFolderPaths.first : null;
-
-    String coreFolderStr = "'lib'";
-    if (scopeFolderPaths != null && scopeFolderPaths.isNotEmpty) {
-      final rels = scopeFolderPaths.map((f) => "'${_toProjectRelativePath(f, projectRoot)}'").toList();
-      coreFolderStr = rels.join(', ');
-    } else {
-      final coreFolder = await ProjectConfigProvider.getCoreProjectFolderPath(
-        projectRoot,
-        scopeFolderPath: primaryScope,
-      );
-      coreFolderStr = "'${_toProjectRelativePath(coreFolder, projectRoot)}'";
-    }
-
-    final allowedFileExtensions = await ProjectConfigProvider.getAllowedFileExtensions(
-      projectRoot,
-      scopeFolderPath: primaryScope,
+    final scopes = await _resolvePromptScopes(scopeFolderPaths);
+    final scopeFoldersStr = _scopeFoldersString(scopes);
+    final allowedFileExtensions = _unionAllowedExtensions(scopes);
+    final scopedContextSections = _withScopePolicyContextSection(
+      contextSections,
+      scopes,
     );
 
     final payload = CreateImplementationPlanRequestPayload(
@@ -198,12 +191,16 @@ class OpenAiDataSource implements AiDataSource {
       additionalInstructions: additionalInstructions,
       images: parts,
       projectFiles: projectFiles,
-      contextSections: contextSections,
+      contextSections: scopedContextSections,
       conversationHistory: ConversationParser.parseConversationHistory(conversationHistoryJson),
       allowedExtensions: allowedFileExtensions,
-      coreFolder: coreFolderStr,
+      coreFolder: scopeFoldersStr,
     );
-    return _executePayload<CodePlanResult>(payload, CodePlanResult.fromJson);
+
+    return _executePayload<CodePlanResult>(
+      payload,
+      CodePlanResult.fromJson,
+    );
   }
 
   @override
@@ -216,25 +213,12 @@ class OpenAiDataSource implements AiDataSource {
     List<String>? scopeFolderPaths,
   }) async {
     final parts = await _loadContextImagesAsOpenAiParts(contextImages);
-
-    final primaryScope =
-        (scopeFolderPaths != null && scopeFolderPaths.isNotEmpty) ? scopeFolderPaths.first : null;
-
-    String coreFolderStr = "'lib'";
-    if (scopeFolderPaths != null && scopeFolderPaths.isNotEmpty) {
-      final rels = scopeFolderPaths.map((f) => "'${_toProjectRelativePath(f, projectRoot)}'").toList();
-      coreFolderStr = rels.join(', ');
-    } else {
-      final coreFolder = await ProjectConfigProvider.getCoreProjectFolderPath(
-        projectRoot,
-        scopeFolderPath: primaryScope,
-      );
-      coreFolderStr = "'${_toProjectRelativePath(coreFolder, projectRoot)}'";
-    }
-
-    final allowedFileExtensions = await ProjectConfigProvider.getAllowedFileExtensions(
-      projectRoot,
-      scopeFolderPath: primaryScope,
+    final scopes = await _resolvePromptScopes(scopeFolderPaths);
+    final scopeFoldersStr = _scopeFoldersString(scopes);
+    final allowedFileExtensions = _unionAllowedExtensions(scopes);
+    final scopedContextSections = _withScopePolicyContextSection(
+      contextSections,
+      scopes,
     );
 
     final payload = ReviewImplementationRequestPayload(
@@ -243,23 +227,28 @@ class OpenAiDataSource implements AiDataSource {
       acceptanceCriteria: acceptanceCriteria,
       images: parts,
       projectFiles: projectFiles,
-      contextSections: contextSections,
-      coreFolder: coreFolderStr,
+      contextSections: scopedContextSections,
+      coreFolder: scopeFoldersStr,
       allowedExtensions: allowedFileExtensions,
     );
-    return _executePayload<CodePlanResult>(payload, CodePlanResult.fromJson);
+
+    return _executePayload<CodePlanResult>(
+      payload,
+      CodePlanResult.fromJson,
+    );
   }
 
   @override
-  Future<ImageResult> createImage(String input,
-      {int n = 1,
-      String background = 'auto',
-      List<ContextImage>? contextImages,
-      String? aspectRatio,
-      String? resolution}) async {
+  Future<ImageResult> createImage(
+    String input, {
+    int n = 1,
+    String background = 'auto',
+    List<ContextImage>? contextImages,
+    String? aspectRatio,
+    String? resolution,
+  }) async {
     final parts = await contextImagesToPathList(contextImages);
 
-    // If context images are present, use the EditImageRequestPayload flow.
     if (parts.isNotEmpty) {
       final resp = await _generateEditedImage(
         apiKey: apiKey,
@@ -268,17 +257,24 @@ class OpenAiDataSource implements AiDataSource {
         aspectRatio: aspectRatio,
         resolution: resolution,
       );
-      final result = _parseImageResponse(resp);
-      result.rawJson = jsonEncode(resp);
-      return result;
-    } else {
-      final payload = ImageRequestPayload(
-          prompt: input, background: background, n: n, aspectRatio: aspectRatio, resolution: resolution);
-      final resp = await _post(payload);
+
       final result = _parseImageResponse(resp);
       result.rawJson = jsonEncode(resp);
       return result;
     }
+
+    final payload = ImageRequestPayload(
+      prompt: input,
+      background: background,
+      n: n,
+      aspectRatio: aspectRatio,
+      resolution: resolution,
+    );
+
+    final resp = await _post(payload);
+    final result = _parseImageResponse(resp);
+    result.rawJson = jsonEncode(resp);
+    return result;
   }
 
   Future<Map<String, dynamic>> _generateEditedImage({
@@ -289,18 +285,12 @@ class OpenAiDataSource implements AiDataSource {
     String? resolution,
   }) async {
     final uri = Uri.parse('https://api.openai.com/v1/images/edits');
-
-    // 1. Create a MultipartRequest
     final request = http.MultipartRequest('POST', uri);
 
-    // 2. Add Headers
-    // CRITICAL: Do NOT set 'Content-Type': 'multipart/form-data' manually.
-    // The request object handles the boundary automatically.
     request.headers['Authorization'] = 'Bearer $apiKey';
 
     final aspectRatioString = mapOpenAiAspectRatio(aspectRatio);
 
-    // 3. Add Fields (Text data)
     request.fields['prompt'] = prompt;
     request.fields['n'] = '1';
     request.fields['size'] = aspectRatioString;
@@ -308,22 +298,22 @@ class OpenAiDataSource implements AiDataSource {
     request.fields['background'] = 'transparent';
     request.fields['output_format'] = 'png';
 
-    // 4. Add Files
-    // The 'image' file is required. Must be a valid PNG.
     for (int i = 0; i < imagePaths.length; i++) {
       final imagePath = imagePaths[i];
+
       final imageFile = await http.MultipartFile.fromPath(
         'image[]',
         imagePath,
         filename: 'image_name_$i',
-        contentType: MediaType('image', imagePath.contains('png') ? 'png' : 'jpeg'),
+        contentType: MediaType('image', imagePath.toLowerCase().contains('png') ? 'png' : 'jpeg'),
       );
+
       request.files.add(imageFile);
     }
 
     http.StreamedResponse streamResponse;
+
     try {
-      // 5. Send the request
       streamResponse = await request.send().timeout(_requestTimeout);
     } on TimeoutException {
       throw NetworkException(
@@ -351,7 +341,6 @@ class OpenAiDataSource implements AiDataSource {
       );
     }
 
-    // 6. Read the response
     final response = await http.Response.fromStream(streamResponse);
 
     _throwOnHttpError(response.statusCode, response.body, phase: 'request');
@@ -378,6 +367,7 @@ class OpenAiDataSource implements AiDataSource {
 
   ImageResult _parseImageResponse(Map<String, dynamic> resp) {
     final data = resp['data'];
+
     if (data is! List) {
       throw ResponseParseException(
         'Image response missing data array',
@@ -388,10 +378,15 @@ class OpenAiDataSource implements AiDataSource {
         detailsCode: 'OPENAI_IMAGE_DATA_ARRAY_MISSING',
       );
     }
-    final List<String> b64s = [];
+
+    final b64s = <String>[];
+
     for (final item in data) {
-      if (item is Map && item['b64_json'] is String) b64s.add(item['b64_json'] as String);
+      if (item is Map && item['b64_json'] is String) {
+        b64s.add(item['b64_json'] as String);
+      }
     }
+
     if (b64s.isEmpty) {
       throw ResponseParseException(
         'No b64_json images found in response',
@@ -402,16 +397,23 @@ class OpenAiDataSource implements AiDataSource {
         detailsCode: 'OPENAI_IMAGE_B64_MISSING',
       );
     }
-    return ImageResult.fromBase64List(b64s, rawJson: jsonEncode(resp));
+
+    return ImageResult.fromBase64List(
+      b64s,
+      rawJson: jsonEncode(resp),
+    );
   }
 
   @override
-  Future<ArtworkDescriptionResult> imagineArtwork(
-      {required String input, List<ContextImage>? contextImages}) async {
+  Future<ArtworkDescriptionResult> imagineArtwork({
+    required String input,
+    List<ContextImage>? contextImages,
+  }) async {
     final parts = await _loadContextImagesAsOpenAiParts(contextImages);
     final payload = ImagineArtworkRequestPayload(input: input, images: parts);
     final resp = await _post(payload);
     final jsonOut = _extractFirstJson(resp);
+
     if (jsonOut == null) throw _jsonMissing(resp);
 
     final result = ArtworkDescriptionResult.fromJson(jsonOut);
@@ -440,20 +442,22 @@ class OpenAiDataSource implements AiDataSource {
     );
 
     final resp = await _post(payload);
-
-    // NEW: Handle unstructured text fallback
     final jsonOut = _extractFirstJson(resp);
+
     if (jsonOut != null && jsonOut.containsKey('content')) {
-      return SimpleTextResult.fromJson(jsonOut, rawJson: jsonEncode(resp));
-    } else {
-      final rawText = _extractRawText(resp) ?? '';
-      return SimpleTextResult(
-        fileName: 'answer.md',
-        content: rawText,
-        commitMessage: 'Generic assistant answer',
+      return SimpleTextResult.fromJson(
+        jsonOut,
         rawJson: jsonEncode(resp),
       );
     }
+
+    final rawText = _extractRawText(resp) ?? '';
+    return SimpleTextResult(
+      fileName: 'answer.md',
+      content: rawText,
+      commitMessage: 'Generic assistant answer',
+      rawJson: jsonEncode(resp),
+    );
   }
 
   @override
@@ -471,37 +475,237 @@ class OpenAiDataSource implements AiDataSource {
 
     return _executePayload<MarketingAssistantResult>(
       payload,
-      (json, {rawJson}) =>
-          MarketingAssistantResult.fromJson(json, contextImages: contextImages, rawJson: rawJson),
+      (json, {rawJson}) => MarketingAssistantResult.fromJson(
+        json,
+        contextImages: contextImages,
+        rawJson: rawJson,
+      ),
     );
   }
 
   Future<T> _executePayload<T extends PersistableResult>(
-      OpenAiRequestPayload payload, T Function(Map<String, dynamic>, {String? rawJson}) factory) async {
+    OpenAiRequestPayload payload,
+    T Function(Map<String, dynamic>, {String? rawJson}) factory,
+  ) async {
     final resp = await _post(payload);
     final jsonOut = _extractFirstJson(resp);
+
     if (jsonOut == null) throw _jsonMissing(resp);
+
     final raw = jsonEncode(resp);
     final result = factory(jsonOut, rawJson: raw);
     result.rawJson = raw;
     return result;
   }
 
-  // ---------- HTTP helpers ----------
-  Future<Map<String, dynamic>> _post(BaseRequestPayload payload,
-      {String contentType = 'application/json'}) async {
+  Future<List<_ResolvedPromptScope>> _resolvePromptScopes(List<String>? scopeFolderPaths) async {
+    final rawScopes = _normalizeScopeList(scopeFolderPaths);
+
+    if (rawScopes.isEmpty) {
+      final coreFolder = await ProjectConfigProvider.getCoreProjectFolderPath(
+        projectRoot,
+        useOverrideCoreFolder: false,
+      );
+
+      rawScopes.add(coreFolder);
+    }
+
+    final out = <_ResolvedPromptScope>[];
+    final seenRel = <String>{};
+
+    for (final rawScope in rawScopes) {
+      final rel = _scopeToProjectRelativePath(rawScope);
+
+      ResolvedProjectConfig resolved;
+
+      try {
+        resolved = await ProjectConfigProvider.getEffectiveResolvedConfig(
+          projectRoot,
+          scopeFolderPath: rawScope,
+        );
+      } catch (_) {
+        resolved = await ProjectConfigProvider.getEffectiveResolvedConfig(
+          projectRoot,
+          scopeFolderPath: null,
+        );
+      }
+
+      final allowed = _normalizeExtensions(resolved.effectiveAllowedFileExtensions);
+
+      final key = rel;
+      if (!seenRel.add(key)) continue;
+
+      out.add(
+        _ResolvedPromptScope(
+          rawScopePath: rawScope,
+          relPath: rel,
+          allowedExtensions: allowed,
+          allowedExtensionsSourcePath: resolved.allowedFileExtensionsSourcePath,
+        ),
+      );
+    }
+
+    return out;
+  }
+
+  List<String> _normalizeScopeList(List<String>? scopes) {
+    if (scopes == null || scopes.isEmpty) return <String>[];
+
+    final out = <String>[];
+    final seen = <String>{};
+
+    for (final raw in scopes) {
+      final trimmed = raw.trim();
+      if (trimmed.isEmpty) continue;
+
+      final normalized = _normalizePath(trimmed);
+      if (seen.add(normalized)) {
+        out.add(normalized);
+      }
+    }
+
+    return out;
+  }
+
+  String _scopeToProjectRelativePath(String rawScope) {
+    final root = _normalizePath(projectRoot);
+    var scope = _normalizePath(rawScope);
+
+    if (scope == root) return '';
+
+    if (scope.startsWith('$root/')) {
+      scope = scope.substring(root.length + 1);
+      return _normalizeRelative(scope);
+    }
+
+    while (scope.startsWith('/')) {
+      scope = scope.substring(1);
+    }
+
+    return _normalizeRelative(scope);
+  }
+
+  String _scopeFoldersString(List<_ResolvedPromptScope> scopes) {
+    if (scopes.isEmpty) return "'lib'";
+
+    return scopes.map((s) {
+      final label = s.relPath.isEmpty ? '.' : s.relPath;
+      return "'$label'";
+    }).join(', ');
+  }
+
+  List<String> _unionAllowedExtensions(List<_ResolvedPromptScope> scopes) {
+    final out = <String>{};
+
+    for (final scope in scopes) {
+      out.addAll(scope.allowedExtensions);
+    }
+
+    final list = out.toList()..sort();
+    return list;
+  }
+
+  List<String>? _withScopePolicyContextSection(
+    List<String>? existing,
+    List<_ResolvedPromptScope> scopes,
+  ) {
+    final section = _buildScopePolicyContextSection(scopes);
+    final out = <String>[...?existing];
+
+    if (section.trim().isNotEmpty) {
+      out.add(section);
+    }
+
+    return out.isEmpty ? null : out;
+  }
+
+  String _buildScopePolicyContextSection(List<_ResolvedPromptScope> scopes) {
+    if (scopes.isEmpty) return '';
+
+    final sb = StringBuffer()
+      ..writeln('### SELECTED WORKFLOW SCOPES AND WRITE POLICY ###')
+      ..writeln()
+      ..writeln(
+          'All generated/modified code file paths must be project-relative and must start with exactly one selected scope below.')
+      ..writeln(
+          'Do not output bare filenames like `App.tsx` when the selected scope is `some_folder`; output `some_folder/...` instead.')
+      ..writeln(
+          'Do not nest one selected scope inside another, e.g. `bin/other_scope/...` is invalid when both `bin` and `other_scope` are selected.')
+      ..writeln();
+
+    for (final scope in scopes) {
+      final label = scope.relPath.isEmpty ? '.' : scope.relPath;
+      final allowed = scope.allowedExtensions.isEmpty
+          ? '(none configured)'
+          : (scope.allowedExtensions.toList()..sort()).join(', ');
+
+      sb.writeln('- Scope: `$label`');
+      sb.writeln('  - Allowed extensions for this scope: $allowed');
+      sb.writeln(
+          '  - Extension policy source: ${_toProjectRelativePath(scope.allowedExtensionsSourcePath, projectRoot)}');
+    }
+
+    return sb.toString();
+  }
+
+  Set<String> _normalizeExtensions(Iterable<String> extensions) {
+    final out = <String>{};
+
+    for (final raw in extensions) {
+      var e = raw.trim().toLowerCase();
+      if (e.isEmpty) continue;
+      if (!e.startsWith('.')) e = '.$e';
+      out.add(e);
+    }
+
+    return out;
+  }
+
+  String _normalizePath(String path) {
+    var p = path.replaceAll('\\', '/').trim();
+
+    while (p.endsWith('/') && p.length > 1) {
+      p = p.substring(0, p.length - 1);
+    }
+
+    return p;
+  }
+
+  String _normalizeRelative(String path) {
+    var p = path.replaceAll('\\', '/').trim();
+
+    while (p.startsWith('/')) {
+      p = p.substring(1);
+    }
+
+    while (p.endsWith('/') && p.length > 1) {
+      p = p.substring(0, p.length - 1);
+    }
+
+    return p;
+  }
+
+  Future<Map<String, dynamic>> _post(
+    BaseRequestPayload payload, {
+    String contentType = 'application/json',
+  }) async {
     final payloadAsJsonMap = payload.toJson();
     final uri = payload.endpointUrl.isNotEmpty ? Uri.parse(payload.endpointUrl) : _defaultEndpoint;
-
     final body = jsonEncode(payloadAsJsonMap);
+
     http.Response res;
-    final Duration overrideTimeOut = Duration(minutes: 61);
+    final overrideTimeOut = const Duration(minutes: 61);
+
     print('overrideDuration: $overrideTimeOut');
+
     try {
       res = await _http
           .post(
             uri,
-            headers: {'Authorization': 'Bearer $apiKey', 'Content-Type': contentType},
+            headers: {
+              'Authorization': 'Bearer $apiKey',
+              'Content-Type': contentType,
+            },
             body: body,
           )
           .timeout(overrideTimeOut);
@@ -558,6 +762,7 @@ class OpenAiDataSource implements AiDataSource {
         detailsCode: 'OPENAI_HTTP_401_UNAUTHORIZED',
       );
     }
+
     if (statusCode == 429) {
       throw RateLimitException(
         msg,
@@ -566,6 +771,7 @@ class OpenAiDataSource implements AiDataSource {
         detailsCode: 'OPENAI_HTTP_429_RATE_LIMIT',
       );
     }
+
     if (statusCode == 400) {
       throw BadRequestException(
         msg,
@@ -614,17 +820,22 @@ class OpenAiDataSource implements AiDataSource {
 
   Map<String, dynamic>? _extractFirstJson(Map<String, dynamic> resp) {
     final output = resp['output'];
+
     if (output is! List) return null;
+
     for (final item in output) {
       final content = (item is Map) ? item['content'] : null;
       if (content is! List) continue;
+
       for (final part in content) {
         if (part is Map) {
           final jsonPart = part['json'];
           if (jsonPart is Map<String, dynamic>) return jsonPart;
+
           final text = part['text'];
           if (text is String) {
             final t = text.trim();
+
             if (t.startsWith('{') && t.endsWith('}')) {
               try {
                 return jsonDecode(t) as Map<String, dynamic>;
@@ -634,22 +845,28 @@ class OpenAiDataSource implements AiDataSource {
         }
       }
     }
+
     return null;
   }
 
   String? _extractRawText(Map<String, dynamic> resp) {
     final output = resp['output'];
+
     if (output is! List || output.isEmpty) return null;
+
     final sb = StringBuffer();
+
     for (final item in output) {
       final content = (item is Map) ? item['content'] : null;
       if (content is! List) continue;
+
       for (final part in content) {
         if (part is Map && part['text'] is String) {
           sb.write(part['text']);
         }
       }
     }
+
     final text = sb.toString().trim();
     return text.isEmpty ? null : text;
   }
@@ -657,10 +874,26 @@ class OpenAiDataSource implements AiDataSource {
   String _safeErrorMessage(String body) {
     try {
       final j = jsonDecode(body);
+
       if (j is Map && j['error'] is Map && j['error']['message'] is String) {
         return j['error']['message'] as String;
       }
     } catch (_) {}
+
     return body;
   }
+}
+
+class _ResolvedPromptScope {
+  final String rawScopePath;
+  final String relPath;
+  final Set<String> allowedExtensions;
+  final String allowedExtensionsSourcePath;
+
+  const _ResolvedPromptScope({
+    required this.rawScopePath,
+    required this.relPath,
+    required this.allowedExtensions,
+    required this.allowedExtensionsSourcePath,
+  });
 }
