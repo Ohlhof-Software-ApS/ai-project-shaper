@@ -8,9 +8,6 @@ import 'package:ai_project_shaper/modules/code_assistant_page/utils/job_manager.
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/job_models.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/project_config.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/workflow_orchestrator.dart';
-import 'package:flutter/widgets.dart';
-
-import '../ai_assistant/ai_source_factory.dart';
 
 class PendingAction<T> {
   final String jobId;
@@ -26,7 +23,14 @@ class PendingAction<T> {
   });
 }
 
-/// Global starter to allow starting new jobs from deeper parts of the UI (e.g. result viewers, editors)
+/// Global starter to allow starting new jobs from deeper parts of the UI
+/// such as result viewers, editors, remote control, and orchestration steps.
+///
+/// Important scope behavior:
+/// - Plan workflow scopes are registered by group id.
+/// - Child jobs retrieve these scopes from the group registry.
+/// - Resume/rerun paths reuse the captured group scopes instead of falling back
+///   to stale global/current scope state.
 class GlobalJobStarter {
   GlobalJobStarter._();
   static final GlobalJobStarter instance = GlobalJobStarter._();
@@ -42,7 +46,7 @@ class GlobalJobStarter {
   // Group scope context captured at orchestration start; reused by auto-resume.
   final Map<String, List<String>> _groupScopesById = <String, List<String>>{};
 
-  // Registry for pending UI actions that need to be triggered by user interaction (e.g., waiting jobs).
+  // Registry for pending UI actions that need to be triggered by user interaction.
   final Map<String, PendingAction> _pendingActions = {};
 
   void attach(AiCodeJobManager manager) {
@@ -50,10 +54,46 @@ class GlobalJobStarter {
   }
 
   void detach(AiCodeJobManager manager) {
-    if (identical(_manager, manager)) _manager = null;
+    if (identical(_manager, manager)) {
+      _manager = null;
+    }
   }
 
-  /// Register whether a plan group (identified by its root plan job id) should be eligible for auto-resume.
+  /// Captures the exact selected scopes for an orchestration group.
+  ///
+  /// The group id should normally be the root plan job id. These scopes are then
+  /// reused for child apply/update/review jobs, manual auto-loop, reruns, and
+  /// resume flows.
+  void registerGroupScopes(String groupId, List<String>? scopes) {
+    final g = groupId.trim();
+    if (g.isEmpty) return;
+
+    final normalized = _normalizeScopeList(scopes);
+    if (normalized.isEmpty) {
+      _groupScopesById.remove(g);
+      return;
+    }
+
+    _groupScopesById[g] = List<String>.unmodifiable(normalized);
+  }
+
+  void clearGroupScopes(String? groupId) {
+    final g = (groupId ?? '').trim();
+    if (g.isEmpty) return;
+    _groupScopesById.remove(g);
+  }
+
+  List<String>? getGroupScopes(String? groupId) {
+    final g = (groupId ?? '').trim();
+    if (g.isEmpty) return null;
+
+    final scopes = _groupScopesById[g];
+    if (scopes == null || scopes.isEmpty) return null;
+
+    return List<String>.from(scopes);
+  }
+
+  /// Register whether a plan group should be eligible for auto-resume.
   void registerAutoResumeForGroup(String groupId, bool enabled) {
     final g = groupId.trim();
     if (g.isEmpty) return;
@@ -78,18 +118,17 @@ class GlobalJobStarter {
     _cancelledGroups.remove(g);
   }
 
-  List<String>? getGroupScopes(String? groupId) {
-    if (groupId == null || groupId.trim().isEmpty) return null;
-    return _groupScopesById[groupId.trim()];
-  }
-
-  /// Marks a group as cancelled and disables auto-resume + pending UI actions for that group.
+  /// Marks a group as cancelled and disables auto-resume + pending UI actions
+  /// for that group.
   void markGroupCancelled(String? groupId, {String reason = 'cancelled'}) {
     final g = (groupId ?? '').trim();
     if (g.isEmpty) return;
 
     _cancelledGroups.add(g);
     _autoResumeGroups.remove(g);
+
+    // Cancellation intentionally clears scopes because this group must not
+    // resume after being explicitly cancelled.
     _groupScopesById.remove(g);
 
     final toRemove = <String>[];
@@ -109,6 +148,7 @@ class GlobalJobStarter {
     final m = _manager;
     if (m != null) {
       bool changed = false;
+
       for (final job in m.jobs) {
         final jobGroup = (job.groupId ?? job.id).trim();
         if (jobGroup != g) continue;
@@ -117,6 +157,7 @@ class GlobalJobStarter {
             job.status == JobStatus.running ||
             job.status == JobStatus.saving ||
             job.status == JobStatus.waiting;
+
         if (!isActive) continue;
 
         job.isCancelled = true;
@@ -124,12 +165,12 @@ class GlobalJobStarter {
         job.outcome = JobOutcomeDetails.userCancelled(reason: 'Group cancelled by user');
         changed = true;
       }
+
       if (changed) {
         m.notifyListeners();
       }
     }
 
-    // ignore: avoid_print
     print('GlobalJobStarter: group "$g" marked cancelled ($reason).');
   }
 
@@ -158,14 +199,15 @@ class GlobalJobStarter {
     return _pendingActions[jobId];
   }
 
-  /// Generic helper to start any sub-job tied to a group (e.g. a plan workflow).
-  /// - parentId: id of the immediate parent job (usually the plan job)
-  /// - groupId: id of the overarching group (use the plan job id)
-  /// - iteration: current iteration number (starting at 1)
+  /// Generic helper to start any sub-job tied to a group.
+  ///
+  /// [basePathSnapshot] is optional for backward compatibility. When omitted,
+  /// the current global editor root is used.
   GenerationJob? startSubJob({
     required JobType type,
     required String prompt,
     required Future<PersistableResult> Function(String) generator,
+    String? basePathSnapshot,
     String? titleSuffix,
     String? parentId,
     String? groupId,
@@ -183,15 +225,21 @@ class GlobalJobStarter {
     if ((parentId ?? '').trim().isNotEmpty) {
       final parentExists = m.jobs.any((j) => j.id == parentId);
       if (!parentExists) {
-        markGroupCancelled(effectiveGroup.isEmpty ? null : effectiveGroup,
-            reason: 'parent job missing before scheduling sub-job');
+        markGroupCancelled(
+          effectiveGroup.isEmpty ? null : effectiveGroup,
+          reason: 'parent job missing before scheduling sub-job',
+        );
         return null;
       }
 
       final parent = m.jobs.firstWhere((j) => j.id == parentId);
       final parentCancelled = parent.status == JobStatus.cancelled || parent.isCancelled;
+
       if (parentCancelled) {
-        markGroupCancelled(effectiveGroup.isEmpty ? null : effectiveGroup, reason: 'parent job cancelled');
+        markGroupCancelled(
+          effectiveGroup.isEmpty ? null : effectiveGroup,
+          reason: 'parent job cancelled',
+        );
         return null;
       }
     }
@@ -200,7 +248,7 @@ class GlobalJobStarter {
       type: type,
       prompt: prompt,
       generator: generator,
-      basePathSnapshot: currentGlobalEditorRootPath,
+      basePathSnapshot: basePathSnapshot ?? currentGlobalEditorRootPath,
       titleSuffix: titleSuffix,
       parentId: parentId,
       groupId: groupId,
@@ -210,7 +258,6 @@ class GlobalJobStarter {
   }
 
   /// Runs an automated plan workflow cycle for a given plan job.
-  /// Delegates to WorkflowOrchestrator to manage apply -> update -> review loops.
   Future<void> runPlanWorkflowAuto(
     GenerationJob planJob, {
     int maxIterations = 3,
@@ -223,24 +270,29 @@ class GlobalJobStarter {
     if (m == null) return;
 
     final root = planJob.basePathSnapshot;
-    final primaryScope = scopeFolderPaths?.isNotEmpty == true ? scopeFolderPaths!.first : null;
+
+    final incomingScopes = _normalizeScopeList(scopeFolderPaths);
+    final existingGroupScopes = _normalizeScopeList(getGroupScopes(planJob.id));
+    final requestedScopes = incomingScopes.isNotEmpty ? incomingScopes : existingGroupScopes;
+
+    final primaryScope = requestedScopes.isNotEmpty ? requestedScopes.first : null;
+
     final effectiveScope = _resolveEffectiveScopeForRoot(
       root,
       preferredScopeFolderPath: primaryScope,
     );
 
-    // Ensure project config for additional instructions in the same scope context.
-    await ProjectConfigProvider.setCurrentForRoot(root, scopeFolderPath: effectiveScope);
+    await ProjectConfigProvider.setCurrentForRoot(
+      root,
+      scopeFolderPath: effectiveScope,
+    );
 
-    if (scopeFolderPaths != null && scopeFolderPaths.isNotEmpty) {
-      _groupScopesById[planJob.id] = scopeFolderPaths;
+    if (requestedScopes.isNotEmpty) {
+      registerGroupScopes(planJob.id, requestedScopes);
+    } else if ((effectiveScope ?? '').trim().isNotEmpty) {
+      registerGroupScopes(planJob.id, [effectiveScope!]);
     } else {
-      final capturedScope = ProjectConfigProvider.getCurrentScopeFolderPath(root);
-      if ((capturedScope ?? '').trim().isNotEmpty) {
-        _groupScopesById[planJob.id] = [capturedScope!];
-      } else {
-        _groupScopesById.remove(planJob.id);
-      }
+      clearGroupScopes(planJob.id);
     }
 
     // This is an explicit fresh auto-run request for this group.
@@ -248,6 +300,7 @@ class GlobalJobStarter {
     registerAutoResumeForGroup(planJob.id, true);
 
     final orchestrator = WorkflowOrchestrator(manager: m);
+
     await orchestrator.runAutoPlanCycle(
       planJob: planJob,
       maxIterations: maxIterations,
@@ -258,17 +311,13 @@ class GlobalJobStarter {
     );
   }
 
-  /// Watches [job] until it completes. If it succeeds and looks like part of a plan group,
-  /// auto-resume the remaining steps (update -> review, or full loop after review) when enabled
-  /// for the corresponding plan group.
+  /// Watches [job] until it completes. If it succeeds and looks like part of a
+  /// plan group, auto-resume the remaining steps when enabled for the group.
   Future<void> watchAndMaybeResume(GenerationJob job) async {
     final m = _manager;
     if (m == null) return;
 
-    // poll
     while (true) {
-      // If job has been removed from manager, treat it as terminal cancellation and
-      // disable future auto-resume for this group.
       final stillTracked = m.jobs.any((j) => j.id == job.id);
       if (!stillTracked) {
         markGroupCancelled(job.groupId, reason: 'job removed from manager');
@@ -285,37 +334,49 @@ class GlobalJobStarter {
           job.status == JobStatus.cancelled) {
         break;
       }
+
       await Future.delayed(const Duration(milliseconds: 250));
     }
 
-    // Per-group gating: only auto-resume if the plan group was registered for it.
     if (job.status != JobStatus.success) {
       if (job.status == JobStatus.cancelled || job.isCancelled) {
         markGroupCancelled(job.groupId, reason: 'terminal cancelled');
       }
       return;
     }
+
     if (job.groupId == null) return;
     if (isGroupCancelled(job.groupId)) return;
     if (!_autoResumeGroups.contains(job.groupId)) return;
-    if (job.type != JobType.update && job.type != JobType.review && job.type != JobType.taskApply) return;
+
+    if (job.type != JobType.update && job.type != JobType.review && job.type != JobType.taskApply) {
+      return;
+    }
 
     final root = job.basePathSnapshot;
-    
+
     final groupScopes = getGroupScopes(job.groupId!);
-    final primaryScope = groupScopes?.isNotEmpty == true ? groupScopes!.first : null;
-    
-    final resolvedPrimaryScope = primaryScope ?? _resolveEffectiveScopeForRoot(
+    final primaryScope = (groupScopes != null && groupScopes.isNotEmpty) ? groupScopes.first : null;
+
+    final resolvedPrimaryScope = primaryScope ??
+        _resolveEffectiveScopeForRoot(
           root,
           preferredScopeFolderPath: ProjectConfigProvider.getCurrentScopeFolderPath(root),
         );
 
-    await ProjectConfigProvider.setCurrentForRoot(root, scopeFolderPath: resolvedPrimaryScope);
+    await ProjectConfigProvider.setCurrentForRoot(
+      root,
+      scopeFolderPath: resolvedPrimaryScope,
+    );
 
     final finalScopes = groupScopes ?? (resolvedPrimaryScope != null ? [resolvedPrimaryScope] : null);
 
     final orchestrator = WorkflowOrchestrator(manager: m);
-    await orchestrator.resumeFromJob(job, scopeFolderPaths: finalScopes);
+
+    await orchestrator.resumeFromJob(
+      job,
+      scopeFolderPaths: finalScopes,
+    );
   }
 
   String? _resolveEffectiveScopeForRoot(
@@ -329,5 +390,24 @@ class GlobalJobStarter {
     if (existing.isNotEmpty) return existing;
 
     return null;
+  }
+
+  List<String> _normalizeScopeList(List<String>? scopes) {
+    if (scopes == null || scopes.isEmpty) return const <String>[];
+
+    final out = <String>[];
+    final seen = <String>{};
+
+    for (final raw in scopes) {
+      final s = raw.trim();
+      if (s.isEmpty) continue;
+
+      final normalized = s.replaceAll('\\', '/');
+      if (seen.add(normalized)) {
+        out.add(normalized);
+      }
+    }
+
+    return out;
   }
 }

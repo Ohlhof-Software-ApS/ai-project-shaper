@@ -1,6 +1,5 @@
 import 'dart:io';
 
-import 'package:ai_project_shaper/constants.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistant_file_helper.dart';
 import 'package:ai_project_shaper/modules/editor_browser/data/utils/path_filters.dart';
 
@@ -25,11 +24,13 @@ class TaskApplyReport {
     sb.writeln();
     sb.writeln('- Applied tasks: $appliedCount');
     sb.writeln('- Created files: ${createdFiles.length}');
+
     if (createdFiles.isNotEmpty) {
       for (final f in createdFiles) {
         sb.writeln('  - ${_relPath(f)}');
       }
     }
+
     if (failures.isNotEmpty) {
       sb.writeln();
       sb.writeln('## Failures');
@@ -37,6 +38,7 @@ class TaskApplyReport {
         sb.writeln('- $f');
       }
     }
+
     if (tasksPerFile.isNotEmpty) {
       sb.writeln();
       sb.writeln('## Details by file');
@@ -47,21 +49,26 @@ class TaskApplyReport {
         }
       }
     }
+
     return sb.toString();
   }
 
   String _relPath(String absolute) {
-    final root = rootPath.replaceAll('\\', '/'); // Use the injected rootPath
+    final root = rootPath.replaceAll('\\', '/');
     final a = absolute.replaceAll('\\', '/');
-    if (a.startsWith(root)) return a.substring(root.length + 1);
+    if (a.startsWith('$root/')) return a.substring(root.length + 1);
+    if (a == root) return '.';
     return absolute;
   }
 }
 
 /// Utility responsible for applying textual tasks as //TODO lines to project files.
-/// It now uses framework-aware path resolution via [PersistantFileHelper.ensureProjectRelative]
-/// so that Flutter root files (pubspec.yaml, assets/ etc.) are not incorrectly prefixed
-/// with lib/src and web projects behave consistently.
+///
+/// Important scope behavior:
+/// - Existing-file basename search is restricted to [scopeFolderPaths] when provided.
+/// - New files are resolved using the same scope list.
+/// - This prevents an ambiguous file label like `types.ts` from resolving to an
+///   unrelated `playground/.../types.ts` outside the selected workflow scope.
 class TaskApplicator {
   TaskApplicator._();
 
@@ -69,6 +76,7 @@ class TaskApplicator {
     required List<String> tasks,
     required List<String> fileNames,
     required String rootPath,
+    List<String>? scopeFolderPaths,
   }) async {
     final createdFiles = <String>[];
     final failures = <String>[];
@@ -83,13 +91,25 @@ class TaskApplicator {
       final task = sanitizeTask(taskRaw);
 
       try {
-        String? targetPath = await locateFilePathSmart(fileLabel, rootPath: rootPath);
+        String? targetPath = await locateFilePathSmart(
+          fileLabel,
+          rootPath: rootPath,
+          scopeFolderPaths: scopeFolderPaths,
+        );
+
         if (targetPath == null) {
-          // Create a new file suggestion using project-aware rules. This prevents
-          // creating src/pubspec.yaml, src/assets/... etc. in Flutter projects.
           final logical = fileLabel.isEmpty ? 'lib/new_file.dart' : fileLabel;
-          final rel = PersistantFileHelper.resolveProjectPath(logical, projectRoot: rootPath);
-          final abs = _absPath(rootPath, rel);
+          final rel = PersistantFileHelper.resolveProjectPath(
+            logical,
+            projectRoot: rootPath,
+            scopeFolderPaths: scopeFolderPaths,
+          );
+          final abs = _absPath(
+            rootPath,
+            rel,
+            scopeFolderPaths: scopeFolderPaths,
+          );
+
           await File(abs).parent.create(recursive: true);
           await File(abs).writeAsString('');
           createdFiles.add(abs);
@@ -125,35 +145,68 @@ class TaskApplicator {
     await f.writeAsString(updated);
   }
 
-  /// Resolves [proposed] (which may be absolute or relative and may contain
-  /// lib/src/assets prefixes) to an existing file under [rootPath] using the
-  /// shared project-aware resolver. If the file cannot be found, returns null.
-  static Future<String?> locateFilePathSmart(String proposed, {required String rootPath}) async {
-    // 1) Absolute path check first.
-    if (proposed.trim().isNotEmpty) {
-      final p = proposed.replaceAll('\\', '/');
-      if (p.startsWith('/') || RegExp(r'^[A-Za-z]:/').hasMatch(p)) {
+  /// Resolves [proposed] to an existing file under [rootPath].
+  ///
+  /// Strategy:
+  /// 1. Accept an absolute path only if it exists and, when scopes are provided,
+  ///    it is inside one of those scopes.
+  /// 2. Normalize using the project-aware resolver and test that candidate.
+  /// 3. Search by basename, but only inside selected scopes when provided.
+  static Future<String?> locateFilePathSmart(
+    String proposed, {
+    required String rootPath,
+    List<String>? scopeFolderPaths,
+  }) async {
+    final trimmed = proposed.trim();
+    final root = rootPath.replaceAll('\\', '/');
+
+    if (trimmed.isNotEmpty) {
+      final p = trimmed.replaceAll('\\', '/');
+      if (_isAbsolute(p)) {
         final f = File(p);
-        if (await f.exists()) return f.path;
+        if (await f.exists()) {
+          if (_hasScopes(scopeFolderPaths) && !_isInsideAnyScopeAbs(p, root, scopeFolderPaths!)) {
+            return null;
+          }
+          return f.path;
+        }
       }
     }
 
-    final root = rootPath.replaceAll('\\', '/');
+    final logical = trimmed.isEmpty ? 'lib/main.dart' : trimmed;
+    final rel = PersistantFileHelper.resolveProjectPath(
+      logical,
+      projectRoot: rootPath,
+      scopeFolderPaths: scopeFolderPaths,
+    );
 
-    // 2) Use project-aware resolver to compute a candidate relative path.
-    final logical = proposed.trim().isEmpty ? 'lib/main.dart' : proposed;
-    final rel = PersistantFileHelper.resolveProjectPath(logical, projectRoot: rootPath);
     final candidate = '$root/$rel';
-    if (await File(candidate).exists()) return candidate;
+    if (await File(candidate).exists()) {
+      if (_hasScopes(scopeFolderPaths) && !_isInsideAnyScopeAbs(candidate, root, scopeFolderPaths!)) {
+        return null;
+      }
+      return candidate;
+    }
 
-    // 3) Fallback: scan by basename, skipping dev/metadata paths.
     final baseName = _basename(rel);
-    return _searchByFileName(root, baseName);
+    return _searchByFileName(
+      root,
+      baseName,
+      scopeFolderPaths: scopeFolderPaths,
+    );
   }
 
-  static String _absPath(String root, String relative) {
+  static String _absPath(
+    String root,
+    String relative, {
+    List<String>? scopeFolderPaths,
+  }) {
     final r = root.replaceAll('\\', '/');
-    final rel = PersistantFileHelper.resolveProjectPath(relative, projectRoot: root);
+    final rel = PersistantFileHelper.resolveProjectPath(
+      relative,
+      projectRoot: root,
+      scopeFolderPaths: scopeFolderPaths,
+    );
     return '$r/$rel';
   }
 
@@ -163,17 +216,40 @@ class TaskApplicator {
     return idx == -1 ? norm : norm.substring(idx + 1);
   }
 
-  static Future<String?> _searchByFileName(String root, String baseName) async {
+  static bool _isAbsolute(String p) {
+    if (p.startsWith('/')) return true;
+    return RegExp(r'^[A-Za-z]:/').hasMatch(p);
+  }
+
+  static bool _hasScopes(List<String>? scopeFolderPaths) {
+    return scopeFolderPaths != null && scopeFolderPaths.isNotEmpty;
+  }
+
+  static Future<String?> _searchByFileName(
+    String root,
+    String baseName, {
+    List<String>? scopeFolderPaths,
+  }) async {
     try {
-      final queue = <Directory>[Directory(root)];
+      final queue = <Directory>[];
       final visited = <String>{};
+
+      final searchRoots = await _searchRoots(
+        root,
+        scopeFolderPaths: scopeFolderPaths,
+      );
+
+      queue.addAll(searchRoots);
+
       while (queue.isNotEmpty) {
         final dir = queue.removeLast();
-        final dirPath = dir.path;
+        final dirPath = dir.path.replaceAll('\\', '/');
         if (!visited.add(dirPath)) continue;
+
         await for (final entity in dir.list(recursive: false, followLinks: false)) {
-          final p = entity.path;
+          final p = entity.path.replaceAll('\\', '/');
           final type = await FileSystemEntity.type(p, followLinks: false);
+
           if (type == FileSystemEntityType.directory) {
             if (DevPathFilter.shouldExcludePath(p, isDirectory: true)) continue;
             queue.add(Directory(p));
@@ -186,6 +262,64 @@ class TaskApplicator {
         }
       }
     } catch (_) {}
+
     return null;
+  }
+
+  static Future<List<Directory>> _searchRoots(
+    String root, {
+    List<String>? scopeFolderPaths,
+  }) async {
+    final roots = <Directory>[];
+
+    if (scopeFolderPaths != null && scopeFolderPaths.isNotEmpty) {
+      for (final raw in scopeFolderPaths) {
+        final abs = _scopeToAbsolute(raw, root);
+        final dir = Directory(abs);
+        if (await dir.exists()) {
+          roots.add(dir);
+        }
+      }
+    }
+
+    if (roots.isEmpty) {
+      roots.add(Directory(root));
+    }
+
+    return roots;
+  }
+
+  static String _scopeToAbsolute(String rawScope, String root) {
+    final normalizedRoot = _normalizePath(root);
+    var s = _normalizePath(rawScope);
+
+    if (!_isAbsolute(s)) {
+      s = _normalizePath('$normalizedRoot/$s');
+    }
+
+    return s;
+  }
+
+  static bool _isInsideAnyScopeAbs(
+    String absolutePath,
+    String root,
+    List<String> scopeFolderPaths,
+  ) {
+    final p = _normalizePath(absolutePath);
+    for (final raw in scopeFolderPaths) {
+      final scopeAbs = _scopeToAbsolute(raw, root);
+      if (p == scopeAbs || p.startsWith('$scopeAbs/')) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  static String _normalizePath(String path) {
+    var p = path.replaceAll('\\', '/').trim();
+    while (p.endsWith('/') && p.length > 1) {
+      p = p.substring(0, p.length - 1);
+    }
+    return p;
   }
 }

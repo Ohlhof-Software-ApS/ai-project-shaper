@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:ai_project_shaper/constants.dart';
-import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_data_source.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_plan_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_update_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/image_result.dart';
@@ -14,15 +13,13 @@ import 'package:ai_project_shaper/modules/code_assistant_page/models/context_ima
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/global_job_starter.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/job_manager.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/job_models.dart';
-import 'package:ai_project_shaper/modules/editor_browser/data/utils/plan_host_scope_guard.dart';
 import 'package:ai_project_shaper/modules/editor_browser/data/utils/marker_comment_cleaner.dart';
+import 'package:ai_project_shaper/modules/editor_browser/data/utils/plan_host_scope_guard.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/project_snapshot_builder.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/task_applicator.dart';
-import 'package:ai_project_shaper/modules/code_assistant_page/widgets/visual_review_dialog.dart';
 import 'package:ai_project_shaper/modules/git/git_client.dart';
 import 'package:ai_project_shaper/modules/git/git_summary_service.dart';
 import 'package:ai_project_shaper/modules/git/git_workflow_context.dart';
-import 'package:flutter/material.dart';
 
 import 'project_config.dart';
 
@@ -41,10 +38,23 @@ class WorkflowOrchestrator {
     List<String>? scopeFolderPaths,
   }) async {
     if (planJob.result is! CodePlanResult) return;
+
     final root = planJob.basePathSnapshot;
     final groupId = planJob.id;
 
-    await _refreshScopedConfig(root, scopeFolderPath: scopeFolderPaths?.isNotEmpty == true ? scopeFolderPaths!.first : null);
+    final workflowScopeFolderPaths = _resolveWorkflowScopes(
+      groupId,
+      scopeFolderPaths,
+    );
+
+    if (workflowScopeFolderPaths != null && workflowScopeFolderPaths.isNotEmpty) {
+      GlobalJobStarter.instance.registerGroupScopes(groupId, workflowScopeFolderPaths);
+    }
+
+    await _refreshScopedConfig(
+      root,
+      scopeFolderPath: _primaryScope(workflowScopeFolderPaths),
+    );
 
     // Fresh orchestration request for this group.
     GlobalJobStarter.instance.clearGroupCancellation(groupId);
@@ -64,7 +74,10 @@ class WorkflowOrchestrator {
           break;
         }
 
-        await _refreshScopedConfig(root, scopeFolderPath: scopeFolderPaths?.isNotEmpty == true ? scopeFolderPaths!.first : null);
+        await _refreshScopedConfig(
+          root,
+          scopeFolderPath: _primaryScope(workflowScopeFolderPaths),
+        );
 
         final currentPlanJob = manager.jobs.firstWhere(
           (j) => j.id == planJob.id,
@@ -82,17 +95,17 @@ class WorkflowOrchestrator {
 
         if (currentTasks.isEmpty) break;
 
-        // Scoped write policy for implementation-plan flow.
         final guarded = await PlanHostScopeGuard.filterPlanTasks(
           tasks: currentTasks,
           fileNames: currentFiles,
           projectRoot: root,
-          scopeFolderPaths: scopeFolderPaths,
+          scopeFolderPaths: workflowScopeFolderPaths,
         );
 
         if (guarded.hasBlocked) {
           print(
-              '[PlanScopeGuard][auto-loop][iter $iteration] skipped ${guarded.blocked.length} task(s) due to scoped write policy.');
+            '[PlanScopeGuard][auto-loop][iter $iteration] skipped ${guarded.blocked.length} task(s) due to scoped write policy.',
+          );
           for (final b in guarded.blocked) {
             final raw = b.rawFileName.trim().isEmpty ? '(missing file label)' : b.rawFileName;
             print('  - #${b.index + 1}: $raw -> ${b.normalizedRelativePath} | ${b.reason}');
@@ -107,14 +120,19 @@ class WorkflowOrchestrator {
               tasks: guarded.allowedTasks,
               fileNames: guarded.allowedFileNames,
               rootPath: root,
+              scopeFolderPaths: workflowScopeFolderPaths,
             );
 
             final md = StringBuffer()..writeln(report.toMarkdown());
+
             if (guarded.hasBlocked) {
               md
                 ..writeln()
-                ..writeln(guarded.blockedAsMarkdown(
-                    heading: 'Scoped write policy (implementation-plan auto-loop)'));
+                ..writeln(
+                  guarded.blockedAsMarkdown(
+                    heading: 'Scoped write policy (implementation-plan auto-loop)',
+                  ),
+                );
             }
 
             return SimpleTextResult(
@@ -128,7 +146,7 @@ class WorkflowOrchestrator {
           parentId: planJob.id,
           groupId: groupId,
           iteration: iteration,
-          scopeFolderPaths: scopeFolderPaths,
+          scopeFolderPaths: workflowScopeFolderPaths,
         );
 
         if (applyJob == null) {
@@ -141,10 +159,10 @@ class WorkflowOrchestrator {
           break;
         }
 
-        // All tasks were blocked by scoped write policy. Stop the loop gracefully.
         if (!guarded.hasAllowed) {
           print(
-              '[PlanScopeGuard][auto-loop][iter $iteration] no eligible tasks remain after scope filtering; stopping auto-loop.');
+            '[PlanScopeGuard][auto-loop][iter $iteration] no eligible tasks remain after scope filtering; stopping auto-loop.',
+          );
           break;
         }
 
@@ -153,23 +171,35 @@ class WorkflowOrchestrator {
           break;
         }
 
-        await _refreshScopedConfig(root, scopeFolderPath: scopeFolderPaths?.isNotEmpty == true ? scopeFolderPaths!.first : null);
+        await _refreshScopedConfig(
+          root,
+          scopeFolderPath: _primaryScope(workflowScopeFolderPaths),
+        );
 
         final updatedProjectFileList = await ProjectSnapshotBuilder.buildStructuredCoreSnapshot(
           rootPath: root,
-          scopeFolderPaths: scopeFolderPaths,
+          scopeFolderPaths: workflowScopeFolderPaths,
         );
 
         final updateJob = await _startWithRetries(
           type: JobType.update,
           prompt: 'Continue implementation based on attached project snapshot.',
           generator: (_) async {
-            final primaryScope = scopeFolderPaths?.isNotEmpty == true ? scopeFolderPaths!.first : null;
-            final addIns = await ProjectConfigProvider.getAdditionalAiInstructions(root, scopeFolderPath: primaryScope);
-            final ds = AiSourceFactory.create(projectRoot: root, additionalInstructions: addIns);
+            final primaryScope = _primaryScope(workflowScopeFolderPaths);
+            final addIns = await ProjectConfigProvider.getAdditionalAiInstructions(
+              root,
+              scopeFolderPath: primaryScope,
+            );
+
+            final ds = AiSourceFactory.create(
+              projectRoot: root,
+              additionalInstructions: addIns,
+            );
+
             return ds.continueCode(
               contextImages: reviewContext,
               projectFiles: updatedProjectFileList,
+              scopeFolderPaths: workflowScopeFolderPaths,
             );
           },
           root: root,
@@ -177,7 +207,7 @@ class WorkflowOrchestrator {
           parentId: planJob.id,
           groupId: groupId,
           iteration: iteration,
-          scopeFolderPaths: scopeFolderPaths,
+          scopeFolderPaths: workflowScopeFolderPaths,
         );
 
         if (updateJob == null) {
@@ -192,13 +222,16 @@ class WorkflowOrchestrator {
 
         try {
           await MarkerCommentCleaner.cleanProject(
-              rootPath: root, kinds: {MarkerKind.plan, MarkerKind.todo, MarkerKind.question});
+            rootPath: root,
+            kinds: {MarkerKind.plan, MarkerKind.todo, MarkerKind.question},
+          );
         } catch (e) {
           print('Failed to clean AI markers before review: $e');
         }
 
         if (updateJob.result is CodeUpdateResult) {
           final res = updateJob.result as CodeUpdateResult;
+
           if (res.imageAssets.isNotEmpty) {
             final imageBatchResult = await _handleImageGenerations(
               result: res,
@@ -206,7 +239,7 @@ class WorkflowOrchestrator {
               iteration: iteration,
               planJobId: planJob.id,
               groupId: groupId,
-              scopeFolderPaths: scopeFolderPaths,
+              scopeFolderPaths: workflowScopeFolderPaths,
             );
 
             if (imageBatchResult.wasCancelled) {
@@ -216,12 +249,15 @@ class WorkflowOrchestrator {
 
             for (final path in imageBatchResult.generatedImagePaths) {
               final fileName = path.split('/').last;
+
               if (!reviewContext.any((img) => img.path == path)) {
-                reviewContext.add(ContextImage(
-                  id: DateTime.now().microsecondsSinceEpoch.toString(),
-                  path: path,
-                  description: 'Generated asset: $fileName',
-                ));
+                reviewContext.add(
+                  ContextImage(
+                    id: DateTime.now().microsecondsSinceEpoch.toString(),
+                    path: path,
+                    description: 'Generated asset: $fileName',
+                  ),
+                );
               }
             }
           }
@@ -238,10 +274,12 @@ class WorkflowOrchestrator {
               if (res != null) {
                 reviewContext = res;
               }
+
               return SimpleTextResult(
-                  fileName: 'human_review_log.md',
-                  content: 'Human review completed by user.',
-                  commitMessage: 'Human review completed by user.');
+                fileName: 'human_review_log.md',
+                content: 'Human review completed by user.',
+                commitMessage: 'Human review completed by user.',
+              );
             },
             basePathSnapshot: root,
             titleSuffix: 'waiting for human',
@@ -273,36 +311,53 @@ class WorkflowOrchestrator {
           }
         }
 
-        final freshPlanJob = manager.jobs.firstWhere((j) => j.id == planJob.id, orElse: () => planJob);
+        final freshPlanJob = manager.jobs.firstWhere(
+          (j) => j.id == planJob.id,
+          orElse: () => planJob,
+        );
+
         final freshResult = freshPlanJob.result as CodePlanResult;
         final freshCriteria = freshResult.acceptanceCriteria.join('\n');
 
-        await _refreshScopedConfig(root, scopeFolderPath: scopeFolderPaths?.isNotEmpty == true ? scopeFolderPaths!.first : null);
+        await _refreshScopedConfig(
+          root,
+          scopeFolderPath: _primaryScope(workflowScopeFolderPaths),
+        );
 
         final reviewProjectFiles = await ProjectSnapshotBuilder.buildStructuredCoreSnapshot(
           rootPath: root,
-          scopeFolderPaths: scopeFolderPaths,
+          scopeFolderPaths: workflowScopeFolderPaths,
         );
 
         final reviewJob = await _startWithRetries(
           type: JobType.review,
           prompt: 'Review project vs acceptance criteria',
           generator: (_) async {
-            final primaryScope = scopeFolderPaths?.isNotEmpty == true ? scopeFolderPaths!.first : null;
-            final addIns = await ProjectConfigProvider.getAdditionalAiInstructions(root, scopeFolderPath: primaryScope);
-            final ds = AiSourceFactory.create(projectRoot: root, additionalInstructions: addIns);
+            final primaryScope = _primaryScope(workflowScopeFolderPaths);
+            final addIns = await ProjectConfigProvider.getAdditionalAiInstructions(
+              root,
+              scopeFolderPath: primaryScope,
+            );
+
+            final ds = AiSourceFactory.create(
+              projectRoot: root,
+              additionalInstructions: addIns,
+            );
+
             return ds.reviewImplementation(
               input: 'Review attached project context against acceptance criteria.',
               acceptanceCriteria: freshCriteria,
               contextImages: reviewContext,
-              projectFiles: reviewProjectFiles);
+              projectFiles: reviewProjectFiles,
+              scopeFolderPaths: workflowScopeFolderPaths,
+            );
           },
           root: root,
           titleSuffix: 'review • iter $iteration',
           parentId: planJob.id,
           groupId: groupId,
           iteration: iteration,
-          scopeFolderPaths: scopeFolderPaths,
+          scopeFolderPaths: workflowScopeFolderPaths,
         );
 
         if (reviewJob == null) {
@@ -323,12 +378,15 @@ class WorkflowOrchestrator {
           final nextFiles = List<String>.from(r.fileNameToAddTheTaskTo);
 
           final nextSet = nextTasks.toSet();
+
           if (nextSet.isEmpty) break;
+
           if (nextSet.length == lastTaskSet.length && nextSet.containsAll(lastTaskSet)) {
             break;
           }
 
-          final currentPlanJobAsCodePlanResult = (currentPlanJob.result as CodePlanResult);
+          final currentPlanJobAsCodePlanResult = currentPlanJob.result as CodePlanResult;
+
           final updatedPlanResult = CodePlanResult(
             result: currentPlanJobAsCodePlanResult.result,
             fileNameToAddTheTaskTo: nextFiles,
@@ -345,7 +403,6 @@ class WorkflowOrchestrator {
         }
 
         iteration += 1;
-        if (iteration > maxIterations) break;
       }
     } finally {
       await _runFlutterPubGet(root);
@@ -377,6 +434,7 @@ class WorkflowOrchestrator {
     if (cycleFailed) {
       print('Auto plan cycle finished with failures.');
     }
+
     if (terminatedByCancellation) {
       print('Auto plan cycle terminated by cancellation.');
     }
@@ -405,7 +463,6 @@ class WorkflowOrchestrator {
 
       final prompt = asset.prompt.trim().isNotEmpty ? asset.prompt.trim() : rawAssetName;
 
-      // --- NEW: Map the AI's readable abstraction to strict API ratios ---
       String mappedAspectRatio = '1:1';
       final rawRatio = asset.aspectRatio.trim().toLowerCase();
 
@@ -416,18 +473,24 @@ class WorkflowOrchestrator {
       } else if (rawRatio.contains('square')) {
         mappedAspectRatio = '1:1';
       } else if (rawRatio.isNotEmpty) {
-        // Fallback: If the AI output "16:9" directly, pass it through
         mappedAspectRatio = rawRatio;
       }
-      // -------------------------------------------------------------------
 
       final imageJob = await _startWithRetries(
         type: JobType.imageCreate,
         prompt: prompt,
         generator: (p) async {
-          final primaryScope = scopeFolderPaths?.isNotEmpty == true ? scopeFolderPaths!.first : null;
-          final addIns = await ProjectConfigProvider.getAdditionalAiInstructions(root, scopeFolderPath: primaryScope);
-          final ds = AiSourceFactory.createImageGenerator(projectRoot: root, additionalInstructions: addIns);
+          final primaryScope = _primaryScope(scopeFolderPaths);
+          final addIns = await ProjectConfigProvider.getAdditionalAiInstructions(
+            root,
+            scopeFolderPath: primaryScope,
+          );
+
+          final ds = AiSourceFactory.createImageGenerator(
+            projectRoot: root,
+            additionalInstructions: addIns,
+          );
+
           return ds.createImage(
             p,
             aspectRatio: mappedAspectRatio,
@@ -463,14 +526,17 @@ class WorkflowOrchestrator {
         final outcome = imageJob.outcome;
         final reason = outcome?.reasonLabel ?? imageJob.error ?? 'unknown failure';
         final retryable = outcome?.retryable ?? false;
+
         print(
           'Failed to generate asset "$rawAssetName" after retry policy '
           '(status=${imageJob.status.name}, retryable=$retryable, reason=$reason).',
         );
+
         continue;
       }
 
       final imgRes = imageJob.result as ImageResult;
+
       if (imgRes.savedFilePaths == null || imgRes.savedFilePaths!.isEmpty) {
         print('Image generation succeeded for "$rawAssetName" but produced no saved file path.');
         continue;
@@ -521,11 +587,11 @@ class WorkflowOrchestrator {
       final hasGeneratedInFlowChange = changedFiles.any(
         (p) => p == 'assets/generated_in_flow' || p.startsWith('assets/generated_in_flow/'),
       );
-      if (!hasGeneratedInFlowChange) {
-        return;
-      }
+
+      if (!hasGeneratedInFlowChange) return;
 
       await git.run(['add', '-A'], workingDirectory: root);
+
       final commitRes = await git.run(
         ['commit', '-m', 'add newly generated images'],
         workingDirectory: root,
@@ -560,6 +626,7 @@ class WorkflowOrchestrator {
 
       final normalized = pathPart.replaceAll('\\', '/').trim();
       if (normalized.isEmpty) continue;
+
       out.add(normalized);
     }
 
@@ -584,7 +651,12 @@ class WorkflowOrchestrator {
       final inside = await git.run(['rev-parse', '--is-inside-work-tree'], workingDirectory: root);
       if (!inside.isSuccess) return;
 
-      final workingExists = await _localBranchExists(git: git, root: root, branch: workingBranch!);
+      final workingExists = await _localBranchExists(
+        git: git,
+        root: root,
+        branch: workingBranch!,
+      );
+
       if (!workingExists) {
         final checkoutIntegration = await git.run(['checkout', integrationBranch!], workingDirectory: root);
         if (checkoutIntegration.isSuccess) {
@@ -599,6 +671,7 @@ class WorkflowOrchestrator {
         root: root,
         workingBranch: workingBranch,
       );
+
       if (!prep.success) {
         print('Finalize merge skipped: ${prep.reason}');
         return;
@@ -607,7 +680,8 @@ class WorkflowOrchestrator {
       final checkoutIntegration = await git.run(['checkout', integrationBranch!], workingDirectory: root);
       if (!checkoutIntegration.isSuccess) {
         print(
-            'Finalize merge skipped: failed to checkout "$integrationBranch": ${checkoutIntegration.stderr}');
+          'Finalize merge skipped: failed to checkout "$integrationBranch": ${checkoutIntegration.stderr}',
+        );
         return;
       }
 
@@ -631,17 +705,13 @@ class WorkflowOrchestrator {
     }
   }
 
-  /// Finalize-only helper to make sure pending changes are committed on the
-  /// orchestration working branch before integration checkout/merge.
-  ///
-  /// This is intentionally broader than the normal scoped commit policy and may
-  /// stage/commit all lingering files via `git add -A` for merge preparation.
   Future<_FinalizePreparationResult> _prepareFinalizeMergePendingChanges({
     required GitClient git,
     required String root,
     required String workingBranch,
   }) async {
     final targetBranch = workingBranch.trim();
+
     if (targetBranch.isEmpty) {
       return const _FinalizePreparationResult.failure(
         'missing working branch context; cannot prepare finalize merge',
@@ -664,6 +734,7 @@ class WorkflowOrchestrator {
       }
 
       final currentBranch = currentRes.stdout.trim();
+
       if (currentBranch != targetBranch) {
         final checkoutRes = await git.run(['checkout', targetBranch], workingDirectory: root);
         if (!checkoutRes.isSuccess) {
@@ -695,6 +766,7 @@ class WorkflowOrchestrator {
 
       const commitMessage = 'chore: finalize orchestration pending changes';
       final commitRes = await git.run(['commit', '-m', commitMessage], workingDirectory: root);
+
       if (commitRes.isSuccess) {
         return const _FinalizePreparationResult.success(
           'pending changes committed for finalize merge',
@@ -719,6 +791,7 @@ class WorkflowOrchestrator {
 
   bool _isBenignNothingToCommit(GitResult result) {
     final combined = '${result.stdout}\n${result.stderr}'.toLowerCase();
+
     return combined.contains('nothing to commit') ||
         combined.contains('working tree clean') ||
         combined.contains('no changes added to commit');
@@ -727,8 +800,10 @@ class WorkflowOrchestrator {
   String _gitErrorSummary(GitResult result) {
     final err = result.stderr.trim();
     if (err.isNotEmpty) return err;
+
     final out = result.stdout.trim();
     if (out.isNotEmpty) return out;
+
     return 'unknown git error (exit code ${result.exitCode})';
   }
 
@@ -741,6 +816,7 @@ class WorkflowOrchestrator {
       ['show-ref', '--verify', '--quiet', 'refs/heads/$branch'],
       workingDirectory: root,
     );
+
     return res.isSuccess;
   }
 
@@ -788,9 +864,11 @@ class WorkflowOrchestrator {
     final args = useFvm ? ['flutter', 'pub', 'get'] : ['pub', 'get'];
 
     final pubspec = File('$root/pubspec.yaml');
+
     if (await pubspec.exists()) {
       try {
         print('Running $executable ${args.join(" ")}...');
+
         await Process.run(
           executable,
           args,
@@ -810,8 +888,21 @@ class WorkflowOrchestrator {
     if (lastJob.groupId == null) return;
     if (GlobalJobStarter.instance.isGroupCancelled(lastJob.groupId)) return;
 
-    final primaryScope = scopeFolderPaths?.isNotEmpty == true ? scopeFolderPaths!.first : null;
-    await _refreshScopedConfig(lastJob.basePathSnapshot, scopeFolderPath: primaryScope);
+    final effectiveScopeFolderPaths = _resolveWorkflowScopes(
+      lastJob.groupId,
+      scopeFolderPaths,
+    );
+
+    if (effectiveScopeFolderPaths != null && effectiveScopeFolderPaths.isNotEmpty) {
+      GlobalJobStarter.instance.registerGroupScopes(lastJob.groupId!, effectiveScopeFolderPaths);
+    }
+
+    final primaryScope = _primaryScope(effectiveScopeFolderPaths);
+
+    await _refreshScopedConfig(
+      lastJob.basePathSnapshot,
+      scopeFolderPath: primaryScope,
+    );
 
     final planJob = manager.jobs.firstWhere(
       (j) => j.id == lastJob.groupId && j.type == JobType.plan && j.result is CodePlanResult,
@@ -822,6 +913,7 @@ class WorkflowOrchestrator {
     );
 
     if (planJob.result is! CodePlanResult) return;
+
     final root = planJob.basePathSnapshot;
     final criteria = (planJob.result as CodePlanResult).acceptanceCriteria.join('\n');
 
@@ -830,30 +922,42 @@ class WorkflowOrchestrator {
 
       final reviewSnapshotProjectFileList = await ProjectSnapshotBuilder.buildStructuredCoreSnapshot(
         rootPath: root,
-        scopeFolderPaths: scopeFolderPaths,
+        scopeFolderPaths: effectiveScopeFolderPaths,
       );
+
       final reviewJob = await _startWithRetries(
         type: JobType.review,
         prompt: 'Review project vs acceptance criteria',
         generator: (_) async {
-            final primaryScope = scopeFolderPaths?.isNotEmpty == true ? scopeFolderPaths!.first : null;
-            final addIns = await ProjectConfigProvider.getAdditionalAiInstructions(root, scopeFolderPath: primaryScope);
-            final ds = AiSourceFactory.create(projectRoot: root, additionalInstructions: addIns);
-            return ds.reviewImplementation(
-                input: 'Review attached project context against acceptance criteria.',
-                acceptanceCriteria: criteria,
-                projectFiles: reviewSnapshotProjectFileList);
+          final addIns = await ProjectConfigProvider.getAdditionalAiInstructions(
+            root,
+            scopeFolderPath: primaryScope,
+          );
+
+          final ds = AiSourceFactory.create(
+            projectRoot: root,
+            additionalInstructions: addIns,
+          );
+
+          return ds.reviewImplementation(
+            input: 'Review attached project context against acceptance criteria.',
+            acceptanceCriteria: criteria,
+            projectFiles: reviewSnapshotProjectFileList,
+            scopeFolderPaths: effectiveScopeFolderPaths,
+          );
         },
         root: root,
         titleSuffix: 'review (resume)',
         parentId: planJob.id,
         groupId: planJob.id,
         iteration: (lastJob.iteration ?? 0) + 1,
-        scopeFolderPaths: scopeFolderPaths,
+        scopeFolderPaths: effectiveScopeFolderPaths,
       );
+
       if (reviewJob?.status == JobStatus.cancelled) {
         GlobalJobStarter.instance.markGroupCancelled(planJob.id, reason: 'resume review cancelled');
       }
+
       return;
     }
 
@@ -861,6 +965,7 @@ class WorkflowOrchestrator {
       final r = lastJob.result as CodePlanResult;
       final tasks = List<String>.from(r.tasks);
       final files = List<String>.from(r.fileNameToAddTheTaskTo);
+
       if (tasks.isEmpty) return;
 
       await _refreshScopedConfig(root, scopeFolderPath: primaryScope);
@@ -869,12 +974,13 @@ class WorkflowOrchestrator {
         tasks: tasks,
         fileNames: files,
         projectRoot: root,
-        scopeFolderPaths: scopeFolderPaths,
+        scopeFolderPaths: effectiveScopeFolderPaths,
       );
 
       if (guarded.hasBlocked) {
         print(
             '[PlanScopeGuard][resume] skipped ${guarded.blocked.length} task(s) due to scoped write policy.');
+
         for (final b in guarded.blocked) {
           final raw = b.rawFileName.trim().isEmpty ? '(missing file label)' : b.rawFileName;
           print('  - #${b.index + 1}: $raw -> ${b.normalizedRelativePath} | ${b.reason}');
@@ -889,15 +995,19 @@ class WorkflowOrchestrator {
             tasks: guarded.allowedTasks,
             fileNames: guarded.allowedFileNames,
             rootPath: root,
+            scopeFolderPaths: effectiveScopeFolderPaths,
           );
 
           final md = StringBuffer()..writeln(report.toMarkdown());
+
           if (guarded.hasBlocked) {
             md
               ..writeln()
-              ..writeln(guarded.blockedAsMarkdown(
-                heading: 'Scoped write policy (implementation-plan resume)',
-              ));
+              ..writeln(
+                guarded.blockedAsMarkdown(
+                  heading: 'Scoped write policy (implementation-plan resume)',
+                ),
+              );
           }
 
           return SimpleTextResult(
@@ -911,8 +1021,9 @@ class WorkflowOrchestrator {
         parentId: planJob.id,
         groupId: planJob.id,
         iteration: (lastJob.iteration ?? 0) + 1,
-        scopeFolderPaths: scopeFolderPaths,
+        scopeFolderPaths: effectiveScopeFolderPaths,
       );
+
       if (applyJob == null || applyJob.status != JobStatus.success) return;
 
       if (!guarded.hasAllowed) {
@@ -924,17 +1035,26 @@ class WorkflowOrchestrator {
 
       final updatedProjectFileList = await ProjectSnapshotBuilder.buildStructuredCoreSnapshot(
         rootPath: root,
-        scopeFolderPaths: scopeFolderPaths,
+        scopeFolderPaths: effectiveScopeFolderPaths,
       );
+
       final upd = await _startWithRetries(
         type: JobType.update,
         prompt: 'Continue implementation (resume)',
         generator: (_) async {
-          final primaryScope = scopeFolderPaths?.isNotEmpty == true ? scopeFolderPaths!.first : null;
-          final addIns = await ProjectConfigProvider.getAdditionalAiInstructions(root, scopeFolderPath: primaryScope);
-          final ds = AiSourceFactory.create(projectRoot: root, additionalInstructions: addIns);
+          final addIns = await ProjectConfigProvider.getAdditionalAiInstructions(
+            root,
+            scopeFolderPath: primaryScope,
+          );
+
+          final ds = AiSourceFactory.create(
+            projectRoot: root,
+            additionalInstructions: addIns,
+          );
+
           return ds.continueCode(
             projectFiles: updatedProjectFileList,
+            scopeFolderPaths: effectiveScopeFolderPaths,
           );
         },
         root: root,
@@ -942,27 +1062,37 @@ class WorkflowOrchestrator {
         parentId: planJob.id,
         groupId: planJob.id,
         iteration: (lastJob.iteration ?? 0) + 1,
-        scopeFolderPaths: scopeFolderPaths,
+        scopeFolderPaths: effectiveScopeFolderPaths,
       );
+
       if (upd == null || upd.status != JobStatus.success) return;
 
       await _refreshScopedConfig(root, scopeFolderPath: primaryScope);
 
       final reviewProjectFileList = await ProjectSnapshotBuilder.buildStructuredCoreSnapshot(
         rootPath: root,
-        scopeFolderPaths: scopeFolderPaths,
+        scopeFolderPaths: effectiveScopeFolderPaths,
       );
+
       await _startWithRetries(
         type: JobType.review,
         prompt: 'Review project vs acceptance criteria',
         generator: (_) async {
-          final primaryScope = scopeFolderPaths?.isNotEmpty == true ? scopeFolderPaths!.first : null;
-          final addIns = await ProjectConfigProvider.getAdditionalAiInstructions(root, scopeFolderPath: primaryScope);
-          final ds = AiSourceFactory.create(projectRoot: root, additionalInstructions: addIns);
+          final addIns = await ProjectConfigProvider.getAdditionalAiInstructions(
+            root,
+            scopeFolderPath: primaryScope,
+          );
+
+          final ds = AiSourceFactory.create(
+            projectRoot: root,
+            additionalInstructions: addIns,
+          );
+
           return ds.reviewImplementation(
             input: 'Review attached project context against acceptance criteria.',
             acceptanceCriteria: criteria,
             projectFiles: reviewProjectFileList,
+            scopeFolderPaths: effectiveScopeFolderPaths,
           );
         },
         root: root,
@@ -970,7 +1100,7 @@ class WorkflowOrchestrator {
         parentId: planJob.id,
         groupId: planJob.id,
         iteration: (lastJob.iteration ?? 0) + 1,
-        scopeFolderPaths: scopeFolderPaths,
+        scopeFolderPaths: effectiveScopeFolderPaths,
       );
     }
   }
@@ -988,6 +1118,11 @@ class WorkflowOrchestrator {
     bool autoCommitEnabled = true,
     List<String>? scopeFolderPaths,
   }) async {
+    final normalizedScopes = _normalizeScopes(scopeFolderPaths);
+    if (normalizedScopes.isNotEmpty) {
+      GlobalJobStarter.instance.registerGroupScopes(groupId, normalizedScopes);
+    }
+
     int attempt = 0;
     final attemptStartHistory = <DateTime>[];
 
@@ -999,11 +1134,8 @@ class WorkflowOrchestrator {
 
       attempt += 1;
 
-      // Retry policy contract:
-      // - attempt #2: immediate retry (no wait)
-      // - attempt #3+#4+#5: evaluate the start-time delta between the
-      //   previous two attempts and wait 60s only when that delta <= 15s.
       final previousAttemptDelta = _deltaBetweenPreviousAttemptStarts(attemptStartHistory);
+
       if (attempt >= 3 &&
           previousAttemptDelta != null &&
           previousAttemptDelta <= const Duration(seconds: 15)) {
@@ -1015,13 +1147,20 @@ class WorkflowOrchestrator {
           attempt: attempt,
           waitDuration: const Duration(seconds: 60),
         );
+
         if (!waited) {
-          GlobalJobStarter.instance.markGroupCancelled(groupId, reason: 'backoff wait interrupted/cancelled');
+          GlobalJobStarter.instance.markGroupCancelled(
+            groupId,
+            reason: 'backoff wait interrupted/cancelled',
+          );
           return null;
         }
       }
 
-      await _refreshScopedConfig(root, scopeFolderPath: scopeFolderPaths?.isNotEmpty == true ? scopeFolderPaths!.first : null);
+      await _refreshScopedConfig(
+        root,
+        scopeFolderPath: _primaryScope(normalizedScopes),
+      );
 
       final attemptStart = DateTime.now();
       attemptStartHistory.add(attemptStart);
@@ -1037,6 +1176,7 @@ class WorkflowOrchestrator {
         iteration: iteration,
         autoCommitEnabled: autoCommitEnabled,
       );
+
       await _waitForCompletion(job);
 
       if (job.status == JobStatus.success) return job;
@@ -1054,8 +1194,6 @@ class WorkflowOrchestrator {
       if (attempt >= maxAttempts) {
         return job;
       }
-
-      // attempt #2 is immediate by design; loop continues with no additional wait here.
     }
 
     return null;
@@ -1070,9 +1208,11 @@ class WorkflowOrchestrator {
 
   bool _isRetryableFailure(GenerationJob job) {
     if (job.status != JobStatus.error) return false;
+
     final outcome = job.outcome;
     if (outcome == null) return false;
     if (outcome.category == JobOutcomeCategory.userCancelled) return false;
+
     return outcome.retryable;
   }
 
@@ -1081,6 +1221,7 @@ class WorkflowOrchestrator {
 
     final previousStart = attemptStartHistory[attemptStartHistory.length - 1];
     final prePreviousStart = attemptStartHistory[attemptStartHistory.length - 2];
+
     return previousStart.difference(prePreviousStart);
   }
 
@@ -1107,11 +1248,13 @@ class WorkflowOrchestrator {
     if (_isGroupTerminated(groupId, parentId)) return false;
 
     final secs = waitDuration.inSeconds;
+
     final waitJob = manager.startJob(
       type: JobType.generic,
       prompt: 'Retry backoff wait for $secs seconds before attempt $attempt.',
       generator: (_) async {
         final started = DateTime.now();
+
         while (DateTime.now().difference(started) < waitDuration) {
           if (_isGroupTerminated(groupId, parentId)) {
             return SimpleTextResult(
@@ -1120,6 +1263,7 @@ class WorkflowOrchestrator {
               commitMessage: 'retry wait cancelled',
             );
           }
+
           await Future<void>.delayed(const Duration(seconds: 1));
         }
 
@@ -1141,6 +1285,7 @@ class WorkflowOrchestrator {
 
     if (_isGroupTerminated(groupId, parentId)) return false;
     if (waitJob.status == JobStatus.cancelled || waitJob.isCancelled) return false;
+
     return true;
   }
 
@@ -1154,8 +1299,46 @@ class WorkflowOrchestrator {
           job.status == JobStatus.cancelled) {
         return;
       }
+
       await Future.delayed(const Duration(milliseconds: 250));
     }
+  }
+
+  List<String>? _resolveWorkflowScopes(
+    String? groupId,
+    List<String>? explicitScopeFolderPaths,
+  ) {
+    final explicit = _normalizeScopes(explicitScopeFolderPaths);
+    if (explicit.isNotEmpty) return explicit;
+
+    final registered = _normalizeScopes(GlobalJobStarter.instance.getGroupScopes(groupId));
+    if (registered.isNotEmpty) return registered;
+
+    return null;
+  }
+
+  List<String> _normalizeScopes(List<String>? scopes) {
+    if (scopes == null || scopes.isEmpty) return const <String>[];
+
+    final out = <String>[];
+    final seen = <String>{};
+
+    for (final raw in scopes) {
+      final s = raw.trim();
+      if (s.isEmpty) continue;
+
+      final normalized = s.replaceAll('\\', '/');
+      if (seen.add(normalized)) {
+        out.add(normalized);
+      }
+    }
+
+    return out;
+  }
+
+  String? _primaryScope(List<String>? scopes) {
+    if (scopes == null || scopes.isEmpty) return null;
+    return scopes.first;
   }
 }
 

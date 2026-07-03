@@ -53,8 +53,9 @@ class PlanTaskFilterResult {
       ..writeln('## $heading')
       ..writeln()
       ..writeln(
-        'The following plan-origin tasks were skipped by the configured scoped write policy. '
-        'Plan-task writes are only allowed inside the configured core project folder and only for configured file extensions.',
+        'The following plan-origin tasks were skipped by the scoped write policy. '
+        'Plan-task writes are only allowed inside the selected workflow scope folders '
+        'and only for the file extensions allowed by the effective config of that specific scope.',
       )
       ..writeln();
 
@@ -72,21 +73,47 @@ class PlanTaskFilterResult {
 }
 
 class _ResolvedScopePolicy {
-  final List<String> coreFolders;
-  final Set<String> allowedExtensions;
+  final List<_ResolvedScopeWritePolicy> scopes;
 
   const _ResolvedScopePolicy({
-    required this.coreFolders,
+    required this.scopes,
+  });
+
+  Set<String> get allAllowedExtensions {
+    final out = <String>{};
+    for (final scope in scopes) {
+      out.addAll(scope.allowedExtensions);
+    }
+    return out;
+  }
+
+  List<String> get scopeLabels {
+    return scopes.map((s) => s.relPath.isEmpty ? '.' : s.relPath).toList(growable: false);
+  }
+}
+
+class _ResolvedScopeWritePolicy {
+  final String absPath;
+  final String relPath;
+  final Set<String> allowedExtensions;
+
+  const _ResolvedScopeWritePolicy({
+    required this.absPath,
+    required this.relPath,
     required this.allowedExtensions,
   });
 }
 
 /// Guard helper for implementation-plan task application.
 ///
-/// Current policy:
-/// - The target path must resolve *inside* configured coreProjectFolderName.
-/// - The target file extension must be one of configured allowedFileExtensions.
-/// - Empty/missing target paths are blocked.
+/// Policy:
+/// - A target path must explicitly resolve inside one selected scope folder.
+/// - Extension policy is resolved per selected scope, not from the first scope.
+/// - Empty/missing paths are blocked.
+/// - Ambiguous bare filenames like `types.ts` are blocked instead of being
+///   silently mapped to the first selected scope.
+/// - Suspicious nested selected-scope paths like
+///   `bin/ohlhof_software_ai_designer/src/App.tsx` are blocked.
 class PlanHostScopeGuard {
   PlanHostScopeGuard._();
 
@@ -143,85 +170,90 @@ class PlanHostScopeGuard {
       projectRoot,
       scopeFolderPaths: scopeFolderPaths,
     );
+
     final trimmed = rawPath.trim();
 
     if (trimmed.isEmpty) {
-      final foldersStr = policy.coreFolders.map((f) => '"$f/"').join(', ');
       return PlanTaskPathDecision(
         isBlocked: true,
         normalizedRelativePath: '',
         reason:
-            'Missing target path. Scoped plan-task writes require an explicit file inside $foldersStr with an allowed extension (${_formatExtensions(policy.allowedExtensions)}).',
+            'Missing target path. Plan-task writes require an explicit file inside one of the selected scope folders (${_formatScopes(policy.scopeLabels)}) with an allowed extension (${_formatExtensions(policy.allAllowedExtensions)}).',
       );
     }
 
-    final normalized = PersistantFileHelper.resolveProjectPath(
+    final normTarget = _normalizeTargetToProjectRelative(
       trimmed,
       projectRoot: projectRoot,
     );
 
-    final normTarget = _normalizeRelative(normalized);
     if (normTarget.isEmpty) {
-      final foldersStr = policy.coreFolders.map((f) => '"$f/"').join(', ');
-      return PlanTaskPathDecision(
-        isBlocked: true,
-        normalizedRelativePath: normalized,
-        reason:
-            'Target path could not be normalized into a safe relative file path. Scoped plan-task writes require files inside $foldersStr with an allowed extension.',
-      );
-    }
-
-    bool insideAny = false;
-    for (final folder in policy.coreFolders) {
-      if (_isInsideCoreFolder(normTarget, folder)) {
-        insideAny = true;
-        break;
-      }
-    }
-
-    if (!insideAny) {
-      final foldersStr = policy.coreFolders.map((f) => '"$f/"').join(', ');
       return PlanTaskPathDecision(
         isBlocked: true,
         normalizedRelativePath: normTarget,
         reason:
-            'Target is outside configured core folders $foldersStr. Scoped plan-task writes are limited to those folders.',
+            'Target path could not be normalized into a safe project-relative file path. Selected scopes: ${_formatScopes(policy.scopeLabels)}.',
       );
     }
 
-    if (policy.allowedExtensions.isEmpty) {
+    final nestedScope = _nestedSelectedScopeInsideAnother(
+      relPath: normTarget,
+      selectedScopeRelPaths: policy.scopes.map((s) => s.relPath).toList(growable: false),
+    );
+
+    if (nestedScope != null) {
       return PlanTaskPathDecision(
         isBlocked: true,
         normalizedRelativePath: normTarget,
         reason:
-            'No allowed file extensions are configured. Scoped plan-task writes are blocked until allowedFileExtensions is configured.',
+            'Suspicious nested selected-scope path. The path appears to nest selected scope "$nestedScope" inside another selected scope. This is usually an AI path hallucination and is blocked instead of being silently written.',
+      );
+    }
+
+    final matchingScope = _matchingScopeForTarget(normTarget, policy.scopes);
+
+    if (matchingScope == null) {
+      return PlanTaskPathDecision(
+        isBlocked: true,
+        normalizedRelativePath: normTarget,
+        reason:
+            'Target is outside the selected scope folders ${_formatScopes(policy.scopeLabels)}. Use an explicit path beginning with one of those scope folders.',
+      );
+    }
+
+    if (matchingScope.allowedExtensions.isEmpty) {
+      return PlanTaskPathDecision(
+        isBlocked: true,
+        normalizedRelativePath: normTarget,
+        reason: 'No allowed file extensions are configured for selected scope "${matchingScope.relPath}".',
       );
     }
 
     final ext = _extensionOf(normTarget);
+
     if (ext.isEmpty) {
       return PlanTaskPathDecision(
         isBlocked: true,
         normalizedRelativePath: normTarget,
         reason:
-            'Target has no file extension. Allowed extensions for scoped plan-task writes are: ${_formatExtensions(policy.allowedExtensions)}.',
+            'Target has no file extension. Allowed extensions for scope "${matchingScope.relPath}" are: ${_formatExtensions(matchingScope.allowedExtensions)}.',
       );
     }
 
-    if (!policy.allowedExtensions.contains(ext)) {
+    if (!matchingScope.allowedExtensions.contains(ext)) {
       return PlanTaskPathDecision(
         isBlocked: true,
         normalizedRelativePath: normTarget,
         reason:
-            'File extension "$ext" is not allowed by scoped policy. Allowed extensions: ${_formatExtensions(policy.allowedExtensions)}.',
+            'File extension "$ext" is not allowed in selected scope "${matchingScope.relPath}". Allowed extensions for this scope: ${_formatExtensions(matchingScope.allowedExtensions)}.',
       );
     }
 
-    final foldersStr = policy.coreFolders.map((f) => '"$f/"').join(', ');
     return PlanTaskPathDecision(
       isBlocked: false,
       normalizedRelativePath: normTarget,
-      reason: 'Allowed: target is inside $foldersStr and extension "$ext" is in allowedFileExtensions.',
+      reason:
+          'Allowed: target is inside selected scope "${matchingScope.relPath}" and extension "$ext" is allowed for that scope.',
     );
   }
 
@@ -229,79 +261,161 @@ class PlanHostScopeGuard {
     String projectRoot, {
     List<String>? scopeFolderPaths,
   }) async {
-    List<String> coreFoldersRaw = [];
-    List<String> allowedRaw = const [];
+    final scopes = <_ResolvedScopeWritePolicy>[];
 
     try {
-      final primaryScope =
-          (scopeFolderPaths != null && scopeFolderPaths.isNotEmpty) ? scopeFolderPaths.first : null;
-      final resolved = await ProjectConfigProvider.getEffectiveResolvedConfig(
-        projectRoot,
-        scopeFolderPath: primaryScope,
-      );
-      allowedRaw = List<String>.from(resolved.effectiveAllowedFileExtensions);
-
       if (scopeFolderPaths != null && scopeFolderPaths.isNotEmpty) {
-        for (final scope in scopeFolderPaths) {
-          coreFoldersRaw.add(_toProjectRelativePath(scope, projectRoot));
+        for (final rawScope in scopeFolderPaths) {
+          final abs = _scopeToAbsolute(rawScope, projectRoot);
+          final rel = _toProjectRelativePath(abs, projectRoot);
+
+          final resolved = await ProjectConfigProvider.getEffectiveResolvedConfig(
+            projectRoot,
+            scopeFolderPath: abs,
+          );
+
+          scopes.add(
+            _ResolvedScopeWritePolicy(
+              absPath: abs,
+              relPath: _normalizeRelative(rel),
+              allowedExtensions: _normalizeExtensions(resolved.effectiveAllowedFileExtensions),
+            ),
+          );
         }
       } else {
         final coreAbs = await ProjectConfigProvider.getCoreProjectFolderPath(
           projectRoot,
-          scopeFolderPath: primaryScope,
+          scopeFolderPath: null,
+          useOverrideCoreFolder: false,
         );
-        var fallback = _toProjectRelativePath(coreAbs, projectRoot);
-        if (fallback.trim().isEmpty) {
-          fallback = resolved.coreProjectFolderName.trim();
-        }
-        coreFoldersRaw.add(fallback);
+
+        final resolved = await ProjectConfigProvider.getEffectiveResolvedConfig(
+          projectRoot,
+          scopeFolderPath: coreAbs,
+        );
+
+        scopes.add(
+          _ResolvedScopeWritePolicy(
+            absPath: _normalizePath(coreAbs),
+            relPath: _normalizeRelative(_toProjectRelativePath(coreAbs, projectRoot)),
+            allowedExtensions: _normalizeExtensions(resolved.effectiveAllowedFileExtensions),
+          ),
+        );
       }
     } catch (_) {
-      // Keep deterministic fallback below.
+      // deterministic fallback below
     }
 
-    if (coreFoldersRaw.isEmpty || coreFoldersRaw.every((f) => f.trim().isEmpty)) {
-      coreFoldersRaw = ['lib'];
-    }
-
-    final normalizedCores = <String>[];
-    for (final raw in coreFoldersRaw) {
-      final nCore = _normalizeRelative(
-        PersistantFileHelper.resolveProjectPath(
-          raw,
-          projectRoot: projectRoot,
+    if (scopes.isEmpty) {
+      scopes.add(
+        const _ResolvedScopeWritePolicy(
+          absPath: 'lib',
+          relPath: 'lib',
+          allowedExtensions: <String>{},
         ),
       );
-      normalizedCores.add(nCore.trim().isEmpty ? 'lib' : nCore);
     }
 
-    final allowed = _normalizeExtensions(allowedRaw);
+    return _ResolvedScopePolicy(scopes: scopes);
+  }
 
-    return _ResolvedScopePolicy(coreFolders: normalizedCores, allowedExtensions: allowed);
+  static _ResolvedScopeWritePolicy? _matchingScopeForTarget(
+    String targetRelPath,
+    List<_ResolvedScopeWritePolicy> scopes,
+  ) {
+    final matches = scopes.where((s) => _isInsideScope(targetRelPath, s.relPath)).toList(growable: false)
+      ..sort((a, b) => b.relPath.length.compareTo(a.relPath.length));
+
+    if (matches.isEmpty) return null;
+    return matches.first;
+  }
+
+  static bool _isInsideScope(String targetRelPath, String scopeRelPath) {
+    final target = _normalizeRelative(targetRelPath);
+    final scope = _normalizeRelative(scopeRelPath);
+
+    if (target.isEmpty) return false;
+    if (scope.isEmpty) return true;
+
+    return target == scope || target.startsWith('$scope/');
+  }
+
+  static String? _nestedSelectedScopeInsideAnother({
+    required String relPath,
+    required List<String> selectedScopeRelPaths,
+  }) {
+    final rel = _normalizeRelative(relPath);
+    final scopes = selectedScopeRelPaths.map(_normalizeRelative).where((s) => s.isNotEmpty).toList();
+
+    for (final outer in scopes) {
+      if (!_isInsideScope(rel, outer)) continue;
+
+      final tail = rel == outer ? '' : rel.substring(outer.length + 1);
+      if (tail.isEmpty) continue;
+
+      for (final inner in scopes) {
+        if (inner == outer) continue;
+
+        if (tail == inner || tail.startsWith('$inner/')) {
+          return inner;
+        }
+      }
+    }
+
+    return null;
+  }
+
+  static String _normalizeTargetToProjectRelative(
+    String rawPath, {
+    required String projectRoot,
+  }) {
+    final root = _normalizePath(projectRoot);
+    var p = rawPath.replaceAll('\\', '/').trim();
+
+    if (p.startsWith('./')) {
+      p = p.substring(2);
+    }
+
+    if (p.startsWith('$root/')) {
+      p = p.substring(root.length + 1);
+    } else if (p == root) {
+      p = '';
+    }
+
+    while (p.startsWith('/')) {
+      p = p.substring(1);
+    }
+
+    return _normalizeRelative(
+      PersistantFileHelper.sanitizeRelativePath(p),
+    );
+  }
+
+  static String _scopeToAbsolute(String rawScope, String projectRoot) {
+    final root = _normalizePath(projectRoot);
+    var scope = _normalizePath(rawScope);
+
+    if (!_isAbsolutePath(scope)) {
+      scope = _normalizePath('$root/$scope');
+    }
+
+    return scope;
   }
 
   static String _toProjectRelativePath(String maybeAbsolutePath, String projectRoot) {
-    var p = maybeAbsolutePath.replaceAll('\\', '/').trim();
-    final root = projectRoot.replaceAll('\\', '/').trim();
+    var p = _normalizePath(maybeAbsolutePath);
+    final root = _normalizePath(projectRoot);
 
-    if (p.startsWith(root)) {
-      p = p.substring(root.length);
-      if (p.startsWith('/')) p = p.substring(1);
+    if (p == root) return '';
+    if (p.startsWith('$root/')) {
+      p = p.substring(root.length + 1);
       return p;
     }
 
     return p;
   }
 
-  static bool _isInsideCoreFolder(String targetRelPath, String coreFolder) {
-    final target = _normalizeRelative(targetRelPath);
-    final core = _normalizeRelative(coreFolder);
-    if (target.isEmpty || core.isEmpty) return false;
-
-    return target == core || target.startsWith('$core/');
-  }
-
-  static Set<String> _normalizeExtensions(List<String> extensions) {
+  static Set<String> _normalizeExtensions(Iterable<String> extensions) {
     final out = <String>{};
     for (final raw in extensions) {
       var e = raw.trim().toLowerCase();
@@ -314,17 +428,35 @@ class PlanHostScopeGuard {
 
   static String _normalizeRelative(String value) {
     var v = value.replaceAll('\\', '/').trim();
+
     while (v.startsWith('/')) {
       v = v.substring(1);
     }
-    while (v.endsWith('/')) {
+
+    while (v.endsWith('/') && v.length > 1) {
       v = v.substring(0, v.length - 1);
     }
+
     return v;
   }
 
+  static String _normalizePath(String path) {
+    var p = path.replaceAll('\\', '/').trim();
+
+    while (p.endsWith('/') && p.length > 1) {
+      p = p.substring(0, p.length - 1);
+    }
+
+    return p;
+  }
+
+  static bool _isAbsolutePath(String p) {
+    if (p.startsWith('/')) return true;
+    return RegExp(r'^[A-Za-z]:[\\/]').hasMatch(p);
+  }
+
   static String _extensionOf(String relativePath) {
-    final normalized = relativePath.toLowerCase();
+    final normalized = relativePath.toLowerCase().replaceAll('\\', '/');
     final slash = normalized.lastIndexOf('/');
     final name = slash == -1 ? normalized : normalized.substring(slash + 1);
     final dot = name.lastIndexOf('.');
@@ -336,5 +468,11 @@ class PlanHostScopeGuard {
     if (exts.isEmpty) return '(none configured)';
     final ordered = exts.toList()..sort();
     return ordered.join(', ');
+  }
+
+  static String _formatScopes(List<String> scopes) {
+    if (scopes.isEmpty) return '(none)';
+    final ordered = scopes.toList()..sort();
+    return ordered.map((s) => '"$s/"').join(', ');
   }
 }

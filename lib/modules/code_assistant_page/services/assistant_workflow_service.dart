@@ -23,14 +23,18 @@ class AssistantWorkflowService {
     if (singleLinePrompt.isEmpty) {
       throw Exception('Please enter a plan prompt before saving.');
     }
+
     final singleLinePlanComment = '//PLAN $singleLinePrompt';
     final file = File(targetPath);
+
     if (!await file.exists()) {
       throw Exception('Selected file does not exist: $targetPath');
     }
+
     final existingContent = await file.readAsString();
     final updatedContent =
         existingContent.isEmpty ? '$singleLinePlanComment\n' : '$singleLinePlanComment\n$existingContent';
+
     await file.writeAsString(updatedContent);
   }
 
@@ -44,11 +48,13 @@ class AssistantWorkflowService {
     required String rootPath,
   }) async {
     String fileName = 'image';
+
     if (promptInput.contains('::')) {
-      var split = promptInput.split('::');
+      final split = promptInput.split('::');
       promptInput = split.last;
       fileName = split.first;
     }
+
     if (promptInput.isEmpty) {
       throw Exception('Please enter a subject/description for the artwork pipeline.');
     }
@@ -63,9 +69,10 @@ class AssistantWorkflowService {
       type: JobType.artworkPipeline,
       prompt: promptInput,
       generator: (_) async => SimpleTextResult(
-          fileName: 'artwork_pipeline_summary.md',
-          content: summary.toString(),
-          commitMessage: 'added artwork summary pipeline files'),
+        fileName: 'artwork_pipeline_summary.md',
+        content: summary.toString(),
+        commitMessage: 'added artwork summary pipeline files',
+      ),
       basePathSnapshot: rootPath,
       titleSuffix: '',
     );
@@ -74,26 +81,43 @@ class AssistantWorkflowService {
       GlobalJobStarter.instance.startSubJob(
         type: JobType.artworkImagine,
         prompt: 'Imagine artwork for scene $i',
+        basePathSnapshot: rootPath,
         generator: (_) async {
           final addIns = await ProjectConfigProvider.getAdditionalAiInstructions(rootPath);
           final ds = AiSourceFactory.create(projectRoot: rootPath, additionalInstructions: addIns);
-          final imagineRes = await ds.imagineArtwork(input: promptInput, contextImages: contextImages);
+
+          final imagineRes = await ds.imagineArtwork(
+            input: promptInput,
+            contextImages: contextImages,
+          );
 
           for (int j = 1; j <= imagesPerScene; j++) {
             final batchIndex = j;
+
             GlobalJobStarter.instance.startSubJob(
               type: JobType.imageCreate,
               prompt: imagineRes.description,
+              basePathSnapshot: rootPath,
               generator: (p) async {
                 final imgAddIns = await ProjectConfigProvider.getAdditionalAiInstructions(rootPath);
-                final dsImage = AiSourceFactory.createImageGenerator(projectRoot: rootPath, additionalInstructions: imgAddIns);
-                final res = await dsImage.createImage(p,
-                    contextImages: contextImages, aspectRatio: imageAspectRatio, resolution: imageResolution);
+                final dsImage = AiSourceFactory.createImageGenerator(
+                  projectRoot: rootPath,
+                  additionalInstructions: imgAddIns,
+                );
+
+                final res = await dsImage.createImage(
+                  p,
+                  contextImages: contextImages,
+                  aspectRatio: imageAspectRatio,
+                  resolution: imageResolution,
+                );
+
                 res.styleFolderName = 'pipeline';
                 res.baseFileName = fileName;
                 res.batchIndex = batchIndex;
                 res.batchSize = imagesPerScene;
                 res.pairedText = imagineRes.description;
+
                 return res;
               },
               titleSuffix: 'scene $i • image $j',
@@ -128,9 +152,17 @@ class AssistantWorkflowService {
 
     final primaryScope =
         (scopeFolderPaths != null && scopeFolderPaths.isNotEmpty) ? scopeFolderPaths.first : null;
+
     final finalScope = primaryScope ??
-        await ProjectConfigProvider.getCoreProjectFolderPath(rootPath, useOverrideCoreFolder: false);
-    await ProjectConfigProvider.setCurrentForRoot(rootPath, scopeFolderPath: finalScope);
+        await ProjectConfigProvider.getCoreProjectFolderPath(
+          rootPath,
+          useOverrideCoreFolder: false,
+        );
+
+    await ProjectConfigProvider.setCurrentForRoot(
+      rootPath,
+      scopeFolderPath: finalScope,
+    );
 
     final selectedConversationId = overrideConversationId ?? selectedConversation?.id;
 
@@ -143,11 +175,14 @@ class AssistantWorkflowService {
         conversation?.id ?? (await conversationManager.createConversation(rootPath: rootPath)).id;
     final historyJson = await conversationManager.buildHistoryJsonForIds([conversationId], rootPath);
 
+    final effectiveSnapshotScopes =
+        (scopeFolderPaths != null && scopeFolderPaths.isNotEmpty) ? scopeFolderPaths : [finalScope];
+
     final snapshotContext = !attachCode
         ? null
         : await ProjectSnapshotBuilder.buildStructuredCoreSnapshot(
             rootPath: rootPath,
-            scopeFolderPaths: scopeFolderPaths ?? (finalScope != null ? [finalScope] : null),
+            scopeFolderPaths: effectiveSnapshotScopes,
           );
 
     List<String>? extraContextSections;
@@ -173,8 +208,16 @@ class AssistantWorkflowService {
       conversationAnswerId: answerId,
       basePathSnapshot: rootPath,
       generator: (p) async {
-        final addIns = await ProjectConfigProvider.getAdditionalAiInstructions(rootPath, scopeFolderPath: primaryScope);
-        final ds = AiSourceFactory.create(projectRoot: rootPath, additionalInstructions: addIns);
+        final addIns = await ProjectConfigProvider.getAdditionalAiInstructions(
+          rootPath,
+          scopeFolderPath: finalScope,
+        );
+
+        final ds = AiSourceFactory.create(
+          projectRoot: rootPath,
+          additionalInstructions: addIns,
+        );
+
         final res = await ds.genericPrompt(
           p,
           contextImages: contextImages,
@@ -186,6 +229,7 @@ class AssistantWorkflowService {
 
         final fileName =
             '$kPlanningMetaDir/conversation_$conversationId/answer_${conversationId}_$answerId.md';
+
         final updated = SimpleTextResult(
           fileName: fileName,
           content: res.content,
@@ -228,8 +272,13 @@ class AssistantWorkflowService {
       pickedFolderPaths: scopeFolderPaths,
       applyOverrideSelection: applyOverrideSelection,
     );
+
     final primaryScope = orchestrationScopes.isNotEmpty ? orchestrationScopes.first : null;
-    await ProjectConfigProvider.setCurrentForRoot(rootPath, scopeFolderPath: primaryScope);
+
+    await ProjectConfigProvider.setCurrentForRoot(
+      rootPath,
+      scopeFolderPath: primaryScope,
+    );
 
     final projectFiles = await ProjectSnapshotBuilder.buildStructuredCoreSnapshot(
       rootPath: rootPath,
@@ -243,9 +292,16 @@ class AssistantWorkflowService {
       prompt: jobPrompt,
       basePathSnapshot: rootPath,
       generator: (_) async {
-        final primaryScope = orchestrationScopes.isNotEmpty ? orchestrationScopes.first : null;
-        final addIns = await ProjectConfigProvider.getAdditionalAiInstructions(rootPath, scopeFolderPath: primaryScope);
-        final ds = AiSourceFactory.create(projectRoot: rootPath, additionalInstructions: addIns);
+        final addIns = await ProjectConfigProvider.getAdditionalAiInstructions(
+          rootPath,
+          scopeFolderPath: primaryScope,
+        );
+
+        final ds = AiSourceFactory.create(
+          projectRoot: rootPath,
+          additionalInstructions: addIns,
+        );
+
         return ds.planImplementation(
           planDataSourceInput,
           contextImages: contextImages,
@@ -256,6 +312,10 @@ class AssistantWorkflowService {
         );
       },
     );
+
+    // Critical: capture the exact selected multi-scope context against this plan
+    // group before any child update/review/apply job can start or be manually resumed.
+    GlobalJobStarter.instance.registerGroupScopes(job.id, orchestrationScopes);
 
     await _awaitJob(job);
 
@@ -276,22 +336,56 @@ class AssistantWorkflowService {
     required List<String>? pickedFolderPaths,
     required bool applyOverrideSelection,
   }) async {
-    if (pickedFolderPaths != null && pickedFolderPaths.isNotEmpty) {
-      if (applyOverrideSelection) {
-        ProjectConfigProvider.setOverrideCoreProjectFolder(root, pickedFolderPaths.first);
-      }
-      return pickedFolderPaths;
+    final picked = _dedupeScopeFolders(pickedFolderPaths);
+
+    if (picked.isNotEmpty) {
+      // Important:
+      // Older single-scope behavior used:
+      //   ProjectConfigProvider.setOverrideCoreProjectFolder(root, picked.first)
+      //
+      // That is exactly what made multi-scope workflows order-dependent and caused
+      // generated files to land in the first selected folder, e.g. bin/.
+      //
+      // The selected scopes are now an explicit orchestration context and must be
+      // passed through the workflow instead of mutating global override state.
+      //
+      // [applyOverrideSelection] is intentionally kept for API compatibility only.
+      return picked;
     }
 
+    // Avoid stale override-core state for orchestration fallback.
     final primary = await ProjectConfigProvider.getCoreProjectFolderPath(
       root,
       scopeFolderPath: null,
-      useOverrideCoreFolder: applyOverrideSelection,
+      useOverrideCoreFolder: false,
     );
+
     return [primary];
   }
 
-  Future<void> prepareOrchestrationGitBranch({required String flowName, required String root}) async {
+  List<String> _dedupeScopeFolders(List<String>? scopes) {
+    if (scopes == null || scopes.isEmpty) return const <String>[];
+
+    final out = <String>[];
+    final seen = <String>{};
+
+    for (final raw in scopes) {
+      final s = raw.trim();
+      if (s.isEmpty) continue;
+
+      final normalized = s.replaceAll('\\', '/');
+      if (seen.add(normalized)) {
+        out.add(normalized);
+      }
+    }
+
+    return out;
+  }
+
+  Future<void> prepareOrchestrationGitBranch({
+    required String flowName,
+    required String root,
+  }) async {
     if (root.trim().isEmpty || !Directory(root).existsSync()) {
       throw Exception('Pick a project first from the top-left project picker.');
     }
@@ -309,6 +403,7 @@ class AssistantWorkflowService {
     if (!baseCommitRes.isSuccess || baseCommitRes.stdout.trim().isEmpty) {
       throw Exception('Failed to read dev HEAD commit.');
     }
+
     final baseCommit = baseCommitRes.stdout.trim();
 
     final safeFlowName = sanitizeFlowName(flowName);
@@ -346,6 +441,7 @@ class AssistantWorkflowService {
     }
 
     String seedBranch = 'master';
+
     final masterExists = await localBranchExists(git: git, root: root, branch: 'master');
     if (!masterExists) {
       final mainExists = await localBranchExists(git: git, root: root, branch: 'main');
@@ -375,6 +471,7 @@ class AssistantWorkflowService {
       ['show-ref', '--verify', '--quiet', 'refs/heads/$branch'],
       workingDirectory: root,
     );
+
     return res.isSuccess;
   }
 
@@ -392,7 +489,10 @@ class AssistantWorkflowService {
     while (true) {
       if (job.status == JobStatus.success ||
           job.status == JobStatus.error ||
-          job.status == JobStatus.cancelled) break;
+          job.status == JobStatus.cancelled) {
+        break;
+      }
+
       await Future.delayed(const Duration(milliseconds: 250));
     }
   }
