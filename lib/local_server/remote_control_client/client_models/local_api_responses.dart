@@ -68,3 +68,4 @@ class RemoteJob {
     );
   }
 }
+//TODO Add response models for remote config support if server endpoints are implemented: a remote config descriptor with name, file path, default/active flags, and optionally a list response. Ensure there are no duplicate `RemoteJob` definitions if touched; keep model parsing simple and null-safe.

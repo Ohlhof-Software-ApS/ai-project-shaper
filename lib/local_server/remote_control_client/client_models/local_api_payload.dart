@@ -150,3 +150,4 @@ class RemoteJob {
     );
   }
 }
+//TODO Remove `scopeFolderPaths` fields from local API payload models for generic and plan workflows. Add any payload classes needed for remote config list/select/create endpoints if those endpoints are implemented. Keep `alwaysAutoRun` and other unrelated workflow options. Do not serialize old `scopeFolderPath` or `scopeFolderPaths` keys anymore.

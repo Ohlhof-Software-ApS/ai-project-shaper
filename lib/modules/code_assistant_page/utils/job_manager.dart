@@ -648,3 +648,4 @@ class AiCodeJobManager extends ChangeNotifier {
     notifyListeners();
   }
 }
+//TODO Update `AiCodeJobManager` so every job can carry and persist with its frozen `ProjectConfigSnapshot`. Add a `configSnapshot` parameter to `startJob` and preserve it in reruns. When saving results, pass the snapshot to `PersistableResult.saveToDisk`; if a code-producing job lacks a required snapshot, fail closed with a `FailedJobResult` explaining the missing config snapshot. Remove fallback to `ProjectConfigProvider.getCurrentScopeFolderPath`, `getCoreProjectFolderPath`, or any default `lib/src` scope when deciding save scopes or git commit scope. Commit filtering must use the job/group snapshot folder list. Failure handling should persist a useful failed-job report whenever config validation, folder readability, path policy, or extension policy blocks a job.

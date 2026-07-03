@@ -295,3 +295,4 @@ class LocalServer {
         .toList();
   }
 }
+//TODO Update the local server API so remote/mobile requests cannot provide manual scope folders. Remove parsing/forwarding of `scopeFolderPaths` and `scopeFolderPath` from generic and plan workflow endpoints. Selecting a project should reset/initialize the active config for that root to default. Add optional config endpoints for the remote client if needed: list available configs for the current project, select active config, and create a named config from default. All server-triggered code-context workflows must use the active config on the Mac and return/record explicit errors when that config is invalid rather than falling back.

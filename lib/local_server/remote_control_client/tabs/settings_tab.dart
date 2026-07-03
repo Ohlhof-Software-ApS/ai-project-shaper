@@ -217,3 +217,4 @@ class _SettingsTabState extends State<SettingsTab> {
     );
   }
 }
+//TODO If remote config endpoints are implemented, add config selection to the mobile Settings/Workspace tab: after project selection, load available configs, show active config in a dropdown, allow selecting another config, and optionally create a new config by name. This replaces old scope picking for remote-triggered workflows. Ensure project switching reloads config choices and defaults cleanly.

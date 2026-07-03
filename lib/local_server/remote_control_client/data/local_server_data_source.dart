@@ -195,3 +195,4 @@ class LocalServerDataSource {
     }
   }
 }
+//TODO Update the remote data source to remove scope-folder parameters from `askGenericAssistant`, `projectDiscussion`, and `startPlanWorkflow`, and stop sending `scopeFolderPaths` in JSON. Add remote methods for listing/selecting/creating active configs when corresponding local-server endpoints exist. Workflow calls should now rely entirely on the active config selected on the Mac/server.

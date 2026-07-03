@@ -167,3 +167,4 @@ class JobPathResolver {
     return p;
   }
 }
+//TODO Update `JobPathResolver` to be config-snapshot based. It should search and resolve only within the configured active folders from the frozen snapshot, including nested slash paths. Absolute paths outside those folders must return null. Basename search must never scan the whole root when a config snapshot exists. `absPath` should either return an absolute path inside a configured folder or throw/return null with a clear reason; it must not repair paths by falling back to `lib` or the project root.

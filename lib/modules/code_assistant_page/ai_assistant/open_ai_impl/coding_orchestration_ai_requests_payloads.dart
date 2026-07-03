@@ -129,3 +129,4 @@ class ReviewImplementationRequestPayload extends OpenAiRequestPayload {
           model: 'gpt-5.5',
         );
 }
+//TODO Update OpenAI coding orchestration prompt wording so it no longer references user-selected/picked scopes. The instructions must describe the “active project config folder list” as the only allowed output root list, explain that slash-separated folder names are nested folders, and require output file names to start with one of those active config folders. Plan/review scope-rule text must use the active config folder list and active config allowed extensions. Remove wording that implies manual scope picking or single `coreFolder`.

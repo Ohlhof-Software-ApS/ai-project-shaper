@@ -384,3 +384,4 @@ class _ContextImageItemState extends State<_ContextImageItem> {
     );
   }
 }
+//TODO Remove the “Scope Folders” settings section from the mobile assistant tab, including `_scopeFolderPaths`, `_pickScopeFolder`, Clear Scope, and all payload arguments that pass scope folders. The mobile assistant should only send prompt/images/search/auto-run/visual-review/artwork options. If auto-warn is exposed on mobile, make clear it can only be honored when the Mac-side workflow can show/handle the warning; otherwise do not add a misleading mobile-only toggle.

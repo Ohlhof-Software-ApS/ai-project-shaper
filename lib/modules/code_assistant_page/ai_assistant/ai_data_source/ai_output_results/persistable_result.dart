@@ -217,3 +217,4 @@ abstract class PersistableResult {
     );
   }
 }
+//TODO Extend `PersistableResult.saveToDisk` and related persistence helpers to accept an optional `ProjectConfigSnapshot`. For generated code output, strict selected-folder validation and extension gating must use the snapshot’s folder list and per-folder allowed extensions. Remove fallback to `ProjectConfigProvider.getCurrentScopeFolderPath` or current active config during persistence. Metadata/result artifacts may still route to `_ai_planning_meta_files`, but actual generated code files must be explicitly inside a configured folder and pass extension policy. Update overriding subclasses (`ImageResult`, `MarketingAssistantResult`, `ScreenshotReviewResult`) to preserve signature compatibility; image/marketing special output can continue using their existing asset folders where appropriate, but code-result persistence must be fail-closed.

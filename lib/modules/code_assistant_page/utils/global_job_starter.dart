@@ -402,3 +402,4 @@ class GlobalJobStarter {
     return out;
   }
 }
+//TODO Extend `GlobalJobStarter` with group-level frozen config snapshot registration and retrieval, analogous to the current group scopes registry but using the new `ProjectConfigSnapshot`. Register snapshots as soon as the plan job exists, reuse them in `runPlanWorkflowAuto`, resume, rerun, and `watchAndMaybeResume`, and clear them only on explicit group cancellation. Stop deriving group behavior from current provider scope/core folder state. When a group is cancelled, also clear pending auto-warn/human-review actions for that group. Ensure manual auto-loop/rerun paths recover the same snapshot that was captured at original orchestration start, so switching project/config during a run has no effect.
