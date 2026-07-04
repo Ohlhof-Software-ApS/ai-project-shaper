@@ -323,4 +323,3 @@ class TaskApplicator {
     return p;
   }
 }
-//TODO Update `TaskApplicator.apply` and `locateFilePathSmart` to accept `ProjectConfigSnapshot configSnapshot` instead of `scopeFolderPaths`. Use `configSnapshot.activeFolderAbsPaths` for scope boundaries.

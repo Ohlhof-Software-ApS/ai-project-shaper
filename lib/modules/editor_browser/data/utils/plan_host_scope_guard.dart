@@ -476,4 +476,3 @@ class PlanHostScopeGuard {
     return ordered.map((s) => '"$s/"').join(', ');
   }
 }
-//TODO Refactor `PlanHostScopeGuard.filterPlanTasks` and `inspectTargetPath` to accept `ProjectConfigSnapshot configSnapshot` instead of `projectRoot` and `scopeFolderPaths`. Remove `_resolvePolicy` entirely and directly use `configSnapshot.folderPolicies` to determine absolute paths and allowed extensions for filtering.

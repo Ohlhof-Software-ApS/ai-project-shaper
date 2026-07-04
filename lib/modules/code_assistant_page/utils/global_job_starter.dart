@@ -402,4 +402,3 @@ class GlobalJobStarter {
     return out;
   }
 }
-//TODO Remove `_groupScopesById`, `registerGroupScopes`, `clearGroupScopes`, and `getGroupScopes` from `GlobalJobStarter`. Update `startSubJob` to require `ProjectConfigSnapshot configSnapshot` and `bool autoWarnEnabled = false` and pass them to `manager.startJob`. Update `runPlanWorkflowAuto` and `watchAndMaybeResume` to use the `planJob.configSnapshot` directly.

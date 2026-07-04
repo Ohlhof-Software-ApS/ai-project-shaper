@@ -648,4 +648,3 @@ class AiCodeJobManager extends ChangeNotifier {
     notifyListeners();
   }
 }
-//TODO Update `AiCodeJobManager.startJob` and `rerunJob` to require `ProjectConfigSnapshot configSnapshot` and `bool autoWarnEnabled = false`. Initialize the `GenerationJob` with these values. In `_run()`, use `job.configSnapshot.activeFolderAbsPaths` for `res.saveToDisk(..., scopeFolderPaths: ...)` and `_hasChangesInsideEffectiveWriteScopes`, eliminating the need to look up config or global scopes dynamically.

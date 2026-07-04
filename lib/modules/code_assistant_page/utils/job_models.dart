@@ -296,4 +296,3 @@ extension JobStatusX on JobStatus {
     }
   }
 }
-//TODO Add `final ProjectConfigSnapshot configSnapshot;` and `final bool autoWarnEnabled;` to the `GenerationJob` constructor and class. Remove any properties or logic that rely on dynamically fetching scopes. Remove `basePathSnapshot` parameter from the constructor and instead initialize it via `configSnapshot.projectRootPath`.
