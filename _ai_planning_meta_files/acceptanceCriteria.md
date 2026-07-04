@@ -1,11 +1,12 @@
-No UI elements or variables related to 'picking a scope folder' exist in `AiCodeAssistantPage` or `ConversationViewModal`.
--The Config Editor UI explicitly allows adding, editing, and deleting a list of multiple core project folders rather than a single folder string.
--The Config Editor UI includes a dropdown to switch between available configurations and a button to create a new configuration from the default.
--The active configuration name is displayed at the top of the Config Editor UI.
--The `AiCodeAssistantPage` action bar displays the active configuration name truncated to a maximum of 6 characters followed by '...'.
--An 'auto-warn' checkbox exists next to the 'always auto-run' checkbox.
--When 'auto-warn' is enabled, initiating a Plan Workflow or Auto-Loop Update triggers the `ProjectSnapshotWarningModal`, displaying the config name, core folders, allowed extensions, and the specific filenames to be sent. Canceling the modal aborts the job.
--If the active configuration's `coreProjectFolderNames` list is empty or unreadable, the job fails immediately with an explicit error message and no silent fallback to 'lib' occurs.
--Orchestrated flows, task applicators, and scope guards exclusively use the folder list defined by the active configuration.
--When an orchestration starts, a snapshot of the current configuration (`ProjectConfigSnapshot`) is registered. The orchestration and all its sub-jobs use this exact snapshot, unaffected by subsequent changes to the active configuration or project switches.
--Slashes in configured folder names correctly resolve to subdirectories.
+The 'pick scope folder' feature is completely removed from the UI (no buttons, no chips) and the `_pickedFolderPaths` variable is removed from `code_assistant_page.dart`.
+-`ProjectConfigProvider` exposes a list of folders via `getCoreProjectFolderPaths`.
+-`ProjectConfigEditorPage` contains a dropdown to switch the active configuration.
+-`ProjectConfigEditorPage` contains a button to create a new configuration by prompting for a name and copying the default config.
+-The full active config name is prominently visible at the top of the `ProjectConfigEditorPage`.
+-The project config edit button in `AiCodeAssistantPage`'s AppBar shows the active config name truncated to a maximum of 6 characters + '...'.
+-An 'auto-warn' checkbox is present next to the 'always auto-run' checkbox in `AiCodeAssistantPage`.
+-When 'auto-warn' is true, starting a plan or code-attached generic assistant job triggers a warning modal displaying the config name, active folders, allowed extensions, and file paths. If cancelled, the job does not start.
+-Invalid or missing configurations actively throw a `ProjectConfigException` instead of falling back silently.
+-Data sources (OpenAI, Gemini), `TaskApplicator`, and `WorkflowOrchestrator` rely strictly on the multiple core folders list instead of a single scope.
+-`WorkflowOrchestrator` uses the `autoWarn` check before initiating Update and Review jobs.
+-`WorkflowOrchestrator` and `AssistantWorkflowService` capture the config snapshot and pass it down so running orchestrations are unaffected by later config changes.
