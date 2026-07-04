@@ -6,16 +6,13 @@ import '../utils/job_manager.dart';
 import '../utils/job_models.dart';
 import 'growing_multiline_field.dart';
 import 'context_images_selector.dart';
-import 'package:ai_project_shaper/modules/editor_browser/presentation/widgets/editor_file_picker_button.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_source_factory.dart';
-import 'package:ai_project_shaper/modules/code_assistant_page/widgets/latest_screenshot_button.dart';
 import 'markdown_util.dart';
 import 'dart:io';
 
 typedef AskAssistantCallback = Future<GenerationJob?> Function({
   required String prompt,
   required bool attachCode,
-  required List<String>? scopeFolderPaths,
   required bool useGoogleSearch,
   required List<ContextImage> contextImages,
   required String? overrideConversationId,
@@ -26,7 +23,6 @@ class ConversationViewModal extends StatefulWidget {
   final String rootPath;
   final AskAssistantCallback onAskAssistant;
   final AiCodeJobManager jobManager;
-  final String displayCoreFolder;
 
   const ConversationViewModal({
     super.key,
@@ -34,7 +30,6 @@ class ConversationViewModal extends StatefulWidget {
     required this.rootPath,
     required this.onAskAssistant,
     required this.jobManager,
-    required this.displayCoreFolder,
   });
 
   static Future<void> show(
@@ -43,7 +38,6 @@ class ConversationViewModal extends StatefulWidget {
     required String rootPath,
     required AskAssistantCallback onAskAssistant,
     required AiCodeJobManager jobManager,
-    required String displayCoreFolder,
   }) {
     return showDialog<void>(
       context: context,
@@ -54,7 +48,6 @@ class ConversationViewModal extends StatefulWidget {
           rootPath: rootPath,
           onAskAssistant: onAskAssistant,
           jobManager: jobManager,
-          displayCoreFolder: displayCoreFolder,
         ),
       ),
     );
@@ -71,7 +64,6 @@ class _ConversationViewModalState extends State<ConversationViewModal> {
   final TextEditingController _controller = TextEditingController();
   final FocusNode _focusNode = FocusNode();
   final List<ContextImage> _contextImages = [];
-  List<String> _pickedFolderPaths = [];
   bool _useGoogleSearch = false;
 
   String? _trackedJobId;
@@ -181,7 +173,6 @@ class _ConversationViewModalState extends State<ConversationViewModal> {
     final job = await widget.onAskAssistant(
       prompt: prompt,
       attachCode: attachCode,
-      scopeFolderPaths: _pickedFolderPaths.isNotEmpty ? _pickedFolderPaths : null,
       useGoogleSearch: _useGoogleSearch,
       contextImages: List.from(_contextImages),
       overrideConversationId: widget.conversationId,
@@ -318,60 +309,12 @@ class _ConversationViewModalState extends State<ConversationViewModal> {
                     const SizedBox(height: 8),
                     Row(
                       children: [
-                        if (_pickedFolderPaths.isEmpty)
-                          EditorFilePickerButton(
-                            label: 'Scope Folder',
-                            iconData: Icons.folder,
-                            pickDirectory: true,
-                            maxSelectableFiles: 1,
-                            onFilesPicked: (files) {
-                              if (files.isNotEmpty) setState(() => _pickedFolderPaths = [files.first]);
-                            },
-                          )
-                        else
-                          Expanded(
-                            child: Wrap(
-                              spacing: 8,
-                              runSpacing: 4,
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              children: [
-                                ..._pickedFolderPaths.map((path) {
-                                  final relPath = path
-                                      .replaceFirst(widget.rootPath, '')
-                                      .replaceFirst(RegExp(r'^[/\\]'), '');
-                                  return Chip(
-                                    label: Text(relPath.isEmpty ? widget.displayCoreFolder : relPath,
-                                        overflow: TextOverflow.ellipsis),
-                                    onDeleted: () {
-                                      setState(() {
-                                        _pickedFolderPaths.remove(path);
-                                      });
-                                    },
-                                  );
-                                }),
-                                EditorFilePickerButton(
-                                  label: '+ Folder',
-                                  iconData: Icons.add,
-                                  pickDirectory: true,
-                                  maxSelectableFiles: 1,
-                                  onFilesPicked: (files) {
-                                    if (files.isNotEmpty && !_pickedFolderPaths.contains(files.first)) {
-                                      setState(() {
-                                        _pickedFolderPaths.add(files.first);
-                                      });
-                                    }
-                                  },
-                                ),
-                              ],
-                            ),
-                          ),
                         ValueListenableBuilder(
                           valueListenable: AiSourceFactory.providerNotifier,
                           builder: (context, provider, _) {
                             if (provider != AiProvider.gemini) return const SizedBox.shrink();
                             return Row(
                               children: [
-                                const SizedBox(width: 16),
                                 Checkbox(
                                   value: _useGoogleSearch,
                                   onChanged: (v) => setState(() => _useGoogleSearch = v ?? false),
@@ -454,4 +397,3 @@ class _ConversationViewModalState extends State<ConversationViewModal> {
     );
   }
 }
-//TODO Remove the `_pickedFolderPaths` variable, the `Scope Folder` button/chips UI entirely, and the `scopeFolderPaths` parameter from `AskAssistantCallback`. Also, since the folder display is no longer needed, you can remove the `displayCoreFolder` parameter from the modal entirely.

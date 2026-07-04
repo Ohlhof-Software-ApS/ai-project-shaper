@@ -893,7 +893,6 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                           rootPath: currentGlobalEditorRootPath,
                                           onAskAssistant: _askGenericAssistantWithParams,
                                           jobManager: AiCodeJobManager.instance,
-                                          displayCoreFolder: _displayCoreFolder,
                                         );
                                       }
                                     },
