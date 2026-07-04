@@ -1,7 +1,7 @@
 lib/modules/code_assistant_page/utils/project_config.dart
-lib/modules/code_assistant_page/utils/job_models.dart
-lib/modules/code_assistant_page/services/assistant_workflow_service.dart
-lib/modules/code_assistant_page/utils/project_snapshot_builder.dart
-lib/modules/code_assistant_page/code_assistant_page.dart
 lib/modules/code_assistant_page/widgets/project_config_editor_page.dart
-lib/modules/code_assistant_page/utils/workflow_orchestrator.dart
+lib/modules/code_assistant_page/code_assistant_page.dart
+lib/modules/code_assistant_page/widgets/conversation_view_modal.dart
+lib/modules/code_assistant_page/widgets/project_snapshot_warning_modal.dart
+lib/modules/code_assistant_page/utils/global_job_starter.dart
+lib/modules/code_assistant_page/services/assistant_workflow_service.dart
