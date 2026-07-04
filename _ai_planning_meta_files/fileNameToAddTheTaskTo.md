@@ -1,1 +1,0 @@
-lib/modules/code_assistant_page/widgets/conversation_view_modal.dart

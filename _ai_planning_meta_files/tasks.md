@@ -1,1 +1,0 @@
-Remove the `_pickedFolderPaths` variable, the `Scope Folder` button/chips UI entirely, and the `scopeFolderPaths` parameter from `AskAssistantCallback`. Also, since the folder display is no longer needed, you can remove the `displayCoreFolder` parameter from the modal entirely.
