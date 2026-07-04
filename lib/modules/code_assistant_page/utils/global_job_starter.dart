@@ -268,6 +268,8 @@ class GlobalJobStarter {
     Future<List<ContextImage>?> Function(List<ContextImage>)? onVisualReview,
     bool Function()? isVisualReviewEnabled,
     List<String>? scopeFolderPaths,
+    bool autoWarn = false,
+    Future<bool> Function(String)? onAutoWarnRequest,
   }) async {
     final m = _manager;
     if (m == null) return;
@@ -312,6 +314,8 @@ class GlobalJobStarter {
       onVisualReview: onVisualReview,
       isVisualReviewEnabled: isVisualReviewEnabled,
       scopeFolderPaths: getGroupScopes(planJob.id),
+      autoWarn: autoWarn,
+      onAutoWarnRequest: onAutoWarnRequest,
     );
   }
 

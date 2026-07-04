@@ -513,12 +513,11 @@ class GeminiDataSource extends AiDataSource {
     final rawScopes = _normalizeScopeList(scopeFolderPaths);
 
     if (rawScopes.isEmpty) {
-      final coreFolder = await ProjectConfigProvider.getCoreProjectFolderPath(
+      final coreFolders = await ProjectConfigProvider.getCoreProjectFolderPaths(
         projectRoot,
-        useOverrideCoreFolder: false,
       );
 
-      rawScopes.add(coreFolder);
+      rawScopes.addAll(coreFolders);
     }
 
     final out = <_ResolvedPromptScope>[];

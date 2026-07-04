@@ -502,12 +502,11 @@ class OpenAiDataSource implements AiDataSource {
     final rawScopes = _normalizeScopeList(scopeFolderPaths);
 
     if (rawScopes.isEmpty) {
-      final coreFolder = await ProjectConfigProvider.getCoreProjectFolderPath(
+      final coreFolders = await ProjectConfigProvider.getCoreProjectFolderPaths(
         projectRoot,
-        useOverrideCoreFolder: false,
       );
 
-      rawScopes.add(coreFolder);
+      rawScopes.addAll(coreFolders);
     }
 
     final out = <_ResolvedPromptScope>[];
@@ -897,4 +896,3 @@ class _ResolvedPromptScope {
     required this.allowedExtensionsSourcePath,
   });
 }
-//TODO In both `OpenAiDataSource` and `GeminiDataSource`, update `_resolvePromptScopes`. When `rawScopes` is empty, use `ProjectConfigProvider.getCoreProjectFolderPaths(projectRoot)` and `addAll` to `rawScopes` instead of using the singular fallback. Apply the same correction in `AiCodeJobManager._run` for the empty `scopeFolderPaths` fallback.

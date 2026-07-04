@@ -289,12 +289,13 @@ class AssistantWorkflowService {
     );
 
     final orchestrationScopes = await ProjectConfigProvider.getCoreProjectFolderPaths(rootPath);
+    final snapshot = await ProjectConfigProvider.resolveActiveConfigSnapshot(rootPath);
 
     if (autoWarn) {
-      final configName = await ProjectConfigProvider.getActiveConfigNameForRoot(rootPath);
-      final allowedExts = await ProjectConfigProvider.getAllowedFileExtensions(rootPath);
+      final configName = snapshot.configName;
+      final allowedExts = await ProjectConfigProvider.getAllowedFileExtensions(rootPath, snapshot: snapshot);
       final snapshotFiles = await ProjectSnapshotBuilder.buildStructuredCoreSnapshot(
-          rootPath: rootPath, scopeFolderPaths: orchestrationScopes);
+          rootPath: rootPath, scopeFolderPaths: orchestrationScopes, snapshot: snapshot);
       final fileNames = snapshotFiles.map((e) => e.filePath).join('\n');
       final debugString =
           "Active Config: $configName\nCore Folders: ${orchestrationScopes.join(', ')}\nAllowed Extensions: ${allowedExts.join(', ')}\nFiles:\n$fileNames";
@@ -314,6 +315,7 @@ class AssistantWorkflowService {
     final projectFiles = await ProjectSnapshotBuilder.buildStructuredCoreSnapshot(
       rootPath: rootPath,
       scopeFolderPaths: orchestrationScopes,
+      snapshot: snapshot,
     );
 
     final assetList = await ProjectSnapshotBuilder.buildAssetListSnapshot(rootPath: rootPath);
@@ -326,6 +328,7 @@ class AssistantWorkflowService {
         final addIns = await ProjectConfigProvider.getAdditionalAiInstructions(
           rootPath,
           scopeFolderPath: primaryScope,
+          snapshot: snapshot,
         );
 
         final ds = AiSourceFactory.create(
@@ -359,6 +362,8 @@ class AssistantWorkflowService {
         onVisualReview: onVisualReviewRequest,
         isVisualReviewEnabled: () => visualReviewEnabled,
         scopeFolderPaths: orchestrationScopes,
+        autoWarn: autoWarn,
+        onAutoWarnRequest: onAutoWarnRequest,
       );
     }
   }

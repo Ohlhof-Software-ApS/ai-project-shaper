@@ -43,6 +43,7 @@ class ProjectSnapshotBuilder {
   static Future<List<ProjectFile>> buildStructuredCoreSnapshot({
     String? rootPath,
     List<String>? scopeFolderPaths,
+    ProjectConfigSnapshot? snapshot,
   }) async {
     final base = _normalizePath(rootPath ?? currentGlobalEditorRootPath);
     final files = <ProjectFile>[];
@@ -108,6 +109,7 @@ class ProjectSnapshotBuilder {
               base,
               path,
               scopeFolderPath: owningScope,
+              snapshot: snapshot,
             );
           } catch (_) {
             // Legacy compatibility fallback: if config lookup itself breaks,

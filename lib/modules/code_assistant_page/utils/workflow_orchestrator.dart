@@ -36,6 +36,8 @@ class WorkflowOrchestrator {
     Future<List<ContextImage>?> Function(List<ContextImage>)? onVisualReview,
     bool Function()? isVisualReviewEnabled,
     List<String>? scopeFolderPaths,
+    bool autoWarn = false,
+    Future<bool> Function(String)? onAutoWarnRequest,
   }) async {
     if (planJob.result is! CodePlanResult) return;
 
@@ -51,10 +53,7 @@ class WorkflowOrchestrator {
       GlobalJobStarter.instance.registerGroupScopes(groupId, workflowScopeFolderPaths);
     }
 
-    await _refreshScopedConfig(
-      root,
-      scopeFolderPath: _primaryScope(workflowScopeFolderPaths),
-    );
+    final snapshot = await ProjectConfigProvider.resolveActiveConfigSnapshot(root);
 
     // Fresh orchestration request for this group.
     GlobalJobStarter.instance.clearGroupCancellation(groupId);
@@ -73,11 +72,6 @@ class WorkflowOrchestrator {
           terminatedByCancellation = true;
           break;
         }
-
-        await _refreshScopedConfig(
-          root,
-          scopeFolderPath: _primaryScope(workflowScopeFolderPaths),
-        );
 
         final currentPlanJob = manager.jobs.firstWhere(
           (j) => j.id == planJob.id,
@@ -172,15 +166,30 @@ class WorkflowOrchestrator {
           break;
         }
 
-        await _refreshScopedConfig(
-          root,
-          scopeFolderPath: _primaryScope(workflowScopeFolderPaths),
-        );
-
         final updatedProjectFileList = await ProjectSnapshotBuilder.buildStructuredCoreSnapshot(
           rootPath: root,
           scopeFolderPaths: workflowScopeFolderPaths,
+          snapshot: snapshot,
         );
+
+        if (autoWarn) {
+          final configName = snapshot.configName;
+          final allowedExts = await ProjectConfigProvider.getAllowedFileExtensions(
+            root,
+            scopeFolderPath: _primaryScope(workflowScopeFolderPaths),
+            snapshot: snapshot,
+          );
+          final fileNames = updatedProjectFileList.map((e) => e.filePath).join('\n');
+          final debugString =
+              "Active Config: $configName\nCore Folders: ${(workflowScopeFolderPaths ?? []).join(', ')}\nAllowed Extensions: ${allowedExts.join(', ')}\nFiles:\n$fileNames";
+          if (onAutoWarnRequest != null) {
+            final proceed = await onAutoWarnRequest(debugString);
+            if (!proceed) {
+              terminatedByCancellation = true;
+              break;
+            }
+          }
+        }
 
         final updateJob = await _startWithRetries(
           type: JobType.update,
@@ -190,6 +199,7 @@ class WorkflowOrchestrator {
             final addIns = await ProjectConfigProvider.getAdditionalAiInstructions(
               root,
               scopeFolderPath: primaryScope,
+              snapshot: snapshot,
             );
 
             final ds = AiSourceFactory.create(
@@ -320,15 +330,30 @@ class WorkflowOrchestrator {
         final freshResult = freshPlanJob.result as CodePlanResult;
         final freshCriteria = freshResult.acceptanceCriteria.join('\n');
 
-        await _refreshScopedConfig(
-          root,
-          scopeFolderPath: _primaryScope(workflowScopeFolderPaths),
-        );
-
         final reviewProjectFiles = await ProjectSnapshotBuilder.buildStructuredCoreSnapshot(
           rootPath: root,
           scopeFolderPaths: workflowScopeFolderPaths,
+          snapshot: snapshot,
         );
+
+        if (autoWarn) {
+          final configName = snapshot.configName;
+          final allowedExts = await ProjectConfigProvider.getAllowedFileExtensions(
+            root,
+            scopeFolderPath: _primaryScope(workflowScopeFolderPaths),
+            snapshot: snapshot,
+          );
+          final fileNames = reviewProjectFiles.map((e) => e.filePath).join('\n');
+          final debugString =
+              "Active Config: $configName\nCore Folders: ${(workflowScopeFolderPaths ?? []).join(', ')}\nAllowed Extensions: ${allowedExts.join(', ')}\nFiles:\n$fileNames";
+          if (onAutoWarnRequest != null) {
+            final proceed = await onAutoWarnRequest(debugString);
+            if (!proceed) {
+              terminatedByCancellation = true;
+              break;
+            }
+          }
+        }
 
         final reviewJob = await _startWithRetries(
           type: JobType.review,
@@ -338,6 +363,7 @@ class WorkflowOrchestrator {
             final addIns = await ProjectConfigProvider.getAdditionalAiInstructions(
               root,
               scopeFolderPath: primaryScope,
+              snapshot: snapshot,
             );
 
             final ds = AiSourceFactory.create(
@@ -967,11 +993,7 @@ class WorkflowOrchestrator {
     }
 
     final primaryScope = _primaryScope(effectiveScopeFolderPaths);
-
-    await _refreshScopedConfig(
-      lastJob.basePathSnapshot,
-      scopeFolderPath: primaryScope,
-    );
+    final snapshot = await ProjectConfigProvider.resolveActiveConfigSnapshot(lastJob.basePathSnapshot);
 
     final planJob = manager.jobs.firstWhere(
       (j) => j.id == lastJob.groupId && j.type == JobType.plan && j.result is CodePlanResult,
@@ -987,14 +1009,10 @@ class WorkflowOrchestrator {
     final criteria = (planJob.result as CodePlanResult).acceptanceCriteria.join('\n');
 
     if (lastJob.type == JobType.update) {
-      await _refreshScopedConfig(
-        root,
-        scopeFolderPath: primaryScope,
-      );
-
       final reviewSnapshotProjectFileList = await ProjectSnapshotBuilder.buildStructuredCoreSnapshot(
         rootPath: root,
         scopeFolderPaths: effectiveScopeFolderPaths,
+        snapshot: snapshot,
       );
 
       final reviewJob = await _startWithRetries(
@@ -1004,6 +1022,7 @@ class WorkflowOrchestrator {
           final addIns = await ProjectConfigProvider.getAdditionalAiInstructions(
             root,
             scopeFolderPath: primaryScope,
+            snapshot: snapshot,
           );
 
           final ds = AiSourceFactory.create(
@@ -1042,11 +1061,6 @@ class WorkflowOrchestrator {
       final files = List<String>.from(r.fileNameToAddTheTaskTo);
 
       if (tasks.isEmpty) return;
-
-      await _refreshScopedConfig(
-        root,
-        scopeFolderPath: primaryScope,
-      );
 
       final guarded = await PlanHostScopeGuard.filterPlanTasks(
         tasks: tasks,
@@ -1110,14 +1124,10 @@ class WorkflowOrchestrator {
         return;
       }
 
-      await _refreshScopedConfig(
-        root,
-        scopeFolderPath: primaryScope,
-      );
-
       final updatedProjectFileList = await ProjectSnapshotBuilder.buildStructuredCoreSnapshot(
         rootPath: root,
         scopeFolderPaths: effectiveScopeFolderPaths,
+        snapshot: snapshot,
       );
 
       final upd = await _startWithRetries(
@@ -1127,6 +1137,7 @@ class WorkflowOrchestrator {
           final addIns = await ProjectConfigProvider.getAdditionalAiInstructions(
             root,
             scopeFolderPath: primaryScope,
+            snapshot: snapshot,
           );
 
           final ds = AiSourceFactory.create(
@@ -1149,14 +1160,10 @@ class WorkflowOrchestrator {
 
       if (upd == null || upd.status != JobStatus.success) return;
 
-      await _refreshScopedConfig(
-        root,
-        scopeFolderPath: primaryScope,
-      );
-
       final reviewProjectFileList = await ProjectSnapshotBuilder.buildStructuredCoreSnapshot(
         rootPath: root,
         scopeFolderPaths: effectiveScopeFolderPaths,
+        snapshot: snapshot,
       );
 
       await _startWithRetries(
@@ -1166,6 +1173,7 @@ class WorkflowOrchestrator {
           final addIns = await ProjectConfigProvider.getAdditionalAiInstructions(
             root,
             scopeFolderPath: primaryScope,
+            snapshot: snapshot,
           );
 
           final ds = AiSourceFactory.create(
@@ -1245,11 +1253,6 @@ class WorkflowOrchestrator {
         }
       }
 
-      await _refreshScopedConfig(
-        root,
-        scopeFolderPath: _primaryScope(normalizedScopes),
-      );
-
       final attemptStart = DateTime.now();
       attemptStartHistory.add(attemptStart);
 
@@ -1288,16 +1291,6 @@ class WorkflowOrchestrator {
     }
 
     return null;
-  }
-
-  Future<void> _refreshScopedConfig(
-    String root, {
-    String? scopeFolderPath,
-  }) async {
-    await ProjectConfigProvider.setCurrentForRoot(
-      root,
-      scopeFolderPath: scopeFolderPath,
-    );
   }
 
   bool _isRetryableFailure(GenerationJob job) {
@@ -1467,5 +1460,3 @@ class _ImageGenerationBatchResult {
     required this.wasCancelled,
   });
 }
-//TODO Update `WorkflowOrchestrator.runAutoPlanCycle` to accept `bool autoWarn` and `Future<bool> Function(String)? onAutoWarnRequest`. Propagate these parameters from `GlobalJobStarter.runPlanWorkflowAuto` and `AssistantWorkflowService`. Before initiating `JobType.update` and `JobType.review` jobs inside the loop, check if `autoWarn` is true. If so, build the debug warning string (config name, folders, extensions, file paths) and await `onAutoWarnRequest`. If it returns false, terminate the cycle (`terminatedByCancellation = true`).
-//TODO Make orchestrations immune to mid-run config changes. 1) Update `ProjectSnapshotBuilder.buildStructuredCoreSnapshot` to accept a `ProjectConfigSnapshot? snapshot` parameter and pass it to `ProjectConfigProvider.isAllowedExtension`. 2) In `WorkflowOrchestrator.runAutoPlanCycle` and `resumeFromJob`, capture the snapshot once via `ProjectConfigProvider.resolveActiveConfigSnapshot` at the start. 3) Remove all calls to `_refreshScopedConfig`. 4) Pass the captured `snapshot` to `buildStructuredCoreSnapshot` and `ProjectConfigProvider.getAdditionalAiInstructions`. 5) Also capture and pass the snapshot in `AssistantWorkflowService.startPlanWorkflow`.

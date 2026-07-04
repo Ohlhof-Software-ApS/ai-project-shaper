@@ -154,11 +154,10 @@ class AiCodeJobManager extends ChangeNotifier {
         if (currentScope != null && currentScope.isNotEmpty) {
           scopeFolderPaths = [currentScope];
         } else {
-          final coreAbs = await ProjectConfigProvider.getCoreProjectFolderPath(
+          final coreAbsPaths = await ProjectConfigProvider.getCoreProjectFolderPaths(
             job.basePathSnapshot,
-            useOverrideCoreFolder: false,
           );
-          scopeFolderPaths = [coreAbs];
+          scopeFolderPaths = coreAbsPaths;
         }
       }
 
