@@ -1,4 +1,1 @@
 lib/modules/code_assistant_page/widgets/conversation_view_modal.dart
-lib/modules/code_assistant_page/ai_assistant/open_ai_impl/openai_data_source.dart
-lib/modules/code_assistant_page/utils/workflow_orchestrator.dart
-lib/modules/code_assistant_page/utils/workflow_orchestrator.dart

@@ -454,4 +454,3 @@ class _ConversationViewModalState extends State<ConversationViewModal> {
     );
   }
 }
-//TODO Remove the `_pickedFolderPaths` variable completely. Remove the 'Scope Folder' `EditorFilePickerButton` and the associated Wrap/Chip widgets that display the picked paths. In `_handleAsk`, pass `null` for `scopeFolderPaths`.
