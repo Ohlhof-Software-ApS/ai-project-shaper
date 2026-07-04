@@ -323,4 +323,3 @@ class TaskApplicator {
     return p;
   }
 }
-//TODO Update task application so plan/review tasks are applied only inside the frozen active config folder list. Accept a `ProjectConfigSnapshot` or equivalent policy instead of manually picked `scopeFolderPaths`; restrict existing-file basename searches to configured folders; reject absolute paths outside configured folders; reject missing/bare targets that cannot be resolved explicitly inside a configured folder; and create new files only when the requested project-relative path is inside a configured folder and has an allowed extension. Remove `lib/new_file.dart`, first-scope, root, and out-of-scope fallbacks. Failure reports must say exactly which task/target was skipped and why.

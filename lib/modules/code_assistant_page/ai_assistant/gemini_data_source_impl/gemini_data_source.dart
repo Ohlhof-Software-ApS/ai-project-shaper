@@ -710,4 +710,3 @@ class _ResolvedPromptScope {
     required this.allowedExtensionsSourcePath,
   });
 }
-//TODO Update the Gemini data source with the same active-config policy as OpenAI: no fallback to default core folders, no mutable current config lookup for plan/review/continue, and prompt context that lists every active config folder plus per-folder allowed extensions. Preserve provider parity with OpenAI. Missing or invalid config/folder policy must throw a clear non-retryable exception instead of silently using `'lib'`.

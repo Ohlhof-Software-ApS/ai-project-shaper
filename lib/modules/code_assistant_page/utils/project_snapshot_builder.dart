@@ -296,4 +296,3 @@ class ProjectSnapshotBuilder {
     return p;
   }
 }
-//TODO Refactor project snapshot building around active config snapshots. Add APIs such as `buildStructuredSnapshotFromConfig(ProjectConfigSnapshot snapshot)` and `buildSnapshotDebugInfo(ProjectConfigSnapshot snapshot)`; keep any legacy wrapper only if it resolves a valid active snapshot and does not fallback. Traverse exactly the folders listed in the snapshot, preserving slash subfolder paths, de-duplicating overlapping directories safely, and excluding unrelated folders even when they share the same top-level parent. For each file, apply the allowed extensions for the owning config folder from the snapshot; do not call provider fallbacks or allow all extensions when config lookup fails. If a configured folder is unreadable/missing, throw an explicit exception. The auto-warn debug info must include project-relative file names, config name, config file path, active folder rel paths, and allowed extensions.

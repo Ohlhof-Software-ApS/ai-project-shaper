@@ -926,4 +926,3 @@ class PersistantFileHelper {
 }
 
 enum _ProjectKind { flutterDart, webReactLike, generic }
-//TODO Adjust low-level path helper behavior so job-critical strict path logic supports nested config folders and does not silently repair out-of-scope generated code paths. `normalizeScopeRelPaths`, matching, and nested-scope detection should correctly handle folders like `lib/module_1`, `lib/module_2`, and `real_frontend`. For strict generated-code writes, remove behavior that prepends the first scope, defaults to `lib`/`src`, or routes generated code to `_ai_planning_meta_files/out_of_scope`. Keep permissive legacy helpers only for non-job/manual display contexts and clearly separate them from strict config-snapshot paths.

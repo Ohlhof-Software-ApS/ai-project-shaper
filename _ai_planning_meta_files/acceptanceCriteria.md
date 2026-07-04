@@ -1,38 +1,10 @@
-`ProjectConfig` stores folder scope as `coreProjectFolderNames: List<String>` and writes that key in config JSON. Legacy single-string keys may only be read for migration; new saves must not write `coreProjectFolderName` as the primary schema.
--Available project configs are discovered from the project root with `.ai_shaper.json` treated as the `default` config and named configs treated as `.ai_shaper_{config_name}.json`. The active config is tracked per project root and can be reset to default.
--Creating a new named config copies the default `.ai_shaper.json`, writes the copy as `.ai_shaper_{sanitized_name}.json`, activates it immediately, and rejects empty/duplicate/unsafe names with a visible error.
--The active config snapshot is immutable and contains at minimum project root, config name, config file path, active folder rel/abs paths, allowed extensions per folder, and effective additional instructions. Jobs/groups store this snapshot instead of relying on mutable global/current provider state.
--Config folder paths preserve slash nesting: a config with `lib/module_1`, `lib/module_2`, and `real_frontend` resolves exactly those directories and does not include sibling folders such as `lib/module_3`, `lib/module_4`, `bin`, `test`, or `testing_playground`.
--Config validation is fail-closed: missing/unreadable config files, invalid JSON, an empty folder list, unsafe folder paths, missing/unreadable listed folders, or empty effective allowed extensions produce explicit errors/failed jobs and do not fallback to `lib`, `src`, the first scope, project root, or out-of-scope metadata folders.
--The main Mac UI contains no manual workflow scope folder picker: no `_pickedFolderPaths` state, no “Pick Scope Folder” button, no scope chips, and no “+ Folder” picker for workflow scopes.
--The conversation modal contains no manual workflow scope folder picker and its callback no longer requires or passes `scopeFolderPaths`.
--The mobile assistant tab contains no “Scope Folders” UI/state and no workflow payload includes `scopeFolderPath` or `scopeFolderPaths`.
--The local server generic/plan workflow endpoints no longer parse or forward `scopeFolderPath`/`scopeFolderPaths`; remote requests use the active config only.
--The app-bar project config control displays the current active config name as a label button; labels longer than six characters are shown as the first six characters plus `...`, and activating the button opens the config editor.
--The config editor displays the full active config name at the top, offers a dropdown/menu to switch among all available configs, and reloads the editor for the selected config.
--The config editor has an add-new-config action that asks for a name, creates a default-config copy with the correct `_name` suffix, activates it, and opens it directly.
--The config editor uses a list editor for `coreProjectFolderNames` and allows nested relative folder paths with `/`; it rejects empty, absolute, parent-traversal, and outside-root values.
--Project discussion with code attachment builds its snapshot exclusively from the active config snapshot folder list and allowed extensions.
--Plan-from-prompt and plan-from-comments build their initial snapshots exclusively from the active config snapshot folder list and allowed extensions.
--Automated update and review jobs in plan orchestration build their snapshots from the same frozen config snapshot captured when the plan workflow started, not from the currently selected project/config at the time the subjob starts.
--Switching projects while an orchestration is running cannot alter that orchestration’s root path, config name, folder list, allowed extensions, additional instructions, task application scope, or persistence scope.
--Changing/selecting/saving another config while an orchestration is running cannot alter that orchestration’s root path, config name, folder list, allowed extensions, additional instructions, task application scope, or persistence scope.
--`GenerationJob` carries the frozen config snapshot and rerunning a job preserves that snapshot.
--`GlobalJobStarter` registers and retrieves frozen config snapshots per plan group and uses them for auto-loop, resume, rerun, and watch/maybe-resume paths.
--`AiCodeJobManager` passes the job/group config snapshot to result persistence and git commit scope filtering. It does not fallback to current provider scope/core folder for code-producing jobs.
--Generated code persistence is strict: actual code output files must be project-relative, start with one active config folder, and use an allowed extension for that matching folder. Invalid outputs are skipped/failed with a diagnostic report instead of being written elsewhere.
--Planning metadata/result artifacts may still go to `_ai_planning_meta_files`, but generated code files outside the active config folders are never rerouted there as a way to bypass scope policy.
--`PlanHostScopeGuard` blocks tasks whose target path is missing, bare/ambiguous, outside the active config folder list, has a disallowed extension for the matching folder, or nests one selected folder inside another suspiciously.
--`TaskApplicator` applies TODO comments only to files inside the frozen active config folders. New files are created only for explicit project-relative paths inside those folders with allowed extensions; no `lib/new_file.dart` or first-folder fallback remains for workflow tasks.
--`JobPathResolver` basename search is restricted to active config folders when a config snapshot exists and never scans the full project root for workflow task resolution.
--AI prompt payloads for OpenAI and Gemini plan/review/continue include the active config folder list and allowed extensions; they do not describe manually picked scopes or a single hardcoded core folder.
--OpenAI and Gemini data sources for plan/review/continue throw a clear non-retryable error if required active config folder policy is missing, instead of defaulting to `'lib'`.
--The `always auto-run` row/area includes an `auto-warn` checkbox on the Mac UI.
--When auto-warn is enabled, every code-context request before it starts shows a modal containing config name, config file path, active config folders, allowed extensions, and the full project-relative file list that will be attached.
--When auto-warn is enabled for an orchestrated plan workflow, the modal appears before the initial plan snapshot and before each update/review subjob that attaches code files.
--Canceling an auto-warn modal prevents the corresponding job/subjob from starting; for orchestration subjobs it stops/cancels the affected group cleanly and records/shows a cancellation reason.
--If config validation fails before a workflow job can start, the UI/server creates or surfaces a failed job/result/snackbar with the exact reason; the failure is not silent.
--Save Plan file selection is restricted to files inside the active config folders and allowed extensions, not to a manually picked scope or arbitrary project files.
--The remote settings/workspace UI, if config endpoints are implemented, can list/select active configs and reloads config choices after project selection; workflow requests still do not send manual folders.
--A code review of `lib` finds no user-facing references to “Pick Scope Folder” or “Scope Folders” workflow selection, and no mobile/local API payload serialization of `scopeFolderPath` or `scopeFolderPaths` for workflows.
--The only remaining “scope” terminology in code is internal guard/policy terminology; no user-controlled directory picker can change workflow snapshot/write scope outside the active config list.
+All references to `_pickedFolderPaths` and the 'Pick Scope Folder' buttons have been completely removed from `AiCodeAssistantPage` and `ConversationViewModal`.
+-`ProjectConfig.coreProjectFolderNames` acts as the definitive list of scopes, with nested subdirectories accurately recognized when separated by slashes.
+-If a configuration has an empty list of core folders, `ProjectConfigProvider.resolveActiveConfigSnapshot` immediately throws an exception and fails to start the job. There is no silent fallback to the `lib` folder.
+-`AiCodeAssistantPage`'s app bar displays a button featuring the active config's name (truncated to 6 characters + '...') instead of just an icon, updating correctly when configs are switched.
+-The `ProjectConfigEditorPage` displays the active config's full name at the top and provides a dropdown to switch between all available configurations.
+-The `ProjectConfigEditorPage` provides an 'Add new config' button that successfully creates a named clone of the default config and immediately opens it for editing.
+-The `always auto-run` checkbox in `AiCodeAssistantPage` has an adjacent `auto-warn` checkbox that binds correctly to orchestration and generic assistant requests.
+-When `auto-warn` is checked, an `AutoWarnDialog` appears prior to any AI request executing that attaches code. The modal displays the config name, active folders, allowed extensions, and a list of attached files. Canceling it prevents the job from starting.
+-`GenerationJob` accepts and retains a `ProjectConfigSnapshot` upon creation, permanently locking the job to that specific configuration, preventing configuration updates or project switches from mutating running orchestrations.
+-All `AiDataSource` implementations, `ProjectSnapshotBuilder`, and `PlanHostScopeGuard` retrieve scope boundaries and file extensions exclusively from the `ProjectConfigSnapshot` attached to the job, effectively disabling mid-orchestration re-evaluations.

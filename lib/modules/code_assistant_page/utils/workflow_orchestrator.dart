@@ -116,8 +116,9 @@ class WorkflowOrchestrator {
           type: JobType.taskApply,
           prompt: 'Apply ${currentTasks.length} tasks as //TODO comments to the project.',
           generator: (_) async {
+            final cap = guarded.allowedTasks.length > 7 ? 7 : guarded.allowedTasks.length;
             final report = await TaskApplicator.apply(
-              tasks: guarded.allowedTasks,
+              tasks: guarded.allowedTasks.sublist(0, cap),
               fileNames: guarded.allowedFileNames,
               rootPath: root,
               scopeFolderPaths: workflowScopeFolderPaths,
@@ -1068,8 +1069,9 @@ class WorkflowOrchestrator {
         type: JobType.taskApply,
         prompt: 'Apply ${tasks.length} tasks as //TODO comments to the project.',
         generator: (_) async {
+          final cap = guarded.allowedTasks.length > 7 ? 7 : guarded.allowedTasks.length;
           final report = await TaskApplicator.apply(
-            tasks: guarded.allowedTasks,
+            tasks: guarded.allowedTasks.sublist(0, cap),
             fileNames: guarded.allowedFileNames,
             rootPath: root,
             scopeFolderPaths: effectiveScopeFolderPaths,
@@ -1465,4 +1467,3 @@ class _ImageGenerationBatchResult {
     required this.wasCancelled,
   });
 }
-//TODO Update the workflow orchestrator to consume the frozen group `ProjectConfigSnapshot` for the whole auto-loop. Replace all scope fallback resolution with the snapshot’s folder list and per-folder policies. Task application, update snapshots, review snapshots, image-generated code follow-up context, and scope guard calls must all use the same snapshot captured when the plan started. Use the snapshot’s combined/folder-specific additional instructions when creating AI data sources; do not call mutable active-config methods that could reflect a later config switch except as an initial fallback only when no group snapshot exists and the flow is explicitly started manually. Add auto-warn callback support for update and review steps: before starting each subjob that attaches `projectFiles`, build debug data from the frozen snapshot, show/await the modal, and cancel the group/subjob cleanly when the user cancels. Config/folder errors during later iterations must produce explicit failed jobs/messages and stop the loop without fallback.

@@ -168,4 +168,3 @@ class GeminiPayloads {
     return '$base\n\n$a';
   }
 }
-//TODO Update Gemini coding orchestration prompt wording to match OpenAI: active project config folder list is the only allowed snapshot/write scope, slash-separated folders are nested folders, output file names must begin with one configured folder, and plan/review instructions must refer to active config folders and allowed extensions rather than picked scopes or a single core folder.

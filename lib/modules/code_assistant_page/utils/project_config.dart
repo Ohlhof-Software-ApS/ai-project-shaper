@@ -2,45 +2,56 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:ai_project_shaper/constants.dart';
+import 'package:flutter/foundation.dart';
+
+class ProjectConfigException implements Exception {
+  final String message;
+  const ProjectConfigException(this.message);
+
+  @override
+  String toString() => message;
+}
 
 class ProjectConfig {
   final String? projectName;
   final String? projectKind;
   final String? additionalAiInstructions;
   final List<String> allowedFileExtensions;
-  final String coreProjectFolderName;
+  final List<String> coreProjectFolderNames;
 
   const ProjectConfig({
     this.projectName,
     this.projectKind,
     this.additionalAiInstructions,
     required this.allowedFileExtensions,
-    required this.coreProjectFolderName,
+    required this.coreProjectFolderNames,
   });
 
   factory ProjectConfig.fromJson(Map<String, dynamic> json) {
-    final projectNameRaw = (json['projectName'] ?? '').toString();
-    final projectKindRaw = (json['projectKind'] ?? '').toString();
+    final projectNameRaw = (json['projectName'] ?? '').toString().trim();
+    final projectKindRaw = (json['projectKind'] ?? '').toString().trim();
     final addRaw = (json['additionalAiInstructions'] ?? json['additional_instructions'] ?? '').toString();
 
-    final coreRaw = (json['coreProjectFolderName'] ?? json['coreFolderName'] ?? 'lib').toString();
-    final coreFolderName = coreRaw.trim().isEmpty ? 'lib' : coreRaw.trim();
+    final exts = _normalizeExtensions(_asStringList(json['allowedFileExtensions']));
 
-    final rawExts = json['allowedFileExtensions'];
-    final exts = <String>[];
-    if (rawExts is List) {
-      for (final e in rawExts) {
-        final t = e.toString().trim();
-        if (t.isNotEmpty) exts.add(t);
+    var folders = _asStringList(json['coreProjectFolderNames']);
+    if (folders.isEmpty) {
+      final legacy = (json['coreProjectFolderName'] ?? json['coreFolderName'] ?? '').toString().trim();
+      if (legacy.isNotEmpty) {
+        folders = [legacy];
       }
     }
 
+    if (folders.isEmpty) {
+      folders = ['lib'];
+    }
+
     return ProjectConfig(
-      projectName: projectNameRaw.trim().isEmpty ? null : projectNameRaw,
-      projectKind: projectKindRaw.trim().isEmpty ? null : projectKindRaw,
-      additionalAiInstructions: addRaw.isEmpty ? null : addRaw,
+      projectName: projectNameRaw.isEmpty ? null : projectNameRaw,
+      projectKind: projectKindRaw.isEmpty ? null : projectKindRaw,
+      additionalAiInstructions: addRaw.trim().isEmpty ? null : addRaw,
       allowedFileExtensions: exts,
-      coreProjectFolderName: coreFolderName,
+      coreProjectFolderNames: folders,
     );
   }
 
@@ -49,16 +60,25 @@ class ProjectConfig {
         'projectKind': projectKind ?? '',
         'additionalAiInstructions': additionalAiInstructions ?? '',
         'allowedFileExtensions': allowedFileExtensions,
-        'coreProjectFolderName': coreProjectFolderName,
+        'coreProjectFolderNames': coreProjectFolderNames,
       };
 
-  /// Loads .ai_shaper.json from [projectRoot]. Returns null if missing or invalid.
-  static Future<ProjectConfig?> loadFor(String projectRoot) async {
+  /// Backward-compat helper for older call sites.
+  String get coreProjectFolderName {
+    if (coreProjectFolderNames.isEmpty) return 'lib';
+    return coreProjectFolderNames.first;
+  }
+
+  static Future<ProjectConfig?> loadFor(
+    String projectRoot, {
+    String? configFilePath,
+  }) async {
     try {
-      final root = Directory(projectRoot);
-      if (!await root.exists()) return null;
-      final file = File('${root.path}/.ai_shaper.json');
+      final root = _normalizePath(projectRoot);
+      final filePath = _normalizePath(configFilePath ?? '$root/.ai_shaper.json');
+      final file = File(filePath);
       if (!await file.exists()) return null;
+
       final data = await file.readAsString();
       final jsonMap = jsonDecode(data);
       if (jsonMap is! Map<String, dynamic>) return null;
@@ -69,15 +89,35 @@ class ProjectConfig {
   }
 }
 
+class ProjectConfigDescriptor {
+  final String name;
+  final String filePath;
+  final bool isDefault;
+  final bool isActive;
+
+  const ProjectConfigDescriptor({
+    required this.name,
+    required this.filePath,
+    required this.isDefault,
+    required this.isActive,
+  });
+
+  ProjectConfigDescriptor copyWith({
+    String? name,
+    String? filePath,
+    bool? isDefault,
+    bool? isActive,
+  }) {
+    return ProjectConfigDescriptor(
+      name: name ?? this.name,
+      filePath: filePath ?? this.filePath,
+      isDefault: isDefault ?? this.isDefault,
+      isActive: isActive ?? this.isActive,
+    );
+  }
+}
+
 /// Dedicated schema for scoped overrides stored as `.ai_shaper_override.json`.
-///
-/// Persisted shape is always complete and non-null:
-/// {
-///   "overrideAdditionalAiInstructions": <bool>,
-///   "additionalAiInstructions": <string>,
-///   "overrideAllowedFileExtensions": <bool>,
-///   "allowedFileExtensions": <array>
-/// }
 class ProjectConfigOverride {
   static const String fileName = '.ai_shaper_override.json';
 
@@ -142,52 +182,28 @@ class ProjectConfigOverride {
     final pretty = const JsonEncoder.withIndent('  ').convert(config.toJson());
     await file.writeAsString('$pretty\n');
   }
-
-  static bool _asBool(dynamic value) {
-    if (value is bool) return value;
-    if (value is num) return value != 0;
-    final t = (value ?? '').toString().trim().toLowerCase();
-    if (t == 'true' || t == '1' || t == 'yes') return true;
-    return false;
-  }
-
-  static List<String> _asStringList(dynamic value) {
-    if (value is! List) return const <String>[];
-    final out = <String>[];
-    for (final item in value) {
-      final s = item.toString().trim();
-      if (s.isEmpty) continue;
-      out.add(s);
-    }
-    return out;
-  }
 }
 
-/// Effective scope-aware merged config with source metadata/provenance.
 class ResolvedProjectConfig {
+  final String configName;
   final String projectRootPath;
   final String scopeFolderPath;
   final String rootConfigPath;
   final bool rootConfigExists;
   final ProjectConfig rootConfig;
 
-  /// Nearest override file found while walking from scope upwards (excluding root).
   final String? nearestFoundOverridePath;
-
-  /// All discovered override files from scope upwards (excluding root).
   final Set<String> discoveredOverrideSourcePaths;
-
-  /// Override files that actually contributed at least one merged property.
   final Set<String> contributingOverrideSourcePaths;
 
   final String effectiveAdditionalAiInstructions;
   final List<String> effectiveAllowedFileExtensions;
 
-  /// File path provenance for merged properties.
   final String additionalAiInstructionsSourcePath;
   final String allowedFileExtensionsSourcePath;
 
   const ResolvedProjectConfig({
+    required this.configName,
     required this.projectRootPath,
     required this.scopeFolderPath,
     required this.rootConfigPath,
@@ -205,11 +221,12 @@ class ResolvedProjectConfig {
   String get projectName => rootConfig.projectName ?? '';
   String get projectKind => rootConfig.projectKind ?? '';
   String get coreProjectFolderName => rootConfig.coreProjectFolderName;
+  List<String> get coreProjectFolderNames => rootConfig.coreProjectFolderNames;
 
   Map<String, String> get propertySourceByKey => {
         'projectName': rootConfigPath,
         'projectKind': rootConfigPath,
-        'coreProjectFolderName': rootConfigPath,
+        'coreProjectFolderNames': rootConfigPath,
         'additionalAiInstructions': additionalAiInstructionsSourcePath,
         'allowedFileExtensions': allowedFileExtensionsSourcePath,
       };
@@ -224,6 +241,100 @@ class ResolvedProjectConfig {
   }
 }
 
+class ProjectConfigFolderPolicy {
+  final String configName;
+  final String configFilePath;
+  final String projectRootPath;
+  final String folderRelPath;
+  final String folderAbsPath;
+  final Set<String> effectiveAllowedFileExtensions;
+  final String effectiveAdditionalAiInstructions;
+  final String additionalAiInstructionsSourcePath;
+  final String allowedFileExtensionsSourcePath;
+
+  const ProjectConfigFolderPolicy({
+    required this.configName,
+    required this.configFilePath,
+    required this.projectRootPath,
+    required this.folderRelPath,
+    required this.folderAbsPath,
+    required this.effectiveAllowedFileExtensions,
+    required this.effectiveAdditionalAiInstructions,
+    required this.additionalAiInstructionsSourcePath,
+    required this.allowedFileExtensionsSourcePath,
+  });
+}
+
+class ProjectConfigSnapshot {
+  final String configName;
+  final String configFilePath;
+  final String projectRootPath;
+  final List<ProjectConfigFolderPolicy> folderPolicies;
+
+  const ProjectConfigSnapshot({
+    required this.configName,
+    required this.configFilePath,
+    required this.projectRootPath,
+    required this.folderPolicies,
+  });
+
+  List<String> get activeFolderRelPaths => folderPolicies.map((e) => e.folderRelPath).toList(growable: false);
+  List<String> get activeFolderAbsPaths => folderPolicies.map((e) => e.folderAbsPath).toList(growable: false);
+
+  List<String> get unionAllowedExtensions {
+    final out = <String>{};
+    for (final p in folderPolicies) {
+      out.addAll(p.effectiveAllowedFileExtensions);
+    }
+    final list = out.toList()..sort();
+    return list;
+  }
+
+  String get combinedAdditionalInstructions {
+    final seen = <String>{};
+    final blocks = <String>[];
+
+    for (final p in folderPolicies) {
+      final text = p.effectiveAdditionalAiInstructions.trim();
+      if (text.isEmpty) continue;
+      if (seen.add(text)) {
+        blocks.add(text);
+      }
+    }
+
+    return blocks.join('\n\n').trim();
+  }
+
+  ProjectConfigFolderPolicy? matchingFolderPolicyForRelativePath(String relativePath) {
+    final rel = _normalizeRelative(relativePath);
+    ProjectConfigFolderPolicy? best;
+
+    for (final policy in folderPolicies) {
+      final scope = _normalizeRelative(policy.folderRelPath);
+      if (!_isInsideScope(rel, scope)) continue;
+      if (best == null || scope.length > _normalizeRelative(best.folderRelPath).length) {
+        best = policy;
+      }
+    }
+
+    return best;
+  }
+
+  ProjectConfigFolderPolicy? matchingFolderPolicyForAbsolutePath(String absolutePath) {
+    final abs = _normalizePath(absolutePath);
+    final root = _normalizePath(projectRootPath);
+
+    if (!_isWithinRoot(root, abs)) return null;
+
+    final rel = _toProjectRelativePath(abs, root);
+    return matchingFolderPolicyForRelativePath(rel);
+  }
+
+  bool isAbsolutePathInsideConfiguredFolders(String absolutePath) {
+    return matchingFolderPolicyForAbsolutePath(absolutePath) != null;
+  }
+}
+
 class _OverrideEntry {
   final String filePath;
   final ProjectConfigOverride config;
@@ -231,20 +342,17 @@ class _OverrideEntry {
   const _OverrideEntry({required this.filePath, required this.config});
 }
 
-/// Simple provider for current effective scoped config values.
 class ProjectConfigProvider {
   static String? _currentAdditional;
   static List<String> _currentQaInstructions = [];
 
-  /// Optional orchestration override for effective core folder resolution.
-  /// Keyed by normalized project root.
-  static final Map<String, String> _overrideCoreProjectFolders = {};
-
-  /// Tracks most recently selected scope per root.
+  static final Map<String, String> _activeConfigNameByRoot = {};
   static final Map<String, String> _currentScopeByRoot = {};
-
-  /// Tracks most recently resolved scoped config per root.
   static final Map<String, ResolvedProjectConfig> _currentResolvedByRoot = {};
+
+  static final ValueNotifier<int> _activeConfigStateNotifier = ValueNotifier<int>(0);
+
+  static ValueListenable<int> get activeConfigStateNotifier => _activeConfigStateNotifier;
 
   static String get currentAdditional => _currentAdditional ?? '';
   static List<String> get currentQaInstructions => _currentQaInstructions;
@@ -257,62 +365,239 @@ class ProjectConfigProvider {
     _currentQaInstructions = List.unmodifiable(list);
   }
 
+  /// Kept only for backward compatibility with old call sites.
+  /// This no longer controls workflow scope behavior.
   static void setOverrideCoreProjectFolder(String projectRoot, String? folder) {
-    final normRoot = _normalizePath(projectRoot);
-    if (folder == null || folder.trim().isEmpty) {
-      _overrideCoreProjectFolders.remove(normRoot);
-      return;
+    // Intentionally no-op in multi-config snapshot mode.
+  }
+
+  static Future<List<ProjectConfigDescriptor>> listAvailableConfigs(String projectRoot) async {
+    final root = _normalizePath(projectRoot);
+    final descriptors = await _listAvailableConfigDescriptors(root);
+
+    if (descriptors.isEmpty) {
+      return const <ProjectConfigDescriptor>[];
     }
 
-    final raw = folder.trim().replaceAll('\\', '/');
-    final resolved = _isAbsolutePath(raw) ? _normalizePath(raw) : _normalizePath(_join(normRoot, raw));
-    _overrideCoreProjectFolders[normRoot] = resolved;
+    final stored = _activeConfigNameByRoot[root] ?? 'default';
+    var activeName = stored;
+
+    final hasStored = descriptors.any((d) => d.name == stored);
+    if (!hasStored) {
+      final defaultCfg = descriptors.where((d) => d.isDefault).toList(growable: false);
+      activeName = defaultCfg.isNotEmpty ? defaultCfg.first.name : descriptors.first.name;
+      _activeConfigNameByRoot[root] = activeName;
+      _notifyActiveConfigStateChanged();
+    }
+
+    return descriptors.map((d) => d.copyWith(isActive: d.name == activeName)).toList(growable: false);
   }
 
-  static String? getCurrentScopeFolderPath(String projectRoot) {
-    final normRoot = _normalizePath(projectRoot);
-    final scope = _currentScopeByRoot[normRoot];
-    if ((scope ?? '').trim().isEmpty) return null;
-    return scope;
+  static Future<String> getActiveConfigNameForRoot(String projectRoot) async {
+    final list = await listAvailableConfigs(projectRoot);
+    if (list.isEmpty) {
+      throw const ProjectConfigException(
+        'No project config files found. Expected .ai_shaper.json or .ai_shaper_<name>.json in project root.',
+      );
+    }
+
+    for (final item in list) {
+      if (item.isActive) return item.name;
+    }
+
+    return list.first.name;
   }
 
-  static ResolvedProjectConfig? getCurrentResolvedConfig(String projectRoot) {
-    final normRoot = _normalizePath(projectRoot);
-    return _currentResolvedByRoot[normRoot];
+  static Future<void> setActiveConfigForRoot(String projectRoot, String configName) async {
+    final root = _normalizePath(projectRoot);
+
+    final normalizedName =
+        configName.trim().toLowerCase() == 'default' ? 'default' : sanitizeConfigName(configName);
+
+    final available = await _listAvailableConfigDescriptors(root);
+    if (available.isEmpty) {
+      throw const ProjectConfigException('No config files available for activation in this project.');
+    }
+
+    final target = available.where((d) => d.name == normalizedName).toList(growable: false);
+    if (target.isEmpty) {
+      throw ProjectConfigException('Config "$normalizedName" does not exist for this project.');
+    }
+
+    _activeConfigNameByRoot[root] = normalizedName;
+    _currentResolvedByRoot.remove(root);
+    _notifyActiveConfigStateChanged();
+
+    // Validate activation eagerly.
+    await resolveActiveConfigSnapshot(root);
   }
 
-  /// Returns deterministic absolute target path for a scope override config file.
-  ///
-  /// Behavior:
-  /// - Scope normalization and resolution are identical to the internal logic used by
-  ///   [getEffectiveResolvedConfig] via [_normalizeScopeFolderPath].
-  /// - If [scopeFolderPath] points to a file, parent folder is used.
-  /// - Relative scopes are resolved against [projectRoot].
-  /// - The returned path is always absolute, normalized and points to:
-  ///   `<resolvedScope>/.ai_shaper_override.json`.
-  /// - Returns `null` when resolved scope is project root and
-  ///   [allowProjectRoot] is `false`.
+  static Future<void> resetActiveConfigForRoot(String projectRoot) async {
+    final root = _normalizePath(projectRoot);
+    _activeConfigNameByRoot[root] = 'default';
+    _currentResolvedByRoot.remove(root);
+    _notifyActiveConfigStateChanged();
+  }
+
+  static Future<ProjectConfigDescriptor> createNamedConfigFromDefault(
+    String projectRoot,
+    String rawName,
+  ) async {
+    final root = _normalizePath(projectRoot);
+    final dir = Directory(root);
+    if (!await dir.exists()) {
+      throw ProjectConfigException('Project root does not exist: $root');
+    }
+
+    final sanitized = sanitizeConfigName(rawName);
+    if (sanitized == 'default') {
+      throw const ProjectConfigException('"default" is reserved. Please choose another config name.');
+    }
+
+    final defaultPath = _defaultConfigPath(root);
+    final defaultFile = File(defaultPath);
+    if (!await defaultFile.exists()) {
+      throw const ProjectConfigException(
+        'Cannot create named config because .ai_shaper.json (default config) does not exist.',
+      );
+    }
+
+    final targetPath = _namedConfigPath(root, sanitized);
+    final targetFile = File(targetPath);
+    if (await targetFile.exists()) {
+      throw ProjectConfigException('Config "$sanitized" already exists.');
+    }
+
+    await targetFile.writeAsString(await defaultFile.readAsString());
+
+    await setActiveConfigForRoot(root, sanitized);
+
+    return ProjectConfigDescriptor(
+      name: sanitized,
+      filePath: targetPath,
+      isDefault: false,
+      isActive: true,
+    );
+  }
+
+  static Future<ProjectConfigSnapshot> resolveActiveConfigSnapshot(String projectRoot) async {
+    final root = _normalizePath(projectRoot);
+    final rootDir = Directory(root);
+    if (!await rootDir.exists()) {
+      throw ProjectConfigException('Project root does not exist: $root');
+    }
+
+    final activeDescriptor = await _resolveActiveDescriptor(root);
+
+    final rootConfig = await ProjectConfig.loadFor(root, configFilePath: activeDescriptor.filePath);
+    if (rootConfig == null) {
+      throw ProjectConfigException(
+        'Failed to read active config "${activeDescriptor.name}" at ${activeDescriptor.filePath}. Ensure valid JSON.',
+      );
+    }
+
+    final normalizedFolders = _normalizeConfiguredFolderList(rootConfig.coreProjectFolderNames);
+    if (normalizedFolders.isEmpty) {
+      throw ProjectConfigException(
+        'Active config "${activeDescriptor.name}" has no configured coreProjectFolderNames.',
+      );
+    }
+
+    final policies = <ProjectConfigFolderPolicy>[];
+
+    for (final folderRel in normalizedFolders) {
+      final abs = _normalizePath('$root/$folderRel');
+
+      if (!_isWithinRoot(root, abs)) {
+        throw ProjectConfigException(
+          'Configured folder "$folderRel" escapes project root in config "${activeDescriptor.name}".',
+        );
+      }
+
+      final dir = Directory(abs);
+      if (!await dir.exists()) {
+        throw ProjectConfigException(
+          'Configured folder "$folderRel" does not exist for config "${activeDescriptor.name}".',
+        );
+      }
+
+      await _assertDirectoryReadable(dir, folderRelPath: folderRel);
+
+      final resolved = await getEffectiveResolvedConfig(
+        root,
+        scopeFolderPath: abs,
+        configFilePath: activeDescriptor.filePath,
+        configName: activeDescriptor.name,
+      );
+
+      final allowed = _normalizeExtensions(resolved.effectiveAllowedFileExtensions).toSet();
+      if (allowed.isEmpty) {
+        throw ProjectConfigException(
+          'Configured folder "$folderRel" in config "${activeDescriptor.name}" has no allowed extension policy.',
+        );
+      }
+
+      policies.add(
+        ProjectConfigFolderPolicy(
+          configName: activeDescriptor.name,
+          configFilePath: activeDescriptor.filePath,
+          projectRootPath: root,
+          folderRelPath: folderRel,
+          folderAbsPath: abs,
+          effectiveAllowedFileExtensions: allowed,
+          effectiveAdditionalAiInstructions: resolved.effectiveAdditionalAiInstructions,
+          additionalAiInstructionsSourcePath: resolved.additionalAiInstructionsSourcePath,
+          allowedFileExtensionsSourcePath: resolved.allowedFileExtensionsSourcePath,
+        ),
+      );
+    }
+
+    final snapshot = ProjectConfigSnapshot(
+      configName: activeDescriptor.name,
+      configFilePath: activeDescriptor.filePath,
+      projectRootPath: root,
+      folderPolicies: List.unmodifiable(policies),
+    );
+
+    if (snapshot.folderPolicies.isNotEmpty) {
+      _currentScopeByRoot[root] = snapshot.folderPolicies.first.folderAbsPath;
+    }
+
+    setCurrentAdditional(snapshot.combinedAdditionalInstructions);
+
+    return snapshot;
+  }
+
   static Future<String?> getScopeOverrideConfigFilePath(
     String projectRoot, {
     String? scopeFolderPath,
     bool allowProjectRoot = false,
   }) async {
-    final normRoot = _normalizePath(projectRoot);
-    final rootDir = Directory(normRoot);
+    final root = _normalizePath(projectRoot);
+    final rootDir = Directory(root);
     if (!await rootDir.exists()) {
-      throw Exception('given project root dir does not exist');
+      throw ProjectConfigException('Project root does not exist: $root');
     }
 
-    final normalizedScope = await _normalizeScopeFolderPath(normRoot, scopeFolderPath);
+    final normalizedScope = await _normalizeScopeFolderPath(root, scopeFolderPath);
 
-    if (!allowProjectRoot && _samePath(normalizedScope, normRoot)) {
+    if (!allowProjectRoot && _samePath(normalizedScope, root)) {
       return null;
     }
 
     return _normalizePath('$normalizedScope/${ProjectConfigOverride.fileName}');
   }
 
-  /// Loads and stores current scoped config for [projectRoot].
+  static String? getCurrentScopeFolderPath(String projectRoot) {
+    final root = _normalizePath(projectRoot);
+    return _currentScopeByRoot[root];
+  }
+
+  static ResolvedProjectConfig? getCurrentResolvedConfig(String projectRoot) {
+    final root = _normalizePath(projectRoot);
+    return _currentResolvedByRoot[root];
+  }
+
   static Future<void> setCurrentForRoot(
     String projectRoot, {
     String? scopeFolderPath,
@@ -322,59 +607,63 @@ class ProjectConfigProvider {
       scopeFolderPath: scopeFolderPath,
     );
 
-    final normRoot = _normalizePath(projectRoot);
-    _currentScopeByRoot[normRoot] = resolved.scopeFolderPath;
-    _currentResolvedByRoot[normRoot] = resolved;
+    final root = _normalizePath(projectRoot);
+    _currentScopeByRoot[root] = resolved.scopeFolderPath;
+    _currentResolvedByRoot[root] = resolved;
     setCurrentAdditional(resolved.effectiveAdditionalAiInstructions);
   }
 
-  /// Scope-aware merged config resolution.
-  ///
-  /// Hierarchical resolution behavior (scope -> parent -> ... -> root exclusive):
-  /// - additionalAiInstructions is taken from first override file where
-  ///   overrideAdditionalAiInstructions == true.
-  /// - allowedFileExtensions is taken from first override file where
-  ///   overrideAllowedFileExtensions == true.
-  /// - If not found, fallback is root `.ai_shaper.json` values.
-  ///
-  /// Override files at project root are intentionally ignored.
   static Future<ResolvedProjectConfig> getEffectiveResolvedConfig(
     String projectRoot, {
     String? scopeFolderPath,
+    String? configFilePath,
+    String? configName,
   }) async {
-    final normRoot = _normalizePath(projectRoot);
-    final rootDir = Directory(normRoot);
+    final root = _normalizePath(projectRoot);
+    final rootDir = Directory(root);
     if (!await rootDir.exists()) {
-      throw Exception('given project root dir does not exist');
+      throw ProjectConfigException('Project root does not exist: $root');
     }
 
-    final rootConfigPath = '$normRoot/.ai_shaper.json';
-    final rootConfigExists = await File(rootConfigPath).exists();
-    final loadedRoot = await ProjectConfig.loadFor(normRoot);
+    ProjectConfigDescriptor sourceDescriptor;
 
-    final rootConfig = loadedRoot ??
-        const ProjectConfig(
-          projectName: null,
-          projectKind: null,
-          additionalAiInstructions: '',
-          allowedFileExtensions: <String>[],
-          coreProjectFolderName: 'lib',
-        );
+    if ((configFilePath ?? '').trim().isNotEmpty) {
+      final fp = _normalizePath(configFilePath!);
+      sourceDescriptor = ProjectConfigDescriptor(
+        name: configName ?? _deriveConfigNameFromFilePath(fp),
+        filePath: fp,
+        isDefault: _samePath(fp, _defaultConfigPath(root)),
+        isActive: true,
+      );
+    } else {
+      sourceDescriptor = await _resolveActiveDescriptor(root);
+    }
 
-    final normalizedScope = await _normalizeScopeFolderPath(
-      normRoot,
-      scopeFolderPath,
-    );
+    final rootConfigPath = sourceDescriptor.filePath;
+    final rootConfigFile = File(rootConfigPath);
+
+    if (!await rootConfigFile.exists()) {
+      throw ProjectConfigException(
+        'Active config file does not exist: $rootConfigPath',
+      );
+    }
+
+    final loadedRoot = await ProjectConfig.loadFor(root, configFilePath: rootConfigPath);
+    if (loadedRoot == null) {
+      throw ProjectConfigException('Failed to parse config JSON at $rootConfigPath');
+    }
+
+    final normalizedScope = await _normalizeScopeFolderPath(root, scopeFolderPath);
 
     final entries = await _collectOverridesFromScopeToRootExclusive(
-      projectRoot: normRoot,
+      projectRoot: root,
       scopeFolderPath: normalizedScope,
     );
 
-    String effectiveAdditional = (rootConfig.additionalAiInstructions ?? '').trim();
+    String effectiveAdditional = (loadedRoot.additionalAiInstructions ?? '').trim();
     String addSourcePath = rootConfigPath;
 
-    List<String> effectiveAllowed = _normalizeExtensions(rootConfig.allowedFileExtensions);
+    List<String> effectiveAllowed = _normalizeExtensions(loadedRoot.allowedFileExtensions);
     String extSourcePath = rootConfigPath;
 
     final discovered = <String>{};
@@ -405,11 +694,12 @@ class ProjectConfigProvider {
     }
 
     return ResolvedProjectConfig(
-      projectRootPath: normRoot,
+      configName: sourceDescriptor.name,
+      projectRootPath: root,
       scopeFolderPath: normalizedScope,
       rootConfigPath: rootConfigPath,
-      rootConfigExists: rootConfigExists,
-      rootConfig: rootConfig,
+      rootConfigExists: true,
+      rootConfig: loadedRoot,
       nearestFoundOverridePath: nearest,
       discoveredOverrideSourcePaths: discovered,
       contributingOverrideSourcePaths: contributing,
@@ -423,7 +713,18 @@ class ProjectConfigProvider {
   static Future<String> getAdditionalAiInstructions(
     String projectRoot, {
     String? scopeFolderPath,
+    ProjectConfigSnapshot? snapshot,
   }) async {
+    if (snapshot != null) {
+      if ((scopeFolderPath ?? '').trim().isNotEmpty) {
+        final policy = _matchScopeAgainstSnapshot(scopeFolderPath!, snapshot);
+        if (policy != null) {
+          return policy.effectiveAdditionalAiInstructions;
+        }
+      }
+      return snapshot.combinedAdditionalInstructions;
+    }
+
     final resolved = await getEffectiveResolvedConfig(
       projectRoot,
       scopeFolderPath: scopeFolderPath,
@@ -431,116 +732,284 @@ class ProjectConfigProvider {
     return resolved.effectiveAdditionalAiInstructions;
   }
 
-  /// Returns the effective core folder path for a project.
-  ///
-  /// Resolution order:
-  /// 1) Optional override-core folder map (unless disabled)
-  /// 2) Root `.ai_shaper.json` coreProjectFolderName
-  /// 3) `<projectRoot>/lib` if exists
-  /// 4) `<projectRoot>/src` if exists
-  /// 5) configured candidate path even if missing
-  /// 6) project root
-  ///
-  /// `scopeFolderPath` is accepted for API consistency but core folder remains
-  /// sourced from root config/override-core policy only.
   static Future<String> getCoreProjectFolderPath(
     String projectRoot, {
     String? scopeFolderPath,
     bool useOverrideCoreFolder = true,
   }) async {
-    final normalizedRoot = _normalizePath(projectRoot);
-    if (normalizedRoot.isEmpty) return projectRoot;
+    final snapshot = await resolveActiveConfigSnapshot(projectRoot);
 
-    final rootDir = Directory(normalizedRoot);
-    if (!await rootDir.exists()) {
-      throw Exception('given project root dir does not exist');
-    }
-
-    if (useOverrideCoreFolder && _overrideCoreProjectFolders.containsKey(normalizedRoot)) {
-      return _overrideCoreProjectFolders[normalizedRoot]!;
-    }
-
-    String? configuredCandidate;
-    try {
-      final cfg = await ProjectConfig.loadFor(normalizedRoot);
-      final configuredName = (cfg?.coreProjectFolderName ?? '').trim();
-      if (configuredName.isNotEmpty) {
-        configuredCandidate = _isAbsolutePath(configuredName)
-            ? _normalizePath(configuredName)
-            : _normalizePath(_join(normalizedRoot, configuredName));
-
-        if (await Directory(configuredCandidate).exists()) {
-          return configuredCandidate;
-        }
+    if ((scopeFolderPath ?? '').trim().isNotEmpty) {
+      final policy = _matchScopeAgainstSnapshot(scopeFolderPath!, snapshot);
+      if (policy != null) {
+        return policy.folderAbsPath;
       }
-    } catch (_) {
-      // Ignore and continue deterministic fallback chain.
     }
 
-    final libPath = _join(normalizedRoot, 'lib');
-    if (await Directory(libPath).exists()) return _normalizePath(libPath);
-
-    final srcPath = _join(normalizedRoot, 'src');
-    if (await Directory(srcPath).exists()) return _normalizePath(srcPath);
-
-    if ((configuredCandidate ?? '').trim().isNotEmpty) {
-      return configuredCandidate!;
+    if (snapshot.folderPolicies.isEmpty) {
+      throw const ProjectConfigException('Active config snapshot has no folder policies.');
     }
 
-    return normalizedRoot;
+    return snapshot.folderPolicies.first.folderAbsPath;
   }
 
   static Future<List<String>> getAllowedFileExtensions(
     String projectRoot, {
     String? scopeFolderPath,
+    ProjectConfigSnapshot? snapshot,
   }) async {
+    if (snapshot != null) {
+      if ((scopeFolderPath ?? '').trim().isNotEmpty) {
+        final policy = _matchScopeAgainstSnapshot(scopeFolderPath!, snapshot);
+        if (policy != null) {
+          final list = policy.effectiveAllowedFileExtensions.toList()..sort();
+          return list;
+        }
+      }
+
+      return snapshot.unionAllowedExtensions;
+    }
+
     final resolved = await getEffectiveResolvedConfig(
       projectRoot,
       scopeFolderPath: scopeFolderPath,
     );
+
     return List<String>.from(resolved.effectiveAllowedFileExtensions);
   }
 
-  /// Scope-aware extension validation.
-  ///
-  /// IMPORTANT: no unconditional markdown bypass is applied.
-  /// If effective allowed extension set is empty, this returns false.
   static Future<bool> isAllowedExtension(
     String projectRoot,
     String path, {
     String? scopeFolderPath,
+    ProjectConfigSnapshot? snapshot,
   }) async {
     final ext = _extensionOf(path);
     if (ext.isEmpty) return false;
+
+    if (snapshot != null) {
+      final rel = _toProjectRelativePath(path, snapshot.projectRootPath);
+      final policy = snapshot.matchingFolderPolicyForRelativePath(rel);
+      if (policy == null) return false;
+      return policy.effectiveAllowedFileExtensions.contains(ext);
+    }
 
     final allowed = await getAllowedFileExtensions(
       projectRoot,
       scopeFolderPath: scopeFolderPath,
     );
-    if (allowed.isEmpty) return false;
 
     return _normalizeExtensions(allowed).contains(ext);
   }
 
   static Future<String> fallbackNewFilePath({String? scopeFolderPath}) async {
-    final projectRoot = currentGlobalEditorRootPath;
-    final allowed = await getAllowedFileExtensions(
-      projectRoot,
-      scopeFolderPath: scopeFolderPath,
-    );
-    if (allowed.isEmpty) {
-      throw Exception('no allowed file extensions configured for the active scope');
+    final snapshot = await resolveActiveConfigSnapshot(currentGlobalEditorRootPath);
+    if (snapshot.folderPolicies.isEmpty) {
+      throw const ProjectConfigException('Active config has no folders to build fallback file path.');
     }
 
-    final coreAbs = await getCoreProjectFolderPath(
-      projectRoot,
-      scopeFolderPath: scopeFolderPath,
-    );
-    final coreRel = _toProjectRelative(coreAbs, projectRoot);
-    final firstExtension = allowed.first;
+    final policy = (scopeFolderPath ?? '').trim().isNotEmpty
+        ? (_matchScopeAgainstSnapshot(scopeFolderPath!, snapshot) ?? snapshot.folderPolicies.first)
+        : snapshot.folderPolicies.first;
 
-    final folder = coreRel.trim().isEmpty ? 'lib' : coreRel;
-    return '$folder/new_file$firstExtension';
+    final allowed = policy.effectiveAllowedFileExtensions.toList()..sort();
+    if (allowed.isEmpty) {
+      throw const ProjectConfigException('No allowed extensions configured for selected folder policy.');
+    }
+
+    if (policy.folderRelPath.trim().isEmpty) {
+      return 'new_file${allowed.first}';
+    }
+
+    return '${policy.folderRelPath}/new_file${allowed.first}';
+  }
+
+  static String sanitizeConfigName(String input) {
+    var out = input.trim().toLowerCase();
+    out = out.replaceAll(RegExp(r'[^a-z0-9]+'), '_');
+    out = out.replaceAll(RegExp(r'_+'), '_');
+    out = out.replaceAll(RegExp(r'^_+'), '');
+    out = out.replaceAll(RegExp(r'_+$'), '');
+
+    if (out.isEmpty) {
+      throw const ProjectConfigException('Config name must contain at least one letter or number.');
+    }
+
+    return out;
+  }
+
+  static ProjectConfigFolderPolicy? _matchScopeAgainstSnapshot(
+    String scopeFolderPath,
+    ProjectConfigSnapshot snapshot,
+  ) {
+    final raw = scopeFolderPath.replaceAll('\\', '/').trim();
+    if (raw.isEmpty) return null;
+
+    final normalizedRaw = _normalizePath(raw);
+    final root = _normalizePath(snapshot.projectRootPath);
+
+    String relCandidate;
+    if (_isAbsolutePath(normalizedRaw)) {
+      relCandidate = _toProjectRelativePath(normalizedRaw, root);
+    } else {
+      relCandidate = _normalizeRelative(normalizedRaw);
+    }
+
+    for (final policy in snapshot.folderPolicies) {
+      if (_samePath(policy.folderAbsPath, normalizedRaw)) return policy;
+      if (_normalizeRelative(policy.folderRelPath) == _normalizeRelative(relCandidate)) return policy;
+    }
+
+    return null;
+  }
+
+  static Future<ProjectConfigDescriptor> _resolveActiveDescriptor(String projectRoot) async {
+    final root = _normalizePath(projectRoot);
+    final available = await _listAvailableConfigDescriptors(root);
+
+    if (available.isEmpty) {
+      throw const ProjectConfigException(
+        'No config files found. Add .ai_shaper.json (default) or .ai_shaper_<name>.json in project root.',
+      );
+    }
+
+    final stored = _activeConfigNameByRoot[root] ?? 'default';
+
+    ProjectConfigDescriptor? active;
+    for (final item in available) {
+      if (item.name == stored) {
+        active = item;
+        break;
+      }
+    }
+
+    if (active == null) {
+      final defaults = available.where((e) => e.isDefault).toList(growable: false);
+      active = defaults.isNotEmpty ? defaults.first : available.first;
+      _activeConfigNameByRoot[root] = active.name;
+      _notifyActiveConfigStateChanged();
+    }
+
+    return active.copyWith(isActive: true);
+  }
+
+  static Future<List<ProjectConfigDescriptor>> _listAvailableConfigDescriptors(String projectRoot) async {
+    final root = _normalizePath(projectRoot);
+    final rootDir = Directory(root);
+    if (!await rootDir.exists()) {
+      throw ProjectConfigException('Project root does not exist: $root');
+    }
+
+    final out = <ProjectConfigDescriptor>[];
+
+    final defaultPath = _defaultConfigPath(root);
+    if (await File(defaultPath).exists()) {
+      out.add(
+        ProjectConfigDescriptor(
+          name: 'default',
+          filePath: defaultPath,
+          isDefault: true,
+          isActive: false,
+        ),
+      );
+    }
+
+    final reg = RegExp(r'^\.ai_shaper_(.+)\.json$', caseSensitive: false);
+
+    await for (final entity in rootDir.list(recursive: false, followLinks: false)) {
+      if (entity is! File) continue;
+
+      final name = _basename(entity.path);
+      final match = reg.firstMatch(name);
+      if (match == null) continue;
+
+      final raw = (match.group(1) ?? '').trim();
+      if (raw.isEmpty) continue;
+
+      final cfgName = raw.toLowerCase();
+      if (cfgName == 'default') continue;
+
+      out.add(
+        ProjectConfigDescriptor(
+          name: cfgName,
+          filePath: _normalizePath(entity.path),
+          isDefault: false,
+          isActive: false,
+        ),
+      );
+    }
+
+    out.sort((a, b) {
+      if (a.isDefault && !b.isDefault) return -1;
+      if (!a.isDefault && b.isDefault) return 1;
+      return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+    });
+
+    return out;
+  }
+
+  static String _defaultConfigPath(String projectRoot) {
+    return _normalizePath('$projectRoot/.ai_shaper.json');
+  }
+
+  static String _namedConfigPath(String projectRoot, String configName) {
+    return _normalizePath('$projectRoot/.ai_shaper_${configName.toLowerCase()}.json');
+  }
+
+  static String _deriveConfigNameFromFilePath(String filePath) {
+    final name = _basename(filePath);
+    if (name.toLowerCase() == '.ai_shaper.json') return 'default';
+
+    final reg = RegExp(r'^\.ai_shaper_(.+)\.json$', caseSensitive: false);
+    final match = reg.firstMatch(name);
+    if (match == null) return 'default';
+
+    final raw = (match.group(1) ?? '').trim();
+    return raw.isEmpty ? 'default' : raw.toLowerCase();
+  }
+
+  static List<String> _normalizeConfiguredFolderList(Iterable<String> rawFolders) {
+    final out = <String>[];
+    final seen = <String>{};
+
+    for (final raw in rawFolders) {
+      final rel = _normalizeConfiguredFolderPath(raw);
+      if (seen.add(rel)) {
+        out.add(rel);
+      }
+    }
+
+    return out;
+  }
+
+  static String _normalizeConfiguredFolderPath(String raw) {
+    var v = raw.replaceAll('\\', '/').trim();
+    if (v.isEmpty) {
+      throw const ProjectConfigException('Configured folder path cannot be empty.');
+    }
+
+    if (_isAbsolutePath(v)) {
+      throw ProjectConfigException('Configured folder "$raw" must be project-relative, not absolute.');
+    }
+
+    v = v.replaceAll(RegExp(r'/+'), '/');
+    while (v.startsWith('/')) {
+      v = v.substring(1);
+    }
+    while (v.endsWith('/') && v.length > 1) {
+      v = v.substring(0, v.length - 1);
+    }
+
+    final segs = v.split('/');
+    if (segs.any((s) => s.trim().isEmpty)) {
+      throw ProjectConfigException('Configured folder "$raw" contains invalid empty path segments.');
+    }
+
+    if (segs.any((s) => s == '.' || s == '..')) {
+      throw ProjectConfigException('Configured folder "$raw" cannot contain "." or ".." segments.');
+    }
+
+    return segs.join('/');
   }
 
   static Future<List<_OverrideEntry>> _collectOverridesFromScopeToRootExclusive({
@@ -555,6 +1024,7 @@ class ProjectConfigProvider {
     while (_isWithinRoot(root, current) && !_samePath(current, root)) {
       final filePath = '$current/${ProjectConfigOverride.fileName}';
       final file = File(filePath);
+
       if (await file.exists()) {
         final cfg = await ProjectConfigOverride.loadForFolder(current);
         if (cfg != null) {
@@ -573,20 +1043,19 @@ class ProjectConfigProvider {
   static Future<String> _normalizeScopeFolderPath(String projectRoot, String? scopeFolderPath) async {
     final root = _normalizePath(projectRoot);
     final requested = (scopeFolderPath ?? '').trim();
+
     if (requested.isEmpty) return root;
 
-    String scopeAbs;
+    String candidate;
     if (_isAbsolutePath(requested)) {
-      scopeAbs = _normalizePath(requested);
+      candidate = _normalizePath(requested);
     } else {
-      scopeAbs = _normalizePath(_join(root, requested));
+      candidate = _normalizePath('$root/${requested.replaceAll('\\', '/')}');
     }
 
-    if (!_isWithinRoot(root, scopeAbs)) {
-      return root;
+    if (!_isWithinRoot(root, candidate)) {
+      throw ProjectConfigException('Scope path is outside project root: $scopeFolderPath');
     }
-
-    String candidate = scopeAbs;
 
     try {
       final type = await FileSystemEntity.type(candidate, followLinks: false);
@@ -594,93 +1063,156 @@ class ProjectConfigProvider {
         candidate = _parentPath(candidate);
       }
     } catch (_) {
-      // ignore, continue below
+      // no-op
     }
 
-    // If candidate does not exist, walk up to nearest existing ancestor inside root.
     while (!_samePath(candidate, root) && !await Directory(candidate).exists()) {
       final parent = _parentPath(candidate);
       if (_samePath(parent, candidate)) break;
       candidate = parent;
-      if (!_isWithinRoot(root, candidate)) return root;
+
+      if (!_isWithinRoot(root, candidate)) {
+        throw ProjectConfigException('Scope path resolves outside project root: $scopeFolderPath');
+      }
     }
 
     return _normalizePath(candidate);
   }
 
-  static String _toProjectRelative(String maybeAbsolutePath, String projectRoot) {
-    var p = _normalizePath(maybeAbsolutePath);
-    final root = _normalizePath(projectRoot);
-
-    if (_samePath(p, root)) return '';
-    if (_isWithinRoot(root, p)) {
-      p = p.substring(root.length);
-      if (p.startsWith('/')) p = p.substring(1);
-      return p;
+  static Future<void> _assertDirectoryReadable(
+    Directory dir, {
+    required String folderRelPath,
+  }) async {
+    try {
+      await dir.list(recursive: false, followLinks: false).take(1).toList();
+    } catch (e) {
+      throw ProjectConfigException('Configured folder "$folderRelPath" is not readable: $e');
     }
-
-    return p;
   }
 
-  static String _extensionOf(String path) {
-    final norm = path.toLowerCase().replaceAll('\\', '/').trim();
-    final slash = norm.lastIndexOf('/');
-    final name = slash == -1 ? norm : norm.substring(slash + 1);
-    final dot = name.lastIndexOf('.');
-    if (dot <= 0) return '';
-    return name.substring(dot);
-  }
-
-  static List<String> _normalizeExtensions(Iterable<String> input) {
-    final out = <String>{};
-    for (final raw in input) {
-      var e = raw.trim().toLowerCase();
-      if (e.isEmpty) continue;
-      if (!e.startsWith('.')) e = '.$e';
-      out.add(e);
-    }
-    return out.toList();
-  }
-
-  static String _normalizePath(String path) {
-    var p = path.replaceAll('\\', '/').trim();
-    while (p.endsWith('/') && p.length > 1) {
-      p = p.substring(0, p.length - 1);
-    }
-    return p;
-  }
-
-  static String _join(String a, String b) {
-    final left = _normalizePath(a);
-    var right = b.replaceAll('\\', '/').trim();
-    while (right.startsWith('/')) {
-      right = right.substring(1);
-    }
-    if (left.isEmpty) return '/$right';
-    return '$left/$right';
-  }
-
-  static bool _samePath(String a, String b) {
-    return _normalizePath(a) == _normalizePath(b);
-  }
-
-  static bool _isWithinRoot(String root, String path) {
-    final r = _normalizePath(root);
-    final p = _normalizePath(path);
-    if (p == r) return true;
-    return p.startsWith('$r/');
-  }
-
-  static String _parentPath(String p) {
-    final n = _normalizePath(p);
-    final idx = n.lastIndexOf('/');
-    if (idx <= 0) return n;
-    return n.substring(0, idx);
-  }
-
-  static bool _isAbsolutePath(String p) {
-    if (p.startsWith('/')) return true;
-    return RegExp(r'^[A-Za-z]:[\\/]').hasMatch(p);
+  static void _notifyActiveConfigStateChanged() {
+    _activeConfigStateNotifier.value = _activeConfigStateNotifier.value + 1;
   }
 }
-//TODO Replace the single-config/single-folder project config core with an active multi-config, multi-folder system. Update `ProjectConfig` so the persisted root config field is `coreProjectFolderNames: List<String>` and `toJson()` writes that list. `fromJson()` may migrate legacy `coreProjectFolderName`/`coreFolderName` into a single-item list, but all new code must use the list. Add config discovery for `.ai_shaper.json` as the `default` config and named configs stored beside it as `.ai_shaper_{sanitized_config_name}.json`. Add active config state per normalized project root, a notifier or equivalent refresh mechanism, `listAvailableConfigs`, `setActiveConfigForRoot`, `resetActiveConfigForRoot`, and `createNamedConfigFromDefault` that copies the default config file and activates the new config. Add immutable snapshot classes such as `ProjectConfigSnapshot` and per-folder policy entries containing config name, config file path, root path, folder rel path, folder abs path, effective allowed extensions, effective additional instructions, and source paths. Implement `resolveActiveConfigSnapshot(projectRoot)` that validates the active config file is readable JSON, has a non-empty folder list, each folder path is relative and safely inside the project root, slash-separated values like `lib/module_1` remain nested folders, every listed folder exists and is readable, and each folder has a non-empty allowed-extension policy. This method must throw an explicit config exception with a human-readable reason instead of falling back to `lib`, `src`, project root, stale override core folders, or current global state. Keep folder override files working for additional instructions/extensions, but resolve them against the active config file. Remove the override-core-folder mechanism as a workflow scope source.
+
+List<String> _asStringList(dynamic value) {
+  if (value is! List) return const <String>[];
+
+  final out = <String>[];
+  for (final item in value) {
+    final s = item.toString().trim();
+    if (s.isEmpty) continue;
+    out.add(s);
+  }
+
+  return out;
+}
+
+bool _asBool(dynamic value) {
+  if (value is bool) return value;
+  if (value is num) return value != 0;
+
+  final t = (value ?? '').toString().trim().toLowerCase();
+  return t == 'true' || t == '1' || t == 'yes';
+}
+
+List<String> _normalizeExtensions(Iterable<String> input) {
+  final out = <String>{};
+  for (final raw in input) {
+    var e = raw.trim().toLowerCase();
+    if (e.isEmpty) continue;
+    if (!e.startsWith('.')) e = '.$e';
+    out.add(e);
+  }
+
+  final list = out.toList()..sort();
+  return list;
+}
+
+String _extensionOf(String path) {
+  final norm = path.toLowerCase().replaceAll('\\', '/').trim();
+  final slash = norm.lastIndexOf('/');
+  final name = slash == -1 ? norm : norm.substring(slash + 1);
+  final dot = name.lastIndexOf('.');
+  if (dot <= 0) return '';
+  return name.substring(dot);
+}
+
+String _toProjectRelativePath(String maybeAbsolutePath, String projectRoot) {
+  var p = _normalizePath(maybeAbsolutePath);
+  final root = _normalizePath(projectRoot);
+
+  if (p == root) return '';
+  if (_isWithinRoot(root, p)) {
+    p = p.substring(root.length);
+    if (p.startsWith('/')) p = p.substring(1);
+    return _normalizeRelative(p);
+  }
+
+  return _normalizeRelative(p);
+}
+
+String _normalizeRelative(String value) {
+  var v = value.replaceAll('\\', '/').trim();
+
+  while (v.startsWith('/')) {
+    v = v.substring(1);
+  }
+
+  while (v.endsWith('/') && v.length > 1) {
+    v = v.substring(0, v.length - 1);
+  }
+
+  return v;
+}
+
+String _normalizePath(String path) {
+  var p = path.replaceAll('\\', '/').trim();
+
+  while (p.endsWith('/') && p.length > 1) {
+    p = p.substring(0, p.length - 1);
+  }
+
+  return p;
+}
+
+bool _samePath(String a, String b) {
+  return _normalizePath(a) == _normalizePath(b);
+}
+
+bool _isWithinRoot(String root, String path) {
+  final r = _normalizePath(root);
+  final p = _normalizePath(path);
+
+  if (p == r) return true;
+  return p.startsWith('$r/');
+}
+
+bool _isInsideScope(String targetRelPath, String scopeRelPath) {
+  final target = _normalizeRelative(targetRelPath);
+  final scope = _normalizeRelative(scopeRelPath);
+
+  if (target.isEmpty) return false;
+  if (scope.isEmpty) return true;
+
+  return target == scope || target.startsWith('$scope/');
+}
+
+String _parentPath(String p) {
+  final n = _normalizePath(p);
+  final idx = n.lastIndexOf('/');
+  if (idx <= 0) return n;
+  return n.substring(0, idx);
+}
+
+bool _isAbsolutePath(String p) {
+  if (p.startsWith('/')) return true;
+  return RegExp(r'^[A-Za-z]:[\\/]').hasMatch(p);
+}
+
+String _basename(String fullPath) {
+  if (fullPath.isEmpty) return fullPath;
+  final normalized = fullPath.replaceAll('\\', '/');
+  final idx = normalized.lastIndexOf('/');
+  return idx >= 0 ? normalized.substring(idx + 1) : normalized;
+}

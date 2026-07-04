@@ -476,4 +476,3 @@ class PlanHostScopeGuard {
     return ordered.map((s) => '"$s/"').join(', ');
   }
 }
-//TODO Make `PlanHostScopeGuard` use config snapshot folder policies and fail closed. Add overloads/parameters that accept `ProjectConfigSnapshot` and derive selected folder rel paths plus allowed extensions from it. Remove the hardcoded fallback policy for `lib` and any behavior that allows writes when no scopes/config are available. A task target must normalize to a project-relative path that starts with one configured folder, including nested folder paths like `lib/module_1`; tasks for `lib/module_3`, `bin`, `test`, `testing_playground`, or bare filenames outside the configured list must be blocked. Extension checks must use the matching configured folder’s effective extension set. Blocked markdown/messages must include config name, active folder list, normalized path, and reason.

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_exceptions.dart';
@@ -39,6 +40,8 @@ class GeminiApiClient {
       };
 
       final body = jsonEncode(payload);
+      await Clipboard.setData(ClipboardData(text: jsonEncode(payload)));
+
       res = await _http
           .post(
             uri,

@@ -454,4 +454,3 @@ class _ConversationViewModalState extends State<ConversationViewModal> {
     );
   }
 }
-//TODO Remove the manual scope folder picker from the conversation view modal. Delete `_pickedFolderPaths`, the “Scope Folder”/“+ Folder” UI, chips, and the `scopeFolderPaths` argument from `AskAssistantCallback`. Conversation project-discussion requests should use the current active project config via the parent/service. If auto-warn is enabled in the parent flow, ensure conversation project-discussion calls can still trigger the parent’s auto-warn callback before attaching code.

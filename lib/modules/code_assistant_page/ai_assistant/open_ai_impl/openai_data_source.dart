@@ -897,4 +897,3 @@ class _ResolvedPromptScope {
     required this.allowedExtensionsSourcePath,
   });
 }
-//TODO Update the OpenAI data source so plan/review/continue code requests require explicit active-config folder policy from the frozen snapshot (or from caller-provided folder list derived from it) and never fallback to `getCoreProjectFolderPath`, `'lib'`, or current provider state. Scope-policy context sections must list every active config folder and the allowed extensions for each matching folder. Additional instructions should come from the frozen config snapshot/combined instructions passed by the workflow. If required folder policy is missing or invalid, throw a non-retryable, human-readable exception so the job fails with a clear message.

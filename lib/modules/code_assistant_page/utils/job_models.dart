@@ -296,4 +296,3 @@ extension JobStatusX on JobStatus {
     }
   }
 }
-//TODO Add an optional immutable `ProjectConfigSnapshot` field to `GenerationJob`, import the model from `project_config.dart`, and thread it through the constructor. Preserve it in `AiCodeJobManager.startJob`, `rerunJob`, and any subjob creation so reruns use the same config copy. Expose simple helpers on `GenerationJob` if useful, such as effective config name and config folder abs paths, but do not read mutable provider state from the model.
