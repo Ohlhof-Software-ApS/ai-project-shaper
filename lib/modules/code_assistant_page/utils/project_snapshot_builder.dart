@@ -296,3 +296,4 @@ class ProjectSnapshotBuilder {
     return p;
   }
 }
+//TODO Update `ProjectSnapshotBuilder.buildStructuredCoreSnapshot` to accept `ProjectConfigSnapshot configSnapshot` instead of `rootPath` and `scopeFolderPaths`. Iterate over `configSnapshot.folderPolicies` to collect directories and use `policy.effectiveAllowedFileExtensions` to filter valid files.

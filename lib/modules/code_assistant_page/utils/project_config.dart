@@ -1216,3 +1216,4 @@ String _basename(String fullPath) {
   final idx = normalized.lastIndexOf('/');
   return idx >= 0 ? normalized.substring(idx + 1) : normalized;
 }
+//TODO Update `ProjectConfig` to exclusively use `coreProjectFolderNames`. Remove any fallback logic that defaults to `['lib']` if it's empty (keep it empty). Ensure `resolveActiveConfigSnapshot` strictly throws if `normalizedFolders` is empty, avoiding graceful fallbacks. Remove `setOverrideCoreProjectFolder` from the API as it's no longer used.
