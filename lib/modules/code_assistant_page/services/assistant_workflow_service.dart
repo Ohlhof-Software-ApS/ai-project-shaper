@@ -148,24 +148,34 @@ class AssistantWorkflowService {
   Future<GenerationJob?> askGenericAssistantWithParams({
     required String prompt,
     required bool attachCode,
-    required List<String>? scopeFolderPaths,
     required bool useGoogleSearch,
     required List<ContextImage> contextImages,
     required String? overrideConversationId,
     required String rootPath,
     ConversationSummary? selectedConversation,
+    required bool autoWarn,
+    Future<bool> Function(String)? onAutoWarnRequest,
   }) async {
     final provider = AiSourceFactory.effectiveProvider();
     if (prompt.isEmpty) return null;
 
-    final explicitScopes = _dedupeScopeFolders(scopeFolderPaths);
-    final primaryScope = explicitScopes.isNotEmpty ? explicitScopes.first : null;
+    final coreFolderPaths = await ProjectConfigProvider.getCoreProjectFolderPaths(rootPath);
 
-    final finalScope = primaryScope ??
-        await ProjectConfigProvider.getCoreProjectFolderPath(
-          rootPath,
-          useOverrideCoreFolder: false,
-        );
+    if (attachCode && autoWarn) {
+      final configName = await ProjectConfigProvider.getActiveConfigNameForRoot(rootPath);
+      final allowedExts = await ProjectConfigProvider.getAllowedFileExtensions(rootPath);
+      final snapshotFiles = await ProjectSnapshotBuilder.buildStructuredCoreSnapshot(
+          rootPath: rootPath, scopeFolderPaths: coreFolderPaths);
+      final fileNames = snapshotFiles.map((e) => e.filePath).join('\n');
+      final debugString =
+          "Active Config: $configName\nCore Folders: ${coreFolderPaths.join(', ')}\nAllowed Extensions: ${allowedExts.join(', ')}\nFiles:\n$fileNames";
+      if (onAutoWarnRequest != null) {
+        final proceed = await onAutoWarnRequest(debugString);
+        if (!proceed) return null;
+      }
+    }
+
+    final finalScope = coreFolderPaths.isNotEmpty ? coreFolderPaths.first : null;
 
     await ProjectConfigProvider.setCurrentForRoot(
       rootPath,
@@ -183,7 +193,7 @@ class AssistantWorkflowService {
         conversation?.id ?? (await conversationManager.createConversation(rootPath: rootPath)).id;
     final historyJson = await conversationManager.buildHistoryJsonForIds([conversationId], rootPath);
 
-    final effectiveSnapshotScopes = explicitScopes.isNotEmpty ? explicitScopes : [finalScope];
+    final effectiveSnapshotScopes = coreFolderPaths.isNotEmpty ? coreFolderPaths : [finalScope!];
 
     final snapshotContext = !attachCode
         ? null
@@ -215,10 +225,6 @@ class AssistantWorkflowService {
       conversationAnswerId: answerId,
       basePathSnapshot: rootPath,
       generator: (p) async {
-        // Important: use finalScope, not primaryScope.
-        //
-        // primaryScope is null when no explicit scope was selected.
-        // finalScope is the resolved actual fallback scope/core folder.
         final addIns = await ProjectConfigProvider.getAdditionalAiInstructions(
           rootPath,
           scopeFolderPath: finalScope,
@@ -268,24 +274,35 @@ class AssistantWorkflowService {
     required String jobPrompt,
     required String planDataSourceInput,
     required String rootPath,
-    required List<String>? scopeFolderPaths,
     required bool applyOverrideSelection,
     required List<ContextImage> contextImages,
     required bool alwaysAutoRun,
     required bool visualReviewEnabled,
     String? conversationHistoryJson,
     Future<List<ContextImage>?> Function(List<ContextImage>)? onVisualReviewRequest,
+    required bool autoWarn,
+    Future<bool> Function(String)? onAutoWarnRequest,
   }) async {
     await prepareOrchestrationGitBranch(
       flowName: flowName,
       root: rootPath,
     );
 
-    final orchestrationScopes = await _resolveOrchestrationScopeFolders(
-      rootPath,
-      pickedFolderPaths: scopeFolderPaths,
-      applyOverrideSelection: applyOverrideSelection,
-    );
+    final orchestrationScopes = await ProjectConfigProvider.getCoreProjectFolderPaths(rootPath);
+
+    if (autoWarn) {
+      final configName = await ProjectConfigProvider.getActiveConfigNameForRoot(rootPath);
+      final allowedExts = await ProjectConfigProvider.getAllowedFileExtensions(rootPath);
+      final snapshotFiles = await ProjectSnapshotBuilder.buildStructuredCoreSnapshot(
+          rootPath: rootPath, scopeFolderPaths: orchestrationScopes);
+      final fileNames = snapshotFiles.map((e) => e.filePath).join('\n');
+      final debugString =
+          "Active Config: $configName\nCore Folders: ${orchestrationScopes.join(', ')}\nAllowed Extensions: ${allowedExts.join(', ')}\nFiles:\n$fileNames";
+      if (onAutoWarnRequest != null) {
+        final proceed = await onAutoWarnRequest(debugString);
+        if (!proceed) return;
+      }
+    }
 
     final primaryScope = orchestrationScopes.isNotEmpty ? orchestrationScopes.first : null;
 
@@ -344,53 +361,6 @@ class AssistantWorkflowService {
         scopeFolderPaths: orchestrationScopes,
       );
     }
-  }
-
-  Future<List<String>> _resolveOrchestrationScopeFolders(
-    String root, {
-    required List<String>? pickedFolderPaths,
-    required bool applyOverrideSelection,
-  }) async {
-    final picked = _dedupeScopeFolders(pickedFolderPaths);
-
-    if (picked.isNotEmpty) {
-      // Important:
-      // Do NOT collapse multi-scope orchestration into a first-scope global
-      // override. The old single-scope override mechanism is still useful for
-      // config editing and generic single-scope flows, but plan orchestration
-      // must keep its scope context explicit and order-independent.
-      //
-      // applyOverrideSelection is intentionally kept for API compatibility only.
-      return picked;
-    }
-
-    // Avoid stale override-core state for orchestration fallback.
-    final primary = await ProjectConfigProvider.getCoreProjectFolderPath(
-      root,
-      scopeFolderPath: null,
-      useOverrideCoreFolder: false,
-    );
-
-    return [primary];
-  }
-
-  List<String> _dedupeScopeFolders(List<String>? scopes) {
-    if (scopes == null || scopes.isEmpty) return const <String>[];
-
-    final out = <String>[];
-    final seen = <String>{};
-
-    for (final raw in scopes) {
-      final s = raw.trim();
-      if (s.isEmpty) continue;
-
-      final normalized = s.replaceAll('\\', '/');
-      if (seen.add(normalized)) {
-        out.add(normalized);
-      }
-    }
-
-    return out;
   }
 
   Future<void> prepareOrchestrationGitBranch({
@@ -550,4 +520,3 @@ class AssistantWorkflowService {
     }
   }
 }
-//TODO 1. Update the `startPlanWorkflow` and `askGenericAssistantWithParams` signatures to accept `required bool autoWarn` and `Future<bool> Function(String)? onAutoWarnRequest`. 2. In `startPlanWorkflow`, replace the reliance on `scopeFolderPaths` with a call to `ProjectConfigProvider.getCoreProjectFolderPaths(root)` to get the scopes. 3. Before starting the Plan job (in `startPlanWorkflow`) and Generic job (in `askGenericAssistantWithParams` when `attachCode` is true), if `autoWarn` is true: - Build a debug string containing: the active config name, the list of active core folder paths, allowed file extensions, and the list of file names from `ProjectSnapshotBuilder.buildStructuredCoreSnapshot`. - Await `onAutoWarnRequest(debugString)`. If it returns false, abort the method immediately without starting the job.

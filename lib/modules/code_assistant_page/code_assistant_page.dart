@@ -103,9 +103,9 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
 
   bool _cleanupBusy = false;
   bool _alwaysAutoRun = true;
+  bool _autoWarn = false;
   bool _usePersistantMarketingImages = false;
   bool _visualReviewEnabled = false;
-  List<String> _pickedFolderPaths = [];
   String _displayCoreFolder = 'lib';
   bool _useGoogleSearch = true;
   int _imagesPerScene = 3;
@@ -228,8 +228,6 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
   }
 
   Future<String?> _resolveGenericScopeFolder(String root) async {
-    if (_pickedFolderPaths.isNotEmpty) return _pickedFolderPaths.first;
-
     return await ProjectConfigProvider.getCoreProjectFolderPath(
       root,
       useOverrideCoreFolder: false,
@@ -352,7 +350,6 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
   Future<GenerationJob?> _askGenericAssistantWithParams({
     required String prompt,
     required bool attachCode,
-    required List<String>? scopeFolderPaths,
     required bool useGoogleSearch,
     required List<ContextImage> contextImages,
     required String? overrideConversationId,
@@ -360,12 +357,13 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
     final job = await AssistantWorkflowService.instance.askGenericAssistantWithParams(
       prompt: prompt,
       attachCode: attachCode,
-      scopeFolderPaths: scopeFolderPaths,
       useGoogleSearch: useGoogleSearch,
       contextImages: contextImages,
       overrideConversationId: overrideConversationId,
       rootPath: currentGlobalEditorRootPath,
       selectedConversation: _selectedConversation,
+      autoWarn: _autoWarn,
+      onAutoWarnRequest: _onAutoWarnRequest,
     );
 
     if (overrideConversationId == null && job != null && job.conversationId != null) {
@@ -381,7 +379,6 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
     final job = await _askGenericAssistantWithParams(
       prompt: _controller.text.trim(),
       attachCode: attachCode,
-      scopeFolderPaths: _pickedFolderPaths.isNotEmpty ? _pickedFolderPaths : null,
       useGoogleSearch: _useGoogleSearch,
       contextImages: List.from(_contextImages), // <-- FIX: Cloned list
       overrideConversationId: _selectedConversation?.id,
@@ -482,13 +479,14 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
       jobPrompt: wrappedPrompt,
       planDataSourceInput: wrappedPrompt,
       rootPath: currentGlobalEditorRootPath,
-      scopeFolderPaths: _pickedFolderPaths.isNotEmpty ? _pickedFolderPaths : null,
       applyOverrideSelection: true,
       contextImages: List.from(_contextImages),
       alwaysAutoRun: _alwaysAutoRun,
       visualReviewEnabled: _visualReviewEnabled,
       conversationHistoryJson: await _buildSelectedConversationHistoryJsonForPlan(),
       onVisualReviewRequest: _onVisualReviewRequest,
+      autoWarn: _autoWarn,
+      onAutoWarnRequest: _onAutoWarnRequest,
     );
   }
 
@@ -504,14 +502,40 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
       jobPrompt: 'Plan implementation from //PLAN comments',
       planDataSourceInput: '',
       rootPath: currentGlobalEditorRootPath,
-      scopeFolderPaths: _pickedFolderPaths.isNotEmpty ? _pickedFolderPaths : null,
       applyOverrideSelection: false,
       contextImages: List.from(_contextImages),
       alwaysAutoRun: _alwaysAutoRun,
       visualReviewEnabled: _visualReviewEnabled,
       conversationHistoryJson: await _buildSelectedConversationHistoryJsonForPlan(),
       onVisualReviewRequest: _onVisualReviewRequest,
+      autoWarn: _autoWarn,
+      onAutoWarnRequest: _onAutoWarnRequest,
     );
+  }
+
+  Future<bool> _onAutoWarnRequest(String debugInfo) async {
+    return await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Auto Warn Debug Info'),
+        content: SizedBox(
+          width: 600,
+          child: SingleChildScrollView(
+            child: SelectableText(debugInfo),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Continue'),
+          ),
+        ],
+      ),
+    ) ?? false;
   }
 
   Future<void> _savePlan() async {
@@ -522,10 +546,8 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
     }
 
     try {
-      final primaryScope = _pickedFolderPaths.isNotEmpty ? _pickedFolderPaths.first : null;
-      final scopeFolderPath = primaryScope ??
-          await ProjectConfigProvider.getCoreProjectFolderPath(currentGlobalEditorRootPath,
-              useOverrideCoreFolder: false);
+      final corePaths = await ProjectConfigProvider.getCoreProjectFolderPaths(currentGlobalEditorRootPath);
+      final scopeFolderPath = corePaths.isNotEmpty ? corePaths.first : await ProjectConfigProvider.getCoreProjectFolderPath(currentGlobalEditorRootPath, useOverrideCoreFolder: false);
       await ProjectConfigProvider.setCurrentForRoot(currentGlobalEditorRootPath,
           scopeFolderPath: scopeFolderPath);
 
@@ -577,15 +599,13 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
       return;
     }
 
-    final scopeFolderPath = await _resolveGenericScopeFolder(root);
-
     final saved = await ProjectConfigEditorPage.show(
       context,
       projectRootPath: root,
-      scopeFolderPath: scopeFolderPath,
     );
 
     if (saved == true) {
+      final scopeFolderPath = await _resolveGenericScopeFolder(root);
       await ProjectConfigProvider.setCurrentForRoot(root, scopeFolderPath: scopeFolderPath);
       await _updateDisplayCoreFolder();
       if (!mounted) return;
@@ -666,9 +686,6 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
         title: ProjectPickerButton(
           onProjectSelected: (value) {
             currentGlobalEditorRootPath = value.path;
-            setState(() {
-              _pickedFolderPaths = [];
-            });
             ProjectConfigProvider.setOverrideCoreProjectFolder(value.path, null);
             _updateDisplayCoreFolder();
           },
@@ -722,10 +739,25 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
             },
           ),
           const SizedBox(width: 6),
-          IconButton(
-            tooltip: 'Project Config',
-            icon: const Icon(Icons.tune),
-            onPressed: _openProjectConfigEditor,
+          ValueListenableBuilder<int>(
+            valueListenable: ProjectConfigProvider.activeConfigStateNotifier,
+            builder: (context, _, __) {
+              return FutureBuilder<String>(
+                future: ProjectConfigProvider.getActiveConfigNameForRoot(currentGlobalEditorRootPath),
+                builder: (context, snapshot) {
+                  final name = snapshot.data ?? '...';
+                  final label = name.length > 6 ? '${name.substring(0, 6)}...' : name;
+                  return TextButton.icon(
+                    onPressed: _openProjectConfigEditor,
+                    icon: const Icon(Icons.tune),
+                    label: Text(label),
+                    style: TextButton.styleFrom(
+                      foregroundColor: Theme.of(context).appBarTheme.iconTheme?.color ?? Theme.of(context).colorScheme.onSurface,
+                    ),
+                  );
+                },
+              );
+            },
           ),
           PopupMenuButton<_CleanChoice>(
             enabled: !_cleanupBusy,
@@ -878,58 +910,6 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                   Row(
                                     mainAxisAlignment: MainAxisAlignment.center,
                                     children: [
-                                      if (_pickedFolderPaths.isEmpty)
-                                        EditorFilePickerButton(
-                                          label: 'Pick Scope Folder',
-                                          iconData: Icons.folder,
-                                          pickDirectory: true,
-                                          maxSelectableFiles: 1,
-                                          onFilesPicked: (files) {
-                                            if (files.isNotEmpty) {
-                                              setState(() {
-                                                _pickedFolderPaths.add(files.first);
-                                              });
-                                            }
-                                          },
-                                        )
-                                      else
-                                        Expanded(
-                                          child: Wrap(
-                                            spacing: 8,
-                                            runSpacing: 4,
-                                            crossAxisAlignment: WrapCrossAlignment.center,
-                                            children: [
-                                              ..._pickedFolderPaths.map((path) {
-                                                final relPath = path
-                                                    .replaceFirst(currentGlobalEditorRootPath, '')
-                                                    .replaceFirst(RegExp(r'^[/\\]'), '');
-                                                return Chip(
-                                                  label: Text(relPath.isEmpty ? _displayCoreFolder : relPath,
-                                                      overflow: TextOverflow.ellipsis),
-                                                  onDeleted: () {
-                                                    setState(() {
-                                                      _pickedFolderPaths.remove(path);
-                                                    });
-                                                  },
-                                                );
-                                              }),
-                                              EditorFilePickerButton(
-                                                label: '+ Folder',
-                                                iconData: Icons.add,
-                                                pickDirectory: true,
-                                                maxSelectableFiles: 1,
-                                                onFilesPicked: (files) {
-                                                  if (files.isNotEmpty &&
-                                                      !_pickedFolderPaths.contains(files.first)) {
-                                                    setState(() {
-                                                      _pickedFolderPaths.add(files.first);
-                                                    });
-                                                  }
-                                                },
-                                              ),
-                                            ],
-                                          ),
-                                        ),
                                       ValueListenableBuilder<AiProvider>(
                                         valueListenable: AiSourceFactory.providerNotifier,
                                         builder: (context, provider, _) {
@@ -1061,6 +1041,12 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                                 setState(() => _alwaysAutoRun = v ?? _alwaysAutoRun),
                                           ),
                                           const Text('always auto-run'),
+                                          const SizedBox(width: 16),
+                                          Checkbox(
+                                            value: _autoWarn,
+                                            onChanged: (v) => setState(() => _autoWarn = v ?? _autoWarn),
+                                          ),
+                                          const Text('auto-warn'),
                                         ],
                                       ),
                                     ),
@@ -1422,7 +1408,7 @@ class _PlanStatusBanner extends StatelessWidget {
                 ),
               ),
               TextButton.icon(
-                onPressed: () => _showCriteriaEditor(context, planJob!),
+                onPressed: () => _showCriteriaEditor(context, planJob!), 
                 icon: const Icon(Icons.edit_note),
                 label: const Text('View/Edit Criteria'),
               ),
@@ -1496,4 +1482,3 @@ class _PlanStatusBanner extends StatelessWidget {
     }
   }
 }
-//TODO 1. Remove the `_pickedFolderPaths` list and any UI related to picking scope folders (e.g., the 'Pick Scope Folder' button, '+ Folder' button, and the Wrap displaying the chips). 2. Remove the `scopeFolderPaths` argument from `askGenericAssistantWithParams` and `startPlanWorkflow` calls in this file. 3. Add a boolean `_autoWarn` state (default false). Add a Checkbox for it next to the 'always auto-run' checkbox. 4. Change the `IconButton` for 'Project Config' in the AppBar to a `ValueListenableBuilder<int>` listening to `ProjectConfigProvider.activeConfigStateNotifier`. Inside it, use a `FutureBuilder<String>` calling `ProjectConfigProvider.getActiveConfigNameForRoot(currentGlobalEditorRootPath)` to render a label-based button (like `TextButton.icon`). The label should show the config name, truncated to a maximum of 6 characters followed by '...', and use `Icons.tune`. 5. Define an `_onAutoWarnRequest` callback method that takes a `String` (debug info) and shows an `AlertDialog` with a scrollable `Text` area for the debug info, and returns a `Future<bool>` (true for Continue, false for Cancel). Pass `_autoWarn` and this callback to `startPlanWorkflow` and `askGenericAssistantWithParams`.

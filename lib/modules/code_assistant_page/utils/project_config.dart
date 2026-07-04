@@ -43,7 +43,7 @@ class ProjectConfig {
     }
 
     if (folders.isEmpty) {
-      folders = ['lib'];
+      throw const ProjectConfigException('Missing required field: coreProjectFolderNames');
     }
 
     return ProjectConfig(
@@ -73,19 +73,19 @@ class ProjectConfig {
     String projectRoot, {
     String? configFilePath,
   }) async {
-    try {
-      final root = _normalizePath(projectRoot);
-      final filePath = _normalizePath(configFilePath ?? '$root/.ai_shaper.json');
-      final file = File(filePath);
-      if (!await file.exists()) return null;
-
-      final data = await file.readAsString();
-      final jsonMap = jsonDecode(data);
-      if (jsonMap is! Map<String, dynamic>) return null;
-      return ProjectConfig.fromJson(jsonMap);
-    } catch (_) {
-      return null;
+    final root = _normalizePath(projectRoot);
+    final filePath = _normalizePath(configFilePath ?? '$root/.ai_shaper.json');
+    final file = File(filePath);
+    if (!await file.exists()) {
+      throw ProjectConfigException('Config file does not exist: $filePath');
     }
+
+    final data = await file.readAsString();
+    final jsonMap = jsonDecode(data);
+    if (jsonMap is! Map<String, dynamic>) {
+      throw ProjectConfigException('Config file is not valid JSON object: $filePath');
+    }
+    return ProjectConfig.fromJson(jsonMap);
   }
 }
 
@@ -566,6 +566,11 @@ class ProjectConfigProvider {
     setCurrentAdditional(snapshot.combinedAdditionalInstructions);
 
     return snapshot;
+  }
+
+  static Future<List<String>> getCoreProjectFolderPaths(String projectRoot) async {
+    final snap = await resolveActiveConfigSnapshot(projectRoot);
+    return snap.folderPolicies.map((p) => p.folderAbsPath).toList();
   }
 
   static Future<String?> getScopeOverrideConfigFilePath(
@@ -1216,4 +1221,3 @@ String _basename(String fullPath) {
   final idx = normalized.lastIndexOf('/');
   return idx >= 0 ? normalized.substring(idx + 1) : normalized;
 }
-//TODO 1. Add `static Future<List<String>> getCoreProjectFolderPaths(String projectRoot)` which returns a list of absolute paths derived from `(await resolveActiveConfigSnapshot(projectRoot)).folderPolicies.map((p) => p.folderAbsPath).toList()`. 2. Ensure `resolveActiveConfigSnapshot` aggressively throws a `ProjectConfigException` if the config is invalid, missing required fields, or if a configured folder does not exist or is unreadable. Remove any silent fallbacks that might hide these errors, enforcing fail-fast behavior (AC9).

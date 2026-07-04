@@ -350,6 +350,13 @@ class _ProjectConfigEditorPageState extends State<ProjectConfigEditorPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  _buildActiveConfigSelectionCard(context),
+                  const SizedBox(height: 12),
+                  if (_resolved != null)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: Text('Active Config: ${_resolved!.configName}', style: Theme.of(context).textTheme.headlineSmall),
+                    ),
                   _buildScopeInfoCard(context),
                   const SizedBox(height: 12),
                   _buildActiveScopeOverrideCard(context),
@@ -393,6 +400,98 @@ class _ProjectConfigEditorPageState extends State<ProjectConfigEditorPage> {
                       )
                     : const Text('Save & Close'),
               ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildActiveConfigSelectionCard(BuildContext context) {
+    return Card(
+      elevation: 1,
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text('Active Config Selection', style: Theme.of(context).textTheme.titleMedium),
+            const SizedBox(height: 12),
+            FutureBuilder<List<ProjectConfigDescriptor>>(
+              future: ProjectConfigProvider.listAvailableConfigs(widget.projectRootPath),
+              builder: (context, snapshot) {
+                if (snapshot.connectionState == ConnectionState.waiting) {
+                  return const Center(child: CircularProgressIndicator());
+                }
+                if (snapshot.hasError) {
+                  return Text('Error: ${snapshot.error}', style: const TextStyle(color: Colors.red));
+                }
+                final configs = snapshot.data ?? [];
+                if (configs.isEmpty) return const Text('No configs available.');
+
+                final active = configs.firstWhere((c) => c.isActive, orElse: () => configs.first);
+
+                return Row(
+                  children: [
+                    Expanded(
+                      child: DropdownButtonFormField<String>(
+                        value: active.name,
+                        decoration: const InputDecoration(
+                          border: OutlineInputBorder(),
+                          labelText: 'Select Config',
+                        ),
+                        items: configs.map((c) => DropdownMenuItem<String>(
+                          value: c.name,
+                          child: Text(c.name),
+                        )).toList(),
+                        onChanged: (val) async {
+                          if (val != null && val != active.name) {
+                            try {
+                              await ProjectConfigProvider.setActiveConfigForRoot(widget.projectRootPath, val);
+                              _loadConfig();
+                            } catch (e) {
+                              _showSnack(e.toString());
+                            }
+                          }
+                        },
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    ElevatedButton.icon(
+                      icon: const Icon(Icons.add),
+                      label: const Text('Create New Config'),
+                      onPressed: () async {
+                        final ctrl = TextEditingController();
+                        final name = await showDialog<String>(
+                          context: context,
+                          builder: (ctx) => AlertDialog(
+                            title: const Text('Create New Config'),
+                            content: TextField(
+                              controller: ctrl,
+                              decoration: const InputDecoration(labelText: 'Config Name'),
+                              autofocus: true,
+                              onSubmitted: (val) => Navigator.pop(ctx, val.trim()),
+                            ),
+                            actions: [
+                              TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+                              ElevatedButton(onPressed: () => Navigator.pop(ctx, ctrl.text.trim()), child: const Text('Create')),
+                            ],
+                          ),
+                        );
+
+                        if (name != null && name.isNotEmpty) {
+                          try {
+                            await ProjectConfigProvider.createNamedConfigFromDefault(widget.projectRootPath, name);
+                            _loadConfig();
+                          } catch (e) {
+                            _showSnack(e.toString());
+                          }
+                        }
+                      },
+                    ),
+                  ],
+                );
+              },
             ),
           ],
         ),
@@ -1035,7 +1134,7 @@ class _ProjectConfigEditorPageState extends State<ProjectConfigEditorPage> {
       'projectKind': _selectedProjectKind.trim(),
       'additionalAiInstructions': _additionalInstructionsController.text,
       'allowedFileExtensions': _sortedExtensions(_selectedRootExtensions),
-      'coreProjectFolderName': coreFolder,
+      'coreProjectFolderNames': [coreFolder],
     };
 
     final file = File('${widget.projectRootPath}/.ai_shaper.json');
@@ -1135,4 +1234,3 @@ class _ProjectConfigEditorPageState extends State<ProjectConfigEditorPage> {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
   }
 }
-//TODO 1. Add a new `Card` at the very top of the editor called 'Active Config Selection'. 2. In this card, use `ProjectConfigProvider.listAvailableConfigs` within a `FutureBuilder` to display a `DropdownButtonFormField` of available configurations. 3. When a new config is selected from the dropdown, call `ProjectConfigProvider.setActiveConfigForRoot` and then `_loadConfig()`. 4. Add an `ElevatedButton` 'Create New Config' in the same card. When pressed, open a dialog asking for a config name. Use `ProjectConfigProvider.createNamedConfigFromDefault`, then call `_loadConfig()` to reload the view with the new config. 5. Display the full active config name in a prominent `Text` widget at the top of the editor.
