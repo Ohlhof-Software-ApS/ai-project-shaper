@@ -550,3 +550,4 @@ class AssistantWorkflowService {
     }
   }
 }
+//TODO 1. Update the `startPlanWorkflow` and `askGenericAssistantWithParams` signatures to accept `required bool autoWarn` and `Future<bool> Function(String)? onAutoWarnRequest`. 2. In `startPlanWorkflow`, replace the reliance on `scopeFolderPaths` with a call to `ProjectConfigProvider.getCoreProjectFolderPaths(root)` to get the scopes. 3. Before starting the Plan job (in `startPlanWorkflow`) and Generic job (in `askGenericAssistantWithParams` when `attachCode` is true), if `autoWarn` is true: - Build a debug string containing: the active config name, the list of active core folder paths, allowed file extensions, and the list of file names from `ProjectSnapshotBuilder.buildStructuredCoreSnapshot`. - Await `onAutoWarnRequest(debugString)`. If it returns false, abort the method immediately without starting the job.

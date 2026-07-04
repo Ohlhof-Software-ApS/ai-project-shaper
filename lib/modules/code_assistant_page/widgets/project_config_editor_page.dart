@@ -1135,3 +1135,4 @@ class _ProjectConfigEditorPageState extends State<ProjectConfigEditorPage> {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
   }
 }
+//TODO 1. Add a new `Card` at the very top of the editor called 'Active Config Selection'. 2. In this card, use `ProjectConfigProvider.listAvailableConfigs` within a `FutureBuilder` to display a `DropdownButtonFormField` of available configurations. 3. When a new config is selected from the dropdown, call `ProjectConfigProvider.setActiveConfigForRoot` and then `_loadConfig()`. 4. Add an `ElevatedButton` 'Create New Config' in the same card. When pressed, open a dialog asking for a config name. Use `ProjectConfigProvider.createNamedConfigFromDefault`, then call `_loadConfig()` to reload the view with the new config. 5. Display the full active config name in a prominent `Text` widget at the top of the editor.
