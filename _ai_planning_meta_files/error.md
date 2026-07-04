@@ -1,13 +1,13 @@
 # Job Failed
 
-**Error:** AiApiException(HTTP 200 [OPENAI_MISSING_STRUCTURED_JSON], phase=response_parse, retryable=true): Structured JSON not found in response.
+**Error:** AiApiException(HTTP 200 [HTTP_200_UNEXPECTED], phase=request, retryable=false): Structured JSON not found in Gemini response.
 
 **Status Code:** 200
 
-**Failure Category:** parseFailure
+**Failure Category:** unknownFailure
 
-**Retryable:** true
+**Retryable:** false
 
-**Phase:** response_parse
+**Phase:** request
 
-**Details Code:** OPENAI_MISSING_STRUCTURED_JSON
+**Details Code:** HTTP_200_UNEXPECTED
