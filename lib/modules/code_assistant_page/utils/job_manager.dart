@@ -42,6 +42,7 @@ class AiCodeJobManager extends ChangeNotifier {
     String? conversationId,
     String? conversationAnswerId,
     bool autoCommitEnabled = true,
+    ProjectConfigSnapshot? configSnapshot,
   }) {
     final job = GenerationJob(
       id: DateTime.now().microsecondsSinceEpoch.toString(),
@@ -56,6 +57,7 @@ class AiCodeJobManager extends ChangeNotifier {
       conversationId: conversationId,
       conversationAnswerId: conversationAnswerId,
       autoCommitEnabled: autoCommitEnabled,
+      configSnapshot: configSnapshot,
     );
 
     _jobs.insert(0, job);
@@ -66,7 +68,7 @@ class AiCodeJobManager extends ChangeNotifier {
   }
 
   /// Re-run a previously created job with exactly the same inputs and generator.
-  GenerationJob rerunJob(GenerationJob source) {
+  GenerationJob rerunJob(GenerationJob source, {ProjectConfigSnapshot? configSnapshot}) {
     final newJob = GenerationJob(
       id: DateTime.now().microsecondsSinceEpoch.toString(),
       type: source.type,
@@ -80,6 +82,7 @@ class AiCodeJobManager extends ChangeNotifier {
       conversationId: source.conversationId,
       conversationAnswerId: source.conversationAnswerId,
       autoCommitEnabled: source.autoCommitEnabled,
+      configSnapshot: configSnapshot,
     );
 
     _jobs.insert(0, newJob);
@@ -647,4 +650,3 @@ class AiCodeJobManager extends ChangeNotifier {
     notifyListeners();
   }
 }
-//TODO Update `startJob` and `rerunJob` in `AiCodeJobManager` to accept an optional `ProjectConfigSnapshot? configSnapshot` named parameter. Pass this `configSnapshot` directly into the `GenerationJob` constructor call in both methods.

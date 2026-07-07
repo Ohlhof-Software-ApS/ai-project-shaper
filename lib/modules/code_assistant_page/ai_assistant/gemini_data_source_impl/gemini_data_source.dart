@@ -526,19 +526,10 @@ class GeminiDataSource extends AiDataSource {
     for (final rawScope in rawScopes) {
       final rel = _scopeToProjectRelativePath(rawScope);
 
-      ResolvedProjectConfig resolved;
-
-      try {
-        resolved = await ProjectConfigProvider.getEffectiveResolvedConfig(
-          projectRoot,
-          scopeFolderPath: rawScope,
-        );
-      } catch (_) {
-        resolved = await ProjectConfigProvider.getEffectiveResolvedConfig(
-          projectRoot,
-          scopeFolderPath: null,
-        );
-      }
+      final resolved = await ProjectConfigProvider.getEffectiveResolvedConfig(
+        projectRoot,
+        scopeFolderPath: rawScope,
+      );
 
       final allowed = _normalizeExtensions(resolved.effectiveAllowedFileExtensions);
 
@@ -596,7 +587,9 @@ class GeminiDataSource extends AiDataSource {
   }
 
   String _scopeFoldersString(List<_ResolvedPromptScope> scopes) {
-    if (scopes.isEmpty) return "'lib'";
+    if (scopes.isEmpty) {
+      throw ProjectConfigException('Empty scopes list is not allowed');
+    }
 
     return scopes.map((s) {
       final label = s.relPath.isEmpty ? '.' : s.relPath;
@@ -703,10 +696,9 @@ class _ResolvedPromptScope {
   final String allowedExtensionsSourcePath;
 
   const _ResolvedPromptScope({
-    required this.rawScopePath,
-    required this.relPath,
-    required this.allowedExtensions,
-    required this.allowedExtensionsSourcePath,
+    required this.rawScopePath;
+    required this.relPath;
+    required this.allowedExtensions;
+    required this.allowedExtensionsSourcePath;
   });
 }
-//TODO In `GeminiDataSource`: 1) Modify `_resolvePromptScopes` to remove the try-catch block wrapping `ProjectConfigProvider.getEffectiveResolvedConfig`. Do not provide any fallback to `scopeFolderPath: null`. 2) Update `_scopeFoldersString` to throw a `ProjectConfigException('Empty scopes list is not allowed')` if `scopes.isEmpty` instead of returning `'lib'`.

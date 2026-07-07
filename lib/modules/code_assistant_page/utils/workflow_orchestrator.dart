@@ -185,6 +185,7 @@ class WorkflowOrchestrator {
           if (onAutoWarnRequest != null) {
             final proceed = await onAutoWarnRequest(debugString);
             if (!proceed) {
+              GlobalJobStarter.instance.markGroupCancelled(groupId, reason: 'autoWarn cancelled');
               terminatedByCancellation = true;
               break;
             }
@@ -235,6 +236,7 @@ class WorkflowOrchestrator {
           await MarkerCommentCleaner.cleanProject(
             rootPath: root,
             kinds: {MarkerKind.plan, MarkerKind.todo, MarkerKind.question},
+            scopeFolderPaths: workflowScopeFolderPaths,
           );
         } catch (e) {
           print('Failed to clean AI markers before review: $e');
@@ -349,6 +351,7 @@ class WorkflowOrchestrator {
           if (onAutoWarnRequest != null) {
             final proceed = await onAutoWarnRequest(debugString);
             if (!proceed) {
+              GlobalJobStarter.instance.markGroupCancelled(groupId, reason: 'autoWarn cancelled');
               terminatedByCancellation = true;
               break;
             }
@@ -1460,4 +1463,3 @@ class _ImageGenerationBatchResult {
     required this.wasCancelled,
   });
 }
-//TODO In `WorkflowOrchestrator.runAutoPlanCycle`: 1) When calling `MarkerCommentCleaner.cleanProject`, pass the `scopeFolderPaths: workflowScopeFolderPaths` parameter to ensure cleanup is restricted to active scopes. 2) There are two places where the `autoWarn` logic handles a user cancellation (`!proceed`). In both places, explicitly call `GlobalJobStarter.instance.markGroupCancelled(groupId, reason: 'autoWarn cancelled');` before setting `terminatedByCancellation = true` and breaking the loop.
