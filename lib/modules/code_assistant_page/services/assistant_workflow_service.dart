@@ -23,10 +23,26 @@ class AssistantWorkflowService {
   Future<void> savePlan({
     required String targetPath,
     required String prompt,
+    required String rootPath,
   }) async {
     final singleLinePrompt = prompt.replaceAll(RegExp(r'\s+'), ' ').trim();
     if (singleLinePrompt.isEmpty) {
       throw Exception('Please enter a plan prompt before saving.');
+    }
+
+    final snapshot = await ProjectConfigProvider.resolveActiveConfigSnapshot(rootPath);
+    final policy = snapshot.matchingFolderPolicyForAbsolutePath(targetPath);
+    if (policy == null) {
+      throw Exception('Target path is outside active folder policies.');
+    }
+
+    final normalizedPath = targetPath.replaceAll('\\', '/');
+    final slashIndex = normalizedPath.lastIndexOf('/');
+    final extIndex = normalizedPath.lastIndexOf('.');
+    final ext = (extIndex > slashIndex && extIndex > 0) ? normalizedPath.substring(extIndex).toLowerCase() : '';
+
+    if (!policy.effectiveAllowedFileExtensions.contains(ext)) {
+      throw Exception('File extension is not allowed.');
     }
 
     final singleLinePlanComment = '//PLAN $singleLinePrompt';
@@ -542,4 +558,3 @@ class AssistantWorkflowService {
     }
   }
 }
-//TODO Strictly validate the target path in `savePlan`: - Update the `savePlan` signature to accept `required String rootPath`. - Resolve the active `ProjectConfigSnapshot` using `ProjectConfigProvider.resolveActiveConfigSnapshot(rootPath)`. - Use `snapshot.matchingFolderPolicyForAbsolutePath(targetPath)` to find the folder policy. If it returns null, throw an `Exception` stating the path is outside active folder policies. - Check if the file extension of `targetPath` is contained in the matched policy's `effectiveAllowedFileExtensions`. If not, throw an `Exception` stating the file extension is not allowed.

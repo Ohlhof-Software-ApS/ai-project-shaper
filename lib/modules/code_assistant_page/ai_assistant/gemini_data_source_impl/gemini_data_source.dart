@@ -696,9 +696,9 @@ class _ResolvedPromptScope {
   final String allowedExtensionsSourcePath;
 
   const _ResolvedPromptScope({
-    required this.rawScopePath;
-    required this.relPath;
-    required this.allowedExtensions;
-    required this.allowedExtensionsSourcePath;
+    required this.rawScopePath,
+    required this.relPath,
+    required this.allowedExtensions,
+    required this.allowedExtensionsSourcePath,
   });
 }

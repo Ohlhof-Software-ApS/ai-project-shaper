@@ -236,7 +236,7 @@ class WorkflowOrchestrator {
           await MarkerCommentCleaner.cleanProject(
             rootPath: root,
             kinds: {MarkerKind.plan, MarkerKind.todo, MarkerKind.question},
-            scopeFolderPaths: workflowScopeFolderPaths,
+            scopeFolderPaths: snapshot.activeFolderAbsPaths,
           );
         } catch (e) {
           print('Failed to clean AI markers before review: $e');
@@ -1463,4 +1463,3 @@ class _ImageGenerationBatchResult {
     required this.wasCancelled,
   });
 }
-//TODO Restrict MarkerCommentCleaner in auto-plan cycle: - In `runAutoPlanCycle`, locate the `MarkerCommentCleaner.cleanProject` call (which executes before the review job). - Change the `scopeFolderPaths` argument to strictly pass `snapshot.activeFolderAbsPaths` instead of `workflowScopeFolderPaths`. This ensures cleanup is strictly limited to the active config's folders.

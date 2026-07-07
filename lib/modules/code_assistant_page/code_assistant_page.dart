@@ -106,7 +106,6 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
   bool _autoWarn = false;
   bool _usePersistantMarketingImages = false;
   bool _visualReviewEnabled = false;
-  String _displayCoreFolder = 'lib';
   bool _useGoogleSearch = true;
   int _imagesPerScene = 3;
   int _numberOfScenes = 3;
@@ -120,23 +119,6 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
   @override
   void initState() {
     super.initState();
-    _updateDisplayCoreFolder();
-  }
-
-  Future<void> _updateDisplayCoreFolder() async {
-    final coreAbs = await ProjectConfigProvider.getCoreProjectFolderPath(currentGlobalEditorRootPath);
-    final normRoot = currentGlobalEditorRootPath.replaceAll('\\', '/').trim();
-    final normCore = coreAbs.replaceAll('\\', '/').trim();
-    String display = normCore;
-    if (normCore.startsWith(normRoot)) {
-      display = normCore.substring(normRoot.length);
-      if (display.startsWith('/')) display = display.substring(1);
-    }
-    if (mounted) {
-      setState(() {
-        _displayCoreFolder = display.isEmpty ? '/' : display;
-      });
-    }
   }
 
   @override
@@ -225,19 +207,6 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
     final trimmed = history.trim();
     if (trimmed.isEmpty || trimmed == '[]') return null;
     return trimmed;
-  }
-
-  Future<String?> _resolveGenericScopeFolder(String root) async {
-    return await ProjectConfigProvider.getCoreProjectFolderPath(
-      root,
-      useOverrideCoreFolder: false,
-    );
-  }
-
-  Future<String?> _prepareGenericScopeAndRefresh(String root) async {
-    final scope = await _resolveGenericScopeFolder(root);
-    await ProjectConfigProvider.setCurrentForRoot(root, scopeFolderPath: scope);
-    return scope;
   }
 
   Future<void> _runArtworkPipeline() async {
@@ -580,7 +549,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
       }
 
       await AssistantWorkflowService.instance
-          .savePlan(targetPath: selectedFilePath, prompt: singleLinePrompt);
+          .savePlan(targetPath: selectedFilePath, prompt: singleLinePrompt, rootPath: currentGlobalEditorRootPath);
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -605,9 +574,6 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
     );
 
     if (saved == true) {
-      final scopeFolderPath = await _resolveGenericScopeFolder(root);
-      await ProjectConfigProvider.setCurrentForRoot(root, scopeFolderPath: scopeFolderPath);
-      await _updateDisplayCoreFolder();
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Project config saved and reloaded.')),
@@ -686,8 +652,6 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
         title: ProjectPickerButton(
           onProjectSelected: (value) {
             currentGlobalEditorRootPath = value.path;
-            ProjectConfigProvider.setOverrideCoreProjectFolder(value.path, null);
-            _updateDisplayCoreFolder();
           },
         ),
         actions: [
@@ -1206,8 +1170,6 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                           return;
                                         }
 
-                                        final scope =
-                                            await _prepareGenericScopeAndRefresh(currentGlobalEditorRootPath);
                                         final currentContext = List<ContextImage>.from(_contextImages);
                                         final currentAspectRatio = _imageAspectRatio;
                                         final currentResolution = _imageResolution;
@@ -1481,4 +1443,3 @@ class _PlanStatusBanner extends StatelessWidget {
     }
   }
 }
-//TODO Clean up legacy UI state and methods: - Remove `_displayCoreFolder` and `_updateDisplayCoreFolder()` entirely. - Remove `_resolveGenericScopeFolder()` and `_prepareGenericScopeAndRefresh()` entirely. - Remove the `ProjectConfigProvider.setOverrideCoreProjectFolder` call from the `ProjectPickerButton`'s `onProjectSelected` callback. - In `_openProjectConfigEditor()`, remove the scope-setting logic and just show a success snackbar after `ProjectConfigEditorPage.show` returns true. - In the 'Create Image(s)' button `onPressed`, remove the call to `_prepareGenericScopeAndRefresh`. - In `_savePlan()`, update the call to `AssistantWorkflowService.instance.savePlan` to pass `currentGlobalEditorRootPath` as `rootPath`.
