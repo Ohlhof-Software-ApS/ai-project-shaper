@@ -90,6 +90,10 @@ class _ResolvedScopePolicy {
   List<String> get scopeLabels {
     return scopes.map((s) => s.relPath.isEmpty ? '.' : s.relPath).toList(growable: false);
   }
+
+  List<String> get scopeAbsPaths {
+    return scopes.map((s) => s.absPath).toList(growable: false);
+  }
 }
 
 class _ResolvedScopeWritePolicy {
@@ -108,6 +112,7 @@ class _ResolvedScopeWritePolicy {
 ///
 /// Policy:
 /// - A target path must explicitly resolve inside one selected scope folder.
+/// - Raw suspicious paths are blocked before sanitization.
 /// - Extension policy is resolved per selected scope.
 /// - Empty/missing paths are blocked.
 /// - Ambiguous bare filenames are blocked.
@@ -167,10 +172,6 @@ class PlanHostScopeGuard {
     ProjectConfigSnapshot? configSnapshot,
   }) async {
     final trimmed = rawPath.trim();
-    final normTarget = _normalizeTargetToProjectRelative(
-      trimmed,
-      projectRoot: projectRoot,
-    );
 
     _ResolvedScopePolicy policy;
     try {
@@ -182,7 +183,7 @@ class PlanHostScopeGuard {
     } catch (e) {
       return PlanTaskPathDecision(
         isBlocked: true,
-        normalizedRelativePath: normTarget,
+        normalizedRelativePath: _displayOnlyUnsafePreview(rawPath, projectRoot: projectRoot),
         reason: 'Scoped write policy could not be resolved: $e',
       );
     }
@@ -196,26 +197,30 @@ class PlanHostScopeGuard {
       );
     }
 
+    final strictDecision = PersistantFileHelper.inspectStrictInsideScopes(
+      trimmed,
+      projectRoot: projectRoot,
+      scopeFolderPaths: policy.scopeAbsPaths,
+      allowPlanningMetaFiles: false,
+    );
+
+    if (!strictDecision.isAllowed) {
+      return PlanTaskPathDecision(
+        isBlocked: true,
+        normalizedRelativePath: strictDecision.normalizedRelativePath,
+        reason:
+            '${strictDecision.reason} Selected scopes: ${_formatScopes(policy.scopeLabels)}. Allowed extensions: ${_formatExtensions(policy.allAllowedExtensions)}.',
+      );
+    }
+
+    final normTarget = strictDecision.normalizedRelativePath;
+
     if (normTarget.isEmpty) {
       return PlanTaskPathDecision(
         isBlocked: true,
         normalizedRelativePath: normTarget,
         reason:
             'Target path could not be normalized into a safe project-relative file path. Selected scopes: ${_formatScopes(policy.scopeLabels)}.',
-      );
-    }
-
-    final nestedScope = _nestedSelectedScopeInsideAnother(
-      relPath: normTarget,
-      selectedScopeRelPaths: policy.scopes.map((s) => s.relPath).toList(growable: false),
-    );
-
-    if (nestedScope != null) {
-      return PlanTaskPathDecision(
-        isBlocked: true,
-        normalizedRelativePath: normTarget,
-        reason:
-            'Suspicious nested selected-scope path. The path appears to nest selected scope "$nestedScope" inside another selected scope. This is blocked.',
       );
     }
 
@@ -275,6 +280,7 @@ class PlanHostScopeGuard {
         configSnapshot ?? await ProjectConfigProvider.resolveActiveConfigSnapshot(projectRoot);
 
     final requestedScopes = <String>[];
+
     if (scopeFolderPaths != null && scopeFolderPaths.isNotEmpty) {
       requestedScopes.addAll(scopeFolderPaths);
     } else {
@@ -304,6 +310,7 @@ class PlanHostScopeGuard {
       }
 
       final allowed = _normalizeExtensions(policy.effectiveAllowedFileExtensions);
+
       if (allowed.isEmpty) {
         throw ProjectConfigException(
           'No allowed file extensions configured for scope "$rel".',
@@ -349,41 +356,12 @@ class PlanHostScopeGuard {
     return target == scope || target.startsWith('$scope/');
   }
 
-  static String? _nestedSelectedScopeInsideAnother({
-    required String relPath,
-    required List<String> selectedScopeRelPaths,
-  }) {
-    final rel = _normalizeRelative(relPath);
-    final scopes = selectedScopeRelPaths.map(_normalizeRelative).where((s) => s.isNotEmpty).toList();
-
-    for (final outer in scopes) {
-      if (!_isInsideScope(rel, outer)) continue;
-
-      final tail = rel == outer ? '' : rel.substring(outer.length + 1);
-      if (tail.isEmpty) continue;
-
-      for (final inner in scopes) {
-        if (inner == outer) continue;
-
-        if (tail == inner || tail.startsWith('$inner/')) {
-          return inner;
-        }
-      }
-    }
-
-    return null;
-  }
-
-  static String _normalizeTargetToProjectRelative(
+  static String _displayOnlyUnsafePreview(
     String rawPath, {
     required String projectRoot,
   }) {
     final root = _normalizePath(projectRoot);
     var p = rawPath.replaceAll('\\', '/').trim();
-
-    if (p.startsWith('./')) {
-      p = p.substring(2);
-    }
 
     if (p.startsWith('$root/')) {
       p = p.substring(root.length + 1);
@@ -395,9 +373,7 @@ class PlanHostScopeGuard {
       p = p.substring(1);
     }
 
-    return _normalizeRelative(
-      PersistantFileHelper.sanitizeRelativePath(p),
-    );
+    return _normalizeRelative(p);
   }
 
   static String _scopeToAbsolute(String rawScope, String projectRoot) {
@@ -416,6 +392,7 @@ class PlanHostScopeGuard {
     final root = _normalizePath(projectRoot);
 
     if (p == root) return '';
+
     if (p.startsWith('$root/')) {
       p = p.substring(root.length + 1);
       return p;
@@ -426,12 +403,14 @@ class PlanHostScopeGuard {
 
   static Set<String> _normalizeExtensions(Iterable<String> extensions) {
     final out = <String>{};
+
     for (final raw in extensions) {
       var e = raw.trim().toLowerCase();
       if (e.isEmpty) continue;
       if (!e.startsWith('.')) e = '.$e';
       out.add(e);
     }
+
     return out;
   }
 
@@ -469,19 +448,23 @@ class PlanHostScopeGuard {
     final slash = normalized.lastIndexOf('/');
     final name = slash == -1 ? normalized : normalized.substring(slash + 1);
     final dot = name.lastIndexOf('.');
+
     if (dot <= 0) return '';
+
     return name.substring(dot);
   }
 
   static String _formatExtensions(Set<String> exts) {
     if (exts.isEmpty) return '(none configured)';
+
     final ordered = exts.toList()..sort();
     return ordered.join(', ');
   }
 
   static String _formatScopes(List<String> scopes) {
     if (scopes.isEmpty) return '(none)';
+
     final ordered = scopes.toList()..sort();
-    return ordered.map((s) => '"$s/"').join(', ');
+    return ordered.map((s) => '"$s"').join(', ');
   }
 }

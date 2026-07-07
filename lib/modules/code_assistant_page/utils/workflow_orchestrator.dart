@@ -123,6 +123,7 @@ class WorkflowOrchestrator {
               fileNames: cappedFiles,
               rootPath: root,
               scopeFolderPaths: workflowScopeFolderPaths,
+              configSnapshot: snapshot,
             );
 
             final md = StringBuffer()..writeln(report.toMarkdown());
@@ -1118,6 +1119,7 @@ class WorkflowOrchestrator {
             fileNames: cappedFiles,
             rootPath: root,
             scopeFolderPaths: effectiveScopeFolderPaths,
+            configSnapshot: snapshot,
           );
 
           final md = StringBuffer()..writeln(report.toMarkdown());
