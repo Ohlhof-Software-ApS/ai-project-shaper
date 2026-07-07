@@ -171,10 +171,10 @@ class _JobResultViewerState extends State<JobResultViewer> {
 
   List<String>? _scopeFolderPathsForJob(GenerationJob job) {
     final groupKey = _groupKeyForJob(job);
-    final groupScopes = GlobalJobStarter.instance.getGroupScopes(groupKey);
+    final groupSnapshot = GlobalJobStarter.instance.getGroupSnapshot(groupKey);
 
-    if (groupScopes != null && groupScopes.isNotEmpty) {
-      return groupScopes;
+    if (groupSnapshot != null) {
+      return groupSnapshot.activeFolderAbsPaths;
     }
 
     final currentScope = ProjectConfigProvider.getCurrentScopeFolderPath(job.basePathSnapshot);
@@ -896,10 +896,11 @@ class _JobResultViewerState extends State<JobResultViewer> {
     if (_planTasks.isEmpty) return;
 
     final root = _currentJob.basePathSnapshot;
-    final scopeFolderPaths = _scopeFolderPathsForJob(_currentJob);
+    final snapshot = GlobalJobStarter.instance.getGroupSnapshot(_currentGroupKey);
+    final scopeFolderPaths = snapshot?.activeFolderAbsPaths ?? _scopeFolderPathsForJob(_currentJob);
 
-    if (scopeFolderPaths != null && scopeFolderPaths.isNotEmpty) {
-      GlobalJobStarter.instance.registerGroupScopes(_currentGroupKey, scopeFolderPaths);
+    if (snapshot != null) {
+      GlobalJobStarter.instance.registerGroupSnapshot(_currentGroupKey, snapshot);
     }
 
     final guarded = await PlanHostScopeGuard.filterPlanTasks(
@@ -987,7 +988,7 @@ class _JobResultViewerState extends State<JobResultViewer> {
       return;
     }
 
-    final scopeFolderPaths = _scopeFolderPathsForJob(rootPlanJob);
+    final snapshot = GlobalJobStarter.instance.getGroupSnapshot(_groupKeyForJob(rootPlanJob));
 
     setState(() {
       _autoLoopRunning = true;
@@ -1000,7 +1001,7 @@ class _JobResultViewerState extends State<JobResultViewer> {
       await GlobalJobStarter.instance.runPlanWorkflowAuto(
         rootPlanJob,
         maxIterations: maxIters,
-        scopeFolderPaths: scopeFolderPaths,
+        configSnapshot: snapshot,
       );
 
       sw.stop();

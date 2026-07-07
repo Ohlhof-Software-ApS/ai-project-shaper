@@ -44,7 +44,7 @@ class GlobalJobStarter {
   final Set<String> _cancelledGroups = <String>{};
 
   // Group scope context captured at orchestration start; reused by auto-resume.
-  final Map<String, List<String>> _groupScopesById = <String, List<String>>{};
+  final Map<String, ProjectConfigSnapshot> _groupSnapshotsById = {};
 
   // Registry for pending UI actions that need to be triggered by user interaction.
   final Map<String, PendingAction> _pendingActions = {};
@@ -59,39 +59,22 @@ class GlobalJobStarter {
     }
   }
 
-  /// Captures the exact selected scopes for an orchestration group.
-  ///
-  /// The group id should normally be the root plan job id. These scopes are then
-  /// reused for child apply/update/review jobs, manual auto-loop, reruns, and
-  /// resume flows.
-  void registerGroupScopes(String groupId, List<String>? scopes) {
+  void registerGroupSnapshot(String groupId, ProjectConfigSnapshot snapshot) {
     final g = groupId.trim();
     if (g.isEmpty) return;
-
-    final normalized = _normalizeScopeList(scopes);
-    if (normalized.isEmpty) {
-      _groupScopesById.remove(g);
-      return;
-    }
-
-    _groupScopesById[g] = List<String>.unmodifiable(normalized);
+    _groupSnapshotsById[g] = snapshot;
   }
 
-  void clearGroupScopes(String? groupId) {
+  void clearGroupSnapshot(String? groupId) {
     final g = (groupId ?? '').trim();
     if (g.isEmpty) return;
-
-    _groupScopesById.remove(g);
+    _groupSnapshotsById.remove(g);
   }
 
-  List<String>? getGroupScopes(String? groupId) {
+  ProjectConfigSnapshot? getGroupSnapshot(String? groupId) {
     final g = (groupId ?? '').trim();
     if (g.isEmpty) return null;
-
-    final scopes = _groupScopesById[g];
-    if (scopes == null || scopes.isEmpty) return null;
-
-    return List<String>.from(scopes);
+    return _groupSnapshotsById[g];
   }
 
   /// Register whether a plan group should be eligible for auto-resume.
@@ -132,7 +115,7 @@ class GlobalJobStarter {
 
     // Cancellation intentionally clears scopes because this group must not
     // resume after being explicitly cancelled.
-    _groupScopesById.remove(g);
+    _groupSnapshotsById.remove(g);
 
     final toRemove = <String>[];
     _pendingActions.forEach((jobId, action) {
@@ -267,7 +250,7 @@ class GlobalJobStarter {
     List<ContextImage>? globalContextImages,
     Future<List<ContextImage>?> Function(List<ContextImage>)? onVisualReview,
     bool Function()? isVisualReviewEnabled,
-    List<String>? scopeFolderPaths,
+    ProjectConfigSnapshot? configSnapshot,
     bool autoWarn = false,
     Future<bool> Function(String)? onAutoWarnRequest,
   }) async {
@@ -276,30 +259,22 @@ class GlobalJobStarter {
 
     final root = planJob.basePathSnapshot;
 
-    final incomingScopes = _normalizeScopeList(scopeFolderPaths);
-    final existingGroupScopes = _normalizeScopeList(getGroupScopes(planJob.id));
-    final requestedScopes = incomingScopes.isNotEmpty ? incomingScopes : existingGroupScopes;
+    final existingSnapshot = getGroupSnapshot(planJob.id);
+    final requestedSnapshot = configSnapshot ?? existingSnapshot;
 
-    final primaryScope = requestedScopes.isNotEmpty ? requestedScopes.first : null;
+    final snapshotToUse = requestedSnapshot ?? await ProjectConfigProvider.resolveActiveConfigSnapshot(root);
 
-    final effectiveScope = primaryScope ??
-        await ProjectConfigProvider.getCoreProjectFolderPath(
-          root,
-          useOverrideCoreFolder: false,
-        );
+    registerGroupSnapshot(planJob.id, snapshotToUse);
+
+    final effectiveScope = snapshotToUse.activeFolderAbsPaths.isNotEmpty ? snapshotToUse.activeFolderAbsPaths.first : await ProjectConfigProvider.getCoreProjectFolderPath(
+      root,
+      useOverrideCoreFolder: false,
+    );
 
     await ProjectConfigProvider.setCurrentForRoot(
       root,
       scopeFolderPath: effectiveScope,
     );
-
-    if (requestedScopes.isNotEmpty) {
-      registerGroupScopes(planJob.id, requestedScopes);
-    } else if (effectiveScope.trim().isNotEmpty) {
-      registerGroupScopes(planJob.id, [effectiveScope]);
-    } else {
-      clearGroupScopes(planJob.id);
-    }
 
     // This is an explicit fresh auto-run request for this group.
     clearGroupCancellation(planJob.id);
@@ -313,7 +288,7 @@ class GlobalJobStarter {
       globalContextImages: globalContextImages,
       onVisualReview: onVisualReview,
       isVisualReviewEnabled: isVisualReviewEnabled,
-      scopeFolderPaths: getGroupScopes(planJob.id),
+      configSnapshot: snapshotToUse,
       autoWarn: autoWarn,
       onAutoWarnRequest: onAutoWarnRequest,
     );
@@ -363,8 +338,11 @@ class GlobalJobStarter {
 
     final root = job.basePathSnapshot;
 
-    final groupScopes = getGroupScopes(job.groupId!);
-    final primaryScope = (groupScopes != null && groupScopes.isNotEmpty) ? groupScopes.first : null;
+    final snapshot = getGroupSnapshot(job.groupId!);
+
+    final effectiveSnapshot = snapshot ?? await ProjectConfigProvider.resolveActiveConfigSnapshot(root);
+    
+    final primaryScope = effectiveSnapshot.activeFolderAbsPaths.isNotEmpty ? effectiveSnapshot.activeFolderAbsPaths.first : null;
 
     final resolvedPrimaryScope = primaryScope ??
         await ProjectConfigProvider.getCoreProjectFolderPath(
@@ -377,33 +355,11 @@ class GlobalJobStarter {
       scopeFolderPath: resolvedPrimaryScope,
     );
 
-    final finalScopes = groupScopes ?? [resolvedPrimaryScope];
-
     final orchestrator = WorkflowOrchestrator(manager: m);
 
     await orchestrator.resumeFromJob(
       job,
-      scopeFolderPaths: finalScopes,
+      configSnapshot: effectiveSnapshot,
     );
   }
-
-  List<String> _normalizeScopeList(List<String>? scopes) {
-    if (scopes == null || scopes.isEmpty) return const <String>[];
-
-    final out = <String>[];
-    final seen = <String>{};
-
-    for (final raw in scopes) {
-      final s = raw.trim();
-      if (s.isEmpty) continue;
-
-      final normalized = s.replaceAll('\\', '/');
-      if (seen.add(normalized)) {
-        out.add(normalized);
-      }
-    }
-
-    return out;
-  }
 }
-//TODO Refactor `GlobalJobStarter` to manage a registry of `ProjectConfigSnapshot` per group instead of a string list of paths. 1. Replace `final Map<String, List<String>> _groupScopesById` with `final Map<String, ProjectConfigSnapshot> _groupSnapshotsById = {};`. 2. Add `registerGroupSnapshot(String groupId, ProjectConfigSnapshot snapshot)`, `ProjectConfigSnapshot? getGroupSnapshot(String? groupId)`, and `clearGroupSnapshot(String? groupId)`. Remove the old `...GroupScopes` string list methods. 3. In `markGroupCancelled`, remove the group's snapshot via `_groupSnapshotsById.remove(g)`. 4. Update `runPlanWorkflowAuto` and `watchAndMaybeResume` to use these new snapshot methods instead of scope string lists. 5. In `AiCodeJobManager._run()` (`lib/modules/code_assistant_page/utils/job_manager.dart`), replace `GlobalJobStarter.instance.getGroupScopes` with `GlobalJobStarter.instance.getGroupSnapshot(groupKey)?.activeFolderAbsPaths`.

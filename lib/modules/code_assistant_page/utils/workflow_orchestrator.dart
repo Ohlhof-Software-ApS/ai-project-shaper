@@ -35,7 +35,7 @@ class WorkflowOrchestrator {
     List<ContextImage>? globalContextImages,
     Future<List<ContextImage>?> Function(List<ContextImage>)? onVisualReview,
     bool Function()? isVisualReviewEnabled,
-    List<String>? scopeFolderPaths,
+    ProjectConfigSnapshot? configSnapshot,
     bool autoWarn = false,
     Future<bool> Function(String)? onAutoWarnRequest,
   }) async {
@@ -44,16 +44,10 @@ class WorkflowOrchestrator {
     final root = planJob.basePathSnapshot;
     final groupId = planJob.id;
 
-    final workflowScopeFolderPaths = _resolveWorkflowScopes(
-      groupId,
-      scopeFolderPaths,
-    );
+    final snapshot = configSnapshot ?? await ProjectConfigProvider.resolveActiveConfigSnapshot(root);
 
-    if (workflowScopeFolderPaths != null && workflowScopeFolderPaths.isNotEmpty) {
-      GlobalJobStarter.instance.registerGroupScopes(groupId, workflowScopeFolderPaths);
-    }
-
-    final snapshot = await ProjectConfigProvider.resolveActiveConfigSnapshot(root);
+    GlobalJobStarter.instance.registerGroupSnapshot(groupId, snapshot);
+    final workflowScopeFolderPaths = snapshot.activeFolderAbsPaths;
 
     // Fresh orchestration request for this group.
     GlobalJobStarter.instance.clearGroupCancellation(groupId);
@@ -141,7 +135,7 @@ class WorkflowOrchestrator {
           parentId: planJob.id,
           groupId: groupId,
           iteration: iteration,
-          scopeFolderPaths: workflowScopeFolderPaths,
+          configSnapshot: snapshot,
         );
 
         if (applyJob == null) {
@@ -176,12 +170,12 @@ class WorkflowOrchestrator {
           final configName = snapshot.configName;
           final allowedExts = await ProjectConfigProvider.getAllowedFileExtensions(
             root,
-            scopeFolderPath: _primaryScope(workflowScopeFolderPaths),
+            scopeFolderPath: snapshot.activeFolderAbsPaths.isNotEmpty ? snapshot.activeFolderAbsPaths.first : null,
             snapshot: snapshot,
           );
           final fileNames = updatedProjectFileList.map((e) => e.filePath).join('\n');
           final debugString =
-              "Active Config: $configName\nCore Folders: ${(workflowScopeFolderPaths ?? []).join(', ')}\nAllowed Extensions: ${allowedExts.join(', ')}\nFiles:\n$fileNames";
+              "Active Config: $configName\nCore Folders: ${(workflowScopeFolderPaths).join(', ')}\nAllowed Extensions: ${allowedExts.join(', ')}\nFiles:\n$fileNames";
           if (onAutoWarnRequest != null) {
             final proceed = await onAutoWarnRequest(debugString);
             if (!proceed) {
@@ -196,7 +190,7 @@ class WorkflowOrchestrator {
           type: JobType.update,
           prompt: 'Continue implementation based on attached project snapshot.',
           generator: (_) async {
-            final primaryScope = _primaryScope(workflowScopeFolderPaths);
+            final primaryScope = snapshot.activeFolderAbsPaths.isNotEmpty ? snapshot.activeFolderAbsPaths.first : null;
             final addIns = await ProjectConfigProvider.getAdditionalAiInstructions(
               root,
               scopeFolderPath: primaryScope,
@@ -211,7 +205,7 @@ class WorkflowOrchestrator {
             return ds.continueCode(
               contextImages: reviewContext,
               projectFiles: updatedProjectFileList,
-              scopeFolderPaths: workflowScopeFolderPaths,
+              configSnapshot: snapshot,
             );
           },
           root: root,
@@ -219,7 +213,7 @@ class WorkflowOrchestrator {
           parentId: planJob.id,
           groupId: groupId,
           iteration: iteration,
-          scopeFolderPaths: workflowScopeFolderPaths,
+          configSnapshot: snapshot,
         );
 
         if (updateJob == null) {
@@ -252,7 +246,7 @@ class WorkflowOrchestrator {
               iteration: iteration,
               planJobId: planJob.id,
               groupId: groupId,
-              scopeFolderPaths: workflowScopeFolderPaths,
+              configSnapshot: snapshot,
             );
 
             if (imageBatchResult.wasCancelled) {
@@ -342,12 +336,12 @@ class WorkflowOrchestrator {
           final configName = snapshot.configName;
           final allowedExts = await ProjectConfigProvider.getAllowedFileExtensions(
             root,
-            scopeFolderPath: _primaryScope(workflowScopeFolderPaths),
+            scopeFolderPath: snapshot.activeFolderAbsPaths.isNotEmpty ? snapshot.activeFolderAbsPaths.first : null,
             snapshot: snapshot,
           );
           final fileNames = reviewProjectFiles.map((e) => e.filePath).join('\n');
           final debugString =
-              "Active Config: $configName\nCore Folders: ${(workflowScopeFolderPaths ?? []).join(', ')}\nAllowed Extensions: ${allowedExts.join(', ')}\nFiles:\n$fileNames";
+              "Active Config: $configName\nCore Folders: ${(workflowScopeFolderPaths).join(', ')}\nAllowed Extensions: ${allowedExts.join(', ')}\nFiles:\n$fileNames";
           if (onAutoWarnRequest != null) {
             final proceed = await onAutoWarnRequest(debugString);
             if (!proceed) {
@@ -362,7 +356,7 @@ class WorkflowOrchestrator {
           type: JobType.review,
           prompt: 'Review project vs acceptance criteria',
           generator: (_) async {
-            final primaryScope = _primaryScope(workflowScopeFolderPaths);
+            final primaryScope = snapshot.activeFolderAbsPaths.isNotEmpty ? snapshot.activeFolderAbsPaths.first : null;
             final addIns = await ProjectConfigProvider.getAdditionalAiInstructions(
               root,
               scopeFolderPath: primaryScope,
@@ -379,7 +373,7 @@ class WorkflowOrchestrator {
               acceptanceCriteria: freshCriteria,
               contextImages: reviewContext,
               projectFiles: reviewProjectFiles,
-              scopeFolderPaths: workflowScopeFolderPaths,
+              configSnapshot: snapshot,
             );
           },
           root: root,
@@ -387,7 +381,7 @@ class WorkflowOrchestrator {
           parentId: planJob.id,
           groupId: groupId,
           iteration: iteration,
-          scopeFolderPaths: workflowScopeFolderPaths,
+          configSnapshot: snapshot,
         );
 
         if (reviewJob == null) {
@@ -477,7 +471,7 @@ class WorkflowOrchestrator {
     required int iteration,
     required String planJobId,
     required String groupId,
-    List<String>? scopeFolderPaths,
+    ProjectConfigSnapshot? configSnapshot,
   }) async {
     final successfulPaths = <String>[];
 
@@ -511,7 +505,7 @@ class WorkflowOrchestrator {
         type: JobType.imageCreate,
         prompt: prompt,
         generator: (p) async {
-          final primaryScope = _primaryScope(scopeFolderPaths);
+          final primaryScope = configSnapshot?.activeFolderAbsPaths.isNotEmpty == true ? configSnapshot!.activeFolderAbsPaths.first : null;
           final addIns = await ProjectConfigProvider.getAdditionalAiInstructions(
             root,
             scopeFolderPath: primaryScope,
@@ -535,7 +529,7 @@ class WorkflowOrchestrator {
         iteration: iteration,
         maxAttempts: 5,
         autoCommitEnabled: false,
-        scopeFolderPaths: scopeFolderPaths,
+        configSnapshot: configSnapshot,
       );
 
       if (imageJob == null) {
@@ -981,22 +975,16 @@ class WorkflowOrchestrator {
 
   Future<void> resumeFromJob(
     GenerationJob lastJob, {
-    List<String>? scopeFolderPaths,
+    ProjectConfigSnapshot? configSnapshot,
   }) async {
     if (lastJob.groupId == null) return;
     if (GlobalJobStarter.instance.isGroupCancelled(lastJob.groupId)) return;
 
-    final effectiveScopeFolderPaths = _resolveWorkflowScopes(
-      lastJob.groupId,
-      scopeFolderPaths,
-    );
-
-    if (effectiveScopeFolderPaths != null && effectiveScopeFolderPaths.isNotEmpty) {
-      GlobalJobStarter.instance.registerGroupScopes(lastJob.groupId!, effectiveScopeFolderPaths);
-    }
-
-    final primaryScope = _primaryScope(effectiveScopeFolderPaths);
-    final snapshot = await ProjectConfigProvider.resolveActiveConfigSnapshot(lastJob.basePathSnapshot);
+    final snapshot = configSnapshot ?? GlobalJobStarter.instance.getGroupSnapshot(lastJob.groupId!) ?? await ProjectConfigProvider.resolveActiveConfigSnapshot(lastJob.basePathSnapshot);
+    
+    GlobalJobStarter.instance.registerGroupSnapshot(lastJob.groupId!, snapshot);
+    final effectiveScopeFolderPaths = snapshot.activeFolderAbsPaths;
+    final primaryScope = effectiveScopeFolderPaths.isNotEmpty ? effectiveScopeFolderPaths.first : null;
 
     final planJob = manager.jobs.firstWhere(
       (j) => j.id == lastJob.groupId && j.type == JobType.plan && j.result is CodePlanResult,
@@ -1037,7 +1025,7 @@ class WorkflowOrchestrator {
             input: 'Review attached project context against acceptance criteria.',
             acceptanceCriteria: criteria,
             projectFiles: reviewSnapshotProjectFileList,
-            scopeFolderPaths: effectiveScopeFolderPaths,
+            configSnapshot: snapshot,
           );
         },
         root: root,
@@ -1045,7 +1033,7 @@ class WorkflowOrchestrator {
         parentId: planJob.id,
         groupId: planJob.id,
         iteration: (lastJob.iteration ?? 0) + 1,
-        scopeFolderPaths: effectiveScopeFolderPaths,
+        configSnapshot: snapshot,
       );
 
       if (reviewJob?.status == JobStatus.cancelled) {
@@ -1117,7 +1105,7 @@ class WorkflowOrchestrator {
         parentId: planJob.id,
         groupId: planJob.id,
         iteration: (lastJob.iteration ?? 0) + 1,
-        scopeFolderPaths: effectiveScopeFolderPaths,
+        configSnapshot: snapshot,
       );
 
       if (applyJob == null || applyJob.status != JobStatus.success) return;
@@ -1150,7 +1138,7 @@ class WorkflowOrchestrator {
 
           return ds.continueCode(
             projectFiles: updatedProjectFileList,
-            scopeFolderPaths: effectiveScopeFolderPaths,
+            configSnapshot: snapshot,
           );
         },
         root: root,
@@ -1158,7 +1146,7 @@ class WorkflowOrchestrator {
         parentId: planJob.id,
         groupId: planJob.id,
         iteration: (lastJob.iteration ?? 0) + 1,
-        scopeFolderPaths: effectiveScopeFolderPaths,
+        configSnapshot: snapshot,
       );
 
       if (upd == null || upd.status != JobStatus.success) return;
@@ -1188,7 +1176,7 @@ class WorkflowOrchestrator {
             input: 'Review attached project context against acceptance criteria.',
             acceptanceCriteria: criteria,
             projectFiles: reviewProjectFileList,
-            scopeFolderPaths: effectiveScopeFolderPaths,
+            configSnapshot: snapshot,
           );
         },
         root: root,
@@ -1196,7 +1184,7 @@ class WorkflowOrchestrator {
         parentId: planJob.id,
         groupId: planJob.id,
         iteration: (lastJob.iteration ?? 0) + 1,
-        scopeFolderPaths: effectiveScopeFolderPaths,
+        configSnapshot: snapshot,
       );
     }
   }
@@ -1212,11 +1200,10 @@ class WorkflowOrchestrator {
     required int iteration,
     int maxAttempts = 5,
     bool autoCommitEnabled = true,
-    List<String>? scopeFolderPaths,
+    ProjectConfigSnapshot? configSnapshot,
   }) async {
-    final normalizedScopes = _normalizeScopes(scopeFolderPaths);
-    if (normalizedScopes.isNotEmpty) {
-      GlobalJobStarter.instance.registerGroupScopes(groupId, normalizedScopes);
+    if (configSnapshot != null) {
+      GlobalJobStarter.instance.registerGroupSnapshot(groupId, configSnapshot);
     }
 
     int attempt = 0;
@@ -1393,43 +1380,6 @@ class WorkflowOrchestrator {
       await Future.delayed(const Duration(milliseconds: 250));
     }
   }
-
-  List<String>? _resolveWorkflowScopes(
-    String? groupId,
-    List<String>? explicitScopeFolderPaths,
-  ) {
-    final explicit = _normalizeScopes(explicitScopeFolderPaths);
-    if (explicit.isNotEmpty) return explicit;
-
-    final registered = _normalizeScopes(GlobalJobStarter.instance.getGroupScopes(groupId));
-    if (registered.isNotEmpty) return registered;
-
-    return null;
-  }
-
-  List<String> _normalizeScopes(List<String>? scopes) {
-    if (scopes == null || scopes.isEmpty) return const <String>[];
-
-    final out = <String>[];
-    final seen = <String>{};
-
-    for (final raw in scopes) {
-      final s = raw.trim();
-      if (s.isEmpty) continue;
-
-      final normalized = s.replaceAll('\\', '/');
-      if (seen.add(normalized)) {
-        out.add(normalized);
-      }
-    }
-
-    return out;
-  }
-
-  String? _primaryScope(List<String>? scopes) {
-    if (scopes == null || scopes.isEmpty) return null;
-    return scopes.first;
-  }
 }
 
 class _FinalizePreparationResult {
@@ -1463,4 +1413,3 @@ class _ImageGenerationBatchResult {
     required this.wasCancelled,
   });
 }
-//TODO Align orchestrators with the new `ProjectConfigSnapshot` group registry and `AiDataSource` signatures. 1. In `WorkflowOrchestrator.runAutoPlanCycle`, call `GlobalJobStarter.instance.registerGroupSnapshot(groupId, snapshot)` instead of `registerGroupScopes`. 2. Pass `configSnapshot: snapshot` to `ds.continueCode` and `ds.reviewImplementation` instead of `scopeFolderPaths`. (Do the same in `AssistantWorkflowService.startPlanWorkflow` for `ds.planImplementation`). 3. In `WorkflowOrchestrator.resumeFromJob`, retrieve the snapshot using `GlobalJobStarter.instance.getGroupSnapshot(lastJob.groupId)` and pass it into the data source calls. 4. Remove local methods like `_resolveWorkflowScopes` in `WorkflowOrchestrator` since scope paths are now encapsulated in the snapshot.

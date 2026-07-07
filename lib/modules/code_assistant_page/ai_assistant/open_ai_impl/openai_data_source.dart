@@ -144,10 +144,10 @@ class OpenAiDataSource implements AiDataSource {
     List<ContextImage>? contextImages,
     required List<ProjectFile> projectFiles,
     List<String>? contextSections,
-    List<String>? scopeFolderPaths,
+    ProjectConfigSnapshot? configSnapshot,
   }) async {
     final parts = await _loadContextImagesAsOpenAiParts(contextImages);
-    final scopes = await _resolvePromptScopes(scopeFolderPaths);
+    final scopes = _resolvePromptScopes(configSnapshot);
     final scopeFoldersStr = _scopeFoldersString(scopes);
     final scopedContextSections = _withScopePolicyContextSection(
       contextSections,
@@ -175,10 +175,10 @@ class OpenAiDataSource implements AiDataSource {
     List<ProjectFile>? projectFiles,
     List<String>? contextSections,
     String? conversationHistoryJson,
-    List<String>? scopeFolderPaths,
+    ProjectConfigSnapshot? configSnapshot,
   }) async {
     final parts = await _loadContextImagesAsOpenAiParts(contextImages);
-    final scopes = await _resolvePromptScopes(scopeFolderPaths);
+    final scopes = _resolvePromptScopes(configSnapshot);
     final scopeFoldersStr = _scopeFoldersString(scopes);
     final allowedFileExtensions = _unionAllowedExtensions(scopes);
     final scopedContextSections = _withScopePolicyContextSection(
@@ -210,10 +210,10 @@ class OpenAiDataSource implements AiDataSource {
     List<ContextImage>? contextImages,
     List<ProjectFile>? projectFiles,
     List<String>? contextSections,
-    List<String>? scopeFolderPaths,
+    ProjectConfigSnapshot? configSnapshot,
   }) async {
     final parts = await _loadContextImagesAsOpenAiParts(contextImages);
-    final scopes = await _resolvePromptScopes(scopeFolderPaths);
+    final scopes = _resolvePromptScopes(configSnapshot);
     final scopeFoldersStr = _scopeFoldersString(scopes);
     final allowedFileExtensions = _unionAllowedExtensions(scopes);
     final scopedContextSections = _withScopePolicyContextSection(
@@ -498,81 +498,32 @@ class OpenAiDataSource implements AiDataSource {
     return result;
   }
 
-  Future<List<_ResolvedPromptScope>> _resolvePromptScopes(List<String>? scopeFolderPaths) async {
-    final rawScopes = _normalizeScopeList(scopeFolderPaths);
-
-    if (rawScopes.isEmpty) {
-      final coreFolders = await ProjectConfigProvider.getCoreProjectFolderPaths(
-        projectRoot,
-      );
-
-      rawScopes.addAll(coreFolders);
+  List<_ResolvedPromptScope> _resolvePromptScopes(ProjectConfigSnapshot? configSnapshot) {
+    if (configSnapshot == null || configSnapshot.folderPolicies.isEmpty) {
+      throw ProjectConfigException('configSnapshot must be provided and contain folder policies.');
     }
 
     final out = <_ResolvedPromptScope>[];
     final seenRel = <String>{};
 
-    for (final rawScope in rawScopes) {
-      final rel = _scopeToProjectRelativePath(rawScope);
-
-      final resolved = await ProjectConfigProvider.getEffectiveResolvedConfig(
-        projectRoot,
-        scopeFolderPath: rawScope,
-      );
-
-      final allowed = _normalizeExtensions(resolved.effectiveAllowedFileExtensions);
+    for (final policy in configSnapshot.folderPolicies) {
+      final rel = policy.folderRelPath;
+      final allowed = policy.effectiveAllowedFileExtensions;
 
       final key = rel;
       if (!seenRel.add(key)) continue;
 
       out.add(
         _ResolvedPromptScope(
-          rawScopePath: rawScope,
+          rawScopePath: policy.folderAbsPath,
           relPath: rel,
           allowedExtensions: allowed,
-          allowedExtensionsSourcePath: resolved.allowedFileExtensionsSourcePath,
+          allowedExtensionsSourcePath: policy.allowedFileExtensionsSourcePath,
         ),
       );
     }
 
     return out;
-  }
-
-  List<String> _normalizeScopeList(List<String>? scopes) {
-    if (scopes == null || scopes.isEmpty) return <String>[];
-
-    final out = <String>[];
-    final seen = <String>{};
-
-    for (final raw in scopes) {
-      final trimmed = raw.trim();
-      if (trimmed.isEmpty) continue;
-
-      final normalized = _normalizePath(trimmed);
-      if (seen.add(normalized)) {
-        out.add(normalized);
-      }
-    }
-
-    return out;
-  }
-
-  String _scopeToProjectRelativePath(String rawScope) {
-    final root = _normalizePath(projectRoot);
-    var scope = _normalizePath(rawScope);
-
-    if (scope == root) return '';
-
-    if (scope.startsWith('$root/')) {
-      scope = scope.substring(root.length + 1);
-      return _normalizeRelative(scope);
-    }
-
-    while (scope.startsWith('/')) {
-      scope = scope.substring(1);
-    }
-
-    return _normalizeRelative(scope);
   }
 
   String _scopeFoldersString(List<_ResolvedPromptScope> scopes) {
@@ -638,29 +589,6 @@ class OpenAiDataSource implements AiDataSource {
     }
 
     return sb.toString();
-  }
-
-  Set<String> _normalizeExtensions(Iterable<String> extensions) {
-    final out = <String>{};
-
-    for (final raw in extensions) {
-      var e = raw.trim().toLowerCase();
-      if (e.isEmpty) continue;
-      if (!e.startsWith('.')) e = '.$e';
-      out.add(e);
-    }
-
-    return out;
-  }
-
-  String _normalizePath(String path) {
-    var p = path.replaceAll('\\', '/').trim();
-
-    while (p.endsWith('/') && p.length > 1) {
-      p = p.substring(0, p.length - 1);
-    }
-
-    return p;
   }
 
   String _normalizeRelative(String path) {

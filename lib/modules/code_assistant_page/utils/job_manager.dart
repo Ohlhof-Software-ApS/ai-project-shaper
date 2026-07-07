@@ -149,7 +149,7 @@ class AiCodeJobManager extends ChangeNotifier {
 
       final groupKey = (job.groupId ?? job.id).trim();
 
-      List<String>? scopeFolderPaths = GlobalJobStarter.instance.getGroupScopes(groupKey);
+      List<String>? scopeFolderPaths = GlobalJobStarter.instance.getGroupSnapshot(groupKey)?.activeFolderAbsPaths;
 
       if (scopeFolderPaths == null || scopeFolderPaths.isEmpty) {
         final currentScope = ProjectConfigProvider.getCurrentScopeFolderPath(job.basePathSnapshot);
@@ -328,7 +328,7 @@ class AiCodeJobManager extends ChangeNotifier {
       if (normalizedChanged.isEmpty) return false;
 
       if ((groupId ?? '').trim().isNotEmpty) {
-        final groupScopes = GlobalJobStarter.instance.getGroupScopes(groupId);
+        final groupScopes = GlobalJobStarter.instance.getGroupSnapshot(groupId!)?.activeFolderAbsPaths;
 
         if (groupScopes != null && groupScopes.isNotEmpty) {
           for (final scope in groupScopes) {

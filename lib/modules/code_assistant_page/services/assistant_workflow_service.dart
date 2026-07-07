@@ -377,13 +377,13 @@ class AssistantWorkflowService {
           projectFiles: projectFiles,
           conversationHistoryJson: conversationHistoryJson,
           contextSections: ['### AVAILABLE ASSET LIST ### \n\n $assetList'],
-          scopeFolderPaths: orchestrationScopes,
+          configSnapshot: snapshot,
         );
       },
     );
 
     // Critical: register scopes as soon as the plan job exists.
-    GlobalJobStarter.instance.registerGroupScopes(job.id, orchestrationScopes);
+    GlobalJobStarter.instance.registerGroupSnapshot(job.id, snapshot);
 
     await _awaitJob(job);
 
@@ -394,7 +394,7 @@ class AssistantWorkflowService {
         globalContextImages: contextImages,
         onVisualReview: onVisualReviewRequest,
         isVisualReviewEnabled: () => visualReviewEnabled,
-        scopeFolderPaths: orchestrationScopes,
+        configSnapshot: snapshot,
         autoWarn: autoWarn,
         onAutoWarnRequest: onAutoWarnRequest,
       );

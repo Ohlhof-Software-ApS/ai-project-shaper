@@ -6,6 +6,7 @@ import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_da
 import 'package:ai_project_shaper/modules/code_assistant_page/models/context_image.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/models/project_file.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/marketing_assistant_result.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/utils/project_config.dart';
 
 /// Abstract AI data source interface used across the app.
 /// Methods now accept an optional list of [ContextImage]s for general context.
@@ -18,7 +19,7 @@ abstract class AiDataSource {
     List<ContextImage>? contextImages,
     required List<ProjectFile> projectFiles,
     List<String>? contextSections,
-    List<String>? scopeFolderPaths,
+    ProjectConfigSnapshot? configSnapshot,
   });
 
   Future<CodePlanResult> planImplementation(
@@ -27,7 +28,7 @@ abstract class AiDataSource {
     List<ProjectFile>? projectFiles,
     List<String>? contextSections,
     String? conversationHistoryJson,
-    List<String>? scopeFolderPaths,
+    ProjectConfigSnapshot? configSnapshot,
   });
   Future<CodePlanResult> reviewImplementation({
     required String input,
@@ -35,7 +36,7 @@ abstract class AiDataSource {
     List<ContextImage>? contextImages,
     List<ProjectFile>? projectFiles,
     List<String>? contextSections,
-    List<String>? scopeFolderPaths,
+    ProjectConfigSnapshot? configSnapshot,
   });
 
   Future<ImageResult> createImage(
@@ -64,4 +65,3 @@ abstract class AiDataSource {
   Future<MarketingAssistantResult> marketingAssistant(String prompt,
       {required List<ContextImage> contextImages});
 }
-//TODO Update `AiDataSource` and its implementations (`OpenAiDataSource` and `GeminiDataSource`) to use `ProjectConfigSnapshot` for scope resolution. 1. In `AiDataSource`, change the parameter `List<String>? scopeFolderPaths` to `ProjectConfigSnapshot? configSnapshot` in the methods `continueCode`, `planImplementation`, and `reviewImplementation`. 2. Apply these signature changes to `OpenAiDataSource` and `GeminiDataSource`. 3. In both implementations, rewrite `_resolvePromptScopes` to accept a `ProjectConfigSnapshot`. Construct the `_ResolvedPromptScope` list directly from `configSnapshot.folderPolicies`. 4. Throw a `ProjectConfigException` if `configSnapshot` is null or its folder policies are empty (do not fall back to `scopeFolderPath: null` or fetching the core project folders).
