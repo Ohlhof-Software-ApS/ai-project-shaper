@@ -134,7 +134,7 @@ class CodeUpdateResult extends PersistableResult {
 
   @override
   bool shouldPersistUsingStrictSelectedScopes(String relativePath) {
-    final rel = PersistantFileHelper.sanitizeRelativePath(relativePath.trim());
+    final rel = relativePath.trim().replaceAll('\\\\', '/').replaceAll('\\', '/');
     if (rel.isEmpty) return false;
 
     final lower = rel.toLowerCase();
@@ -153,12 +153,18 @@ class CodeUpdateResult extends PersistableResult {
     final Map<String, String> persistedFiles = {};
 
     for (final file in files) {
-      final rawPath = file.fileName.trim();
-      final sanitizedPath = PersistantFileHelper.sanitizeRelativePath(rawPath);
+      final rawPath = file.fileName.trim().replaceAll('\\\\', '/').replaceAll('\\', '/');
 
-      if (sanitizedPath.trim().isEmpty) continue;
+      // Important:
+      // Do NOT sanitize generated code paths here.
+      //
+      // Strict persistence must inspect the raw model-provided path so dangerous
+      // paths like "../lib/foo.dart", "lib/../foo.dart", "/tmp/foo.dart",
+      // "lib//foo.dart", etc. can be blocked instead of normalized into a safe-
+      // looking path after the fact.
+      if (rawPath.isEmpty) continue;
 
-      persistedFiles[sanitizedPath] = file.code;
+      persistedFiles[rawPath] = file.code;
     }
 
     if (imageAssets.isNotEmpty) {

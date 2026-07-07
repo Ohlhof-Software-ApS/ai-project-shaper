@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistant_file_helper.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/utils/project_config.dart';
 import 'package:ai_project_shaper/modules/editor_browser/data/utils/path_filters.dart';
 
 class TaskApplyReport {
@@ -64,11 +65,16 @@ class TaskApplyReport {
 
 /// Utility responsible for applying textual tasks as //TODO lines to project files.
 ///
-/// Important scope behavior:
-/// - Existing-file basename search is restricted to [scopeFolderPaths] when provided.
-/// - New files are resolved using the same scope list.
-/// - This prevents an ambiguous file label like `types.ts` from resolving to an
-///   unrelated `playground/.../types.ts` outside the selected workflow scope.
+/// New fail-closed behavior:
+/// - Task target file names must explicitly resolve inside selected config scopes.
+/// - No bare filename fallback.
+/// - No automatic first-scope fallback.
+/// - No out_of_scope metadata rerouting.
+/// - When a [ProjectConfigSnapshot] is supplied, extension policy is checked
+///   against the captured snapshot, not mutable active config state.
+///
+/// The legacy helper methods below are kept for compatibility, but [apply]
+/// itself now uses strict selected-scope inspection.
 class TaskApplicator {
   TaskApplicator._();
 
@@ -77,10 +83,20 @@ class TaskApplicator {
     required List<String> fileNames,
     required String rootPath,
     List<String>? scopeFolderPaths,
+    ProjectConfigSnapshot? configSnapshot,
   }) async {
     final createdFiles = <String>[];
     final failures = <String>[];
     final tasksPerFile = <String, List<String>>{};
+
+    final root = _normalizePath(rootPath);
+    final effectiveScopeFolderPaths = scopeFolderPaths ?? configSnapshot?.activeFolderAbsPaths;
+
+    if (effectiveScopeFolderPaths == null || effectiveScopeFolderPaths.isEmpty) {
+      throw const ProjectConfigException(
+        'Cannot apply plan tasks because no selected config scope folders were provided.',
+      );
+    }
 
     int applied = 0;
     final n = tasks.length;
@@ -91,33 +107,57 @@ class TaskApplicator {
       final task = sanitizeTask(taskRaw);
 
       try {
-        String? targetPath = await locateFilePathSmart(
+        final decision = PersistantFileHelper.inspectStrictInsideScopes(
           fileLabel,
-          rootPath: rootPath,
-          scopeFolderPaths: scopeFolderPaths,
+          projectRoot: root,
+          scopeFolderPaths: effectiveScopeFolderPaths,
+          allowPlanningMetaFiles: false,
         );
 
-        if (targetPath == null) {
-          final logical = fileLabel.isEmpty ? 'lib/new_file.dart' : fileLabel;
-          final rel = PersistantFileHelper.resolveProjectPath(
-            logical,
-            projectRoot: rootPath,
-            scopeFolderPaths: scopeFolderPaths,
+        if (!decision.isAllowed) {
+          failures.add(
+            'Skipped task #${i + 1} for "$fileLabel": ${decision.reason}',
           );
-          final abs = _absPath(
-            rootPath,
-            rel,
-            scopeFolderPaths: scopeFolderPaths,
-          );
-
-          await File(abs).parent.create(recursive: true);
-          await File(abs).writeAsString('');
-          createdFiles.add(abs);
-          targetPath = abs;
+          continue;
         }
 
-        await appendTodoToFile(targetPath, task);
-        tasksPerFile.putIfAbsent(targetPath, () => <String>[]).add(task);
+        final relativePath = decision.normalizedRelativePath;
+
+        if (configSnapshot != null) {
+          final allowed = await ProjectConfigProvider.isAllowedExtension(
+            root,
+            relativePath,
+            scopeFolderPath: decision.matchingScopeFolderPath,
+            snapshot: configSnapshot,
+          );
+
+          if (!allowed) {
+            failures.add(
+              'Skipped task #${i + 1} for "$fileLabel": extension is not allowed by captured config '
+              '"${configSnapshot.configName}" for path "$relativePath".',
+            );
+            continue;
+          }
+        }
+
+        final abs = _absProjectRelative(root, relativePath);
+
+        if (!_isInsideAnyScopeAbs(abs, root, effectiveScopeFolderPaths)) {
+          failures.add(
+            'Skipped task #${i + 1} for "$fileLabel": resolved path is outside selected scope folders.',
+          );
+          continue;
+        }
+
+        final file = File(abs);
+        if (!await file.exists()) {
+          await file.parent.create(recursive: true);
+          await file.writeAsString('');
+          createdFiles.add(abs);
+        }
+
+        await appendTodoToFile(abs, task);
+        tasksPerFile.putIfAbsent(abs, () => <String>[]).add(task);
         applied += 1;
       } catch (e) {
         failures.add('Failed to add task to "$fileLabel": $e');
@@ -129,7 +169,7 @@ class TaskApplicator {
       createdFiles: createdFiles,
       failures: failures,
       tasksPerFile: tasksPerFile,
-      rootPath: rootPath,
+      rootPath: root,
     );
   }
 
@@ -145,13 +185,10 @@ class TaskApplicator {
     await f.writeAsString(updated);
   }
 
-  /// Resolves [proposed] to an existing file under [rootPath].
+  /// Legacy resolver retained for older/manual code paths.
   ///
-  /// Strategy:
-  /// 1. Accept an absolute path only if it exists and, when scopes are provided,
-  ///    it is inside one of those scopes.
-  /// 2. Normalize using the project-aware resolver and test that candidate.
-  /// 3. Search by basename, but only inside selected scopes when provided.
+  /// Do not use this for plan-origin task application. [apply] now performs
+  /// strict scope inspection directly.
   static Future<String?> locateFilePathSmart(
     String proposed, {
     required String rootPath,
@@ -171,6 +208,24 @@ class TaskApplicator {
           return f.path;
         }
       }
+    }
+
+    if (_hasScopes(scopeFolderPaths)) {
+      final decision = PersistantFileHelper.inspectStrictInsideScopes(
+        trimmed,
+        projectRoot: root,
+        scopeFolderPaths: scopeFolderPaths,
+        allowPlanningMetaFiles: false,
+      );
+
+      if (!decision.isAllowed) return null;
+
+      final candidate = '$root/${decision.normalizedRelativePath}';
+      if (await File(candidate).exists()) {
+        return candidate;
+      }
+
+      return null;
     }
 
     final logical = trimmed.isEmpty ? 'lib/main.dart' : trimmed;
@@ -196,17 +251,14 @@ class TaskApplicator {
     );
   }
 
-  static String _absPath(
-    String root,
-    String relative, {
-    List<String>? scopeFolderPaths,
-  }) {
-    final r = root.replaceAll('\\', '/');
-    final rel = PersistantFileHelper.resolveProjectPath(
-      relative,
-      projectRoot: root,
-      scopeFolderPaths: scopeFolderPaths,
-    );
+  static String _absProjectRelative(String root, String relative) {
+    final r = _normalizePath(root);
+    final rel = relative.replaceAll('\\', '/').trim();
+
+    if (rel.isEmpty) {
+      throw StateError('Refusing to resolve empty relative path.');
+    }
+
     return '$r/$rel';
   }
 

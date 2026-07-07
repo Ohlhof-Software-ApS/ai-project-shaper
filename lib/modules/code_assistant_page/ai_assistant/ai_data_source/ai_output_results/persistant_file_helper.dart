@@ -32,6 +32,16 @@ class ScopedWritePathDecision {
   }) : isAllowed = false;
 }
 
+class _StrictRelativePathResult {
+  final String relativePath;
+  final String? error;
+
+  const _StrictRelativePathResult.allowed(this.relativePath) : error = null;
+  const _StrictRelativePathResult.blocked(this.error) : relativePath = '';
+
+  bool get isBlocked => error != null;
+}
+
 class PersistantFileHelper {
   static String defaultBasePath = '$currentGlobalEditorRootPath/ai_output';
 
@@ -272,6 +282,9 @@ class PersistantFileHelper {
   /// Strict generated-code resolver.
   ///
   /// This is intentionally fail-closed:
+  /// - suspicious raw paths are blocked before sanitization,
+  /// - `.` / `..` / empty path segments are blocked,
+  /// - absolute paths outside the project root are blocked,
   /// - the normalized path must begin with one selected scope,
   /// - suspicious nested selected-scope paths are blocked,
   /// - no fallback to first scope,
@@ -292,11 +305,23 @@ class PersistantFileHelper {
       );
     }
 
-    final rel = _normalizeRawToProjectRelative(raw, projectRoot: root);
+    final strictRel = _strictNormalizeRawToProjectRelative(
+      raw,
+      projectRoot: root,
+    );
+
+    if (strictRel.isBlocked) {
+      return ScopedWritePathDecision.blocked(
+        normalizedRelativePath: '',
+        reason: strictRel.error ?? 'Output file path is unsafe.',
+      );
+    }
+
+    final rel = strictRel.relativePath;
 
     if (rel.isEmpty) {
-      return ScopedWritePathDecision.blocked(
-        normalizedRelativePath: rel,
+      return const ScopedWritePathDecision.blocked(
+        normalizedRelativePath: '',
         reason: 'Output file path could not be normalized to a safe project-relative path.',
       );
     }
@@ -311,13 +336,14 @@ class PersistantFileHelper {
     final scopeRelPaths = normalizeScopeRelPaths(
       projectRoot: root,
       scopeFolderPaths: scopeFolderPaths,
-      keepProjectRootScope: true,
+      keepProjectRootScope: false,
     );
 
     if (scopeRelPaths.isEmpty) {
-      return ScopedWritePathDecision.allowed(
+      return ScopedWritePathDecision.blocked(
         normalizedRelativePath: rel,
-        reason: 'No explicit selected scopes were provided; strict scope check is disabled.',
+        reason:
+            'No selected scope folders were provided. Strict generated-code writes require explicit config scopes.',
       );
     }
 
@@ -852,6 +878,102 @@ class PersistantFileHelper {
 
   static String resolveForTest(String rawPath, String projectRoot) {
     return sanitizeRelativePath(ensureProjectRelative(rawPath, projectRoot: projectRoot));
+  }
+
+  static _StrictRelativePathResult _strictNormalizeRawToProjectRelative(
+    String rawPath, {
+    required String projectRoot,
+  }) {
+    final root = _normalizePath(projectRoot);
+    var p = rawPath.trim().replaceAll('\\\\', '/').replaceAll('\\', '/');
+
+    if (p.isEmpty) {
+      return const _StrictRelativePathResult.blocked('Empty output file path.');
+    }
+
+    if (p.contains('\u0000')) {
+      return const _StrictRelativePathResult.blocked('Output file path contains a NUL byte.');
+    }
+
+    if (RegExp(r'^[A-Za-z][A-Za-z0-9+.-]*://').hasMatch(p)) {
+      return const _StrictRelativePathResult.blocked('Output file path must not be a URL.');
+    }
+
+    if (p.startsWith('~')) {
+      return const _StrictRelativePathResult.blocked(
+          'Output file path must not use home-directory shorthand.');
+    }
+
+    while (p.startsWith('./')) {
+      p = p.substring(2);
+    }
+
+    if (_isAbsolute(p)) {
+      if (root.isNotEmpty && p.startsWith('$root/')) {
+        p = p.substring(root.length + 1);
+      } else if (root.isNotEmpty && p == root) {
+        return const _StrictRelativePathResult.blocked(
+            'Output file path points to the project root, not a file.');
+      } else {
+        return _StrictRelativePathResult.blocked(
+          'Absolute output file path is outside the project root: "$rawPath".',
+        );
+      }
+    } else if (root.isNotEmpty && p.startsWith('$root/')) {
+      p = p.substring(root.length + 1);
+    }
+
+    if (p.startsWith('/')) {
+      return const _StrictRelativePathResult.blocked(
+        'Output file path must be project-relative or an absolute path inside the project root.',
+      );
+    }
+
+    if (p.isEmpty) {
+      return const _StrictRelativePathResult.blocked('Output file path resolved to an empty path.');
+    }
+
+    if (p.endsWith('/')) {
+      return _StrictRelativePathResult.blocked(
+        'Output file path must point to a file, not a folder: "$rawPath".',
+      );
+    }
+
+    if (p.contains('//')) {
+      return _StrictRelativePathResult.blocked(
+        'Output file path contains repeated slash segments: "$rawPath".',
+      );
+    }
+
+    final parts = p.split('/');
+
+    for (final part in parts) {
+      if (part.trim().isEmpty) {
+        return _StrictRelativePathResult.blocked(
+          'Output file path contains an empty path segment: "$rawPath".',
+        );
+      }
+
+      if (part == '.' || part == '..') {
+        return _StrictRelativePathResult.blocked(
+          'Output file path must not contain "." or ".." segments: "$rawPath".',
+        );
+      }
+
+      final sanitized = sanitizeFileName(part);
+      if (sanitized != part) {
+        return _StrictRelativePathResult.blocked(
+          'Output file path contains unsupported characters in segment "$part".',
+        );
+      }
+    }
+
+    final rel = _normalizeRelative(p);
+    if (rel.isEmpty) {
+      return const _StrictRelativePathResult.blocked('Output file path resolved to an empty path.');
+    }
+
+    return _StrictRelativePathResult.allowed(rel);
   }
 
   static String _normalizeRawToProjectRelative(
