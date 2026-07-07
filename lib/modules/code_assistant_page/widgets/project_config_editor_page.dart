@@ -68,22 +68,6 @@ class _ProjectConfigEditorPageState extends State<ProjectConfigEditorPage> {
     'Other',
   ];
 
-  static const List<String> _commonCoreFolders = <String>[
-    'lib',
-    'src',
-    'app',
-    'web',
-    'frontend',
-    'backend',
-    'server',
-    'api',
-    'client',
-    'shared',
-    'packages',
-    'modules',
-  ];
-
-  static const String _customCoreFolderOption = '__custom__';
   static const String _rootSourceId = '__root_source__';
 
   static const List<String> _commonExtensions = <String>[
@@ -115,7 +99,8 @@ class _ProjectConfigEditorPageState extends State<ProjectConfigEditorPage> {
   final TextEditingController _projectNameController = TextEditingController();
   final TextEditingController _additionalInstructionsController = TextEditingController();
   final TextEditingController _customExtensionController = TextEditingController();
-  final TextEditingController _customCoreFolderController = TextEditingController();
+
+  final List<TextEditingController> _coreFolderControllers = [];
 
   final TextEditingController _overrideInstructionsController = TextEditingController();
   final TextEditingController _overrideCustomExtensionController = TextEditingController();
@@ -133,8 +118,6 @@ class _ProjectConfigEditorPageState extends State<ProjectConfigEditorPage> {
 
   List<String> _projectKindOptions = List<String>.from(_commonProjectKinds);
   String _selectedProjectKind = _commonProjectKinds.first;
-
-  String _selectedCoreFolderOption = _commonCoreFolders.first;
 
   final Set<String> _selectedRootExtensions = <String>{};
   final Set<String> _selectedOverrideExtensions = <String>{};
@@ -158,7 +141,9 @@ class _ProjectConfigEditorPageState extends State<ProjectConfigEditorPage> {
     _projectNameController.dispose();
     _additionalInstructionsController.dispose();
     _customExtensionController.dispose();
-    _customCoreFolderController.dispose();
+    for (final c in _coreFolderControllers) {
+      c.dispose();
+    }
     _overrideInstructionsController.dispose();
     _overrideCustomExtensionController.dispose();
     super.dispose();
@@ -186,13 +171,12 @@ class _ProjectConfigEditorPageState extends State<ProjectConfigEditorPage> {
         _projectKindOptions.insert(0, _selectedProjectKind);
       }
 
-      final coreFolder = rootCfg.coreProjectFolderName.trim().isEmpty ? 'lib' : rootCfg.coreProjectFolderName;
-      if (_commonCoreFolders.contains(coreFolder)) {
-        _selectedCoreFolderOption = coreFolder;
-        _customCoreFolderController.clear();
-      } else {
-        _selectedCoreFolderOption = _customCoreFolderOption;
-        _customCoreFolderController.text = coreFolder;
+      for (final c in _coreFolderControllers) {
+        c.dispose();
+      }
+      _coreFolderControllers.clear();
+      for (final f in rootCfg.coreProjectFolderNames) {
+        _coreFolderControllers.add(TextEditingController(text: f));
       }
 
       _selectedRootExtensions
@@ -690,7 +674,7 @@ class _ProjectConfigEditorPageState extends State<ProjectConfigEditorPage> {
             const SizedBox(height: 8),
             Text('projectName: ${resolved.projectName.isEmpty ? '(empty)' : resolved.projectName}'),
             Text('projectKind: ${resolved.projectKind.isEmpty ? '(empty)' : resolved.projectKind}'),
-            Text('coreProjectFolderName: ${resolved.coreProjectFolderName}'),
+            Text('coreProjectFolderNames: ${resolved.coreProjectFolderNames.join(', ')}'),
             const SizedBox(height: 8),
             Text(
               'additionalAiInstructions source: ${_relativePath(resolved.additionalAiInstructionsSourcePath)}',
@@ -864,36 +848,56 @@ class _ProjectConfigEditorPageState extends State<ProjectConfigEditorPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text('coreProjectFolderName', style: Theme.of(context).textTheme.titleMedium),
+                Text('coreProjectFolderNames', style: Theme.of(context).textTheme.titleMedium),
                 const SizedBox(height: 12),
-                DropdownButtonFormField<String>(
-                  value: _selectedCoreFolderOption,
-                  items: <String>[..._commonCoreFolders, _customCoreFolderOption]
-                      .map(
-                        (value) => DropdownMenuItem<String>(
-                          value: value,
-                          child: Text(value == _customCoreFolderOption ? 'Custom…' : value),
+                ListView.separated(
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  itemCount: _coreFolderControllers.length,
+                  separatorBuilder: (_, __) => const SizedBox(height: 8),
+                  itemBuilder: (context, index) {
+                    return Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: _coreFolderControllers[index],
+                            decoration: const InputDecoration(
+                              labelText: 'Folder path (e.g. lib/module_1)',
+                              border: OutlineInputBorder(),
+                            ),
+                          ),
                         ),
-                      )
-                      .toList(growable: false),
-                  onChanged: (value) {
-                    if (value == null) return;
-                    setState(() => _selectedCoreFolderOption = value);
+                        const SizedBox(width: 8),
+                        IconButton(
+                          icon: const Icon(Icons.delete, color: Colors.red),
+                          onPressed: () {
+                            if (_coreFolderControllers.length > 1) {
+                              setState(() {
+                                _coreFolderControllers[index].dispose();
+                                _coreFolderControllers.removeAt(index);
+                              });
+                            } else {
+                              _showSnack('You must have at least one core folder.');
+                            }
+                          },
+                        ),
+                      ],
+                    );
                   },
-                  decoration: const InputDecoration(
-                    border: OutlineInputBorder(),
+                ),
+                const SizedBox(height: 12),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: ElevatedButton.icon(
+                    onPressed: () {
+                      setState(() {
+                        _coreFolderControllers.add(TextEditingController(text: ''));
+                      });
+                    },
+                    icon: const Icon(Icons.add),
+                    label: const Text('Add Folder'),
                   ),
                 ),
-                if (_selectedCoreFolderOption == _customCoreFolderOption) ...[
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: _customCoreFolderController,
-                    decoration: const InputDecoration(
-                      labelText: 'Custom core folder (e.g. lib, src)',
-                      border: OutlineInputBorder(),
-                    ),
-                  ),
-                ],
               ],
             ),
           ),
@@ -1087,6 +1091,21 @@ class _ProjectConfigEditorPageState extends State<ProjectConfigEditorPage> {
     });
   }
 
+  String? _validateCoreFolderName(String value) {
+    final v = value.trim();
+    if (v.isEmpty) return 'Core folder name cannot be empty.';
+    if (v.startsWith('/') || v.startsWith('\\')) return 'Absolute paths are not allowed: $v';
+    if (v.endsWith('/') || v.endsWith('\\')) return 'Trailing slashes are not allowed: $v';
+    if (v.contains('//') || v.contains('\\\\')) return 'Repeated slashes are not allowed: $v';
+    
+    final segments = v.split(RegExp(r'[\\/]'));
+    for (final s in segments) {
+      if (s.trim().isEmpty) return 'Empty segments are not allowed: $v';
+      if (s == '.' || s == '..') return 'Relative segments (. or ..) are not allowed: $v';
+    }
+    return null;
+  }
+
   Future<void> _saveAndClose() async {
     final src = _selectedSource;
     if (src == null) {
@@ -1119,10 +1138,18 @@ class _ProjectConfigEditorPageState extends State<ProjectConfigEditorPage> {
   }
 
   Future<void> _saveRootConfig() async {
-    final coreFolder = _effectiveCoreFolderName();
-    final coreError = _validateCoreFolderName(coreFolder);
-    if (coreError != null) {
-      throw Exception(coreError);
+    final validFolders = <String>[];
+    for (final ctrl in _coreFolderControllers) {
+      final text = ctrl.text.trim();
+      final coreError = _validateCoreFolderName(text);
+      if (coreError != null) {
+        throw Exception(coreError);
+      }
+      validFolders.add(text);
+    }
+
+    if (validFolders.isEmpty) {
+      throw Exception('Please add at least one valid core project folder.');
     }
 
     if (_selectedRootExtensions.isEmpty) {
@@ -1134,10 +1161,11 @@ class _ProjectConfigEditorPageState extends State<ProjectConfigEditorPage> {
       'projectKind': _selectedProjectKind.trim(),
       'additionalAiInstructions': _additionalInstructionsController.text,
       'allowedFileExtensions': _sortedExtensions(_selectedRootExtensions),
-      'coreProjectFolderNames': [coreFolder],
+      'coreProjectFolderNames': validFolders,
     };
 
-    final file = File('${widget.projectRootPath}/.ai_shaper.json');
+    final sourcePath = _selectedSource?.filePath ?? '${widget.projectRootPath}/.ai_shaper.json';
+    final file = File(sourcePath);
     await file.parent.create(recursive: true);
 
     final pretty = const JsonEncoder.withIndent('  ').convert(payload);
@@ -1164,22 +1192,6 @@ class _ProjectConfigEditorPageState extends State<ProjectConfigEditorPage> {
     );
 
     _loadedOverrideByPath[filePath] = cfg;
-  }
-
-  String _effectiveCoreFolderName() {
-    if (_selectedCoreFolderOption == _customCoreFolderOption) {
-      return _customCoreFolderController.text.trim();
-    }
-    return _selectedCoreFolderOption.trim();
-  }
-
-  String? _validateCoreFolderName(String value) {
-    final v = value.trim();
-    if (v.isEmpty) return 'Core folder name cannot be empty.';
-    if (v.contains('/') || v.contains('\\')) {
-      return 'Core folder name must be a folder name only (no slashes).';
-    }
-    return null;
   }
 
   List<String> _sortedExtensions(Set<String> source) {
@@ -1234,5 +1246,3 @@ class _ProjectConfigEditorPageState extends State<ProjectConfigEditorPage> {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
   }
 }
-//TODO Refactor the root-config editing mode to edit `coreProjectFolderNames` as a true list. Load all configured folder paths from the active root config, display them as editable/removable rows, and provide an add-folder control. Accept nested project-relative folder paths with one or more `/` separators, e.g. `lib/module_1` and `lib/module_2/sub/area`. Reject absolute paths, empty paths, leading/trailing slash empty segments, repeated slash empty segments such as `lib//x`, and `.` or `..` path segments. Preserve slash semantics exactly. Remove the single-folder dropdown/custom-field root editor and replace all labels mentioning `coreProjectFolderName` with `coreProjectFolderNames`. When saving root config, write to the currently selected root source file path (`_selectedSource.filePath` / resolved root config path), so saving an active named config such as `.ai_shaper_frontend.json` updates that file and does not overwrite `.ai_shaper.json`. Newly saved root configs must write only `coreProjectFolderNames`, not legacy `coreProjectFolderName`. Keep config listing/switching/creation behavior and the full active config label in the editor.
-//TODO Update `ProjectConfigEditorPage`: 1. Fix the named config save target: In `_saveRootConfig()`, write the JSON to `_selectedSource?.filePath ?? '${widget.projectRootPath}/.ai_shaper.json'` instead of hardcoding `.ai_shaper.json`. This ensures named configs are updated in-place. 2. Refactor the UI for `coreProjectFolderNames` to support a true list of folder paths. Maintain a `List<String>` in state. Allow the user to add multiple folders and remove them. Allow nested paths with slashes (e.g. `lib/module_1`). Reject absolute paths, empty paths, and relative segments (`.`, `..`). Remove the old `_selectedCoreFolderOption` and single custom folder text field. Save this list to the `coreProjectFolderNames` field when saving.
