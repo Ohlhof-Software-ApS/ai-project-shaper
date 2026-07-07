@@ -46,6 +46,11 @@ class GlobalJobStarter {
   // Group config context captured at orchestration start; reused by auto-resume.
   final Map<String, ProjectConfigSnapshot> _groupSnapshotsById = {};
 
+  // Group auto-warn state captured at orchestration start; reused by result
+  // viewer auto-loop and later resume/rerun paths.
+  final Map<String, bool> _groupAutoWarnById = {};
+  final Map<String, Future<bool> Function(String)> _groupAutoWarnCallbacksById = {};
+
   // Registry for pending UI actions that need to be triggered by user interaction.
   final Map<String, PendingAction> _pendingActions = {};
 
@@ -75,6 +80,46 @@ class GlobalJobStarter {
     final g = (groupId ?? '').trim();
     if (g.isEmpty) return null;
     return _groupSnapshotsById[g];
+  }
+
+  void registerGroupAutoWarn(
+    String groupId, {
+    required bool enabled,
+    Future<bool> Function(String)? onAutoWarnRequest,
+  }) {
+    final g = groupId.trim();
+    if (g.isEmpty) return;
+
+    if (!enabled) {
+      _groupAutoWarnById.remove(g);
+      _groupAutoWarnCallbacksById.remove(g);
+      return;
+    }
+
+    _groupAutoWarnById[g] = true;
+
+    if (onAutoWarnRequest != null) {
+      _groupAutoWarnCallbacksById[g] = onAutoWarnRequest;
+    }
+  }
+
+  bool getGroupAutoWarn(String? groupId) {
+    final g = (groupId ?? '').trim();
+    if (g.isEmpty) return false;
+    return _groupAutoWarnById[g] ?? false;
+  }
+
+  Future<bool> Function(String)? getGroupAutoWarnCallback(String? groupId) {
+    final g = (groupId ?? '').trim();
+    if (g.isEmpty) return null;
+    return _groupAutoWarnCallbacksById[g];
+  }
+
+  void clearGroupAutoWarn(String? groupId) {
+    final g = (groupId ?? '').trim();
+    if (g.isEmpty) return;
+    _groupAutoWarnById.remove(g);
+    _groupAutoWarnCallbacksById.remove(g);
   }
 
   /// Backward-compatible convenience accessor.
@@ -130,6 +175,8 @@ class GlobalJobStarter {
     // Cancellation intentionally clears snapshots because this group must not
     // resume after being explicitly cancelled.
     _groupSnapshotsById.remove(g);
+    _groupAutoWarnById.remove(g);
+    _groupAutoWarnCallbacksById.remove(g);
 
     final toRemove = <String>[];
     _pendingActions.forEach((jobId, action) {
@@ -284,8 +331,9 @@ class GlobalJobStarter {
     if (m == null) return;
 
     final root = planJob.basePathSnapshot;
+    final groupId = planJob.id;
 
-    final existingSnapshot = getGroupSnapshot(planJob.id);
+    final existingSnapshot = getGroupSnapshot(groupId);
     final requestedSnapshot = configSnapshot ?? planJob.configSnapshot ?? existingSnapshot;
 
     final snapshotToUse = requestedSnapshot ?? await ProjectConfigProvider.resolveActiveConfigSnapshot(root);
@@ -296,11 +344,20 @@ class GlobalJobStarter {
       );
     }
 
-    registerGroupSnapshot(planJob.id, snapshotToUse);
+    registerGroupSnapshot(groupId, snapshotToUse);
+
+    final effectiveAutoWarn = autoWarn || getGroupAutoWarn(groupId);
+    final effectiveAutoWarnCallback = onAutoWarnRequest ?? getGroupAutoWarnCallback(groupId);
+
+    registerGroupAutoWarn(
+      groupId,
+      enabled: effectiveAutoWarn,
+      onAutoWarnRequest: effectiveAutoWarnCallback,
+    );
 
     // This is an explicit fresh auto-run request for this group.
-    clearGroupCancellation(planJob.id);
-    registerAutoResumeForGroup(planJob.id, true);
+    clearGroupCancellation(groupId);
+    registerAutoResumeForGroup(groupId, true);
 
     final orchestrator = WorkflowOrchestrator(manager: m);
 
@@ -311,8 +368,8 @@ class GlobalJobStarter {
       onVisualReview: onVisualReview,
       isVisualReviewEnabled: isVisualReviewEnabled,
       configSnapshot: snapshotToUse,
-      autoWarn: autoWarn,
-      onAutoWarnRequest: onAutoWarnRequest,
+      autoWarn: effectiveAutoWarn,
+      onAutoWarnRequest: effectiveAutoWarnCallback,
     );
   }
 

@@ -6,9 +6,9 @@ import 'package:ai_project_shaper/modules/editor_browser/data/utils/path_filters
 /// Shared, testable path resolver for JobResultViewer and related flows.
 ///
 /// Important scope behavior:
-/// - If [scopeFolderPaths] are provided, basename search is restricted to those
-///   selected scopes.
+/// - If [scopeFolderPaths] are provided, path resolution is strict.
 /// - Existing absolute paths outside selected scopes are rejected.
+/// - Bare filename fallback is disabled when scopes are present.
 /// - This avoids false matches like resolving a plan task for `types.ts` into
 ///   an unrelated `playground/.../types.ts`.
 class JobPathResolver {
@@ -21,14 +21,40 @@ class JobPathResolver {
     final trimmed = proposed.trim();
     final root = projectRoot.replaceAll('\\', '/');
 
+    if (_hasScopes) {
+      if (trimmed.isEmpty) return null;
+
+      final p = trimmed.replaceAll('\\', '/');
+
+      if (_isAbsolute(p)) {
+        final f = File(p);
+        if (await f.exists() && _isInsideAnyScopeAbs(p)) {
+          return f.path;
+        }
+      }
+
+      final decision = PersistantFileHelper.inspectStrictInsideScopes(
+        trimmed,
+        projectRoot: root,
+        scopeFolderPaths: scopeFolderPaths,
+        allowPlanningMetaFiles: false,
+      );
+
+      if (!decision.isAllowed) return null;
+
+      final candidate = '$root/${decision.normalizedRelativePath}';
+      if (await File(candidate).exists()) {
+        return candidate;
+      }
+
+      return null;
+    }
+
     if (trimmed.isNotEmpty) {
       final p = trimmed.replaceAll('\\', '/');
       if (_isAbsolute(p)) {
         final f = File(p);
         if (await f.exists()) {
-          if (_hasScopes && !_isInsideAnyScopeAbs(p)) {
-            return null;
-          }
           return f.path;
         }
       }
@@ -43,9 +69,6 @@ class JobPathResolver {
 
     final candidate = '$root/$rel';
     if (await File(candidate).exists()) {
-      if (_hasScopes && !_isInsideAnyScopeAbs(candidate)) {
-        return null;
-      }
       return candidate;
     }
 
@@ -55,11 +78,28 @@ class JobPathResolver {
 
   String absPath(String relative) {
     final root = projectRoot.replaceAll('\\', '/');
+
+    if (_hasScopes) {
+      final decision = PersistantFileHelper.inspectStrictInsideScopes(
+        relative,
+        projectRoot: root,
+        scopeFolderPaths: scopeFolderPaths,
+        allowPlanningMetaFiles: false,
+      );
+
+      if (!decision.isAllowed) {
+        throw StateError('Path is outside selected scopes: ${decision.reason}');
+      }
+
+      return '$root/${decision.normalizedRelativePath}';
+    }
+
     final rel = PersistantFileHelper.resolveProjectPath(
       relative,
       projectRoot: root,
       scopeFolderPaths: scopeFolderPaths,
     );
+
     return '$root/$rel';
   }
 
@@ -67,7 +107,7 @@ class JobPathResolver {
 
   bool _isAbsolute(String p) {
     if (p.startsWith('/')) return true;
-    return RegExp(r'^[A-Za-z]:/').hasMatch(p);
+    return RegExp(r'^[A-Za-z]:[\\/]').hasMatch(p);
   }
 
   String _basename(String p) {

@@ -109,6 +109,7 @@ class _JobResultViewerState extends State<JobResultViewer> {
 
   final TextEditingController _iterCtrl = TextEditingController(text: '10');
   bool _autoLoopRunning = false;
+  bool _viewerAutoWarn = false;
   String? _autoLoopStatus;
 
   List<String> _assetNames = const [];
@@ -141,6 +142,7 @@ class _JobResultViewerState extends State<JobResultViewer> {
     }
 
     _currentJob = _allJobs[_jobIndex];
+    _viewerAutoWarn = GlobalJobStarter.instance.getGroupAutoWarn(_currentGroupKey);
     _refreshPathResolverForCurrentJob();
 
     _refreshFromJob(_currentJob);
@@ -430,6 +432,7 @@ class _JobResultViewerState extends State<JobResultViewer> {
     setState(() {
       _jobIndex = idx.clamp(0, _allJobs.length - 1);
       _currentJob = _allJobs[_jobIndex];
+      _viewerAutoWarn = GlobalJobStarter.instance.getGroupAutoWarn(_currentGroupKey);
       _refreshPathResolverForCurrentJob();
       _refreshFromJob(_currentJob);
     });
@@ -881,6 +884,27 @@ class _JobResultViewerState extends State<JobResultViewer> {
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
+                  Checkbox(
+                    value: _viewerAutoWarn,
+                    onChanged: _autoLoopRunning
+                        ? null
+                        : (v) {
+                            setState(() {
+                              _viewerAutoWarn = v ?? false;
+                            });
+
+                            final rootPlanJob = _rootPlanJobForCurrent();
+                            if (rootPlanJob != null) {
+                              GlobalJobStarter.instance.registerGroupAutoWarn(
+                                _groupKeyForJob(rootPlanJob),
+                                enabled: _viewerAutoWarn,
+                                onAutoWarnRequest: _onResultViewerAutoWarnRequest,
+                              );
+                            }
+                          },
+                  ),
+                  const Text('auto-warn'),
+                  const SizedBox(width: 8),
                   SizedBox(
                     width: 56,
                     child: TextField(
@@ -961,6 +985,7 @@ class _JobResultViewerState extends State<JobResultViewer> {
           fileNames: guarded.allowedFileNames,
           rootPath: root,
           scopeFolderPaths: scopeFolderPaths,
+          configSnapshot: snapshot,
         );
 
         final md = StringBuffer()..writeln(report.toMarkdown());
@@ -1025,9 +1050,20 @@ class _JobResultViewerState extends State<JobResultViewer> {
       return;
     }
 
-    GlobalJobStarter.instance.registerGroupSnapshot(_groupKeyForJob(rootPlanJob), snapshot);
+    final groupKey = _groupKeyForJob(rootPlanJob);
+
+    GlobalJobStarter.instance.registerGroupSnapshot(groupKey, snapshot);
+
+    final effectiveAutoWarn = _viewerAutoWarn || GlobalJobStarter.instance.getGroupAutoWarn(groupKey);
+
+    GlobalJobStarter.instance.registerGroupAutoWarn(
+      groupKey,
+      enabled: effectiveAutoWarn,
+      onAutoWarnRequest: _onResultViewerAutoWarnRequest,
+    );
 
     setState(() {
+      _viewerAutoWarn = effectiveAutoWarn;
       _autoLoopRunning = true;
       _autoLoopStatus = 'Auto-loop running (max $maxIters iterations)';
     });
@@ -1039,6 +1075,8 @@ class _JobResultViewerState extends State<JobResultViewer> {
         rootPlanJob,
         maxIterations: maxIters,
         configSnapshot: snapshot,
+        autoWarn: effectiveAutoWarn,
+        onAutoWarnRequest: _onResultViewerAutoWarnRequest,
       );
 
       sw.stop();
@@ -1059,6 +1097,34 @@ class _JobResultViewerState extends State<JobResultViewer> {
         _autoLoopRunning = false;
       });
     }
+  }
+
+  Future<bool> _onResultViewerAutoWarnRequest(String debugInfo) async {
+    if (!mounted) return false;
+
+    return await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text('Auto Warn Debug Info'),
+            content: SizedBox(
+              width: 700,
+              child: SingleChildScrollView(
+                child: SelectableText(debugInfo),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(false),
+                child: const Text('Cancel'),
+              ),
+              ElevatedButton(
+                onPressed: () => Navigator.of(ctx).pop(true),
+                child: const Text('Continue'),
+              ),
+            ],
+          ),
+        ) ??
+        false;
   }
 
   Widget _buildProposedTasksPanel() {
@@ -1195,6 +1261,8 @@ class _JobResultViewerState extends State<JobResultViewer> {
       return;
     }
 
+    PlanTaskPathDecision? initialPlanDecision;
+
     if (item.source == _TaskSource.plan) {
       final initialDecision = await PlanHostScopeGuard.inspectTargetPath(
         item.fileLabel,
@@ -1210,37 +1278,46 @@ class _JobResultViewerState extends State<JobResultViewer> {
         );
         return;
       }
+
+      initialPlanDecision = initialDecision;
     }
 
     String? resolvedPath = await _pathResolver.locateFilePathSmart(item.fileLabel);
 
     if (resolvedPath == null) {
-      final fallbackFilePath = _fallbackNewFilePathFromSnapshot(
-        snapshot,
-        scopeFolderPaths,
-      );
+      final String suggestedRel;
 
-      final logicalDefault = item.fileLabel.isEmpty ? fallbackFilePath : item.fileLabel;
+      if (item.source == _TaskSource.plan &&
+          initialPlanDecision != null &&
+          !initialPlanDecision.isBlocked &&
+          initialPlanDecision.normalizedRelativePath.trim().isNotEmpty) {
+        suggestedRel = initialPlanDecision.normalizedRelativePath;
+      } else {
+        final fallbackFilePath = _fallbackNewFilePathFromSnapshot(
+          snapshot,
+          scopeFolderPaths,
+        );
 
-      final suggestedRel = PersistantFileHelper.resolveProjectPath(
-        logicalDefault,
-        projectRoot: _currentJob.basePathSnapshot,
-        scopeFolderPaths: scopeFolderPaths,
-      );
+        final logicalDefault = item.fileLabel.isEmpty ? fallbackFilePath : item.fileLabel;
+
+        suggestedRel = PersistantFileHelper.resolveProjectPath(
+          logicalDefault,
+          projectRoot: _currentJob.basePathSnapshot,
+          scopeFolderPaths: scopeFolderPaths,
+        );
+      }
 
       final res = await _showFileNotFoundDialog(suggestedRel);
       if (res == null) return;
 
       if (res.action == _NotFoundAction.createNew) {
-        final projectRel = PersistantFileHelper.resolveProjectPath(
-          res.editedRelativePath,
-          projectRoot: _currentJob.basePathSnapshot,
-          scopeFolderPaths: scopeFolderPaths,
-        );
+        String projectRel;
 
         if (item.source == _TaskSource.plan) {
+          final rawEdited = res.editedRelativePath.trim();
+
           final createDecision = await PlanHostScopeGuard.inspectTargetPath(
-            projectRel,
+            rawEdited,
             projectRoot: _currentJob.basePathSnapshot,
             scopeFolderPaths: scopeFolderPaths,
             configSnapshot: snapshot,
@@ -1249,13 +1326,23 @@ class _JobResultViewerState extends State<JobResultViewer> {
           if (createDecision.isBlocked) {
             _showPlanGuardBlockedMessage(
               decision: createDecision,
-              rawTarget: projectRel,
+              rawTarget: rawEdited,
             );
             return;
           }
+
+          projectRel = createDecision.normalizedRelativePath;
+        } else {
+          projectRel = PersistantFileHelper.resolveProjectPath(
+            res.editedRelativePath,
+            projectRoot: _currentJob.basePathSnapshot,
+            scopeFolderPaths: scopeFolderPaths,
+          );
         }
 
-        final abs = _pathResolver.absPath(projectRel);
+        final abs = item.source == _TaskSource.plan
+            ? _absProjectRelative(projectRel)
+            : _pathResolver.absPath(projectRel);
 
         try {
           await File(abs).parent.create(recursive: true);
@@ -1346,6 +1433,21 @@ class _JobResultViewerState extends State<JobResultViewer> {
     return absolute;
   }
 
+  String _absProjectRelative(String projectRelativePath) {
+    final root = _currentJob.basePathSnapshot.replaceAll('\\', '/').trim();
+    var rel = projectRelativePath.replaceAll('\\', '/').trim();
+
+    while (rel.startsWith('/')) {
+      rel = rel.substring(1);
+    }
+
+    if (rel.isEmpty) {
+      throw StateError('Refusing to create file for empty relative path.');
+    }
+
+    return '$root/$rel';
+  }
+
   Future<_NotFoundResult?> _showFileNotFoundDialog(String suggestedRelative) async {
     final ctrl = TextEditingController(text: suggestedRelative);
 
@@ -1360,8 +1462,8 @@ class _JobResultViewerState extends State<JobResultViewer> {
             children: [
               const Text(
                 'Do you want to create a new empty file to add the task to? '
-                'You can edit the suggested path below. The path will be normalized '
-                'according to the captured project config snapshot and selected workflow scopes.',
+                'For plan-origin tasks, the edited path is validated strictly against '
+                'the captured config snapshot before any file is created.',
               ),
               const SizedBox(height: 12),
               TextField(
