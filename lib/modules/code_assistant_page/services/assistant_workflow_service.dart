@@ -249,6 +249,7 @@ class AssistantWorkflowService {
       conversationId: conversationId,
       conversationAnswerId: answerId,
       basePathSnapshot: rootPath,
+      configSnapshot: attachCode ? snapshot : null,
       generator: (p) async {
         final addIns = await ProjectConfigProvider.getAdditionalAiInstructions(
           rootPath,
@@ -360,6 +361,7 @@ class AssistantWorkflowService {
       type: JobType.plan,
       prompt: jobPrompt,
       basePathSnapshot: rootPath,
+      configSnapshot: snapshot,
       generator: (_) async {
         final addIns = await ProjectConfigProvider.getAdditionalAiInstructions(
           rootPath,
@@ -383,7 +385,7 @@ class AssistantWorkflowService {
       },
     );
 
-    // Critical: register scopes as soon as the plan job exists.
+    // Critical: register the immutable snapshot as soon as the plan job exists.
     GlobalJobStarter.instance.registerGroupSnapshot(job.id, snapshot);
 
     await _awaitJob(job);

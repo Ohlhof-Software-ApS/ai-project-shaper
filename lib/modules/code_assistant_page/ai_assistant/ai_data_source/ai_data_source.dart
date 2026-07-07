@@ -9,12 +9,13 @@ import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_da
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/project_config.dart';
 
 /// Abstract AI data source interface used across the app.
-/// Methods now accept an optional list of [ContextImage]s for general context.
+/// Methods accept optional [ContextImage]s for general visual context.
 ///
-/// - [conversationHistoryJson] is currently only relevant for plan generation.
+/// [conversationHistoryJson] is currently only relevant for plan/generic generation.
 abstract class AiDataSource {
   String get projectRoot;
   String get additionalInstructions;
+
   Future<CodeUpdateResult> continueCode({
     List<ContextImage>? contextImages,
     required List<ProjectFile> projectFiles,
@@ -30,6 +31,7 @@ abstract class AiDataSource {
     String? conversationHistoryJson,
     ProjectConfigSnapshot? configSnapshot,
   });
+
   Future<CodePlanResult> reviewImplementation({
     required String input,
     required String acceptanceCriteria,
@@ -42,14 +44,17 @@ abstract class AiDataSource {
   Future<ImageResult> createImage(
     String input, {
     int n = 1,
-    String background,
+    String background = 'auto',
     String? aspectRatio,
     String? resolution,
     List<ContextImage>? contextImages,
   });
 
-  /// New: imagine a rich character/scene description to seed the artwork pipeline.
-  Future<ArtworkDescriptionResult> imagineArtwork({required String input, List<ContextImage>? contextImages});
+  /// Imagine a rich character/scene description to seed the artwork pipeline.
+  Future<ArtworkDescriptionResult> imagineArtwork({
+    required String input,
+    List<ContextImage>? contextImages,
+  });
 
   /// Generic prompt response.
   /// [conversationHistoryJson] is a JSON list of message objects.
@@ -62,6 +67,8 @@ abstract class AiDataSource {
     List<String>? contextSections,
   });
 
-  Future<MarketingAssistantResult> marketingAssistant(String prompt,
-      {required List<ContextImage> contextImages});
+  Future<MarketingAssistantResult> marketingAssistant(
+    String prompt, {
+    required List<ContextImage> contextImages,
+  });
 }

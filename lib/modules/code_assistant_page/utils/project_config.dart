@@ -160,16 +160,44 @@ class ProjectConfigOverride {
     };
   }
 
+  /// Loads the override config from [folderPath].
+  ///
+  /// Important fail-closed behavior:
+  /// - Missing override file => returns null.
+  /// - Existing but unreadable/invalid override file => throws [ProjectConfigException].
+  ///
+  /// This intentionally avoids silently replacing malformed overrides with an
+  /// empty config, because that can disable intended folder-specific extension
+  /// and instruction restrictions without the user noticing.
   static Future<ProjectConfigOverride?> loadForFolder(String folderPath) async {
+    final folder = _normalizePath(folderPath);
+    final filePath = _normalizePath('$folder/$fileName');
+    final file = File(filePath);
+
+    if (!await file.exists()) return null;
+
+    final String content;
     try {
-      final file = File('${folderPath.replaceAll('\\', '/')}/$fileName');
-      if (!await file.exists()) return null;
-      final content = await file.readAsString();
-      final decoded = jsonDecode(content);
-      if (decoded is! Map<String, dynamic>) return ProjectConfigOverride.empty();
-      return ProjectConfigOverride.fromJson(decoded);
-    } catch (_) {
-      return ProjectConfigOverride.empty();
+      content = await file.readAsString();
+    } catch (e) {
+      throw ProjectConfigException('Override config exists but cannot be read: $filePath -> $e');
+    }
+
+    final dynamic decoded;
+    try {
+      decoded = jsonDecode(content);
+    } catch (e) {
+      throw ProjectConfigException('Override config is invalid JSON: $filePath -> $e');
+    }
+
+    if (decoded is! Map) {
+      throw ProjectConfigException('Override config is not a JSON object: $filePath');
+    }
+
+    try {
+      return ProjectConfigOverride.fromJson(Map<String, dynamic>.from(decoded));
+    } catch (e) {
+      throw ProjectConfigException('Override config has invalid shape: $filePath -> $e');
     }
   }
 
