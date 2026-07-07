@@ -1,4 +1,4 @@
-lib/modules/code_assistant_page/widgets/project_config_editor_page.dart
-lib/modules/code_assistant_page/utils/global_job_starter.dart
-lib/modules/code_assistant_page/ai_assistant/ai_data_source/ai_data_source.dart
-lib/modules/code_assistant_page/code_assistant_page.dart
+lib/modules/code_assistant_page/utils/job_manager.dart
+lib/modules/code_assistant_page/utils/workflow_orchestrator.dart
+lib/modules/code_assistant_page/ai_assistant/open_ai_impl/openai_data_source.dart
+lib/modules/code_assistant_page/ai_assistant/gemini_data_source_impl/gemini_data_source.dart
