@@ -1,0 +1,4 @@
+lib/modules/code_assistant_page/widgets/project_config_editor_page.dart
+lib/modules/code_assistant_page/utils/job_models.dart
+lib/modules/code_assistant_page/utils/project_snapshot_builder.dart
+lib/modules/code_assistant_page/code_assistant_page.dart
