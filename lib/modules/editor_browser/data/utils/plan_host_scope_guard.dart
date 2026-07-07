@@ -271,7 +271,8 @@ class PlanHostScopeGuard {
     List<String>? scopeFolderPaths,
     ProjectConfigSnapshot? configSnapshot,
   }) async {
-    final effectiveSnapshot = configSnapshot ?? await ProjectConfigProvider.resolveActiveConfigSnapshot(projectRoot);
+    final effectiveSnapshot =
+        configSnapshot ?? await ProjectConfigProvider.resolveActiveConfigSnapshot(projectRoot);
 
     final requestedScopes = <String>[];
     if (scopeFolderPaths != null && scopeFolderPaths.isNotEmpty) {

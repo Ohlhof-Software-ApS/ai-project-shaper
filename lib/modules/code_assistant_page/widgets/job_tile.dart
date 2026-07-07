@@ -14,8 +14,13 @@ import 'working_preview.dart';
 import '../utils/global_job_starter.dart';
 
 class JobTile extends StatelessWidget {
-  const JobTile(
-      {super.key, required this.job, required this.onRemove, required this.onRerun, this.onOpenResults});
+  const JobTile({
+    super.key,
+    required this.job,
+    required this.onRemove,
+    required this.onRerun,
+    this.onOpenResults,
+  });
 
   final GenerationJob job;
   final VoidCallback onRemove;
@@ -26,42 +31,39 @@ class JobTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
 
-    // Handle waiting state styling
     final isWaiting = job.status == JobStatus.waiting;
 
-    // 1. Generate a deterministic color based on the Orchestration Group ID
     Color? groupTint;
     if (isWaiting) {
       groupTint = Colors.amber.withOpacity(0.15);
     } else if (job.groupId != null) {
-      // Hash the groupId to get a stable angle on the 360-degree color wheel
       final int hash = job.groupId!.hashCode.abs();
       final double hue = (hash % 360).toDouble();
-
-      // HSL is perfect here: low saturation (0.5), high lightness (0.7 for dark mode, adjust if needed), low opacity (0.12)
       groupTint = HSLColor.fromAHSL(0.12, hue, 0.6, 0.5).toColor();
     }
 
     final tileColor = groupTint;
 
-    // 2. Extract Project Name and Scope Folders
-    final String projectName = job.basePathSnapshot.split(Platform.pathSeparator).last;
-    final List<String> scopes = GlobalJobStarter.instance.getGroupScopes(job.groupId ?? job.id) ?? [];
-    final String scopeLabel = scopes.isEmpty ? 'Root' : scopes.map((s) => s.split('/').last).join(', ');
+    final String projectName = _projectNameFromPath(job.basePathSnapshot);
 
-    // 3. Update the Chips to include Project and Scope
+    final groupKey = (job.groupId ?? job.id).trim();
+    final snapshot = job.configSnapshot ?? GlobalJobStarter.instance.getGroupSnapshot(groupKey);
+    final scopeRelPaths = snapshot?.activeFolderRelPaths ?? const <String>[];
+
+    final String scopeLabel = scopeRelPaths.isEmpty
+        ? 'no config snapshot'
+        : scopeRelPaths.map((s) => s.trim().isEmpty ? '.' : s).join(', ');
+
     final isChild = job.parentId != null;
+
     final chipTexts = <String>[
       projectName,
+      if (snapshot != null) 'cfg ${snapshot.configName}',
       scopeLabel,
+      if (job.groupId != null) 'grp ${_shortId(job.groupId!, 4)}',
+      if (job.iteration != null) 'iter ${job.iteration}',
+      job.type.label.toLowerCase(),
     ];
-
-    if (job.groupId != null) {
-      final gid = job.groupId!;
-      chipTexts.add('grp ${gid.substring(0, gid.length >= 4 ? 4 : gid.length)}');
-    }
-    if (job.iteration != null) chipTexts.add('iter ${job.iteration}');
-    chipTexts.add(job.type.label.toLowerCase());
 
     Widget leadingIconFor(JobStatus s) {
       switch (s) {
@@ -121,7 +123,6 @@ class JobTile extends StatelessWidget {
                 children: [
                   thumb.Thumb(img: bytes),
                   const SizedBox(width: 8),
-                  // Also show pass/fail badge
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                     decoration: BoxDecoration(
@@ -150,13 +151,6 @@ class JobTile extends StatelessWidget {
 
     final head = StringBuffer(job.type.label);
     if ((job.titleSuffix ?? '').isNotEmpty) head.write(' - ${job.titleSuffix}');
-
-    if (job.groupId != null) {
-      final gid = job.groupId!;
-      chipTexts.add('group ${gid.substring(0, gid.length >= 6 ? 6 : gid.length)}');
-    }
-    if (job.iteration != null) chipTexts.add('iter ${job.iteration}');
-    chipTexts.add(job.type.label.toLowerCase());
 
     final stateBadge = _buildStateBadge(context);
     final failureBadges = _buildFailureBadges(context);
@@ -197,13 +191,20 @@ class JobTile extends StatelessWidget {
           ),
           if (isChild) ...[
             const SizedBox(width: 8),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-              decoration: BoxDecoration(
-                color: colorScheme.surfaceVariant,
-                borderRadius: BorderRadius.circular(999),
+            Flexible(
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                decoration: BoxDecoration(
+                  color: colorScheme.surfaceVariant,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  chipTexts.join(' • '),
+                  style: Theme.of(context).textTheme.bodySmall,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
-              child: Text(chipTexts.join(' • '), style: Theme.of(context).textTheme.bodySmall),
             ),
           ],
         ],
@@ -214,6 +215,29 @@ class JobTile extends StatelessWidget {
           subtitleText,
           if (previewRow != null) previewRow,
           const SizedBox(height: 6),
+          if (!isChild)
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: chipTexts
+                  .map(
+                    (text) => Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: colorScheme.surfaceVariant,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        text,
+                        style: Theme.of(context).textTheme.bodySmall,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  )
+                  .toList(growable: false),
+            ),
+          if (!isChild) const SizedBox(height: 6),
           if (failureBadges.isNotEmpty)
             Wrap(
               spacing: 6,
@@ -280,7 +304,6 @@ class JobTile extends StatelessWidget {
 
     if (!isChild) return tile;
 
-    // Add a subtle left border and background for child jobs
     return Container(
       decoration: BoxDecoration(
         border: Border(left: BorderSide(color: colorScheme.outlineVariant, width: 3)),
@@ -405,5 +428,17 @@ class JobTile extends StatelessWidget {
     final m = dt.minute.toString().padLeft(2, '0');
     final s = dt.second.toString().padLeft(2, '0');
     return '$h:$m:$s';
+  }
+
+  String _shortId(String value, int max) {
+    if (value.length <= max) return value;
+    return value.substring(0, max);
+  }
+
+  String _projectNameFromPath(String path) {
+    final normalized = path.replaceAll('\\', '/').trim();
+    final parts = normalized.split('/').where((e) => e.trim().isNotEmpty).toList(growable: false);
+    if (parts.isEmpty) return Platform.pathSeparator;
+    return parts.last;
   }
 }

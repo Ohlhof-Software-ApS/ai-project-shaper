@@ -82,7 +82,7 @@ class AiCodeJobManager extends ChangeNotifier {
       conversationId: source.conversationId,
       conversationAnswerId: source.conversationAnswerId,
       autoCommitEnabled: source.autoCommitEnabled,
-      configSnapshot: configSnapshot,
+      configSnapshot: configSnapshot ?? source.configSnapshot,
     );
 
     _jobs.insert(0, newJob);
@@ -149,19 +149,39 @@ class AiCodeJobManager extends ChangeNotifier {
 
       final groupKey = (job.groupId ?? job.id).trim();
 
-      List<String>? scopeFolderPaths = GlobalJobStarter.instance.getGroupSnapshot(groupKey)?.activeFolderAbsPaths;
+      final ProjectConfigSnapshot? effectiveSnapshot =
+          job.configSnapshot ?? GlobalJobStarter.instance.getGroupSnapshot(groupKey);
 
-      if (scopeFolderPaths == null || scopeFolderPaths.isEmpty) {
-        final currentScope = ProjectConfigProvider.getCurrentScopeFolderPath(job.basePathSnapshot);
+      final resultRequiresStrictScopes = _resultRequiresStrictScopedPersistence(res);
 
-        if (currentScope != null && currentScope.isNotEmpty) {
-          scopeFolderPaths = [currentScope];
-        } else {
-          final coreAbsPaths = await ProjectConfigProvider.getCoreProjectFolderPaths(
-            job.basePathSnapshot,
+      if (resultRequiresStrictScopes) {
+        if (effectiveSnapshot == null) {
+          throw ProjectConfigException(
+            'Generated code output requires a captured config snapshot, '
+            'but none was available for job ${job.id}. '
+            'This job will not be saved because persistence must not fall back to mutable active config state.',
           );
-          scopeFolderPaths = coreAbsPaths;
         }
+
+        if (effectiveSnapshot.folderPolicies.isEmpty) {
+          throw ProjectConfigException(
+            'Generated code output requires a captured config snapshot with at least one folder policy, '
+            'but snapshot "${effectiveSnapshot.configName}" has none.',
+          );
+        }
+      }
+
+      if (effectiveSnapshot != null && groupKey.isNotEmpty) {
+        GlobalJobStarter.instance.registerGroupSnapshot(groupKey, effectiveSnapshot);
+      }
+
+      final List<String>? scopeFolderPaths = effectiveSnapshot?.activeFolderAbsPaths;
+
+      if (resultRequiresStrictScopes && (scopeFolderPaths == null || scopeFolderPaths.isEmpty)) {
+        throw ProjectConfigException(
+          'Generated code output requires a captured config snapshot with at least one configured folder, '
+          'but none was available for job ${job.id}.',
+        );
       }
 
       final String? desiredBranch = GitWorkflowContext.instance.getBranchForRoot(job.basePathSnapshot);
@@ -181,6 +201,7 @@ class AiCodeJobManager extends ChangeNotifier {
       await res.saveToDisk(
         basePath: job.basePathSnapshot,
         scopeFolderPaths: scopeFolderPaths,
+        configSnapshot: effectiveSnapshot,
       );
 
       final canAttemptCommit =
@@ -206,6 +227,7 @@ class AiCodeJobManager extends ChangeNotifier {
                   rootPath: job.basePathSnapshot,
                   changedFiles: changedFiles,
                   groupId: groupKey,
+                  configSnapshot: effectiveSnapshot,
                 );
               }
 
@@ -284,6 +306,18 @@ class AiCodeJobManager extends ChangeNotifier {
     }
   }
 
+  bool _resultRequiresStrictScopedPersistence(PersistableResult result) {
+    final files = result.filesToPersistWithRaw();
+
+    for (final path in files.keys) {
+      if (result.shouldPersistUsingStrictSelectedScopes(path)) {
+        return true;
+      }
+    }
+
+    return false;
+  }
+
   Future<List<String>> _listChangedFiles(GitClient git, String rootPath) async {
     final res = await git.run(['status', '--porcelain'], workingDirectory: rootPath);
     if (!res.isSuccess) return const [];
@@ -319,126 +353,35 @@ class AiCodeJobManager extends ChangeNotifier {
     required String rootPath,
     required List<String> changedFiles,
     String? groupId,
+    ProjectConfigSnapshot? configSnapshot,
   }) async {
     try {
-      final normalizedChanged = changedFiles.map((f) => f.replaceAll('\\', '/').trim()).where((f) {
-        return f.isNotEmpty;
-      }).toList(growable: false);
+      final normalizedChanged = changedFiles
+          .map((f) => f.replaceAll('\\', '/').trim())
+          .where((f) => f.isNotEmpty)
+          .toList(growable: false);
 
       if (normalizedChanged.isEmpty) return false;
 
-      if ((groupId ?? '').trim().isNotEmpty) {
-        final groupScopes = GlobalJobStarter.instance.getGroupSnapshot(groupId!)?.activeFolderAbsPaths;
+      final snapshot = configSnapshot ??
+          ((groupId ?? '').trim().isEmpty ? null : GlobalJobStarter.instance.getGroupSnapshot(groupId!)) ??
+          await ProjectConfigProvider.resolveActiveConfigSnapshot(rootPath);
 
-        if (groupScopes != null && groupScopes.isNotEmpty) {
-          for (final scope in groupScopes) {
-            final scopeRel = _scopeToProjectRelativePath(scope, rootPath);
-            final normalizedScope = _normalizeFolderPath(scopeRel);
-
-            if (normalizedScope.isEmpty) {
-              return normalizedChanged.isNotEmpty;
-            }
-
-            for (final file in normalizedChanged) {
-              if (file == normalizedScope || file.startsWith('$normalizedScope/')) {
-                return true;
-              }
-            }
-          }
-
-          return false;
-        }
-      }
-
-      final currentScope = ProjectConfigProvider.getCurrentScopeFolderPath(rootPath);
-
-      if ((currentScope ?? '').trim().isNotEmpty) {
-        final currentScopeRel = _scopeToProjectRelativePath(currentScope!, rootPath);
-        final normalizedCurrentScope = _normalizeFolderPath(currentScopeRel);
-
-        if (normalizedCurrentScope.isEmpty) {
-          return normalizedChanged.isNotEmpty;
-        }
-
-        for (final file in normalizedChanged) {
-          if (file == normalizedCurrentScope || file.startsWith('$normalizedCurrentScope/')) {
-            return true;
-          }
-        }
-
+      if (snapshot.folderPolicies.isEmpty) {
         return false;
       }
 
-      final effectiveCoreAbs = await ProjectConfigProvider.getCoreProjectFolderPath(
-        rootPath,
-        useOverrideCoreFolder: false,
-      );
-
-      final coreRelative = _toProjectRelativePath(effectiveCoreAbs, rootPath);
-      final normalizedCore = _normalizeFolderPath(coreRelative);
-
-      if (normalizedCore.isEmpty) return normalizedChanged.isNotEmpty;
-
       for (final file in normalizedChanged) {
-        if (file == normalizedCore || file.startsWith('$normalizedCore/')) {
+        if (snapshot.matchingFolderPolicyForRelativePath(file) != null) {
           return true;
         }
       }
 
       return false;
     } catch (_) {
-      // Conservative fallback: if scope resolution itself fails, do not block commits.
-      return changedFiles.isNotEmpty;
+      // Scope/config resolution failure should not create a permissive commit path.
+      return false;
     }
-  }
-
-  String _scopeToProjectRelativePath(String rawScope, String rootPath) {
-    var scope = rawScope.replaceAll('\\', '/').trim();
-    final root = rootPath.replaceAll('\\', '/').trim();
-
-    if (scope.isEmpty) return '';
-
-    if (_isAbsolutePath(scope)) {
-      return _toProjectRelativePath(scope, root);
-    }
-
-    while (scope.startsWith('/')) {
-      scope = scope.substring(1);
-    }
-
-    return scope;
-  }
-
-  String _toProjectRelativePath(String maybeAbsolutePath, String rootPath) {
-    final rootNorm = rootPath.replaceAll('\\', '/').trim();
-    final pathNorm = maybeAbsolutePath.replaceAll('\\', '/').trim();
-
-    if (pathNorm == rootNorm) return '';
-
-    if (pathNorm.startsWith('$rootNorm/')) {
-      return pathNorm.substring(rootNorm.length + 1);
-    }
-
-    return pathNorm;
-  }
-
-  String _normalizeFolderPath(String raw) {
-    var v = raw.replaceAll('\\', '/').trim();
-
-    while (v.startsWith('/')) {
-      v = v.substring(1);
-    }
-
-    while (v.endsWith('/') && v.length > 1) {
-      v = v.substring(0, v.length - 1);
-    }
-
-    return v;
-  }
-
-  bool _isAbsolutePath(String p) {
-    if (p.startsWith('/')) return true;
-    return RegExp(r'^[A-Za-z]:[\\/]').hasMatch(p);
   }
 
   bool _isPlaceholderCommitMessage(String message) {
@@ -643,9 +586,8 @@ class AiCodeJobManager extends ChangeNotifier {
   }
 
   void clearFinished() {
-    _jobs.removeWhere(
-      (j) => j.status == JobStatus.success || j.status == JobStatus.error || j.status == JobStatus.cancelled,
-    );
+    _jobs.removeWhere((j) =>
+        j.status == JobStatus.success || j.status == JobStatus.error || j.status == JobStatus.cancelled);
 
     notifyListeners();
   }

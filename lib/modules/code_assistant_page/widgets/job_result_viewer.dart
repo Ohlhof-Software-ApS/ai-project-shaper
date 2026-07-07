@@ -169,25 +169,46 @@ class _JobResultViewerState extends State<JobResultViewer> {
 
   String get _currentGroupKey => _groupKeyForJob(_currentJob);
 
-  List<String>? _scopeFolderPathsForJob(GenerationJob job) {
+  ProjectConfigSnapshot? _snapshotForJob(GenerationJob job) {
     final groupKey = _groupKeyForJob(job);
-    final groupSnapshot = GlobalJobStarter.instance.getGroupSnapshot(groupKey);
+    return job.configSnapshot ?? GlobalJobStarter.instance.getGroupSnapshot(groupKey);
+  }
 
-    if (groupSnapshot != null) {
-      return groupSnapshot.activeFolderAbsPaths;
-    }
-
-    final currentScope = ProjectConfigProvider.getCurrentScopeFolderPath(job.basePathSnapshot);
-    if ((currentScope ?? '').trim().isNotEmpty) {
-      return [currentScope!];
-    }
-
-    return null;
+  List<String>? _scopeFolderPathsForJob(GenerationJob job) {
+    final snapshot = _snapshotForJob(job);
+    if (snapshot == null || snapshot.folderPolicies.isEmpty) return null;
+    return snapshot.activeFolderAbsPaths;
   }
 
   String? _primaryScope(List<String>? scopes) {
     if (scopes == null || scopes.isEmpty) return null;
     return scopes.first;
+  }
+
+  String _fallbackNewFilePathFromSnapshot(
+    ProjectConfigSnapshot? snapshot,
+    List<String>? scopeFolderPaths,
+  ) {
+    if (snapshot == null || snapshot.folderPolicies.isEmpty) {
+      return 'new_file.dart';
+    }
+
+    ProjectConfigFolderPolicy? policy;
+
+    final primary = _primaryScope(scopeFolderPaths);
+    if ((primary ?? '').trim().isNotEmpty) {
+      policy = snapshot.matchingFolderPolicyForAbsolutePath(primary!);
+    }
+
+    policy ??= snapshot.folderPolicies.first;
+
+    final allowed = policy.effectiveAllowedFileExtensions.toList()..sort();
+    final ext = allowed.isNotEmpty ? allowed.first : '.txt';
+
+    final folder = policy.folderRelPath.trim();
+    if (folder.isEmpty) return 'new_file$ext';
+
+    return '$folder/new_file$ext';
   }
 
   void _refreshPathResolverForCurrentJob() {
@@ -896,18 +917,25 @@ class _JobResultViewerState extends State<JobResultViewer> {
     if (_planTasks.isEmpty) return;
 
     final root = _currentJob.basePathSnapshot;
-    final snapshot = GlobalJobStarter.instance.getGroupSnapshot(_currentGroupKey);
-    final scopeFolderPaths = snapshot?.activeFolderAbsPaths ?? _scopeFolderPathsForJob(_currentJob);
+    final snapshot = _snapshotForJob(_currentJob);
 
-    if (snapshot != null) {
-      GlobalJobStarter.instance.registerGroupSnapshot(_currentGroupKey, snapshot);
+    if (snapshot == null || snapshot.folderPolicies.isEmpty) {
+      _showSnack(
+        'Cannot apply plan tasks: no captured config snapshot is available for this job/group.',
+      );
+      return;
     }
+
+    GlobalJobStarter.instance.registerGroupSnapshot(_currentGroupKey, snapshot);
+
+    final scopeFolderPaths = snapshot.activeFolderAbsPaths;
 
     final guarded = await PlanHostScopeGuard.filterPlanTasks(
       tasks: _planTasks,
       fileNames: _planFileNames,
       projectRoot: root,
       scopeFolderPaths: scopeFolderPaths,
+      configSnapshot: snapshot,
     );
 
     final prompt = 'Apply ${_planTasks.length} tasks as //TODO comments to the project.';
@@ -957,6 +985,7 @@ class _JobResultViewerState extends State<JobResultViewer> {
       parentId: _currentJob.id,
       groupId: _currentGroupKey,
       iteration: null,
+      configSnapshot: snapshot,
     );
 
     if (!guarded.hasAllowed) {
@@ -988,7 +1017,15 @@ class _JobResultViewerState extends State<JobResultViewer> {
       return;
     }
 
-    final snapshot = GlobalJobStarter.instance.getGroupSnapshot(_groupKeyForJob(rootPlanJob));
+    final snapshot = _snapshotForJob(rootPlanJob);
+    if (snapshot == null || snapshot.folderPolicies.isEmpty) {
+      _showSnack(
+        'Cannot start auto-loop: no captured config snapshot is available for this plan job.',
+      );
+      return;
+    }
+
+    GlobalJobStarter.instance.registerGroupSnapshot(_groupKeyForJob(rootPlanJob), snapshot);
 
     setState(() {
       _autoLoopRunning = true;
@@ -1148,13 +1185,22 @@ class _JobResultViewerState extends State<JobResultViewer> {
   }
 
   Future<void> _handleAddTask(_TaskItem item) async {
-    final scopeFolderPaths = _scopeFolderPathsForJob(_currentJob);
+    final snapshot = _snapshotForJob(_currentJob);
+    final scopeFolderPaths = snapshot?.activeFolderAbsPaths;
+
+    if (item.source == _TaskSource.plan && (snapshot == null || snapshot.folderPolicies.isEmpty)) {
+      _showSnack(
+        'Cannot add plan task: no captured config snapshot is available for this job/group.',
+      );
+      return;
+    }
 
     if (item.source == _TaskSource.plan) {
       final initialDecision = await PlanHostScopeGuard.inspectTargetPath(
         item.fileLabel,
         projectRoot: _currentJob.basePathSnapshot,
         scopeFolderPaths: scopeFolderPaths,
+        configSnapshot: snapshot,
       );
 
       if (initialDecision.isBlocked) {
@@ -1169,8 +1215,9 @@ class _JobResultViewerState extends State<JobResultViewer> {
     String? resolvedPath = await _pathResolver.locateFilePathSmart(item.fileLabel);
 
     if (resolvedPath == null) {
-      final fallbackFilePath = await ProjectConfigProvider.fallbackNewFilePath(
-        scopeFolderPath: _primaryScope(scopeFolderPaths),
+      final fallbackFilePath = _fallbackNewFilePathFromSnapshot(
+        snapshot,
+        scopeFolderPaths,
       );
 
       final logicalDefault = item.fileLabel.isEmpty ? fallbackFilePath : item.fileLabel;
@@ -1196,6 +1243,7 @@ class _JobResultViewerState extends State<JobResultViewer> {
             projectRel,
             projectRoot: _currentJob.basePathSnapshot,
             scopeFolderPaths: scopeFolderPaths,
+            configSnapshot: snapshot,
           );
 
           if (createDecision.isBlocked) {
@@ -1235,6 +1283,7 @@ class _JobResultViewerState extends State<JobResultViewer> {
         resolvedPath,
         projectRoot: _currentJob.basePathSnapshot,
         scopeFolderPaths: scopeFolderPaths,
+        configSnapshot: snapshot,
       );
 
       if (finalDecision.isBlocked) {
@@ -1312,7 +1361,7 @@ class _JobResultViewerState extends State<JobResultViewer> {
               const Text(
                 'Do you want to create a new empty file to add the task to? '
                 'You can edit the suggested path below. The path will be normalized '
-                'according to the current project and selected workflow scopes.',
+                'according to the captured project config snapshot and selected workflow scopes.',
               ),
               const SizedBox(height: 12),
               TextField(

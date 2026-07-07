@@ -39,7 +39,8 @@ class AssistantWorkflowService {
     final normalizedPath = targetPath.replaceAll('\\', '/');
     final slashIndex = normalizedPath.lastIndexOf('/');
     final extIndex = normalizedPath.lastIndexOf('.');
-    final ext = (extIndex > slashIndex && extIndex > 0) ? normalizedPath.substring(extIndex).toLowerCase() : '';
+    final ext =
+        (extIndex > slashIndex && extIndex > 0) ? normalizedPath.substring(extIndex).toLowerCase() : '';
 
     if (!policy.effectiveAllowedFileExtensions.contains(ext)) {
       throw Exception('File extension is not allowed.');

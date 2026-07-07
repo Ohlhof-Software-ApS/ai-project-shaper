@@ -1,12 +1,11 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:ai_project_shaper/constants.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistable_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistant_file_helper.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/open_ai_json_property.dart';
-import '../../../utils/project_config.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/utils/project_config.dart';
 
 class ScreenshotReviewResult extends PersistableResult {
   final int score; // 0-100
@@ -80,66 +79,114 @@ class ScreenshotReviewResult extends PersistableResult {
       'score.txt': '$score',
       'result.txt': passed ? 'PASSED' : 'FAILED',
     };
+
     if (originalImageBase64 != null) {
       map['screenshot.png'] = originalImageBase64!;
     }
+
     return map;
   }
 
   @override
-  Future<String> saveToDisk(
-      {required String basePath, bool treatBaseAsProjectRoot = true, List<String>? scopeFolderPaths}) async {
+  Future<String> saveToDisk({
+    required String basePath,
+    bool treatBaseAsProjectRoot = true,
+    List<String>? scopeFolderPaths,
+    ProjectConfigSnapshot? configSnapshot,
+  }) async {
     final outDir = Directory(basePath);
     final files = filesToPersistWithRaw();
 
-    for (final entry in files.entries) {
-      if (treatBaseAsProjectRoot) {
-        // Optional extension gating via project config
-        final allowed = await ProjectConfigProvider.isAllowedExtension(basePath, entry.key);
-        if (!allowed && entry.key != 'screenshot.png') {
-          // skip writing this file, unless it is our screenshot
-          continue;
-        }
-
+    if (!treatBaseAsProjectRoot) {
+      for (final entry in files.entries) {
         if (entry.key == 'screenshot.png') {
-          // Special handling for binary screenshot data stored as base64 in filesToPersist map
           try {
             final bytes = base64Decode(entry.value);
-            final relPath = PersistantFileHelper.ensureProjectRelative(entry.key, projectRoot: basePath);
-            final safeRel = PersistantFileHelper.sanitizeRelativePath(relPath);
-
-            final file = File('${outDir.path}/$safeRel').absolute;
-            if (file.path.startsWith(outDir.absolute.path)) {
-              await file.parent.create(recursive: true);
-              await file.writeAsBytes(bytes);
-            }
-          } catch (e) {
-            print('Failed to save screenshot binary: $e');
+            final file = File('${outDir.path}/screenshot.png');
+            await file.parent.create(recursive: true);
+            await file.writeAsBytes(bytes);
+          } catch (_) {
+            // Ignore malformed screenshot payloads.
           }
         } else {
           await PersistantFileHelper.writeFile(
             outDir,
             entry.key,
             entry.value,
-            projectRoot: basePath,
           );
         }
-      } else {
-        // Legacy mode
-        if (entry.key == 'screenshot.png') {
-          try {
-            final bytes = base64Decode(entry.value);
-            final file = File('${outDir.path}/${entry.key}');
-            await file.parent.create(recursive: true);
-            await file.writeAsBytes(bytes);
-          } catch (_) {}
-        } else {
-          await PersistantFileHelper.writeFile(outDir, entry.key, entry.value);
-        }
       }
+
+      print('output dir: ${outDir.path}');
+      return outDir.path;
+    }
+
+    // Screenshot review is a report artifact, not generated code. Keep all text
+    // outputs and the screenshot itself under planning meta, independent of the
+    // selected code scopes.
+    for (final entry in files.entries) {
+      if (entry.key == 'screenshot.png') {
+        try {
+          final bytes = base64Decode(entry.value);
+          final ts = PersistantFileHelper.timestampYYYYMMddHHmmsss(DateTime.now());
+          final rel = '$kPlanningMetaDir/screenshot_review_$ts.png';
+
+          await _writeProjectRelativeBytes(
+            outDir,
+            rel,
+            bytes,
+          );
+        } catch (e) {
+          print('Failed to save screenshot binary: $e');
+        }
+
+        continue;
+      }
+
+      final rel = PersistantFileHelper.resolvePlanningMetaPath(entry.key);
+
+      await PersistantFileHelper.writeProjectRelativeFile(
+        outDir,
+        rel,
+        entry.value,
+      );
     }
 
     print('output dir: ${outDir.path}');
     return outDir.path;
+  }
+
+  Future<void> _writeProjectRelativeBytes(
+    Directory dir,
+    String projectRelativePath,
+    List<int> bytes,
+  ) async {
+    final relPath = PersistantFileHelper.sanitizeRelativePath(projectRelativePath);
+
+    if (relPath.trim().isEmpty) {
+      throw StateError('Refusing to write empty relative path.');
+    }
+
+    final file = File('${dir.path}/$relPath').absolute;
+
+    final baseAbs = _normalizePath(dir.absolute.path);
+    final fileAbs = _normalizePath(file.path);
+
+    if (fileAbs != baseAbs && !fileAbs.startsWith('$baseAbs/')) {
+      throw StateError('Refusing to write outside of base directory: ${file.path}');
+    }
+
+    await file.parent.create(recursive: true);
+    await file.writeAsBytes(bytes);
+  }
+
+  String _normalizePath(String path) {
+    var p = path.replaceAll('\\', '/').trim();
+
+    while (p.endsWith('/') && p.length > 1) {
+      p = p.substring(0, p.length - 1);
+    }
+
+    return p;
   }
 }

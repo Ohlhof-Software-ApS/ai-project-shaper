@@ -339,7 +339,8 @@ class _ProjectConfigEditorPageState extends State<ProjectConfigEditorPage> {
                   if (_resolved != null)
                     Padding(
                       padding: const EdgeInsets.only(bottom: 12),
-                      child: Text('Active Config: ${_resolved!.configName}', style: Theme.of(context).textTheme.headlineSmall),
+                      child: Text('Active Config: ${_resolved!.configName}',
+                          style: Theme.of(context).textTheme.headlineSmall),
                     ),
                   _buildScopeInfoCard(context),
                   const SizedBox(height: 12),
@@ -424,10 +425,12 @@ class _ProjectConfigEditorPageState extends State<ProjectConfigEditorPage> {
                           border: OutlineInputBorder(),
                           labelText: 'Select Config',
                         ),
-                        items: configs.map((c) => DropdownMenuItem<String>(
-                          value: c.name,
-                          child: Text(c.name),
-                        )).toList(),
+                        items: configs
+                            .map((c) => DropdownMenuItem<String>(
+                                  value: c.name,
+                                  child: Text(c.name),
+                                ))
+                            .toList(),
                         onChanged: (val) async {
                           if (val != null && val != active.name) {
                             try {
@@ -458,14 +461,17 @@ class _ProjectConfigEditorPageState extends State<ProjectConfigEditorPage> {
                             ),
                             actions: [
                               TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-                              ElevatedButton(onPressed: () => Navigator.pop(ctx, ctrl.text.trim()), child: const Text('Create')),
+                              ElevatedButton(
+                                  onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
+                                  child: const Text('Create')),
                             ],
                           ),
                         );
 
                         if (name != null && name.isNotEmpty) {
                           try {
-                            await ProjectConfigProvider.createNamedConfigFromDefault(widget.projectRootPath, name);
+                            await ProjectConfigProvider.createNamedConfigFromDefault(
+                                widget.projectRootPath, name);
                             _loadConfig();
                           } catch (e) {
                             _showSnack(e.toString());
@@ -559,9 +565,8 @@ class _ProjectConfigEditorPageState extends State<ProjectConfigEditorPage> {
                 child: CircularProgressIndicator(strokeWidth: 2),
               )
             : const Icon(Icons.add),
-        label: Text(_activeScopeCreateInProgress
-            ? 'Creating override...'
-            : 'Create override in active scope'),
+        label:
+            Text(_activeScopeCreateInProgress ? 'Creating override...' : 'Create override in active scope'),
       );
     }
 
@@ -1097,7 +1102,7 @@ class _ProjectConfigEditorPageState extends State<ProjectConfigEditorPage> {
     if (v.startsWith('/') || v.startsWith('\\')) return 'Absolute paths are not allowed: $v';
     if (v.endsWith('/') || v.endsWith('\\')) return 'Trailing slashes are not allowed: $v';
     if (v.contains('//') || v.contains('\\\\')) return 'Repeated slashes are not allowed: $v';
-    
+
     final segments = v.split(RegExp(r'[\\/]'));
     for (final s in segments) {
       if (s.trim().isEmpty) return 'Empty segments are not allowed: $v';

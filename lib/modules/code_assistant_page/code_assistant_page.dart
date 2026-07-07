@@ -484,27 +484,28 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
 
   Future<bool> _onAutoWarnRequest(String debugInfo) async {
     return await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Auto Warn Debug Info'),
-        content: SizedBox(
-          width: 600,
-          child: SingleChildScrollView(
-            child: SelectableText(debugInfo),
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text('Auto Warn Debug Info'),
+            content: SizedBox(
+              width: 600,
+              child: SingleChildScrollView(
+                child: SelectableText(debugInfo),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(false),
+                child: const Text('Cancel'),
+              ),
+              ElevatedButton(
+                onPressed: () => Navigator.of(ctx).pop(true),
+                child: const Text('Continue'),
+              ),
+            ],
           ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Continue'),
-          ),
-        ],
-      ),
-    ) ?? false;
+        ) ??
+        false;
   }
 
   Future<void> _savePlan() async {
@@ -516,7 +517,10 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
 
     try {
       final corePaths = await ProjectConfigProvider.getCoreProjectFolderPaths(currentGlobalEditorRootPath);
-      final scopeFolderPath = corePaths.isNotEmpty ? corePaths.first : await ProjectConfigProvider.getCoreProjectFolderPath(currentGlobalEditorRootPath, useOverrideCoreFolder: false);
+      final scopeFolderPath = corePaths.isNotEmpty
+          ? corePaths.first
+          : await ProjectConfigProvider.getCoreProjectFolderPath(currentGlobalEditorRootPath,
+              useOverrideCoreFolder: false);
       await ProjectConfigProvider.setCurrentForRoot(currentGlobalEditorRootPath,
           scopeFolderPath: scopeFolderPath);
 
@@ -548,8 +552,8 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
         return;
       }
 
-      await AssistantWorkflowService.instance
-          .savePlan(targetPath: selectedFilePath, prompt: singleLinePrompt, rootPath: currentGlobalEditorRootPath);
+      await AssistantWorkflowService.instance.savePlan(
+          targetPath: selectedFilePath, prompt: singleLinePrompt, rootPath: currentGlobalEditorRootPath);
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -716,7 +720,8 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                     icon: const Icon(Icons.tune),
                     label: Text(label),
                     style: TextButton.styleFrom(
-                      foregroundColor: Theme.of(context).appBarTheme.iconTheme?.color ?? Theme.of(context).colorScheme.onSurface,
+                      foregroundColor: Theme.of(context).appBarTheme.iconTheme?.color ??
+                          Theme.of(context).colorScheme.onSurface,
                     ),
                   );
                 },
@@ -1369,7 +1374,7 @@ class _PlanStatusBanner extends StatelessWidget {
                 ),
               ),
               TextButton.icon(
-                onPressed: () => _showCriteriaEditor(context, planJob!), 
+                onPressed: () => _showCriteriaEditor(context, planJob!),
                 icon: const Icon(Icons.edit_note),
                 label: const Text('View/Edit Criteria'),
               ),

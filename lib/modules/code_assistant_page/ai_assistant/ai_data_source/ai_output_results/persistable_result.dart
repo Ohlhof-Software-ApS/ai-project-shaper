@@ -33,7 +33,9 @@ abstract class PersistableResult {
   /// For those files, persistence is fail-closed:
   /// - no fallback to first selected scope,
   /// - no out_of_scope metadata rerouting,
-  /// - output path must explicitly be inside one selected scope.
+  /// - output path must explicitly be inside one selected scope,
+  /// - a captured [ProjectConfigSnapshot] must be provided so extension policy
+  ///   cannot drift if the user changes the active config while a job runs.
   bool shouldPersistUsingStrictSelectedScopes(String relativePath) => false;
 
   /// Result/report artifacts like `result.md`, `tasks.md`, `_raw.json`, etc.
@@ -55,9 +57,40 @@ abstract class PersistableResult {
     required String basePath,
     bool treatBaseAsProjectRoot = true,
     List<String>? scopeFolderPaths,
+    ProjectConfigSnapshot? configSnapshot,
   }) async {
     final outDir = Directory(basePath);
     final files = filesToPersistWithRaw();
+
+    final strictOutputPaths =
+        files.keys.where((path) => shouldPersistUsingStrictSelectedScopes(path)).toList(growable: false);
+
+    final effectiveScopeFolderPaths = scopeFolderPaths ?? configSnapshot?.activeFolderAbsPaths;
+
+    if (strictOutputPaths.isNotEmpty) {
+      if (configSnapshot == null) {
+        throw const ProjectConfigException(
+          'Generated code output requires a captured ProjectConfigSnapshot at persistence time, '
+          'but none was provided. Refusing to save generated code because extension and folder policy '
+          'would otherwise depend on mutable active config state.',
+        );
+      }
+
+      if (configSnapshot.folderPolicies.isEmpty) {
+        throw ProjectConfigException(
+          'Generated code output requires a config snapshot with folder policies, '
+          'but snapshot "${configSnapshot.configName}" has none.',
+        );
+      }
+
+      if (effectiveScopeFolderPaths == null || effectiveScopeFolderPaths.isEmpty) {
+        throw ProjectConfigException(
+          'Generated code output requires selected config scope folders, '
+          'but snapshot "${configSnapshot.configName}" has no active folders.',
+        );
+      }
+    }
+
     final skipped = <_SkippedPersistedOutput>[];
 
     for (final entry in files.entries) {
@@ -67,7 +100,8 @@ abstract class PersistableResult {
           basePath: basePath,
           rawPath: entry.key,
           contents: entry.value,
-          scopeFolderPaths: scopeFolderPaths,
+          scopeFolderPaths: effectiveScopeFolderPaths,
+          configSnapshot: configSnapshot,
           skipped: skipped,
         );
       } else {
@@ -75,7 +109,7 @@ abstract class PersistableResult {
           outDir,
           entry.key,
           entry.value,
-          scopeFolderPaths: scopeFolderPaths,
+          scopeFolderPaths: effectiveScopeFolderPaths,
         );
       }
     }
@@ -97,15 +131,26 @@ abstract class PersistableResult {
     required String rawPath,
     required String contents,
     required List<String>? scopeFolderPaths,
+    required ProjectConfigSnapshot? configSnapshot,
     required List<_SkippedPersistedOutput> skipped,
   }) async {
-    final hasScopes = scopeFolderPaths != null && scopeFolderPaths.isNotEmpty;
-    final strict = hasScopes && shouldPersistUsingStrictSelectedScopes(rawPath);
+    final requiresStrict = shouldPersistUsingStrictSelectedScopes(rawPath);
 
     String resolvedRelPath;
     String? extensionScopeFolderPath;
 
-    if (strict) {
+    if (requiresStrict) {
+      if (scopeFolderPaths == null || scopeFolderPaths.isEmpty) {
+        skipped.add(
+          _SkippedPersistedOutput(
+            rawPath: rawPath,
+            normalizedPath: '',
+            reason: 'Generated code output requires selected config scope folders, but none were provided.',
+          ),
+        );
+        return;
+      }
+
       final decision = PersistantFileHelper.inspectStrictInsideScopes(
         rawPath,
         projectRoot: basePath,
@@ -139,11 +184,10 @@ abstract class PersistableResult {
       }
 
       extensionScopeFolderPath = PersistantFileHelper.matchingScopeFolderPathForRelativePath(
-            resolvedRelPath,
-            projectRoot: basePath,
-            scopeFolderPaths: scopeFolderPaths,
-          ) ??
-          ProjectConfigProvider.getCurrentScopeFolderPath(basePath);
+        resolvedRelPath,
+        projectRoot: basePath,
+        scopeFolderPaths: scopeFolderPaths,
+      );
     }
 
     final bypassGate = _shouldBypassExtensionGate(resolvedRelPath);
@@ -154,6 +198,7 @@ abstract class PersistableResult {
             basePath,
             resolvedRelPath,
             scopeFolderPath: extensionScopeFolderPath,
+            snapshot: configSnapshot,
           );
 
     if (!allowed) {
@@ -161,8 +206,9 @@ abstract class PersistableResult {
         _SkippedPersistedOutput(
           rawPath: rawPath,
           normalizedPath: resolvedRelPath,
-          reason:
-              'File extension is not allowed for the matching scope/config. Matching scope: ${extensionScopeFolderPath ?? '(none)'}',
+          reason: 'File extension is not allowed for the matching captured config scope. '
+              'Matching scope: ${extensionScopeFolderPath ?? '(none)'}. '
+              'Config snapshot: ${configSnapshot?.configName ?? '(none)'}.',
         ),
       );
       return;
@@ -200,7 +246,9 @@ abstract class PersistableResult {
         'The following generated result files were not written because they violated scoped write policy or extension policy.',
       )
       ..writeln()
-      ..writeln('This is intentional fail-closed behavior to avoid accidental writes into the wrong folder.')
+      ..writeln(
+        'This is intentional fail-closed behavior to avoid accidental writes into the wrong folder.',
+      )
       ..writeln();
 
     for (final item in skipped) {

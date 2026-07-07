@@ -25,11 +25,11 @@ class PendingAction<T> {
 /// Global starter to allow starting new jobs from deeper parts of the UI
 /// such as result viewers, editors, remote control, and orchestration steps.
 ///
-/// Important scope behavior:
-/// - Plan workflow scopes are registered by group id.
-/// - Child jobs retrieve these scopes from the group registry.
-/// - Resume/rerun paths reuse the captured group scopes instead of falling back
-///   to stale global/current scope state.
+/// Important scope/config behavior:
+/// - Plan workflow config snapshots are registered by group id.
+/// - Child jobs retrieve these snapshots from the group registry.
+/// - Resume/rerun paths reuse captured snapshots instead of relying on mutable
+///   active/current config state.
 class GlobalJobStarter {
   GlobalJobStarter._();
 
@@ -43,7 +43,7 @@ class GlobalJobStarter {
   // Explicitly cancelled orchestration groups.
   final Set<String> _cancelledGroups = <String>{};
 
-  // Group scope context captured at orchestration start; reused by auto-resume.
+  // Group config context captured at orchestration start; reused by auto-resume.
   final Map<String, ProjectConfigSnapshot> _groupSnapshotsById = {};
 
   // Registry for pending UI actions that need to be triggered by user interaction.
@@ -75,6 +75,20 @@ class GlobalJobStarter {
     final g = (groupId ?? '').trim();
     if (g.isEmpty) return null;
     return _groupSnapshotsById[g];
+  }
+
+  /// Backward-compatible convenience accessor.
+  ///
+  /// Older widgets/call sites used "group scopes" directly. The canonical state
+  /// is now the immutable [ProjectConfigSnapshot], but this method keeps older
+  /// display code from breaking and returns the captured folder list.
+  List<String>? getGroupScopes(
+    String? groupId, {
+    bool absolute = true,
+  }) {
+    final snapshot = getGroupSnapshot(groupId);
+    if (snapshot == null) return null;
+    return absolute ? snapshot.activeFolderAbsPaths : snapshot.activeFolderRelPaths;
   }
 
   /// Register whether a plan group should be eligible for auto-resume.
@@ -113,7 +127,7 @@ class GlobalJobStarter {
     _cancelledGroups.add(g);
     _autoResumeGroups.remove(g);
 
-    // Cancellation intentionally clears scopes because this group must not
+    // Cancellation intentionally clears snapshots because this group must not
     // resume after being explicitly cancelled.
     _groupSnapshotsById.remove(g);
 
@@ -189,6 +203,9 @@ class GlobalJobStarter {
   ///
   /// [basePathSnapshot] is optional for backward compatibility. When omitted,
   /// the current global editor root is used.
+  ///
+  /// [configSnapshot] is preferred. If omitted, a previously registered group
+  /// snapshot is reused.
   GenerationJob? startSubJob({
     required JobType type,
     required String prompt,
@@ -199,6 +216,7 @@ class GlobalJobStarter {
     String? groupId,
     int? iteration,
     bool autoCommitEnabled = true,
+    ProjectConfigSnapshot? configSnapshot,
   }) {
     final m = _manager;
     if (m == null) return null;
@@ -230,6 +248,13 @@ class GlobalJobStarter {
       }
     }
 
+    final effectiveSnapshot =
+        configSnapshot ?? (effectiveGroup.isEmpty ? null : getGroupSnapshot(effectiveGroup));
+
+    if (effectiveSnapshot != null && effectiveGroup.isNotEmpty) {
+      registerGroupSnapshot(effectiveGroup, effectiveSnapshot);
+    }
+
     return m.startJob(
       type: type,
       prompt: prompt,
@@ -240,6 +265,7 @@ class GlobalJobStarter {
       groupId: groupId,
       iteration: iteration,
       autoCommitEnabled: autoCommitEnabled,
+      configSnapshot: effectiveSnapshot,
     );
   }
 
@@ -260,21 +286,17 @@ class GlobalJobStarter {
     final root = planJob.basePathSnapshot;
 
     final existingSnapshot = getGroupSnapshot(planJob.id);
-    final requestedSnapshot = configSnapshot ?? existingSnapshot;
+    final requestedSnapshot = configSnapshot ?? planJob.configSnapshot ?? existingSnapshot;
 
     final snapshotToUse = requestedSnapshot ?? await ProjectConfigProvider.resolveActiveConfigSnapshot(root);
 
+    if (snapshotToUse.folderPolicies.isEmpty) {
+      throw ProjectConfigException(
+        'Cannot run auto plan workflow because config snapshot "${snapshotToUse.configName}" has no folder policies.',
+      );
+    }
+
     registerGroupSnapshot(planJob.id, snapshotToUse);
-
-    final effectiveScope = snapshotToUse.activeFolderAbsPaths.isNotEmpty ? snapshotToUse.activeFolderAbsPaths.first : await ProjectConfigProvider.getCoreProjectFolderPath(
-      root,
-      useOverrideCoreFolder: false,
-    );
-
-    await ProjectConfigProvider.setCurrentForRoot(
-      root,
-      scopeFolderPath: effectiveScope,
-    );
 
     // This is an explicit fresh auto-run request for this group.
     clearGroupCancellation(planJob.id);
@@ -338,22 +360,17 @@ class GlobalJobStarter {
 
     final root = job.basePathSnapshot;
 
-    final snapshot = getGroupSnapshot(job.groupId!);
+    final effectiveSnapshot = job.configSnapshot ??
+        getGroupSnapshot(job.groupId!) ??
+        await ProjectConfigProvider.resolveActiveConfigSnapshot(root);
 
-    final effectiveSnapshot = snapshot ?? await ProjectConfigProvider.resolveActiveConfigSnapshot(root);
-    
-    final primaryScope = effectiveSnapshot.activeFolderAbsPaths.isNotEmpty ? effectiveSnapshot.activeFolderAbsPaths.first : null;
+    if (effectiveSnapshot.folderPolicies.isEmpty) {
+      throw ProjectConfigException(
+        'Cannot resume plan workflow because config snapshot "${effectiveSnapshot.configName}" has no folder policies.',
+      );
+    }
 
-    final resolvedPrimaryScope = primaryScope ??
-        await ProjectConfigProvider.getCoreProjectFolderPath(
-          root,
-          useOverrideCoreFolder: false,
-        );
-
-    await ProjectConfigProvider.setCurrentForRoot(
-      root,
-      scopeFolderPath: resolvedPrimaryScope,
-    );
+    registerGroupSnapshot(job.groupId!, effectiveSnapshot);
 
     final orchestrator = WorkflowOrchestrator(manager: m);
 

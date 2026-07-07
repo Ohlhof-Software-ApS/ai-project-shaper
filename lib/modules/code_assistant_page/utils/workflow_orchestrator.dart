@@ -44,7 +44,16 @@ class WorkflowOrchestrator {
     final root = planJob.basePathSnapshot;
     final groupId = planJob.id;
 
-    final snapshot = configSnapshot ?? await ProjectConfigProvider.resolveActiveConfigSnapshot(root);
+    final snapshot = configSnapshot ??
+        planJob.configSnapshot ??
+        GlobalJobStarter.instance.getGroupSnapshot(groupId) ??
+        await ProjectConfigProvider.resolveActiveConfigSnapshot(root);
+
+    if (snapshot.folderPolicies.isEmpty) {
+      throw ProjectConfigException(
+        'Cannot run auto plan cycle because config snapshot "${snapshot.configName}" has no folder policies.',
+      );
+    }
 
     GlobalJobStarter.instance.registerGroupSnapshot(groupId, snapshot);
     final workflowScopeFolderPaths = snapshot.activeFolderAbsPaths;
@@ -88,6 +97,7 @@ class WorkflowOrchestrator {
           fileNames: currentFiles,
           projectRoot: root,
           scopeFolderPaths: workflowScopeFolderPaths,
+          configSnapshot: snapshot,
         );
 
         if (guarded.hasBlocked) {
@@ -105,9 +115,12 @@ class WorkflowOrchestrator {
           prompt: 'Apply ${currentTasks.length} tasks as //TODO comments to the project.',
           generator: (_) async {
             final cap = guarded.allowedTasks.length > 7 ? 7 : guarded.allowedTasks.length;
+            final cappedTasks = guarded.allowedTasks.sublist(0, cap);
+            final cappedFiles = guarded.allowedFileNames.sublist(0, cap);
+
             final report = await TaskApplicator.apply(
-              tasks: guarded.allowedTasks.sublist(0, cap),
-              fileNames: guarded.allowedFileNames,
+              tasks: cappedTasks,
+              fileNames: cappedFiles,
               rootPath: root,
               scopeFolderPaths: workflowScopeFolderPaths,
             );
@@ -170,12 +183,13 @@ class WorkflowOrchestrator {
           final configName = snapshot.configName;
           final allowedExts = await ProjectConfigProvider.getAllowedFileExtensions(
             root,
-            scopeFolderPath: snapshot.activeFolderAbsPaths.isNotEmpty ? snapshot.activeFolderAbsPaths.first : null,
+            scopeFolderPath:
+                snapshot.activeFolderAbsPaths.isNotEmpty ? snapshot.activeFolderAbsPaths.first : null,
             snapshot: snapshot,
           );
           final fileNames = updatedProjectFileList.map((e) => e.filePath).join('\n');
           final debugString =
-              "Active Config: $configName\nCore Folders: ${(workflowScopeFolderPaths).join(', ')}\nAllowed Extensions: ${allowedExts.join(', ')}\nFiles:\n$fileNames";
+              "Active Config: $configName\nCore Folders: ${workflowScopeFolderPaths.join(', ')}\nAllowed Extensions: ${allowedExts.join(', ')}\nFiles:\n$fileNames";
           if (onAutoWarnRequest != null) {
             final proceed = await onAutoWarnRequest(debugString);
             if (!proceed) {
@@ -190,7 +204,8 @@ class WorkflowOrchestrator {
           type: JobType.update,
           prompt: 'Continue implementation based on attached project snapshot.',
           generator: (_) async {
-            final primaryScope = snapshot.activeFolderAbsPaths.isNotEmpty ? snapshot.activeFolderAbsPaths.first : null;
+            final primaryScope =
+                snapshot.activeFolderAbsPaths.isNotEmpty ? snapshot.activeFolderAbsPaths.first : null;
             final addIns = await ProjectConfigProvider.getAdditionalAiInstructions(
               root,
               scopeFolderPath: primaryScope,
@@ -293,6 +308,7 @@ class WorkflowOrchestrator {
             parentId: planJob.id,
             groupId: groupId,
             iteration: iteration,
+            configSnapshot: snapshot,
           );
 
           humanReviewJob.status = JobStatus.waiting;
@@ -336,12 +352,13 @@ class WorkflowOrchestrator {
           final configName = snapshot.configName;
           final allowedExts = await ProjectConfigProvider.getAllowedFileExtensions(
             root,
-            scopeFolderPath: snapshot.activeFolderAbsPaths.isNotEmpty ? snapshot.activeFolderAbsPaths.first : null,
+            scopeFolderPath:
+                snapshot.activeFolderAbsPaths.isNotEmpty ? snapshot.activeFolderAbsPaths.first : null,
             snapshot: snapshot,
           );
           final fileNames = reviewProjectFiles.map((e) => e.filePath).join('\n');
           final debugString =
-              "Active Config: $configName\nCore Folders: ${(workflowScopeFolderPaths).join(', ')}\nAllowed Extensions: ${allowedExts.join(', ')}\nFiles:\n$fileNames";
+              "Active Config: $configName\nCore Folders: ${workflowScopeFolderPaths.join(', ')}\nAllowed Extensions: ${allowedExts.join(', ')}\nFiles:\n$fileNames";
           if (onAutoWarnRequest != null) {
             final proceed = await onAutoWarnRequest(debugString);
             if (!proceed) {
@@ -356,7 +373,8 @@ class WorkflowOrchestrator {
           type: JobType.review,
           prompt: 'Review project vs acceptance criteria',
           generator: (_) async {
-            final primaryScope = snapshot.activeFolderAbsPaths.isNotEmpty ? snapshot.activeFolderAbsPaths.first : null;
+            final primaryScope =
+                snapshot.activeFolderAbsPaths.isNotEmpty ? snapshot.activeFolderAbsPaths.first : null;
             final addIns = await ProjectConfigProvider.getAdditionalAiInstructions(
               root,
               scopeFolderPath: primaryScope,
@@ -454,6 +472,7 @@ class WorkflowOrchestrator {
       parentId: planJob.id,
       groupId: planJob.id,
       iteration: performedIterations == 0 ? null : performedIterations,
+      configSnapshot: snapshot,
     );
 
     if (cycleFailed) {
@@ -505,10 +524,14 @@ class WorkflowOrchestrator {
         type: JobType.imageCreate,
         prompt: prompt,
         generator: (p) async {
-          final primaryScope = configSnapshot?.activeFolderAbsPaths.isNotEmpty == true ? configSnapshot!.activeFolderAbsPaths.first : null;
+          final primaryScope = configSnapshot?.activeFolderAbsPaths.isNotEmpty == true
+              ? configSnapshot!.activeFolderAbsPaths.first
+              : null;
+
           final addIns = await ProjectConfigProvider.getAdditionalAiInstructions(
             root,
             scopeFolderPath: primaryScope,
+            snapshot: configSnapshot,
           );
 
           final ds = AiSourceFactory.createImageGenerator(
@@ -980,9 +1003,19 @@ class WorkflowOrchestrator {
     if (lastJob.groupId == null) return;
     if (GlobalJobStarter.instance.isGroupCancelled(lastJob.groupId)) return;
 
-    final snapshot = configSnapshot ?? GlobalJobStarter.instance.getGroupSnapshot(lastJob.groupId!) ?? await ProjectConfigProvider.resolveActiveConfigSnapshot(lastJob.basePathSnapshot);
-    
+    final snapshot = configSnapshot ??
+        lastJob.configSnapshot ??
+        GlobalJobStarter.instance.getGroupSnapshot(lastJob.groupId!) ??
+        await ProjectConfigProvider.resolveActiveConfigSnapshot(lastJob.basePathSnapshot);
+
+    if (snapshot.folderPolicies.isEmpty) {
+      throw ProjectConfigException(
+        'Cannot resume workflow because config snapshot "${snapshot.configName}" has no folder policies.',
+      );
+    }
+
     GlobalJobStarter.instance.registerGroupSnapshot(lastJob.groupId!, snapshot);
+
     final effectiveScopeFolderPaths = snapshot.activeFolderAbsPaths;
     final primaryScope = effectiveScopeFolderPaths.isNotEmpty ? effectiveScopeFolderPaths.first : null;
 
@@ -1058,11 +1091,13 @@ class WorkflowOrchestrator {
         fileNames: files,
         projectRoot: root,
         scopeFolderPaths: effectiveScopeFolderPaths,
+        configSnapshot: snapshot,
       );
 
       if (guarded.hasBlocked) {
         print(
-            '[PlanScopeGuard][resume] skipped ${guarded.blocked.length} task(s) due to scoped write policy.');
+          '[PlanScopeGuard][resume] skipped ${guarded.blocked.length} task(s) due to scoped write policy.',
+        );
 
         for (final b in guarded.blocked) {
           final raw = b.rawFileName.trim().isEmpty ? '(missing file label)' : b.rawFileName;
@@ -1075,9 +1110,12 @@ class WorkflowOrchestrator {
         prompt: 'Apply ${tasks.length} tasks as //TODO comments to the project.',
         generator: (_) async {
           final cap = guarded.allowedTasks.length > 7 ? 7 : guarded.allowedTasks.length;
+          final cappedTasks = guarded.allowedTasks.sublist(0, cap);
+          final cappedFiles = guarded.allowedFileNames.sublist(0, cap);
+
           final report = await TaskApplicator.apply(
-            tasks: guarded.allowedTasks.sublist(0, cap),
-            fileNames: guarded.allowedFileNames,
+            tasks: cappedTasks,
+            fileNames: cappedFiles,
             rootPath: root,
             scopeFolderPaths: effectiveScopeFolderPaths,
           );
@@ -1232,6 +1270,7 @@ class WorkflowOrchestrator {
           iteration: iteration,
           attempt: attempt,
           waitDuration: const Duration(seconds: 60),
+          configSnapshot: configSnapshot,
         );
 
         if (!waited) {
@@ -1256,6 +1295,7 @@ class WorkflowOrchestrator {
         groupId: groupId,
         iteration: iteration,
         autoCommitEnabled: autoCommitEnabled,
+        configSnapshot: configSnapshot,
       );
 
       await _waitForCompletion(job);
@@ -1321,6 +1361,7 @@ class WorkflowOrchestrator {
     required int iteration,
     required int attempt,
     required Duration waitDuration,
+    ProjectConfigSnapshot? configSnapshot,
   }) async {
     if (_isGroupTerminated(groupId, parentId)) return false;
 
@@ -1356,6 +1397,7 @@ class WorkflowOrchestrator {
       parentId: parentId,
       groupId: groupId,
       iteration: iteration,
+      configSnapshot: configSnapshot,
     );
 
     await _waitForCompletion(waitJob);
