@@ -1463,3 +1463,4 @@ class _ImageGenerationBatchResult {
     required this.wasCancelled,
   });
 }
+//TODO Align orchestrators with the new `ProjectConfigSnapshot` group registry and `AiDataSource` signatures. 1. In `WorkflowOrchestrator.runAutoPlanCycle`, call `GlobalJobStarter.instance.registerGroupSnapshot(groupId, snapshot)` instead of `registerGroupScopes`. 2. Pass `configSnapshot: snapshot` to `ds.continueCode` and `ds.reviewImplementation` instead of `scopeFolderPaths`. (Do the same in `AssistantWorkflowService.startPlanWorkflow` for `ds.planImplementation`). 3. In `WorkflowOrchestrator.resumeFromJob`, retrieve the snapshot using `GlobalJobStarter.instance.getGroupSnapshot(lastJob.groupId)` and pass it into the data source calls. 4. Remove local methods like `_resolveWorkflowScopes` in `WorkflowOrchestrator` since scope paths are now encapsulated in the snapshot.
