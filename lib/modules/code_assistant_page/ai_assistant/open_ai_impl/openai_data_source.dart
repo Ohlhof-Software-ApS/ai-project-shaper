@@ -896,3 +896,4 @@ class _ResolvedPromptScope {
     required this.allowedExtensionsSourcePath,
   });
 }
+//TODO In `OpenAiDataSource`: 1) Modify `_resolvePromptScopes` to remove the try-catch block wrapping `ProjectConfigProvider.getEffectiveResolvedConfig`. Do not provide any fallback to `scopeFolderPath: null`. 2) Update `_scopeFoldersString` to throw a `ProjectConfigException('Empty scopes list is not allowed')` if `scopes.isEmpty` instead of returning `'lib'`.

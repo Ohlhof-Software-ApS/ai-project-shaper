@@ -647,3 +647,4 @@ class AiCodeJobManager extends ChangeNotifier {
     notifyListeners();
   }
 }
+//TODO Update `startJob` and `rerunJob` in `AiCodeJobManager` to accept an optional `ProjectConfigSnapshot? configSnapshot` named parameter. Pass this `configSnapshot` directly into the `GenerationJob` constructor call in both methods.

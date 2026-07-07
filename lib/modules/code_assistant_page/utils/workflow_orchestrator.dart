@@ -1460,3 +1460,4 @@ class _ImageGenerationBatchResult {
     required this.wasCancelled,
   });
 }
+//TODO In `WorkflowOrchestrator.runAutoPlanCycle`: 1) When calling `MarkerCommentCleaner.cleanProject`, pass the `scopeFolderPaths: workflowScopeFolderPaths` parameter to ensure cleanup is restricted to active scopes. 2) There are two places where the `autoWarn` logic handles a user cancellation (`!proceed`). In both places, explicitly call `GlobalJobStarter.instance.markGroupCancelled(groupId, reason: 'autoWarn cancelled');` before setting `terminatedByCancellation = true` and breaking the loop.
