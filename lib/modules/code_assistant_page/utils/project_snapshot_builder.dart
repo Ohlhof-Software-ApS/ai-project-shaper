@@ -8,37 +8,14 @@ import 'package:ai_project_shaper/modules/code_assistant_page/utils/project_conf
 import 'package:ai_project_shaper/modules/editor_browser/data/utils/path_filters.dart';
 
 /// Utility: produce a structured snapshot of a project suitable for prompting.
-/// - Traverses explicit selected scope folders when provided.
-/// - Otherwise traverses the effective core project folder.
-/// - Skips development/metadata via DevPathFilter.
-/// - Includes files with extensions allowed by the effective config for the
-///   owning selected scope.
-/// - Emits project-relative file paths in [ProjectFile.filePath] to make AI
-///   output path matching more deterministic.
+///
+/// Fail-closed behavior:
+/// - Selected/configured scope folders must exist and be readable.
+/// - Missing/unreadable scope folders throw [ProjectConfigException].
+/// - Extension policy lookup failures throw [ProjectConfigException].
+/// - Individual unreadable/binary files are skipped only when reading file text fails.
 class ProjectSnapshotBuilder {
   ProjectSnapshotBuilder._();
-
-  static Future<Directory?> _resolveCoreDirectory(
-    String base, {
-    String? scopeFolderPath,
-  }) async {
-    try {
-      final resolved = await ProjectConfigProvider.getCoreProjectFolderPath(
-        base,
-        scopeFolderPath: scopeFolderPath,
-        useOverrideCoreFolder: false,
-      );
-      final coreDir = Directory(resolved);
-      if (await coreDir.exists()) return coreDir;
-    } catch (_) {
-      // ignore and fallback to root below
-    }
-
-    final rootDir = Directory(base);
-    if (await rootDir.exists()) return rootDir;
-
-    return null;
-  }
 
   static Future<List<ProjectFile>> buildStructuredCoreSnapshot({
     String? rootPath,
@@ -48,24 +25,52 @@ class ProjectSnapshotBuilder {
     final base = _normalizePath(rootPath ?? currentGlobalEditorRootPath);
     final files = <ProjectFile>[];
 
+    final effectiveSnapshot = snapshot ?? await ProjectConfigProvider.resolveActiveConfigSnapshot(base);
+
     final dirsToProcess = <Directory>[];
 
     if (scopeFolderPaths != null && scopeFolderPaths.isNotEmpty) {
       for (final raw in scopeFolderPaths) {
         final abs = _scopeToAbsolute(raw, base);
-        final d = Directory(abs);
-        if (await d.exists()) {
-          dirsToProcess.add(d);
+
+        if (!_isWithinRoot(base, abs)) {
+          throw ProjectConfigException('Selected scope folder is outside project root: $raw');
         }
+
+        final d = Directory(abs);
+        if (!await d.exists()) {
+          throw ProjectConfigException('Selected scope folder does not exist: $abs');
+        }
+
+        await _assertDirectoryReadable(
+          d,
+          folderRelPath: _toProjectRelativePath(abs, base),
+        );
+
+        dirsToProcess.add(d);
       }
     } else {
-      final coreDir = await _resolveCoreDirectory(
-        base,
-        scopeFolderPath: null,
-      );
-      if (coreDir != null) {
-        dirsToProcess.add(coreDir);
+      if (effectiveSnapshot.folderPolicies.isEmpty) {
+        throw ProjectConfigException(
+          'Active config "${effectiveSnapshot.configName}" has no configured core folders.',
+        );
       }
+
+      for (final policy in effectiveSnapshot.folderPolicies) {
+        final d = Directory(policy.folderAbsPath);
+        if (!await d.exists()) {
+          throw ProjectConfigException(
+            'Configured folder "${policy.folderRelPath}" does not exist for active config "${effectiveSnapshot.configName}".',
+          );
+        }
+
+        await _assertDirectoryReadable(d, folderRelPath: policy.folderRelPath);
+        dirsToProcess.add(d);
+      }
+    }
+
+    if (dirsToProcess.isEmpty) {
+      throw const ProjectConfigException('No scope folders were resolved for snapshot generation.');
     }
 
     final visited = <String>{};
@@ -76,65 +81,61 @@ class ProjectSnapshotBuilder {
       final dirPath = _normalizePath(dir.path);
       if (!visited.add(dirPath)) continue;
 
+      Stream<FileSystemEntity> entities;
       try {
-        await for (final entity in dir.list(recursive: false, followLinks: false)) {
-          final path = _normalizePath(entity.path);
+        entities = dir.list(recursive: false, followLinks: false);
+      } catch (e) {
+        throw ProjectConfigException(
+          'Failed to traverse scope folder "${_toProjectRelativePath(dirPath, base)}": $e',
+        );
+      }
 
-          FileSystemEntityType type;
-          try {
-            type = await FileSystemEntity.type(path, followLinks: false);
-          } catch (_) {
-            continue;
-          }
+      await for (final entity in entities) {
+        final path = _normalizePath(entity.path);
 
-          if (type == FileSystemEntityType.directory) {
-            if (!DevPathFilter.shouldExcludePath(path, isDirectory: true)) {
-              queue.add(Directory(path));
-            }
-            continue;
-          }
-
-          if (type != FileSystemEntityType.file) continue;
-          if (DevPathFilter.shouldExcludePath(path, isDirectory: false)) continue;
-
-          final owningScope = _owningScopeForPath(
-            filePath: path,
-            rootPath: base,
-            scopeFolderPaths: scopeFolderPaths,
-          );
-
-          bool allowedFileExtension = true;
-          try {
-            allowedFileExtension = await ProjectConfigProvider.isAllowedExtension(
-              base,
-              path,
-              scopeFolderPath: owningScope,
-              snapshot: snapshot,
-            );
-          } catch (_) {
-            // Legacy compatibility fallback: if config lookup itself breaks,
-            // don't make snapshot generation catastrophically fail.
-            allowedFileExtension = true;
-          }
-
-          if (!allowedFileExtension) continue;
-
-          try {
-            final file = File(path);
-            final raw = await file.readAsString();
-            final cleaned = FilePathCommentLineCleaner.removeLinesWithFilePathComments(raw, path);
-            files.add(
-              ProjectFile(
-                filePath: _toProjectRelativePath(path, base),
-                content: cleaned,
-              ),
-            );
-          } catch (_) {
-            // Skip unreadable files (binary or encoding issues)
-          }
+        FileSystemEntityType type;
+        try {
+          type = await FileSystemEntity.type(path, followLinks: false);
+        } catch (e) {
+          throw ProjectConfigException('Failed to inspect path "$path" while building snapshot: $e');
         }
-      } catch (_) {
-        // ignore folder read errors
+
+        if (type == FileSystemEntityType.directory) {
+          if (!DevPathFilter.shouldExcludePath(path, isDirectory: true)) {
+            queue.add(Directory(path));
+          }
+          continue;
+        }
+
+        if (type != FileSystemEntityType.file) continue;
+        if (DevPathFilter.shouldExcludePath(path, isDirectory: false)) continue;
+
+        bool allowedFileExtension;
+        try {
+          allowedFileExtension = await ProjectConfigProvider.isAllowedExtension(
+            base,
+            path,
+            snapshot: effectiveSnapshot,
+          );
+        } catch (e) {
+          throw ProjectConfigException('Failed to resolve extension policy for "$path": $e');
+        }
+
+        if (!allowedFileExtension) continue;
+
+        try {
+          final file = File(path);
+          final raw = await file.readAsString();
+          final cleaned = FilePathCommentLineCleaner.removeLinesWithFilePathComments(raw, path);
+          files.add(
+            ProjectFile(
+              filePath: _toProjectRelativePath(path, base),
+              content: cleaned,
+            ),
+          );
+        } catch (_) {
+          // Keep tolerant here: unreadable/binary file contents are skipped.
+        }
       }
     }
 
@@ -228,30 +229,15 @@ class ProjectSnapshotBuilder {
     return buffer.toString();
   }
 
-  static String? _owningScopeForPath({
-    required String filePath,
-    required String rootPath,
-    required List<String>? scopeFolderPaths,
-  }) {
-    if (scopeFolderPaths == null || scopeFolderPaths.isEmpty) return null;
-
-    final file = _normalizePath(filePath);
-    final root = _normalizePath(rootPath);
-
-    String? best;
-
-    for (final rawScope in scopeFolderPaths) {
-      final scope = _scopeToAbsolute(rawScope, root);
-
-      final matches = file == scope || file.startsWith('$scope/');
-      if (!matches) continue;
-
-      if (best == null || scope.length > best.length) {
-        best = scope;
-      }
+  static Future<void> _assertDirectoryReadable(
+    Directory dir, {
+    required String folderRelPath,
+  }) async {
+    try {
+      await dir.list(recursive: false, followLinks: false).take(1).toList();
+    } catch (e) {
+      throw ProjectConfigException('Configured folder "$folderRelPath" is not readable: $e');
     }
-
-    return best;
   }
 
   static String _scopeToAbsolute(String rawScope, String rootPath) {
@@ -277,6 +263,14 @@ class ProjectSnapshotBuilder {
     return p;
   }
 
+  static bool _isWithinRoot(String root, String path) {
+    final normalizedRoot = _normalizePath(root);
+    final normalizedPath = _normalizePath(path);
+
+    if (normalizedPath == normalizedRoot) return true;
+    return normalizedPath.startsWith('$normalizedRoot/');
+  }
+
   static String _extensionOf(String path) {
     final slash = path.replaceAll('\\', '/').lastIndexOf('/');
     final name = slash == -1 ? path : path.substring(slash + 1);
@@ -298,4 +292,3 @@ class ProjectSnapshotBuilder {
     return p;
   }
 }
-//TODO Make project snapshot and prompt-scope resolution fail closed instead of silently falling back. In `ProjectSnapshotBuilder`, remove the root fallback in `_resolveCoreDirectory`, remove `allowedFileExtension = true` on config lookup failure, and do not silently ignore configured scope folders that do not exist or cannot be read; throw a `ProjectConfigException`/clear exception message instead. When no explicit `scopeFolderPaths` are supplied, resolve and use the active `ProjectConfigSnapshot` folder policies rather than traversing root. Keep skipping individual binary/unreadable files only when reading file contents fails, but configuration/folder readability failures must fail the job. Then update the OpenAI/Gemini prompt-scope helpers and `PlanHostScopeGuard` to stop falling back to root config or hard-coded `'lib'`: empty or unresolved scope policy should throw/block with a clear message, and scope labels/allowed extensions should come from the captured snapshot whenever provided.

@@ -108,12 +108,9 @@ class _ResolvedScopeWritePolicy {
 ///
 /// Policy:
 /// - A target path must explicitly resolve inside one selected scope folder.
-/// - Extension policy is resolved per selected scope, not from the first scope.
+/// - Extension policy is resolved per selected scope.
 /// - Empty/missing paths are blocked.
-/// - Ambiguous bare filenames like `types.ts` are blocked instead of being
-///   silently mapped to the first selected scope.
-/// - Suspicious nested selected-scope paths like
-///   `bin/ohlhof_software_ai_designer/src/App.tsx` are blocked.
+/// - Ambiguous bare filenames are blocked.
 class PlanHostScopeGuard {
   PlanHostScopeGuard._();
 
@@ -122,6 +119,7 @@ class PlanHostScopeGuard {
     required List<String> fileNames,
     required String projectRoot,
     List<String>? scopeFolderPaths,
+    ProjectConfigSnapshot? configSnapshot,
   }) async {
     final allowedTasks = <String>[];
     final allowedFileNames = <String>[];
@@ -135,6 +133,7 @@ class PlanHostScopeGuard {
         fileName,
         projectRoot: projectRoot,
         scopeFolderPaths: scopeFolderPaths,
+        configSnapshot: configSnapshot,
       );
 
       if (decision.isBlocked) {
@@ -165,13 +164,28 @@ class PlanHostScopeGuard {
     String rawPath, {
     required String projectRoot,
     List<String>? scopeFolderPaths,
+    ProjectConfigSnapshot? configSnapshot,
   }) async {
-    final policy = await _resolvePolicy(
-      projectRoot,
-      scopeFolderPaths: scopeFolderPaths,
+    final trimmed = rawPath.trim();
+    final normTarget = _normalizeTargetToProjectRelative(
+      trimmed,
+      projectRoot: projectRoot,
     );
 
-    final trimmed = rawPath.trim();
+    _ResolvedScopePolicy policy;
+    try {
+      policy = await _resolvePolicy(
+        projectRoot,
+        scopeFolderPaths: scopeFolderPaths,
+        configSnapshot: configSnapshot,
+      );
+    } catch (e) {
+      return PlanTaskPathDecision(
+        isBlocked: true,
+        normalizedRelativePath: normTarget,
+        reason: 'Scoped write policy could not be resolved: $e',
+      );
+    }
 
     if (trimmed.isEmpty) {
       return PlanTaskPathDecision(
@@ -181,11 +195,6 @@ class PlanHostScopeGuard {
             'Missing target path. Plan-task writes require an explicit file inside one of the selected scope folders (${_formatScopes(policy.scopeLabels)}) with an allowed extension (${_formatExtensions(policy.allAllowedExtensions)}).',
       );
     }
-
-    final normTarget = _normalizeTargetToProjectRelative(
-      trimmed,
-      projectRoot: projectRoot,
-    );
 
     if (normTarget.isEmpty) {
       return PlanTaskPathDecision(
@@ -206,7 +215,7 @@ class PlanHostScopeGuard {
         isBlocked: true,
         normalizedRelativePath: normTarget,
         reason:
-            'Suspicious nested selected-scope path. The path appears to nest selected scope "$nestedScope" inside another selected scope. This is usually an AI path hallucination and is blocked instead of being silently written.',
+            'Suspicious nested selected-scope path. The path appears to nest selected scope "$nestedScope" inside another selected scope. This is blocked.',
       );
     }
 
@@ -260,60 +269,59 @@ class PlanHostScopeGuard {
   static Future<_ResolvedScopePolicy> _resolvePolicy(
     String projectRoot, {
     List<String>? scopeFolderPaths,
+    ProjectConfigSnapshot? configSnapshot,
   }) async {
+    final effectiveSnapshot = configSnapshot ?? await ProjectConfigProvider.resolveActiveConfigSnapshot(projectRoot);
+
+    final requestedScopes = <String>[];
+    if (scopeFolderPaths != null && scopeFolderPaths.isNotEmpty) {
+      requestedScopes.addAll(scopeFolderPaths);
+    } else {
+      requestedScopes.addAll(effectiveSnapshot.activeFolderAbsPaths);
+    }
+
+    if (requestedScopes.isEmpty) {
+      throw ProjectConfigException(
+        'No selected scope folders are available in config "${effectiveSnapshot.configName}".',
+      );
+    }
+
     final scopes = <_ResolvedScopeWritePolicy>[];
+    final seen = <String>{};
 
-    try {
-      if (scopeFolderPaths != null && scopeFolderPaths.isNotEmpty) {
-        for (final rawScope in scopeFolderPaths) {
-          final abs = _scopeToAbsolute(rawScope, projectRoot);
-          final rel = _toProjectRelativePath(abs, projectRoot);
+    for (final rawScope in requestedScopes) {
+      final abs = _scopeToAbsolute(rawScope, projectRoot);
+      final rel = _normalizeRelative(_toProjectRelativePath(abs, projectRoot));
 
-          final resolved = await ProjectConfigProvider.getEffectiveResolvedConfig(
-            projectRoot,
-            scopeFolderPath: abs,
-          );
+      final policy = effectiveSnapshot.matchingFolderPolicyForAbsolutePath(abs) ??
+          effectiveSnapshot.matchingFolderPolicyForRelativePath(rel);
 
-          scopes.add(
-            _ResolvedScopeWritePolicy(
-              absPath: abs,
-              relPath: _normalizeRelative(rel),
-              allowedExtensions: _normalizeExtensions(resolved.effectiveAllowedFileExtensions),
-            ),
-          );
-        }
-      } else {
-        final coreAbs = await ProjectConfigProvider.getCoreProjectFolderPath(
-          projectRoot,
-          scopeFolderPath: null,
-          useOverrideCoreFolder: false,
-        );
-
-        final resolved = await ProjectConfigProvider.getEffectiveResolvedConfig(
-          projectRoot,
-          scopeFolderPath: coreAbs,
-        );
-
-        scopes.add(
-          _ResolvedScopeWritePolicy(
-            absPath: _normalizePath(coreAbs),
-            relPath: _normalizeRelative(_toProjectRelativePath(coreAbs, projectRoot)),
-            allowedExtensions: _normalizeExtensions(resolved.effectiveAllowedFileExtensions),
-          ),
+      if (policy == null) {
+        throw ProjectConfigException(
+          'Scope "$rawScope" is outside configured folders of active snapshot "${effectiveSnapshot.configName}".',
         );
       }
-    } catch (_) {
-      // deterministic fallback below
+
+      final allowed = _normalizeExtensions(policy.effectiveAllowedFileExtensions);
+      if (allowed.isEmpty) {
+        throw ProjectConfigException(
+          'No allowed file extensions configured for scope "$rel".',
+        );
+      }
+
+      if (!seen.add(rel)) continue;
+
+      scopes.add(
+        _ResolvedScopeWritePolicy(
+          absPath: abs,
+          relPath: rel,
+          allowedExtensions: allowed,
+        ),
+      );
     }
 
     if (scopes.isEmpty) {
-      scopes.add(
-        const _ResolvedScopeWritePolicy(
-          absPath: 'lib',
-          relPath: 'lib',
-          allowedExtensions: <String>{},
-        ),
-      );
+      throw const ProjectConfigException('No valid scope policies could be resolved.');
     }
 
     return _ResolvedScopePolicy(scopes: scopes);

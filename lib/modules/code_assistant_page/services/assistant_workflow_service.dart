@@ -159,13 +159,27 @@ class AssistantWorkflowService {
     final provider = AiSourceFactory.effectiveProvider();
     if (prompt.isEmpty) return null;
 
-    final coreFolderPaths = await ProjectConfigProvider.getCoreProjectFolderPaths(rootPath);
+    final snapshot = await ProjectConfigProvider.resolveActiveConfigSnapshot(rootPath);
+    final coreFolderPaths = snapshot.activeFolderAbsPaths;
+
+    if (attachCode && coreFolderPaths.isEmpty) {
+      throw Exception(
+        'Active config "${snapshot.configName}" has no configured core folders. '
+        'Please fix project config before starting project discussion mode.',
+      );
+    }
 
     if (attachCode && autoWarn) {
-      final configName = await ProjectConfigProvider.getActiveConfigNameForRoot(rootPath);
-      final allowedExts = await ProjectConfigProvider.getAllowedFileExtensions(rootPath);
+      final configName = snapshot.configName;
+      final allowedExts = await ProjectConfigProvider.getAllowedFileExtensions(
+        rootPath,
+        snapshot: snapshot,
+      );
       final snapshotFiles = await ProjectSnapshotBuilder.buildStructuredCoreSnapshot(
-          rootPath: rootPath, scopeFolderPaths: coreFolderPaths);
+        rootPath: rootPath,
+        scopeFolderPaths: coreFolderPaths,
+        snapshot: snapshot,
+      );
       final fileNames = snapshotFiles.map((e) => e.filePath).join('\n');
       final debugString =
           "Active Config: $configName\nCore Folders: ${coreFolderPaths.join(', ')}\nAllowed Extensions: ${allowedExts.join(', ')}\nFiles:\n$fileNames";
@@ -175,12 +189,7 @@ class AssistantWorkflowService {
       }
     }
 
-    final finalScope = coreFolderPaths.isNotEmpty ? coreFolderPaths.first : null;
-
-    await ProjectConfigProvider.setCurrentForRoot(
-      rootPath,
-      scopeFolderPath: finalScope,
-    );
+    final primaryScope = coreFolderPaths.isNotEmpty ? coreFolderPaths.first : null;
 
     final selectedConversationId = overrideConversationId ?? selectedConversation?.id;
 
@@ -193,13 +202,12 @@ class AssistantWorkflowService {
         conversation?.id ?? (await conversationManager.createConversation(rootPath: rootPath)).id;
     final historyJson = await conversationManager.buildHistoryJsonForIds([conversationId], rootPath);
 
-    final effectiveSnapshotScopes = coreFolderPaths.isNotEmpty ? coreFolderPaths : [finalScope!];
-
     final snapshotContext = !attachCode
         ? null
         : await ProjectSnapshotBuilder.buildStructuredCoreSnapshot(
             rootPath: rootPath,
-            scopeFolderPaths: effectiveSnapshotScopes,
+            scopeFolderPaths: coreFolderPaths,
+            snapshot: snapshot,
           );
 
     List<String>? extraContextSections;
@@ -227,7 +235,8 @@ class AssistantWorkflowService {
       generator: (p) async {
         final addIns = await ProjectConfigProvider.getAdditionalAiInstructions(
           rootPath,
-          scopeFolderPath: finalScope,
+          scopeFolderPath: primaryScope,
+          snapshot: snapshot,
         );
 
         final ds = AiSourceFactory.create(
@@ -283,19 +292,28 @@ class AssistantWorkflowService {
     required bool autoWarn,
     Future<bool> Function(String)? onAutoWarnRequest,
   }) async {
-    await prepareOrchestrationGitBranch(
-      flowName: flowName,
-      root: rootPath,
-    );
-
-    final orchestrationScopes = await ProjectConfigProvider.getCoreProjectFolderPaths(rootPath);
     final snapshot = await ProjectConfigProvider.resolveActiveConfigSnapshot(rootPath);
+    final orchestrationScopes = snapshot.activeFolderAbsPaths;
 
+    if (orchestrationScopes.isEmpty) {
+      throw Exception(
+        'Active config "${snapshot.configName}" has no configured core folders. '
+        'Please configure coreProjectFolderNames before starting plan workflow.',
+      );
+    }
+
+    // IMPORTANT: auto-warn is intentionally before any side effect (git branch creation).
     if (autoWarn) {
       final configName = snapshot.configName;
-      final allowedExts = await ProjectConfigProvider.getAllowedFileExtensions(rootPath, snapshot: snapshot);
+      final allowedExts = await ProjectConfigProvider.getAllowedFileExtensions(
+        rootPath,
+        snapshot: snapshot,
+      );
       final snapshotFiles = await ProjectSnapshotBuilder.buildStructuredCoreSnapshot(
-          rootPath: rootPath, scopeFolderPaths: orchestrationScopes, snapshot: snapshot);
+        rootPath: rootPath,
+        scopeFolderPaths: orchestrationScopes,
+        snapshot: snapshot,
+      );
       final fileNames = snapshotFiles.map((e) => e.filePath).join('\n');
       final debugString =
           "Active Config: $configName\nCore Folders: ${orchestrationScopes.join(', ')}\nAllowed Extensions: ${allowedExts.join(', ')}\nFiles:\n$fileNames";
@@ -305,12 +323,13 @@ class AssistantWorkflowService {
       }
     }
 
-    final primaryScope = orchestrationScopes.isNotEmpty ? orchestrationScopes.first : null;
-
-    await ProjectConfigProvider.setCurrentForRoot(
-      rootPath,
-      scopeFolderPath: primaryScope,
+    // Side effects start only after user confirmed auto-warn dialog.
+    await prepareOrchestrationGitBranch(
+      flowName: flowName,
+      root: rootPath,
     );
+
+    final primaryScope = orchestrationScopes.first;
 
     final projectFiles = await ProjectSnapshotBuilder.buildStructuredCoreSnapshot(
       rootPath: rootPath,
@@ -348,8 +367,6 @@ class AssistantWorkflowService {
     );
 
     // Critical: register scopes as soon as the plan job exists.
-    // This allows manual auto-loop / resume / rerun paths to recover the exact
-    // original multi-scope selection even when the plan job itself has no groupId.
     GlobalJobStarter.instance.registerGroupScopes(job.id, orchestrationScopes);
 
     await _awaitJob(job);

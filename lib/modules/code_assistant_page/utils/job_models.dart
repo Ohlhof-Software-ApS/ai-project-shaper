@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistable_result.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/utils/project_config.dart';
 
 /// Represents a generator function used to produce a job's result.
 typedef JobGenerator = Future<PersistableResult> Function(String prompt);
@@ -150,6 +151,7 @@ class GenerationJob {
     this.conversationId,
     this.conversationAnswerId,
     this.autoCommitEnabled = true,
+    this.configSnapshot,
   })  : createdAt = DateTime.now(),
         status = JobStatus.queued;
 
@@ -175,6 +177,11 @@ class GenerationJob {
   // Defaults to true for legacy behavior. Orchestrated flows can disable this
   // for special batching scenarios (e.g. image generation batches).
   final bool autoCommitEnabled;
+
+  // Optional immutable config snapshot captured at job creation time.
+  // When present, orchestration and persistence should prefer this over the
+  // mutable active project config state.
+  final ProjectConfigSnapshot? configSnapshot;
 
   // The generator function captured at job creation time, enabling re-run.
   final JobGenerator generator;
@@ -296,4 +303,3 @@ extension JobStatusX on JobStatus {
     }
   }
 }
-//TODO Introduce immutable project-config snapshot ownership for jobs and orchestration groups. Add an optional `ProjectConfigSnapshot configSnapshot` (or equivalent immutable field) to `GenerationJob`, thread it through `AiCodeJobManager.startJob`, `rerunJob`, `GlobalJobStarter.startSubJob`, plan workflow startup, auto-loop, resume, and rerun paths. Extend `GlobalJobStarter` so it registers and retrieves the full snapshot per group in addition to scope paths, and never re-resolves the active config for an existing group when a snapshot is available. Update job persistence in `AiCodeJobManager` and `PersistableResult.saveToDisk` call paths so extension checks use the job/group snapshot, not the current active config. Preserve root-path snapshot behavior. Manual auto-loop/resume/rerun must reuse the original plan job/group snapshot and scopes even if the user edits or switches active config/project after the plan job started.

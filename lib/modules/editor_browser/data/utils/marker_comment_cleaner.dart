@@ -30,14 +30,12 @@ class MarkerCleanupReport {
   }
 }
 
-/// Utility that removes full-line marker comments (// TODO, // QUESTION, // PLAN) across a project.
+/// Utility that removes full-line marker comments (// TODO, // QUESTION, // PLAN).
 ///
-/// Notes:
-/// - Only full-line single-line comments are removed. Detectors ensure the line starts with `//` or `///`
-///   (ignoring leading whitespace) and contains the respective marker token followed by some content.
-/// - The file traversal skips dev/metadata folders and hidden paths using [DevPathFilter.shouldExcludePath].
-/// - Supported text file extensions are declared in [allowedExt].
-/// - Per-file line endings (CRLF vs LF) are preserved.
+/// Behavior:
+/// - By default, traverses from [rootPath].
+/// - If [scopeFolderPaths] is provided and non-empty, traversal is constrained
+///   to those folders only (fail-safe against root-wide cleanup).
 class MarkerCommentCleaner {
   MarkerCommentCleaner._();
 
@@ -60,6 +58,7 @@ class MarkerCommentCleaner {
   static Future<MarkerCleanupReport> cleanProject({
     required String rootPath,
     required Set<MarkerKind> kinds,
+    List<String>? scopeFolderPaths,
   }) async {
     final report = MarkerCleanupReport();
     final root = Directory(rootPath);
@@ -68,12 +67,40 @@ class MarkerCommentCleaner {
       return report;
     }
 
+    final startDirs = <Directory>[];
+
+    if (scopeFolderPaths != null && scopeFolderPaths.isNotEmpty) {
+      for (final raw in scopeFolderPaths) {
+        final abs = _resolveScopePath(raw, rootPath);
+
+        if (!_isWithinRoot(rootPath, abs)) {
+          report.errors.add('Scope path is outside root and was ignored: $raw');
+          continue;
+        }
+
+        final d = Directory(abs);
+        if (!await d.exists()) {
+          report.errors.add('Scope path does not exist and was ignored: $abs');
+          continue;
+        }
+
+        startDirs.add(d);
+      }
+
+      if (startDirs.isEmpty) {
+        report.errors.add('No valid scope folders available for cleanup.');
+        return report;
+      }
+    } else {
+      startDirs.add(root);
+    }
+
     final visited = <String>{};
-    final stack = <Directory>[root];
+    final stack = <Directory>[...startDirs];
 
     while (stack.isNotEmpty) {
       final dir = stack.removeLast();
-      final dirPath = dir.path;
+      final dirPath = _normalizePath(dir.path);
       if (!visited.add(dirPath)) continue;
 
       try {
@@ -143,7 +170,6 @@ class MarkerCommentCleaner {
             }
 
             if (changed) {
-              // Preserve original line endings
               final updated = kept.join(eol);
               await file.writeAsString(updated);
               report.filesModified += 1;
@@ -158,5 +184,36 @@ class MarkerCommentCleaner {
     }
 
     return report;
+  }
+
+  static String _resolveScopePath(String raw, String rootPath) {
+    final normalizedRoot = _normalizePath(rootPath);
+    final scope = _normalizePath(raw);
+
+    if (_isAbsolute(scope)) return scope;
+    return _normalizePath('$normalizedRoot/$scope');
+  }
+
+  static bool _isWithinRoot(String rootPath, String path) {
+    final root = _normalizePath(rootPath);
+    final p = _normalizePath(path);
+
+    if (p == root) return true;
+    return p.startsWith('$root/');
+  }
+
+  static bool _isAbsolute(String p) {
+    if (p.startsWith('/')) return true;
+    return RegExp(r'^[A-Za-z]:[\\/]').hasMatch(p);
+  }
+
+  static String _normalizePath(String path) {
+    var p = path.replaceAll('\\', '/').trim();
+
+    while (p.endsWith('/') && p.length > 1) {
+      p = p.substring(0, p.length - 1);
+    }
+
+    return p;
   }
 }
