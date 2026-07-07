@@ -1,4 +1,4 @@
 lib/modules/code_assistant_page/widgets/project_config_editor_page.dart
 lib/modules/code_assistant_page/utils/job_models.dart
-lib/modules/code_assistant_page/utils/project_snapshot_builder.dart
-lib/modules/code_assistant_page/code_assistant_page.dart
+lib/modules/code_assistant_page/ai_assistant/open_ai_impl/openai_data_source.dart
+lib/modules/code_assistant_page/services/assistant_workflow_service.dart
