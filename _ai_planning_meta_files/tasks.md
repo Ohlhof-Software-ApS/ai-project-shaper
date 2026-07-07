@@ -1,7 +1,17 @@
-Update `startJob` and `rerunJob` in `AiCodeJobManager` to accept an optional `ProjectConfigSnapshot? configSnapshot` named parameter. Pass this `configSnapshot` directly into the `GenerationJob` constructor call in both methods.
+Clean up legacy UI state and methods:
+- Remove `_displayCoreFolder` and `_updateDisplayCoreFolder()` entirely.
+- Remove `_resolveGenericScopeFolder()` and `_prepareGenericScopeAndRefresh()` entirely.
+- Remove the `ProjectConfigProvider.setOverrideCoreProjectFolder` call from the `ProjectPickerButton`'s `onProjectSelected` callback.
+- In `_openProjectConfigEditor()`, remove the scope-setting logic and just show a success snackbar after `ProjectConfigEditorPage.show` returns true.
+- In the 'Create Image(s)' button `onPressed`, remove the call to `_prepareGenericScopeAndRefresh`.
+- In `_savePlan()`, update the call to `AssistantWorkflowService.instance.savePlan` to pass `currentGlobalEditorRootPath` as `rootPath`.
 
-In `WorkflowOrchestrator.runAutoPlanCycle`: 1) When calling `MarkerCommentCleaner.cleanProject`, pass the `scopeFolderPaths: workflowScopeFolderPaths` parameter to ensure cleanup is restricted to active scopes. 2) There are two places where the `autoWarn` logic handles a user cancellation (`!proceed`). In both places, explicitly call `GlobalJobStarter.instance.markGroupCancelled(groupId, reason: 'autoWarn cancelled');` before setting `terminatedByCancellation = true` and breaking the loop.
+Strictly validate the target path in `savePlan`:
+- Update the `savePlan` signature to accept `required String rootPath`.
+- Resolve the active `ProjectConfigSnapshot` using `ProjectConfigProvider.resolveActiveConfigSnapshot(rootPath)`.
+- Use `snapshot.matchingFolderPolicyForAbsolutePath(targetPath)` to find the folder policy. If it returns null, throw an `Exception` stating the path is outside active folder policies.
+- Check if the file extension of `targetPath` is contained in the matched policy's `effectiveAllowedFileExtensions`. If not, throw an `Exception` stating the file extension is not allowed.
 
-In `OpenAiDataSource`: 1) Modify `_resolvePromptScopes` to remove the try-catch block wrapping `ProjectConfigProvider.getEffectiveResolvedConfig`. Do not provide any fallback to `scopeFolderPath: null`. 2) Update `_scopeFoldersString` to throw a `ProjectConfigException('Empty scopes list is not allowed')` if `scopes.isEmpty` instead of returning `'lib'`.
-
-In `GeminiDataSource`: 1) Modify `_resolvePromptScopes` to remove the try-catch block wrapping `ProjectConfigProvider.getEffectiveResolvedConfig`. Do not provide any fallback to `scopeFolderPath: null`. 2) Update `_scopeFoldersString` to throw a `ProjectConfigException('Empty scopes list is not allowed')` if `scopes.isEmpty` instead of returning `'lib'`.
+Restrict MarkerCommentCleaner in auto-plan cycle:
+- In `runAutoPlanCycle`, locate the `MarkerCommentCleaner.cleanProject` call (which executes before the review job).
+- Change the `scopeFolderPaths` argument to strictly pass `snapshot.activeFolderAbsPaths` instead of `workflowScopeFolderPaths`. This ensures cleanup is strictly limited to the active config's folders.

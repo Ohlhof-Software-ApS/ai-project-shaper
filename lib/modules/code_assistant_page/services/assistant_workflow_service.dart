@@ -542,3 +542,4 @@ class AssistantWorkflowService {
     }
   }
 }
+//TODO Strictly validate the target path in `savePlan`: - Update the `savePlan` signature to accept `required String rootPath`. - Resolve the active `ProjectConfigSnapshot` using `ProjectConfigProvider.resolveActiveConfigSnapshot(rootPath)`. - Use `snapshot.matchingFolderPolicyForAbsolutePath(targetPath)` to find the folder policy. If it returns null, throw an `Exception` stating the path is outside active folder policies. - Check if the file extension of `targetPath` is contained in the matched policy's `effectiveAllowedFileExtensions`. If not, throw an `Exception` stating the file extension is not allowed.

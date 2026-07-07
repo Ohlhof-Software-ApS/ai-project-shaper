@@ -1481,3 +1481,4 @@ class _PlanStatusBanner extends StatelessWidget {
     }
   }
 }
+//TODO Clean up legacy UI state and methods: - Remove `_displayCoreFolder` and `_updateDisplayCoreFolder()` entirely. - Remove `_resolveGenericScopeFolder()` and `_prepareGenericScopeAndRefresh()` entirely. - Remove the `ProjectConfigProvider.setOverrideCoreProjectFolder` call from the `ProjectPickerButton`'s `onProjectSelected` callback. - In `_openProjectConfigEditor()`, remove the scope-setting logic and just show a success snackbar after `ProjectConfigEditorPage.show` returns true. - In the 'Create Image(s)' button `onPressed`, remove the call to `_prepareGenericScopeAndRefresh`. - In `_savePlan()`, update the call to `AssistantWorkflowService.instance.savePlan` to pass `currentGlobalEditorRootPath` as `rootPath`.
