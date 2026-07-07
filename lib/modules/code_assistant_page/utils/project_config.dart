@@ -375,8 +375,13 @@ class ProjectConfigProvider {
   static List<String> _currentQaInstructions = [];
 
   static final Map<String, String> _activeConfigNameByRoot = {};
-  static final Map<String, String> _currentScopeByRoot = {};
-  static final Map<String, ResolvedProjectConfig> _currentResolvedByRoot = {};
+
+  /// Compatibility cache for older config-editor style call sites.
+  ///
+  /// This is deliberately not used as workflow/write scope state. The selected
+  /// config snapshot is the source of truth for orchestration, snapshots,
+  /// persistence, task application, and guards.
+  static final Map<String, ResolvedProjectConfig> _lastResolvedCompatByRoot = {};
 
   static final ValueNotifier<int> _activeConfigStateNotifier = ValueNotifier<int>(0);
 
@@ -453,7 +458,7 @@ class ProjectConfigProvider {
     }
 
     _activeConfigNameByRoot[root] = normalizedName;
-    _currentResolvedByRoot.remove(root);
+    _lastResolvedCompatByRoot.remove(root);
     _notifyActiveConfigStateChanged();
 
     // Validate activation eagerly.
@@ -463,7 +468,7 @@ class ProjectConfigProvider {
   static Future<void> resetActiveConfigForRoot(String projectRoot) async {
     final root = _normalizePath(projectRoot);
     _activeConfigNameByRoot[root] = 'default';
-    _currentResolvedByRoot.remove(root);
+    _lastResolvedCompatByRoot.remove(root);
     _notifyActiveConfigStateChanged();
   }
 
@@ -532,6 +537,7 @@ class ProjectConfigProvider {
     }
 
     final policies = <ProjectConfigFolderPolicy>[];
+    ResolvedProjectConfig? firstResolvedForCompat;
 
     for (final folderRel in normalizedFolders) {
       final abs = _normalizePath('$root/$folderRel');
@@ -557,6 +563,8 @@ class ProjectConfigProvider {
         configFilePath: activeDescriptor.filePath,
         configName: activeDescriptor.name,
       );
+
+      firstResolvedForCompat ??= resolved;
 
       final allowed = _normalizeExtensions(resolved.effectiveAllowedFileExtensions).toSet();
       if (allowed.isEmpty) {
@@ -587,8 +595,8 @@ class ProjectConfigProvider {
       folderPolicies: List.unmodifiable(policies),
     );
 
-    if (snapshot.folderPolicies.isNotEmpty) {
-      _currentScopeByRoot[root] = snapshot.folderPolicies.first.folderAbsPath;
+    if (firstResolvedForCompat != null) {
+      _lastResolvedCompatByRoot[root] = firstResolvedForCompat;
     }
 
     setCurrentAdditional(snapshot.combinedAdditionalInstructions);
@@ -621,16 +629,25 @@ class ProjectConfigProvider {
     return _normalizePath('$normalizedScope/${ProjectConfigOverride.fileName}');
   }
 
+  /// Deprecated compatibility accessor.
+  ///
+  /// The old pick-scope-folder feature has been removed. Workflow and write
+  /// policy code must not use this value. Kept only so stale call sites fail
+  /// closed instead of receiving a mutable selected scope.
   static String? getCurrentScopeFolderPath(String projectRoot) {
-    final root = _normalizePath(projectRoot);
-    return _currentScopeByRoot[root];
+    return null;
   }
 
   static ResolvedProjectConfig? getCurrentResolvedConfig(String projectRoot) {
     final root = _normalizePath(projectRoot);
-    return _currentResolvedByRoot[root];
+    return _lastResolvedCompatByRoot[root];
   }
 
+  /// Compatibility method for old config-editor style refresh flows.
+  ///
+  /// This no longer chooses a workflow/write scope. It only validates and stores
+  /// the most recently resolved config for display/compatibility and refreshes
+  /// additional instructions used by non-snapshot legacy flows.
   static Future<void> setCurrentForRoot(
     String projectRoot, {
     String? scopeFolderPath,
@@ -641,8 +658,7 @@ class ProjectConfigProvider {
     );
 
     final root = _normalizePath(projectRoot);
-    _currentScopeByRoot[root] = resolved.scopeFolderPath;
-    _currentResolvedByRoot[root] = resolved;
+    _lastResolvedCompatByRoot[root] = resolved;
     setCurrentAdditional(resolved.effectiveAdditionalAiInstructions);
   }
 
@@ -1016,30 +1032,40 @@ class ProjectConfigProvider {
   }
 
   static String _normalizeConfiguredFolderPath(String raw) {
-    var v = raw.replaceAll('\\', '/').trim();
+    final original = raw;
+    final v = raw.replaceAll('\\', '/').trim();
+
     if (v.isEmpty) {
       throw const ProjectConfigException('Configured folder path cannot be empty.');
     }
 
     if (_isAbsolutePath(v)) {
-      throw ProjectConfigException('Configured folder "$raw" must be project-relative, not absolute.');
+      throw ProjectConfigException('Configured folder "$original" must be project-relative, not absolute.');
     }
 
-    v = v.replaceAll(RegExp(r'/+'), '/');
-    while (v.startsWith('/')) {
-      v = v.substring(1);
+    if (v.startsWith('/')) {
+      throw ProjectConfigException('Configured folder "$original" must be project-relative, not absolute.');
     }
-    while (v.endsWith('/') && v.length > 1) {
-      v = v.substring(0, v.length - 1);
+
+    if (v.endsWith('/')) {
+      throw ProjectConfigException('Configured folder "$original" must not have a trailing slash.');
+    }
+
+    if (v.contains('//')) {
+      throw ProjectConfigException(
+        'Configured folder "$original" contains repeated slashes. '
+        'Use single slashes for nested folders, e.g. "lib/module_1".',
+      );
     }
 
     final segs = v.split('/');
+
     if (segs.any((s) => s.trim().isEmpty)) {
-      throw ProjectConfigException('Configured folder "$raw" contains invalid empty path segments.');
+      throw ProjectConfigException('Configured folder "$original" contains invalid empty path segments.');
     }
 
     if (segs.any((s) => s == '.' || s == '..')) {
-      throw ProjectConfigException('Configured folder "$raw" cannot contain "." or ".." segments.');
+      throw ProjectConfigException('Configured folder "$original" cannot contain "." or ".." segments.');
     }
 
     return segs.join('/');

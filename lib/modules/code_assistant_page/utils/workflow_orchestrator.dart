@@ -10,6 +10,7 @@ import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_da
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/simple_text_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_source_factory.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/models/context_image.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/models/project_file.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/global_job_starter.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/job_manager.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/job_models.dart';
@@ -180,25 +181,20 @@ class WorkflowOrchestrator {
           snapshot: snapshot,
         );
 
-        if (autoWarn) {
-          final configName = snapshot.configName;
-          final allowedExts = await ProjectConfigProvider.getAllowedFileExtensions(
-            root,
-            scopeFolderPath:
-                snapshot.activeFolderAbsPaths.isNotEmpty ? snapshot.activeFolderAbsPaths.first : null,
-            snapshot: snapshot,
-          );
-          final fileNames = updatedProjectFileList.map((e) => e.filePath).join('\n');
-          final debugString =
-              "Active Config: $configName\nCore Folders: ${workflowScopeFolderPaths.join(', ')}\nAllowed Extensions: ${allowedExts.join(', ')}\nFiles:\n$fileNames";
-          if (onAutoWarnRequest != null) {
-            final proceed = await onAutoWarnRequest(debugString);
-            if (!proceed) {
-              GlobalJobStarter.instance.markGroupCancelled(groupId, reason: 'autoWarn cancelled');
-              terminatedByCancellation = true;
-              break;
-            }
-          }
+        final proceedToUpdate = await _maybeAutoWarnForProjectFiles(
+          root: root,
+          groupId: groupId,
+          snapshot: snapshot,
+          scopeFolderPaths: workflowScopeFolderPaths,
+          projectFiles: updatedProjectFileList,
+          autoWarn: autoWarn,
+          onAutoWarnRequest: onAutoWarnRequest,
+          phaseLabel: 'auto-loop update • iter $iteration',
+        );
+
+        if (!proceedToUpdate) {
+          terminatedByCancellation = true;
+          break;
         }
 
         final updateJob = await _startWithRetries(
@@ -349,25 +345,20 @@ class WorkflowOrchestrator {
           snapshot: snapshot,
         );
 
-        if (autoWarn) {
-          final configName = snapshot.configName;
-          final allowedExts = await ProjectConfigProvider.getAllowedFileExtensions(
-            root,
-            scopeFolderPath:
-                snapshot.activeFolderAbsPaths.isNotEmpty ? snapshot.activeFolderAbsPaths.first : null,
-            snapshot: snapshot,
-          );
-          final fileNames = reviewProjectFiles.map((e) => e.filePath).join('\n');
-          final debugString =
-              "Active Config: $configName\nCore Folders: ${workflowScopeFolderPaths.join(', ')}\nAllowed Extensions: ${allowedExts.join(', ')}\nFiles:\n$fileNames";
-          if (onAutoWarnRequest != null) {
-            final proceed = await onAutoWarnRequest(debugString);
-            if (!proceed) {
-              GlobalJobStarter.instance.markGroupCancelled(groupId, reason: 'autoWarn cancelled');
-              terminatedByCancellation = true;
-              break;
-            }
-          }
+        final proceedToReview = await _maybeAutoWarnForProjectFiles(
+          root: root,
+          groupId: groupId,
+          snapshot: snapshot,
+          scopeFolderPaths: workflowScopeFolderPaths,
+          projectFiles: reviewProjectFiles,
+          autoWarn: autoWarn,
+          onAutoWarnRequest: onAutoWarnRequest,
+          phaseLabel: 'auto-loop review • iter $iteration',
+        );
+
+        if (!proceedToReview) {
+          terminatedByCancellation = true;
+          break;
         }
 
         final reviewJob = await _startWithRetries(
@@ -483,6 +474,101 @@ class WorkflowOrchestrator {
     if (terminatedByCancellation) {
       print('Auto plan cycle terminated by cancellation.');
     }
+  }
+
+  Future<bool> _maybeAutoWarnForProjectFiles({
+    required String root,
+    required String groupId,
+    required ProjectConfigSnapshot snapshot,
+    required List<String> scopeFolderPaths,
+    required List<ProjectFile> projectFiles,
+    required bool autoWarn,
+    required Future<bool> Function(String)? onAutoWarnRequest,
+    required String phaseLabel,
+  }) async {
+    if (!autoWarn) return true;
+
+    if (onAutoWarnRequest == null) {
+      GlobalJobStarter.instance.markGroupCancelled(
+        groupId,
+        reason: 'autoWarn enabled but no modal callback is available',
+      );
+      return false;
+    }
+
+    final debugString = _buildAutoWarnDebugString(
+      root: root,
+      snapshot: snapshot,
+      scopeFolderPaths: scopeFolderPaths,
+      projectFiles: projectFiles,
+      phaseLabel: phaseLabel,
+    );
+
+    final proceed = await onAutoWarnRequest(debugString);
+    if (!proceed) {
+      GlobalJobStarter.instance.markGroupCancelled(groupId, reason: 'autoWarn cancelled');
+      return false;
+    }
+
+    return true;
+  }
+
+  String _buildAutoWarnDebugString({
+    required String root,
+    required ProjectConfigSnapshot snapshot,
+    required List<String> scopeFolderPaths,
+    required List<ProjectFile> projectFiles,
+    required String phaseLabel,
+  }) {
+    final files = projectFiles.map((e) => e.filePath).toList()..sort();
+    final selectedScopeLabels = scopeFolderPaths.map((p) => _projectRel(p, root)).toList()..sort();
+
+    final sb = StringBuffer()
+      ..writeln('Phase: $phaseLabel')
+      ..writeln('Active Config: ${snapshot.configName}')
+      ..writeln('Config File: ${_projectRel(snapshot.configFilePath, root)}')
+      ..writeln('Project Root: $root')
+      ..writeln()
+      ..writeln('Selected / applied core folders (${selectedScopeLabels.length}):');
+
+    for (final scope in selectedScopeLabels) {
+      sb.writeln('- $scope');
+    }
+
+    sb
+      ..writeln()
+      ..writeln('Folder policies (${snapshot.folderPolicies.length}):');
+
+    for (final policy in snapshot.folderPolicies) {
+      final allowed = policy.effectiveAllowedFileExtensions.toList()..sort();
+      sb
+        ..writeln('- Folder: ${policy.folderRelPath}')
+        ..writeln('  Absolute: ${policy.folderAbsPath}')
+        ..writeln('  Allowed extensions: ${allowed.isEmpty ? '(none)' : allowed.join(', ')}')
+        ..writeln('  Extension source: ${_projectRel(policy.allowedFileExtensionsSourcePath, root)}')
+        ..writeln(
+            '  Additional instructions source: ${_projectRel(policy.additionalAiInstructionsSourcePath, root)}');
+    }
+
+    sb
+      ..writeln()
+      ..writeln('Attached snapshot files (${files.length}):');
+
+    for (final file in files) {
+      sb.writeln('- $file');
+    }
+
+    return sb.toString();
+  }
+
+  String _projectRel(String path, String root) {
+    final r = root.replaceAll('\\', '/').trim();
+    final p = path.replaceAll('\\', '/').trim();
+
+    if (p == r) return '.';
+    if (p.startsWith('$r/')) return p.substring(r.length + 1);
+
+    return p;
   }
 
   Future<_ImageGenerationBatchResult> _handleImageGenerations({
@@ -1000,13 +1086,17 @@ class WorkflowOrchestrator {
   Future<void> resumeFromJob(
     GenerationJob lastJob, {
     ProjectConfigSnapshot? configSnapshot,
+    bool autoWarn = false,
+    Future<bool> Function(String)? onAutoWarnRequest,
   }) async {
     if (lastJob.groupId == null) return;
     if (GlobalJobStarter.instance.isGroupCancelled(lastJob.groupId)) return;
 
+    final groupId = lastJob.groupId!;
+
     final snapshot = configSnapshot ??
         lastJob.configSnapshot ??
-        GlobalJobStarter.instance.getGroupSnapshot(lastJob.groupId!) ??
+        GlobalJobStarter.instance.getGroupSnapshot(groupId) ??
         await ProjectConfigProvider.resolveActiveConfigSnapshot(lastJob.basePathSnapshot);
 
     if (snapshot.folderPolicies.isEmpty) {
@@ -1015,15 +1105,27 @@ class WorkflowOrchestrator {
       );
     }
 
-    GlobalJobStarter.instance.registerGroupSnapshot(lastJob.groupId!, snapshot);
+    GlobalJobStarter.instance.registerGroupSnapshot(groupId, snapshot);
+
+    final effectiveAutoWarn = autoWarn || GlobalJobStarter.instance.getGroupAutoWarn(groupId);
+    final effectiveAutoWarnCallback =
+        onAutoWarnRequest ?? GlobalJobStarter.instance.getGroupAutoWarnCallback(groupId);
+
+    if (effectiveAutoWarn) {
+      GlobalJobStarter.instance.registerGroupAutoWarn(
+        groupId,
+        enabled: true,
+        onAutoWarnRequest: effectiveAutoWarnCallback,
+      );
+    }
 
     final effectiveScopeFolderPaths = snapshot.activeFolderAbsPaths;
     final primaryScope = effectiveScopeFolderPaths.isNotEmpty ? effectiveScopeFolderPaths.first : null;
 
     final planJob = manager.jobs.firstWhere(
-      (j) => j.id == lastJob.groupId && j.type == JobType.plan && j.result is CodePlanResult,
+      (j) => j.id == groupId && j.type == JobType.plan && j.result is CodePlanResult,
       orElse: () => manager.jobs.firstWhere(
-        (j) => j.id == lastJob.groupId,
+        (j) => j.id == groupId,
         orElse: () => lastJob,
       ),
     );
@@ -1039,6 +1141,19 @@ class WorkflowOrchestrator {
         scopeFolderPaths: effectiveScopeFolderPaths,
         snapshot: snapshot,
       );
+
+      final proceedToReview = await _maybeAutoWarnForProjectFiles(
+        root: root,
+        groupId: groupId,
+        snapshot: snapshot,
+        scopeFolderPaths: effectiveScopeFolderPaths,
+        projectFiles: reviewSnapshotProjectFileList,
+        autoWarn: effectiveAutoWarn,
+        onAutoWarnRequest: effectiveAutoWarnCallback,
+        phaseLabel: 'resume review after update',
+      );
+
+      if (!proceedToReview) return;
 
       final reviewJob = await _startWithRetries(
         type: JobType.review,
@@ -1161,6 +1276,19 @@ class WorkflowOrchestrator {
         snapshot: snapshot,
       );
 
+      final proceedToUpdate = await _maybeAutoWarnForProjectFiles(
+        root: root,
+        groupId: groupId,
+        snapshot: snapshot,
+        scopeFolderPaths: effectiveScopeFolderPaths,
+        projectFiles: updatedProjectFileList,
+        autoWarn: effectiveAutoWarn,
+        onAutoWarnRequest: effectiveAutoWarnCallback,
+        phaseLabel: 'resume update after review',
+      );
+
+      if (!proceedToUpdate) return;
+
       final upd = await _startWithRetries(
         type: JobType.update,
         prompt: 'Continue implementation (resume)',
@@ -1196,6 +1324,19 @@ class WorkflowOrchestrator {
         scopeFolderPaths: effectiveScopeFolderPaths,
         snapshot: snapshot,
       );
+
+      final proceedToReview = await _maybeAutoWarnForProjectFiles(
+        root: root,
+        groupId: groupId,
+        snapshot: snapshot,
+        scopeFolderPaths: effectiveScopeFolderPaths,
+        projectFiles: reviewProjectFileList,
+        autoWarn: effectiveAutoWarn,
+        onAutoWarnRequest: effectiveAutoWarnCallback,
+        phaseLabel: 'resume review after update',
+      );
+
+      if (!proceedToReview) return;
 
       await _startWithRetries(
         type: JobType.review,

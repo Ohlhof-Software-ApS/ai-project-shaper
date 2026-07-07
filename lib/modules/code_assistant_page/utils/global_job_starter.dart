@@ -416,9 +416,10 @@ class GlobalJobStarter {
     }
 
     final root = job.basePathSnapshot;
+    final groupId = job.groupId!;
 
     final effectiveSnapshot = job.configSnapshot ??
-        getGroupSnapshot(job.groupId!) ??
+        getGroupSnapshot(groupId) ??
         await ProjectConfigProvider.resolveActiveConfigSnapshot(root);
 
     if (effectiveSnapshot.folderPolicies.isEmpty) {
@@ -427,13 +428,18 @@ class GlobalJobStarter {
       );
     }
 
-    registerGroupSnapshot(job.groupId!, effectiveSnapshot);
+    registerGroupSnapshot(groupId, effectiveSnapshot);
+
+    final effectiveAutoWarn = getGroupAutoWarn(groupId);
+    final effectiveAutoWarnCallback = getGroupAutoWarnCallback(groupId);
 
     final orchestrator = WorkflowOrchestrator(manager: m);
 
     await orchestrator.resumeFromJob(
       job,
       configSnapshot: effectiveSnapshot,
+      autoWarn: effectiveAutoWarn,
+      onAutoWarnRequest: effectiveAutoWarnCallback,
     );
   }
 }

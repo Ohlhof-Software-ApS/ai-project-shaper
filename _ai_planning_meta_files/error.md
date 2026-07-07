@@ -1,8 +1,8 @@
 # Job Failed
 
-**Error:** AiApiException(HTTP 500 [OPENAI_HTTP_500_SERVER], phase=request, retryable=true): An error occurred while processing your request. You can retry your request, or contact us through our help center at help.openai.com if the error persists. Please include the request ID d224d849-1fe3-965e-99fa-c28318a208bf in your message.
+**Error:** AiApiException(HTTP 429 [OPENAI_HTTP_429_RATE_LIMIT], phase=request, retryable=true): You exceeded your current quota, please check your plan and billing details. For more information on this error, read the docs: https://platform.openai.com/docs/guides/error-codes/api-errors.
 
-**Status Code:** 500
+**Status Code:** 429
 
 **Failure Category:** httpFailure
 
@@ -10,4 +10,4 @@
 
 **Phase:** request
 
-**Details Code:** OPENAI_HTTP_500_SERVER
+**Details Code:** OPENAI_HTTP_429_RATE_LIMIT
