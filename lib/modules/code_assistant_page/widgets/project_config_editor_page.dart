@@ -1127,10 +1127,15 @@ class _ProjectConfigEditorPageState extends State<ProjectConfigEditorPage> {
         await _saveOverrideConfig(src.filePath);
       }
 
-      await ProjectConfigProvider.setCurrentForRoot(
-        widget.projectRootPath,
-        scopeFolderPath: _resolved?.scopeFolderPath ?? widget.scopeFolderPath,
-      );
+      // Validate and reload the active config snapshot after saving.
+      //
+      // Important:
+      // The old pick-scope/current-scope behavior is no longer used as a
+      // workflow/write-scope source. Resolving the snapshot here is enough to:
+      // - fail loudly for invalid config/override state,
+      // - refresh compatibility additional instructions,
+      // - keep the active named config as the only source of truth.
+      await ProjectConfigProvider.resolveActiveConfigSnapshot(widget.projectRootPath);
 
       if (!mounted) return;
       Navigator.of(context).pop(true);

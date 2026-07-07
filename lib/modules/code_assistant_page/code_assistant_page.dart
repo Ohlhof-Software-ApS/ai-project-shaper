@@ -349,7 +349,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
       prompt: _controller.text.trim(),
       attachCode: attachCode,
       useGoogleSearch: _useGoogleSearch,
-      contextImages: List.from(_contextImages), // <-- FIX: Cloned list
+      contextImages: List.from(_contextImages),
       overrideConversationId: _selectedConversation?.id,
     );
 
@@ -516,22 +516,25 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
     }
 
     try {
-      final corePaths = await ProjectConfigProvider.getCoreProjectFolderPaths(currentGlobalEditorRootPath);
-      final scopeFolderPath = corePaths.isNotEmpty
-          ? corePaths.first
-          : await ProjectConfigProvider.getCoreProjectFolderPath(currentGlobalEditorRootPath,
-              useOverrideCoreFolder: false);
-      await ProjectConfigProvider.setCurrentForRoot(currentGlobalEditorRootPath,
-          scopeFolderPath: scopeFolderPath);
+      final snapshot = await ProjectConfigProvider.resolveActiveConfigSnapshot(currentGlobalEditorRootPath);
 
-      final allowedExtensions = await ProjectConfigProvider.getAllowedFileExtensions(
-        currentGlobalEditorRootPath,
-        scopeFolderPath: scopeFolderPath,
-      );
+      if (snapshot.folderPolicies.isEmpty) {
+        _showErrorSnackBar(
+          'Active config "${snapshot.configName}" has no configured folders.',
+        );
+        return;
+      }
 
-      final normalizedAllowedExtensions = _normalizeExtensions(allowedExtensions);
+      final normalizedAllowedExtensions = _normalizeExtensions(snapshot.unionAllowedExtensions);
 
-      List<String>? picked = await EditorFilePickerModalPage.show(
+      if (normalizedAllowedExtensions.isEmpty) {
+        _showErrorSnackBar(
+          'Active config "${snapshot.configName}" has no allowed file extensions.',
+        );
+        return;
+      }
+
+      final picked = await EditorFilePickerModalPage.show(
         context,
         selectedProjectRoot: currentGlobalEditorRootPath,
         maxSelectableFiles: 1,
@@ -545,15 +548,31 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
 
       final selectedFilePath = picked.first;
       final selectedExtension = _extensionOfPath(selectedFilePath);
-      if (!normalizedAllowedExtensions.contains(selectedExtension)) {
+
+      final policy = snapshot.matchingFolderPolicyForAbsolutePath(selectedFilePath);
+      if (policy == null) {
         _showErrorSnackBar(
-          'Selected file extension "$selectedExtension" is not allowed. Allowed: ${normalizedAllowedExtensions.join(', ')}',
+          'Selected file is outside the active config folders: ${snapshot.activeFolderRelPaths.join(', ')}',
+        );
+        return;
+      }
+
+      if (!policy.effectiveAllowedFileExtensions.contains(selectedExtension)) {
+        final allowedForFolder = policy.effectiveAllowedFileExtensions.toList()..sort();
+        _showErrorSnackBar(
+          'Selected file extension "$selectedExtension" is not allowed in folder "${policy.folderRelPath}". '
+          'Allowed there: ${allowedForFolder.join(', ')}',
         );
         return;
       }
 
       await AssistantWorkflowService.instance.savePlan(
-          targetPath: selectedFilePath, prompt: singleLinePrompt, rootPath: currentGlobalEditorRootPath);
+        targetPath: selectedFilePath,
+        prompt: singleLinePrompt,
+        rootPath: currentGlobalEditorRootPath,
+        configSnapshot: snapshot,
+      );
+
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(

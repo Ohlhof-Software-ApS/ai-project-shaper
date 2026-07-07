@@ -6,6 +6,7 @@ import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_da
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_source_factory.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/models/context_image.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/models/conversation.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/models/project_file.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/conversation_manager.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/global_job_starter.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/job_manager.dart';
@@ -24,16 +25,27 @@ class AssistantWorkflowService {
     required String targetPath,
     required String prompt,
     required String rootPath,
+    ProjectConfigSnapshot? configSnapshot,
   }) async {
     final singleLinePrompt = prompt.replaceAll(RegExp(r'\s+'), ' ').trim();
     if (singleLinePrompt.isEmpty) {
       throw Exception('Please enter a plan prompt before saving.');
     }
 
-    final snapshot = await ProjectConfigProvider.resolveActiveConfigSnapshot(rootPath);
+    final snapshot = configSnapshot ?? await ProjectConfigProvider.resolveActiveConfigSnapshot(rootPath);
+
+    final normalizedRoot = _normalizePath(rootPath);
+    final snapshotRoot = _normalizePath(snapshot.projectRootPath);
+    if (snapshotRoot != normalizedRoot) {
+      throw Exception(
+        'Captured config snapshot belongs to a different project root. '
+        'Snapshot root: ${snapshot.projectRootPath}, requested root: $rootPath',
+      );
+    }
+
     final policy = snapshot.matchingFolderPolicyForAbsolutePath(targetPath);
     if (policy == null) {
-      throw Exception('Target path is outside active folder policies.');
+      throw Exception('Target path is outside active config folder policies.');
     }
 
     final normalizedPath = targetPath.replaceAll('\\', '/');
@@ -43,7 +55,10 @@ class AssistantWorkflowService {
         (extIndex > slashIndex && extIndex > 0) ? normalizedPath.substring(extIndex).toLowerCase() : '';
 
     if (!policy.effectiveAllowedFileExtensions.contains(ext)) {
-      throw Exception('File extension is not allowed.');
+      throw Exception(
+        'File extension "$ext" is not allowed in configured folder "${policy.folderRelPath}". '
+        'Allowed: ${(policy.effectiveAllowedFileExtensions.toList()..sort()).join(', ')}',
+      );
     }
 
     final singleLinePlanComment = '//PLAN $singleLinePrompt';
@@ -186,24 +201,29 @@ class AssistantWorkflowService {
       );
     }
 
+    final List<ProjectFile>? snapshotContext = !attachCode
+        ? null
+        : await ProjectSnapshotBuilder.buildStructuredCoreSnapshot(
+            rootPath: rootPath,
+            scopeFolderPaths: coreFolderPaths,
+            snapshot: snapshot,
+          );
+
     if (attachCode && autoWarn) {
-      final configName = snapshot.configName;
-      final allowedExts = await ProjectConfigProvider.getAllowedFileExtensions(
-        rootPath,
-        snapshot: snapshot,
-      );
-      final snapshotFiles = await ProjectSnapshotBuilder.buildStructuredCoreSnapshot(
-        rootPath: rootPath,
-        scopeFolderPaths: coreFolderPaths,
-        snapshot: snapshot,
-      );
-      final fileNames = snapshotFiles.map((e) => e.filePath).join('\n');
-      final debugString =
-          "Active Config: $configName\nCore Folders: ${coreFolderPaths.join(', ')}\nAllowed Extensions: ${allowedExts.join(', ')}\nFiles:\n$fileNames";
-      if (onAutoWarnRequest != null) {
-        final proceed = await onAutoWarnRequest(debugString);
-        if (!proceed) return null;
+      if (onAutoWarnRequest == null) {
+        throw Exception('auto-warn is enabled but no warning modal callback is available.');
       }
+
+      final debugString = _buildAutoWarnDebugString(
+        phaseLabel: 'project discussion with attached code',
+        rootPath: rootPath,
+        snapshot: snapshot,
+        scopeFolderPaths: coreFolderPaths,
+        projectFiles: snapshotContext ?? const <ProjectFile>[],
+      );
+
+      final proceed = await onAutoWarnRequest(debugString);
+      if (!proceed) return null;
     }
 
     final primaryScope = coreFolderPaths.isNotEmpty ? coreFolderPaths.first : null;
@@ -218,14 +238,6 @@ class AssistantWorkflowService {
     final conversationId =
         conversation?.id ?? (await conversationManager.createConversation(rootPath: rootPath)).id;
     final historyJson = await conversationManager.buildHistoryJsonForIds([conversationId], rootPath);
-
-    final snapshotContext = !attachCode
-        ? null
-        : await ProjectSnapshotBuilder.buildStructuredCoreSnapshot(
-            rootPath: rootPath,
-            scopeFolderPaths: coreFolderPaths,
-            snapshot: snapshot,
-          );
 
     List<String>? extraContextSections;
     if (attachCode) {
@@ -320,25 +332,30 @@ class AssistantWorkflowService {
       );
     }
 
+    List<ProjectFile>? preBranchSnapshotFiles;
+
     // IMPORTANT: auto-warn is intentionally before any side effect (git branch creation).
     if (autoWarn) {
-      final configName = snapshot.configName;
-      final allowedExts = await ProjectConfigProvider.getAllowedFileExtensions(
-        rootPath,
-        snapshot: snapshot,
-      );
-      final snapshotFiles = await ProjectSnapshotBuilder.buildStructuredCoreSnapshot(
+      if (onAutoWarnRequest == null) {
+        throw Exception('auto-warn is enabled but no warning modal callback is available.');
+      }
+
+      preBranchSnapshotFiles = await ProjectSnapshotBuilder.buildStructuredCoreSnapshot(
         rootPath: rootPath,
         scopeFolderPaths: orchestrationScopes,
         snapshot: snapshot,
       );
-      final fileNames = snapshotFiles.map((e) => e.filePath).join('\n');
-      final debugString =
-          "Active Config: $configName\nCore Folders: ${orchestrationScopes.join(', ')}\nAllowed Extensions: ${allowedExts.join(', ')}\nFiles:\n$fileNames";
-      if (onAutoWarnRequest != null) {
-        final proceed = await onAutoWarnRequest(debugString);
-        if (!proceed) return;
-      }
+
+      final debugString = _buildAutoWarnDebugString(
+        phaseLabel: 'root plan workflow start',
+        rootPath: rootPath,
+        snapshot: snapshot,
+        scopeFolderPaths: orchestrationScopes,
+        projectFiles: preBranchSnapshotFiles,
+      );
+
+      final proceed = await onAutoWarnRequest(debugString);
+      if (!proceed) return;
     }
 
     // Side effects start only after user confirmed auto-warn dialog.
@@ -349,11 +366,12 @@ class AssistantWorkflowService {
 
     final primaryScope = orchestrationScopes.first;
 
-    final projectFiles = await ProjectSnapshotBuilder.buildStructuredCoreSnapshot(
-      rootPath: rootPath,
-      scopeFolderPaths: orchestrationScopes,
-      snapshot: snapshot,
-    );
+    final projectFiles = preBranchSnapshotFiles ??
+        await ProjectSnapshotBuilder.buildStructuredCoreSnapshot(
+          rootPath: rootPath,
+          scopeFolderPaths: orchestrationScopes,
+          snapshot: snapshot,
+        );
 
     final assetList = await ProjectSnapshotBuilder.buildAssetListSnapshot(rootPath: rootPath);
 
@@ -385,8 +403,16 @@ class AssistantWorkflowService {
       },
     );
 
-    // Critical: register the immutable snapshot as soon as the plan job exists.
+    // Critical: register immutable config + auto-warn group state as soon as the
+    // root plan job exists. This matters even when alwaysAutoRun == false,
+    // because a later result-viewer auto-loop/rerun should inherit the same
+    // job-start policy.
     GlobalJobStarter.instance.registerGroupSnapshot(job.id, snapshot);
+    GlobalJobStarter.instance.registerGroupAutoWarn(
+      job.id,
+      enabled: autoWarn,
+      onAutoWarnRequest: onAutoWarnRequest,
+    );
 
     await _awaitJob(job);
 
@@ -559,5 +585,76 @@ class AssistantWorkflowService {
 
       await Future.delayed(const Duration(milliseconds: 250));
     }
+  }
+
+  String _buildAutoWarnDebugString({
+    required String phaseLabel,
+    required String rootPath,
+    required ProjectConfigSnapshot snapshot,
+    required List<String> scopeFolderPaths,
+    required List<ProjectFile> projectFiles,
+  }) {
+    final root = _normalizePath(rootPath);
+    final files = projectFiles.map((e) => e.filePath).toList()..sort();
+    final selectedScopeLabels = scopeFolderPaths.map((p) => _projectRel(p, root)).toList()..sort();
+
+    final sb = StringBuffer()
+      ..writeln('Phase: $phaseLabel')
+      ..writeln('Active Config: ${snapshot.configName}')
+      ..writeln('Config File: ${_projectRel(snapshot.configFilePath, root)}')
+      ..writeln('Project Root: $root')
+      ..writeln()
+      ..writeln('Selected / applied core folders (${selectedScopeLabels.length}):');
+
+    for (final scope in selectedScopeLabels) {
+      sb.writeln('- $scope');
+    }
+
+    sb
+      ..writeln()
+      ..writeln('Folder policies (${snapshot.folderPolicies.length}):');
+
+    for (final policy in snapshot.folderPolicies) {
+      final allowed = policy.effectiveAllowedFileExtensions.toList()..sort();
+
+      sb
+        ..writeln('- Folder: ${policy.folderRelPath}')
+        ..writeln('  Absolute: ${policy.folderAbsPath}')
+        ..writeln('  Allowed extensions: ${allowed.isEmpty ? '(none)' : allowed.join(', ')}')
+        ..writeln('  Extension source: ${_projectRel(policy.allowedFileExtensionsSourcePath, root)}')
+        ..writeln(
+          '  Additional instructions source: ${_projectRel(policy.additionalAiInstructionsSourcePath, root)}',
+        );
+    }
+
+    sb
+      ..writeln()
+      ..writeln('Attached snapshot files (${files.length}):');
+
+    for (final file in files) {
+      sb.writeln('- $file');
+    }
+
+    return sb.toString();
+  }
+
+  String _projectRel(String path, String rootPath) {
+    final root = _normalizePath(rootPath);
+    final p = _normalizePath(path);
+
+    if (p == root) return '.';
+    if (p.startsWith('$root/')) return p.substring(root.length + 1);
+
+    return p;
+  }
+
+  String _normalizePath(String path) {
+    var p = path.replaceAll('\\', '/').trim();
+
+    while (p.endsWith('/') && p.length > 1) {
+      p = p.substring(0, p.length - 1);
+    }
+
+    return p;
   }
 }
