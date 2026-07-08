@@ -412,7 +412,7 @@ class ProjectConfigProvider {
       return const <ProjectConfigDescriptor>[];
     }
 
-    final stored = _activeConfigNameByRoot[root] ?? 'default';
+    final stored = await _rememberedActiveConfigNameForRoot(root) ?? 'default';
     var activeName = stored;
 
     final hasStored = descriptors.any((d) => d.name == stored);
@@ -420,6 +420,14 @@ class ProjectConfigProvider {
       final defaultCfg = descriptors.where((d) => d.isDefault).toList(growable: false);
       activeName = defaultCfg.isNotEmpty ? defaultCfg.first.name : descriptors.first.name;
       _activeConfigNameByRoot[root] = activeName;
+
+      // Best-effort repair for stale remembered config name. If this write fails,
+      // config listing should still work; explicit setActiveConfigForRoot remains
+      // fail-loud.
+      try {
+        await _persistActiveConfigName(root, activeName);
+      } catch (_) {}
+
       _notifyActiveConfigStateChanged();
     }
 
@@ -457,6 +465,10 @@ class ProjectConfigProvider {
       throw ProjectConfigException('Config "$normalizedName" does not exist for this project.');
     }
 
+    // Persist first so an explicit config switch is fail-loud if local metadata
+    // cannot be written.
+    await _persistActiveConfigName(root, normalizedName);
+
     _activeConfigNameByRoot[root] = normalizedName;
     _lastResolvedCompatByRoot.remove(root);
     _notifyActiveConfigStateChanged();
@@ -467,6 +479,9 @@ class ProjectConfigProvider {
 
   static Future<void> resetActiveConfigForRoot(String projectRoot) async {
     final root = _normalizePath(projectRoot);
+
+    await _persistActiveConfigName(root, 'default');
+
     _activeConfigNameByRoot[root] = 'default';
     _lastResolvedCompatByRoot.remove(root);
     _notifyActiveConfigStateChanged();
@@ -922,7 +937,7 @@ class ProjectConfigProvider {
       );
     }
 
-    final stored = _activeConfigNameByRoot[root] ?? 'default';
+    final stored = await _rememberedActiveConfigNameForRoot(root) ?? 'default';
 
     ProjectConfigDescriptor? active;
     for (final item in available) {
@@ -936,6 +951,13 @@ class ProjectConfigProvider {
       final defaults = available.where((e) => e.isDefault).toList(growable: false);
       active = defaults.isNotEmpty ? defaults.first : available.first;
       _activeConfigNameByRoot[root] = active.name;
+
+      // Best-effort repair for stale remembered config. Do not fail descriptor
+      // resolution just because local metadata cannot be repaired.
+      try {
+        await _persistActiveConfigName(root, active.name);
+      } catch (_) {}
+
       _notifyActiveConfigStateChanged();
     }
 
@@ -1003,6 +1025,90 @@ class ProjectConfigProvider {
 
   static String _namedConfigPath(String projectRoot, String configName) {
     return _normalizePath('$projectRoot/.ai_shaper_${configName.toLowerCase()}.json');
+  }
+
+  static String _activeConfigStatePath(String projectRoot) {
+    return _normalizePath('$projectRoot/$kPlanningMetaDir/active_config.json');
+  }
+
+  static Future<String?> _rememberedActiveConfigNameForRoot(String root) async {
+    final normalizedRoot = _normalizePath(root);
+
+    final inMemory = _activeConfigNameByRoot[normalizedRoot];
+    if ((inMemory ?? '').trim().isNotEmpty) {
+      return inMemory;
+    }
+
+    final persisted = await _readPersistedActiveConfigName(normalizedRoot);
+    if ((persisted ?? '').trim().isNotEmpty) {
+      _activeConfigNameByRoot[normalizedRoot] = persisted!;
+      return persisted;
+    }
+
+    return null;
+  }
+
+  static Future<String?> _readPersistedActiveConfigName(String projectRoot) async {
+    final root = _normalizePath(projectRoot);
+    final path = _activeConfigStatePath(root);
+    final file = File(path);
+
+    if (!await file.exists()) return null;
+
+    final String content;
+    try {
+      content = await file.readAsString();
+    } catch (e) {
+      throw ProjectConfigException('Active config state exists but cannot be read: $path -> $e');
+    }
+
+    final dynamic decoded;
+    try {
+      decoded = jsonDecode(content);
+    } catch (e) {
+      throw ProjectConfigException(
+        'Active config state is invalid JSON: $path -> $e. '
+        'Delete the file or fix it manually.',
+      );
+    }
+
+    String rawName = '';
+
+    if (decoded is String) {
+      rawName = decoded;
+    } else if (decoded is Map) {
+      rawName = (decoded['activeConfigName'] ?? decoded['name'] ?? '').toString();
+    } else {
+      throw ProjectConfigException(
+        'Active config state must be a JSON object or string: $path',
+      );
+    }
+
+    final trimmed = rawName.trim();
+    if (trimmed.isEmpty) return null;
+
+    if (trimmed.toLowerCase() == 'default') {
+      return 'default';
+    }
+
+    return sanitizeConfigName(trimmed);
+  }
+
+  static Future<void> _persistActiveConfigName(String projectRoot, String configName) async {
+    final root = _normalizePath(projectRoot);
+    final normalizedName =
+        configName.trim().toLowerCase() == 'default' ? 'default' : sanitizeConfigName(configName);
+
+    final file = File(_activeConfigStatePath(root));
+    await file.parent.create(recursive: true);
+
+    final payload = <String, dynamic>{
+      'activeConfigName': normalizedName,
+      'updatedAt': DateTime.now().toIso8601String(),
+    };
+
+    final pretty = const JsonEncoder.withIndent('  ').convert(payload);
+    await file.writeAsString('$pretty\n');
   }
 
   static String _deriveConfigNameFromFilePath(String filePath) {
