@@ -170,6 +170,7 @@ class GeminiDataSource extends AiDataSource {
   }) async {
     final scopes = _resolvePromptScopes(configSnapshot);
     final scopeFoldersStr = _scopeFoldersString(scopes);
+    print('scopeFolderString: $scopeFoldersStr');
     final allowedFileExtensions = _unionAllowedExtensions(scopes);
     final scopedContextSections = _withScopePolicyContextSection(
       contextSections,

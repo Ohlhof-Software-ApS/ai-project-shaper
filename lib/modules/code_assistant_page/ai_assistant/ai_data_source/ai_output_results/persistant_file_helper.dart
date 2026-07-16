@@ -94,8 +94,7 @@ class PersistantFileHelper {
   }
 
   static String ensureCorrectRelative(String path) {
-    final startingFolder = path.endsWith('.dart') ? 'lib' : 'src';
-    if (path.trim().isEmpty) return 'lib/unknown.dart';
+    if (path.trim().isEmpty) return 'unknown.txt';
 
     String p = path.trim().replaceAll('\\\\', '/').replaceAll('\\', '/');
 
@@ -104,20 +103,11 @@ class PersistantFileHelper {
       return '$kPlanningMetaDir/_raw.json';
     }
 
-    if (p.startsWith('$startingFolder/')) return sanitizeRelativePath(p);
-
-    final idx = p.indexOf('/$startingFolder/');
-    if (idx >= 0) {
-      return sanitizeRelativePath(p.substring(idx + 1));
-    }
-
-    final idx2 = p.indexOf('$startingFolder/');
-    if (idx2 >= 0) {
-      return sanitizeRelativePath(p.substring(idx2));
-    }
-
     if (p.startsWith('/')) p = p.substring(1);
-    return sanitizeRelativePath('$startingFolder/$p');
+
+    // We intentionally removed the framework-specific fallback logic ('lib' or 'src')
+    // to strictly enforce scope routing and fail-closed persistence elsewhere.
+    return sanitizeRelativePath(p);
   }
 
   static String _two(int n) => n.toString().padLeft(2, '0');

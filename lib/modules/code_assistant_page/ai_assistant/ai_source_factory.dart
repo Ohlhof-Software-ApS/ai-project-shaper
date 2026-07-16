@@ -1,8 +1,43 @@
 import 'package:ai_project_shaper/constants.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_data_source.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/claude_data_source/claude_data_source.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/gemini_data_source_impl/gemini_data_source.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/openai_data_source.dart';
 import 'package:flutter/foundation.dart';
+
+/**
+ * enum AiProvider { gemini, openai, claude } // <-- Added claude
+
+// Inside AiSourceFactory:
+static AiDataSource create({required String projectRoot, required String additionalInstructions}) {
+  final p = effectiveProvider();
+  switch (p) {
+    case AiProvider.gemini:
+      return GeminiDataSource(apiKey: kGeminiApiKey, projectRoot: projectRoot, additionalInstructions: additionalInstructions);
+    case AiProvider.openai:
+      return OpenAiDataSource(apiKey: kOpenAiApiKey, projectRoot: projectRoot, additionalInstructions: additionalInstructions);
+    case AiProvider.claude:
+      return ClaudeDataSource(apiKey: kClaudeApiKey, projectRoot: projectRoot, additionalInstructions: additionalInstructions);
+  }
+}
+
+static bool isAvailable(AiProvider provider) {
+  switch (provider) {
+    case AiProvider.gemini: return kGeminiApiKey.trim() != kUnknown;
+    case AiProvider.openai: return kOpenAiApiKey.trim() != kUnknown;
+    case AiProvider.claude: return kClaudeApiKey.trim() != kUnknown;
+  }
+}
+
+static String providerLabel(AiProvider p) {
+  switch (p) {
+    case AiProvider.gemini: return 'Gemini';
+    case AiProvider.openai: return 'OpenAI';
+    case AiProvider.claude: return 'Claude';
+  }
+}
+
+ */
 
 /// Central factory to choose the AI data source at runtime, honoring a
 /// user-selected provider with sensible fallbacks.
@@ -12,7 +47,7 @@ import 'package:flutter/foundation.dart';
 ///   key is configured, Gemini is used (and will likely error until a key is provided).
 /// - The selection can be changed at runtime via [setPreferredProvider].
 /// - Explicit BlackForest flows in the app intentionally bypass this factory.
-enum AiProvider { gemini, openai }
+enum AiProvider { gemini, openai, claude }
 
 class AiSourceFactory {
   AiSourceFactory._();
@@ -41,20 +76,31 @@ class AiSourceFactory {
     final p = effectiveProvider();
     switch (p) {
       case AiProvider.gemini:
-        return GeminiDataSource(apiKey: kGeminiApiKey, projectRoot: projectRoot, additionalInstructions: additionalInstructions);
+        return GeminiDataSource(
+            apiKey: kGeminiApiKey, projectRoot: projectRoot, additionalInstructions: additionalInstructions);
       case AiProvider.openai:
-        return OpenAiDataSource(apiKey: kOpenAiApiKey, projectRoot: projectRoot, additionalInstructions: additionalInstructions);
+        return OpenAiDataSource(
+            apiKey: kOpenAiApiKey, projectRoot: projectRoot, additionalInstructions: additionalInstructions);
+      case AiProvider.claude:
+        return ClaudeDataSource(
+            apiKey: kClaudeApiKey, projectRoot: projectRoot, additionalInstructions: additionalInstructions);
     }
   }
 
   /// Create a new AiDataSource instance for the current effective image provider.
-  static AiDataSource createImageGenerator({required String projectRoot, required String additionalInstructions}) {
+  static AiDataSource createImageGenerator(
+      {required String projectRoot, required String additionalInstructions}) {
     final p = effectiveImageProvider();
     switch (p) {
       case AiProvider.gemini:
-        return GeminiDataSource(apiKey: kGeminiApiKey, projectRoot: projectRoot, additionalInstructions: additionalInstructions);
+        return GeminiDataSource(
+            apiKey: kGeminiApiKey, projectRoot: projectRoot, additionalInstructions: additionalInstructions);
       case AiProvider.openai:
-        return OpenAiDataSource(apiKey: kOpenAiApiKey, projectRoot: projectRoot, additionalInstructions: additionalInstructions);
+        return OpenAiDataSource(
+            apiKey: kOpenAiApiKey, projectRoot: projectRoot, additionalInstructions: additionalInstructions);
+      case AiProvider.claude:
+        return GeminiDataSource(
+            apiKey: kGeminiApiKey, projectRoot: projectRoot, additionalInstructions: additionalInstructions);
     }
   }
 
@@ -79,6 +125,8 @@ class AiSourceFactory {
         return kGeminiApiKey.trim() != kUnknown;
       case AiProvider.openai:
         return kOpenAiApiKey.trim() != kUnknown;
+      case AiProvider.claude:
+        return kClaudeApiKey.trim() != kUnknown;
     }
   }
 
@@ -89,6 +137,8 @@ class AiSourceFactory {
         return 'Gemini';
       case AiProvider.openai:
         return 'OpenAI';
+      case AiProvider.claude:
+        return 'Claude';
     }
   }
 

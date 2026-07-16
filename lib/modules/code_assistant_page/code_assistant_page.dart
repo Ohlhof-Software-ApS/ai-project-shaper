@@ -56,16 +56,15 @@ class AiCodeAssistantPage extends StatefulWidget {
     this.onCreateImage = _createImageGenerator,
     this.onGenerateGeneric = _genericGenerator,
   });
-  // New: image generation
-  final Future<ImageResult> Function(
-          String prompt, List<ContextImage>? contextImages, String? aspectRatio, String? resolution)
-      onCreateImage;
-  // New: generic prompt
-  final Future<SimpleTextResult> Function(String prompt, List<ContextImage>? contextImages) onGenerateGeneric;
+  // New: image generation (pass rootPath explicitly)
+  final Future<ImageResult> Function(String prompt, List<ContextImage>? contextImages, String? aspectRatio,
+      String? resolution, String rootPath) onCreateImage;
+  // New: generic prompt (pass rootPath explicitly)
+  final Future<SimpleTextResult> Function(String prompt, List<ContextImage>? contextImages, String rootPath)
+      onGenerateGeneric;
 
-  static Future<ImageResult> _createImageGenerator(
-      String prompt, List<ContextImage>? contextImages, String? aspectRatio, String? resolution) async {
-    final rootPath = currentGlobalEditorRootPath;
+  static Future<ImageResult> _createImageGenerator(String prompt, List<ContextImage>? contextImages,
+      String? aspectRatio, String? resolution, String rootPath) async {
     final addIns = ProjectConfigProvider.currentAdditional;
     final AiDataSource ds =
         AiSourceFactory.createImageGenerator(projectRoot: rootPath, additionalInstructions: addIns);
@@ -81,8 +80,8 @@ class AiCodeAssistantPage extends StatefulWidget {
     }
   }
 
-  static Future<SimpleTextResult> _genericGenerator(String prompt, List<ContextImage>? contextImages) async {
-    final rootPath = currentGlobalEditorRootPath;
+  static Future<SimpleTextResult> _genericGenerator(
+      String prompt, List<ContextImage>? contextImages, String rootPath) async {
     final addIns = ProjectConfigProvider.currentAdditional;
     final AiDataSource ds = AiSourceFactory.create(projectRoot: rootPath, additionalInstructions: addIns);
     final result = await ds.genericPrompt(prompt, contextImages: contextImages);
@@ -414,15 +413,15 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
     }
 
     final prompt = _controller.text.trim();
+    final rootPathSnapshot = currentGlobalEditorRootPath; // CAPTURE HERE
 
     final job = AiCodeJobManager.instance.startJob(
       type: JobType.marketingAssistant,
       prompt: prompt,
-      basePathSnapshot: currentGlobalEditorRootPath,
+      basePathSnapshot: rootPathSnapshot,
       generator: (p) async {
-        final addIns = await ProjectConfigProvider.getAdditionalAiInstructions(currentGlobalEditorRootPath);
-        final ds =
-            AiSourceFactory.create(projectRoot: currentGlobalEditorRootPath, additionalInstructions: addIns);
+        final addIns = await ProjectConfigProvider.getAdditionalAiInstructions(rootPathSnapshot);
+        final ds = AiSourceFactory.create(projectRoot: rootPathSnapshot, additionalInstructions: addIns);
         return await ds.marketingAssistant(p, contextImages: currentContext);
       },
     );
@@ -674,7 +673,9 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
         backgroundColor: Theme.of(context).colorScheme.secondaryContainer,
         title: ProjectPickerButton(
           onProjectSelected: (value) {
-            currentGlobalEditorRootPath = value.path;
+            setState(() {
+              currentGlobalEditorRootPath = value.path;
+            });
           },
         ),
         actions: [
@@ -1197,20 +1198,23 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                                         final currentContext = List<ContextImage>.from(_contextImages);
                                         final currentAspectRatio = _imageAspectRatio;
                                         final currentResolution = _imageResolution;
+                                        final rootPathSnapshot = currentGlobalEditorRootPath; // CAPTURE HERE
+
                                         AiCodeJobManager.instance.startJob(
                                           type: JobType.imageCreate,
                                           prompt: raw,
                                           titleSuffix: '',
-                                          basePathSnapshot: currentGlobalEditorRootPath,
+                                          basePathSnapshot: rootPathSnapshot,
                                           generator: (p) async {
-                                            final res = await widget.onCreateImage(
-                                                p, currentContext, currentAspectRatio, currentResolution);
+                                            final res = await widget.onCreateImage(p, currentContext,
+                                                currentAspectRatio, currentResolution, rootPathSnapshot);
                                             res.styleFolderName = 'generated';
                                             final base = _slugFromText(_firstWords(raw, 6));
                                             if (base.trim().isNotEmpty) res.baseFileName = base;
                                             return res;
                                           },
                                         );
+
                                         return;
                                       },
                                       isBusy: false,

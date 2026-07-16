@@ -398,12 +398,6 @@ class ProjectConfigProvider {
     _currentQaInstructions = List.unmodifiable(list);
   }
 
-  /// Kept only for backward compatibility with old call sites.
-  /// This no longer controls workflow scope behavior.
-  static void setOverrideCoreProjectFolder(String projectRoot, String? folder) {
-    // Intentionally no-op in multi-config snapshot mode.
-  }
-
   static Future<List<ProjectConfigDescriptor>> listAvailableConfigs(String projectRoot) async {
     final root = _normalizePath(projectRoot);
     final descriptors = await _listAvailableConfigDescriptors(root);
@@ -642,15 +636,6 @@ class ProjectConfigProvider {
     }
 
     return _normalizePath('$normalizedScope/${ProjectConfigOverride.fileName}');
-  }
-
-  /// Deprecated compatibility accessor.
-  ///
-  /// The old pick-scope-folder feature has been removed. Workflow and write
-  /// policy code must not use this value. Kept only so stale call sites fail
-  /// closed instead of receiving a mutable selected scope.
-  static String? getCurrentScopeFolderPath(String projectRoot) {
-    return null;
   }
 
   static ResolvedProjectConfig? getCurrentResolvedConfig(String projectRoot) {

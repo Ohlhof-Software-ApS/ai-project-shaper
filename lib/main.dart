@@ -12,6 +12,8 @@ void main() async {
   print('open ai key is know: ${!keyIsUnknown}');
   final geminiKeyIsUnknown = kGeminiApiKey.contains(kUnknown);
   print('gemini key is know: ${!geminiKeyIsUnknown}');
+  final claudeKeyIsUnknown = kClaudeApiKey.contains(kUnknown);
+  print('claude key is know: ${!claudeKeyIsUnknown}');
 
   GlobalJobStarter.instance.attach(AiCodeJobManager.instance);
 

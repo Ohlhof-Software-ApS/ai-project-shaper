@@ -67,6 +67,24 @@ class AiCodeJobManager extends ChangeNotifier {
     return job;
   }
 
+  /// Helper to immediately create and display a job that failed during pre-flight (e.g. config errors).
+  GenerationJob startFailedJob({
+    required JobType type,
+    required String prompt,
+    required String basePathSnapshot,
+    required String errorMessage,
+  }) {
+    return startJob(
+      type: type,
+      prompt: prompt,
+      basePathSnapshot: basePathSnapshot,
+      generator: (_) async => FailedJobResult(
+        errorMessage: errorMessage,
+        failureCategory: JobOutcomeCategory.unknownFailure.name,
+      ),
+    );
+  }
+
   /// Re-run a previously created job with exactly the same inputs and generator.
   GenerationJob rerunJob(GenerationJob source, {ProjectConfigSnapshot? configSnapshot}) {
     final newJob = GenerationJob(

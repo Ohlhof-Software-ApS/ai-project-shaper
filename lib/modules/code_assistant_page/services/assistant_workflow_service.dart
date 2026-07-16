@@ -191,14 +191,28 @@ class AssistantWorkflowService {
     final provider = AiSourceFactory.effectiveProvider();
     if (prompt.isEmpty) return null;
 
-    final snapshot = await ProjectConfigProvider.resolveActiveConfigSnapshot(rootPath);
-    final coreFolderPaths = snapshot.activeFolderAbsPaths;
+    ProjectConfigSnapshot? snapshot;
+    List<String> coreFolderPaths = const [];
 
-    if (attachCode && coreFolderPaths.isEmpty) {
-      throw Exception(
-        'Active config "${snapshot.configName}" has no configured core folders. '
-        'Please fix project config before starting project discussion mode.',
-      );
+    try {
+      snapshot = await ProjectConfigProvider.resolveActiveConfigSnapshot(rootPath);
+      coreFolderPaths = snapshot.activeFolderAbsPaths;
+
+      if (attachCode && coreFolderPaths.isEmpty) {
+        throw Exception(
+          'Active config "${snapshot.configName}" has no configured core folders. '
+          'Please fix project config before starting project discussion mode.',
+        );
+      }
+    } catch (e) {
+      if (attachCode) {
+        return AiCodeJobManager.instance.startFailedJob(
+          type: JobType.generic,
+          prompt: prompt,
+          basePathSnapshot: rootPath,
+          errorMessage: 'Config Preflight Failed:\n$e',
+        );
+      }
     }
 
     final List<ProjectFile>? snapshotContext = !attachCode
@@ -322,14 +336,27 @@ class AssistantWorkflowService {
     required bool autoWarn,
     Future<bool> Function(String)? onAutoWarnRequest,
   }) async {
-    final snapshot = await ProjectConfigProvider.resolveActiveConfigSnapshot(rootPath);
-    final orchestrationScopes = snapshot.activeFolderAbsPaths;
+    ProjectConfigSnapshot snapshot;
+    List<String> orchestrationScopes;
 
-    if (orchestrationScopes.isEmpty) {
-      throw Exception(
-        'Active config "${snapshot.configName}" has no configured core folders. '
-        'Please configure coreProjectFolderNames before starting plan workflow.',
+    try {
+      snapshot = await ProjectConfigProvider.resolveActiveConfigSnapshot(rootPath);
+      orchestrationScopes = snapshot.activeFolderAbsPaths;
+
+      if (orchestrationScopes.isEmpty) {
+        throw Exception(
+          'Active config "${snapshot.configName}" has no configured core folders. '
+          'Please configure coreProjectFolderNames before starting plan workflow.',
+        );
+      }
+    } catch (e) {
+      AiCodeJobManager.instance.startFailedJob(
+        type: JobType.plan,
+        prompt: jobPrompt,
+        basePathSnapshot: rootPath,
+        errorMessage: 'Config Preflight Failed:\n$e',
       );
+      return;
     }
 
     List<ProjectFile>? preBranchSnapshotFiles;
@@ -590,7 +617,7 @@ class AssistantWorkflowService {
   String _buildAutoWarnDebugString({
     required String phaseLabel,
     required String rootPath,
-    required ProjectConfigSnapshot snapshot,
+    required ProjectConfigSnapshot? snapshot,
     required List<String> scopeFolderPaths,
     required List<ProjectFile> projectFiles,
   }) {
@@ -598,35 +625,37 @@ class AssistantWorkflowService {
     final files = projectFiles.map((e) => e.filePath).toList()..sort();
     final selectedScopeLabels = scopeFolderPaths.map((p) => _projectRel(p, root)).toList()..sort();
 
-    final sb = StringBuffer()
-      ..writeln('Phase: $phaseLabel')
-      ..writeln('Active Config: ${snapshot.configName}')
-      ..writeln('Config File: ${_projectRel(snapshot.configFilePath, root)}')
-      ..writeln('Project Root: $root')
-      ..writeln()
-      ..writeln('Selected / applied core folders (${selectedScopeLabels.length}):');
+    final sb = StringBuffer()..writeln('Phase: $phaseLabel');
+    if (snapshot != null) {
+      sb.writeln('Active Config: ${snapshot.configName}');
+      sb.writeln('Config File: ${_projectRel(snapshot.configFilePath, root)}');
+    }
+    sb.writeln('Project Root: $root');
+    sb.writeln();
+    sb.writeln('Selected / applied core folders (${selectedScopeLabels.length}):');
 
     for (final scope in selectedScopeLabels) {
       sb.writeln('- $scope');
     }
 
-    sb
-      ..writeln()
-      ..writeln('Folder policies (${snapshot.folderPolicies.length}):');
+    sb.writeln();
 
-    for (final policy in snapshot.folderPolicies) {
-      final allowed = policy.effectiveAllowedFileExtensions.toList()..sort();
+    if (snapshot != null) sb.writeln('Folder policies (${snapshot.folderPolicies.length}):');
 
-      sb
-        ..writeln('- Folder: ${policy.folderRelPath}')
-        ..writeln('  Absolute: ${policy.folderAbsPath}')
-        ..writeln('  Allowed extensions: ${allowed.isEmpty ? '(none)' : allowed.join(', ')}')
-        ..writeln('  Extension source: ${_projectRel(policy.allowedFileExtensionsSourcePath, root)}')
-        ..writeln(
-          '  Additional instructions source: ${_projectRel(policy.additionalAiInstructionsSourcePath, root)}',
-        );
+    if (snapshot != null) {
+      for (final policy in snapshot.folderPolicies) {
+        final allowed = policy.effectiveAllowedFileExtensions.toList()..sort();
+
+        sb
+          ..writeln('- Folder: ${policy.folderRelPath}')
+          ..writeln('  Absolute: ${policy.folderAbsPath}')
+          ..writeln('  Allowed extensions: ${allowed.isEmpty ? '(none)' : allowed.join(', ')}')
+          ..writeln('  Extension source: ${_projectRel(policy.allowedFileExtensionsSourcePath, root)}')
+          ..writeln(
+            '  Additional instructions source: ${_projectRel(policy.additionalAiInstructionsSourcePath, root)}',
+          );
+      }
     }
-
     sb
       ..writeln()
       ..writeln('Attached snapshot files (${files.length}):');
