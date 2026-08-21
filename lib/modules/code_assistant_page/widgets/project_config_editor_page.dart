@@ -856,7 +856,7 @@ class _ProjectConfigEditorPageState extends State<ProjectConfigEditorPage> {
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
             SizedBox(
-              width: 220,
+              width: 300,
               child: DropdownButtonFormField<String?>(
                 value: row.project,
                 isDense: true,

@@ -1,0 +1,14 @@
+{
+  "projectName": "project-shaper-tool-updated",
+  "projectKind": "Flutter",
+  "additionalAiInstructions": "",
+  "allowedFileExtensions": [
+    ".dart"
+  ],
+  "coreProjectFolderNames": [
+    "lib",
+    "@ohlhof_software_project_draft_api/lib/core",
+    "@ohlhof_software_project_draft_api/lib/v4",
+    "@ohlhof_software_project_draft_api/bin"
+  ]
+}
