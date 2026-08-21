@@ -53,7 +53,7 @@ class ClaudeRequestPayload implements BaseRequestPayload {
 
     if (projectFiles != null && projectFiles!.isNotEmpty) {
       for (final file in projectFiles!) {
-        final usabilitySnippet = file.filePath.toUpperCase().contains('READ_ONLY')
+        final usabilitySnippet = file.isReadOnly
             ? '### USER NOTE: THIS FILE ${file.filePath} IS READ ONLY! DO NOT OUTPUT CHANGES TO IT. ###\n\n'
             : '';
         currentUserParts.add({
@@ -109,11 +109,10 @@ class ClaudeRequestPayload implements BaseRequestPayload {
     };
 
     if (enforceJson) {
-      // 2026 Native Schema format
-      payload['response_format'] = {
-        'type': 'json_schema',
-        'json_schema': {
-          'name': 'structured_output',
+      // 2026 Anthropic Native Schema format
+      payload['output_config'] = {
+        'format': {
+          'type': 'json_schema',
           'schema': _buildResponseSchema(properties),
         }
       };
@@ -134,6 +133,7 @@ class ClaudeRequestPayload implements BaseRequestPayload {
       'type': 'object',
       'properties': schemaProps,
       'required': [...props.map((e) => e.name), 'commit_message'],
+      'additionalProperties': false,
     };
   }
 

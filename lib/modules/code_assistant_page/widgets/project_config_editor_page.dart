@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:ai_project_shaper/constants.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/project_config.dart';
 import 'package:flutter/material.dart';
 
@@ -45,6 +46,34 @@ class _ConfigSource {
     required this.filePath,
     required this.label,
   });
+}
+
+/// WP5/WP7: editable state for one structured scope entry.
+class _ScopeRow {
+  final TextEditingController pathController;
+
+  /// WP7: comma-separated exact file names (e.g. "Dockerfile, .gitignore").
+  final TextEditingController fileNamesController;
+
+  String? project; // null => local (this project)
+  bool readOnly;
+
+  /// WP7: per-scope extension override parsed from JSON. Not editable in the
+  /// UI yet — preserved on save so editor round-trips don't lose it.
+  List<String>? scopeExtensions;
+
+  _ScopeRow({
+    required this.pathController,
+    required this.fileNamesController,
+    this.project,
+    this.readOnly = false,
+    this.scopeExtensions,
+  });
+
+  void dispose() {
+    pathController.dispose();
+    fileNamesController.dispose();
+  }
 }
 
 class _ProjectConfigEditorPageState extends State<ProjectConfigEditorPage> {
@@ -97,7 +126,11 @@ class _ProjectConfigEditorPageState extends State<ProjectConfigEditorPage> {
   final TextEditingController _additionalInstructionsController = TextEditingController();
   final TextEditingController _customExtensionController = TextEditingController();
 
-  final List<TextEditingController> _coreFolderControllers = [];
+  /// WP5: structured scope rows (replaces plain string controllers).
+  final List<_ScopeRow> _scopeRows = [];
+
+  /// WP5: sibling project folder names under the workspace root.
+  List<String> _siblingProjects = const <String>[];
 
   final TextEditingController _overrideInstructionsController = TextEditingController();
   final TextEditingController _overrideCustomExtensionController = TextEditingController();
@@ -132,8 +165,8 @@ class _ProjectConfigEditorPageState extends State<ProjectConfigEditorPage> {
     _projectNameController.dispose();
     _additionalInstructionsController.dispose();
     _customExtensionController.dispose();
-    for (final c in _coreFolderControllers) {
-      c.dispose();
+    for (final row in _scopeRows) {
+      row.dispose();
     }
     _overrideInstructionsController.dispose();
     _overrideCustomExtensionController.dispose();
@@ -161,13 +194,24 @@ class _ProjectConfigEditorPageState extends State<ProjectConfigEditorPage> {
         _projectKindOptions.insert(0, _selectedProjectKind);
       }
 
-      for (final c in _coreFolderControllers) {
-        c.dispose();
+      // WP5: build structured scope rows from parsed entries.
+      for (final row in _scopeRows) {
+        row.dispose();
       }
-      _coreFolderControllers.clear();
-      for (final f in rootCfg.coreProjectFolderNames) {
-        _coreFolderControllers.add(TextEditingController(text: f));
+      _scopeRows.clear();
+      for (final entry in rootCfg.scopeEntries) {
+        _scopeRows.add(
+          _ScopeRow(
+            pathController: TextEditingController(text: entry.path),
+            fileNamesController: TextEditingController(text: entry.allowedFileNames.join(', ')),
+            project: entry.project,
+            readOnly: entry.readOnly,
+            scopeExtensions: entry.allowedFileExtensions,
+          ),
+        );
       }
+
+      _siblingProjects = await _loadSiblingProjects();
 
       _selectedRootExtensions
         ..clear()
@@ -218,6 +262,37 @@ class _ProjectConfigEditorPageState extends State<ProjectConfigEditorPage> {
 
     if (!mounted) return;
     setState(() => _loading = false);
+  }
+
+  /// WP5: sibling projects directly under the workspace root, excluding the
+  /// anchor project itself, hidden folders and the workspace meta folder.
+  Future<List<String>> _loadSiblingProjects() async {
+    final out = <String>[];
+
+    try {
+      final dir = Directory(kAiProjectsFolderPath);
+      if (!await dir.exists()) return out;
+
+      final anchorName = _basenameOf(widget.projectRootPath);
+
+      await for (final entity in dir.list(recursive: false, followLinks: false)) {
+        if (entity is! Directory) continue;
+
+        final name = _basenameOf(entity.path);
+        if (name.isEmpty) continue;
+        if (name.startsWith('.')) continue;
+        if (name == kPlanningMetaDir) continue;
+        if (name == anchorName) continue;
+
+        out.add(name);
+      }
+
+      out.sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+    } catch (_) {
+      // Best-effort listing; cross-project validation happens at resolve time.
+    }
+
+    return out;
   }
 
   String _chooseSelectedSourceId({
@@ -467,6 +542,9 @@ class _ProjectConfigEditorPageState extends State<ProjectConfigEditorPage> {
     final mergedExt = List<String>.from(resolved.effectiveAllowedFileExtensions)..sort();
     final effectiveAdditional = resolved.effectiveAdditionalAiInstructions.trim();
 
+    final scopeLabels = resolved.rootConfig.scopeEntries.map(_scopeEntryLabel).toList(growable: false);
+    final hasCross = resolved.rootConfig.scopeEntries.any((e) => e.isCrossProject);
+
     return Card(
       elevation: 1,
       child: Padding(
@@ -478,7 +556,22 @@ class _ProjectConfigEditorPageState extends State<ProjectConfigEditorPage> {
             const SizedBox(height: 8),
             Text('projectName: ${resolved.projectName.isEmpty ? '(empty)' : resolved.projectName}'),
             Text('projectKind: ${resolved.projectKind.isEmpty ? '(empty)' : resolved.projectKind}'),
-            Text('coreProjectFolderNames: ${resolved.coreProjectFolderNames.join(', ')}'),
+            Text('workspace mode: ${hasCross ? 'YES (cross-project scopes present)' : 'no'}'),
+            const SizedBox(height: 6),
+            Text('Scopes (${scopeLabels.length}):', style: Theme.of(context).textTheme.titleSmall),
+            const SizedBox(height: 4),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: scopeLabels
+                  .map(
+                    (s) => Chip(
+                      label: Text(s),
+                      visualDensity: VisualDensity.compact,
+                    ),
+                  )
+                  .toList(growable: false),
+            ),
             const SizedBox(height: 8),
             Text(
               'additionalAiInstructions source: ${_relativePath(resolved.additionalAiInstructionsSourcePath)}',
@@ -645,67 +738,7 @@ class _ProjectConfigEditorPageState extends State<ProjectConfigEditorPage> {
           ),
         ),
         const SizedBox(height: 12),
-        Card(
-          elevation: 1,
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text('coreProjectFolderNames', style: Theme.of(context).textTheme.titleMedium),
-                const SizedBox(height: 12),
-                ListView.separated(
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  itemCount: _coreFolderControllers.length,
-                  separatorBuilder: (_, __) => const SizedBox(height: 8),
-                  itemBuilder: (context, index) {
-                    return Row(
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            controller: _coreFolderControllers[index],
-                            decoration: const InputDecoration(
-                              labelText: 'Folder path (e.g. lib/module_1)',
-                              border: OutlineInputBorder(),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        IconButton(
-                          icon: const Icon(Icons.delete, color: Colors.red),
-                          onPressed: () {
-                            if (_coreFolderControllers.length > 1) {
-                              setState(() {
-                                _coreFolderControllers[index].dispose();
-                                _coreFolderControllers.removeAt(index);
-                              });
-                            } else {
-                              _showSnack('You must have at least one core folder.');
-                            }
-                          },
-                        ),
-                      ],
-                    );
-                  },
-                ),
-                const SizedBox(height: 12),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: ElevatedButton.icon(
-                    onPressed: () {
-                      setState(() {
-                        _coreFolderControllers.add(TextEditingController(text: ''));
-                      });
-                    },
-                    icon: const Icon(Icons.add),
-                    label: const Text('Add Folder'),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
+        _buildScopeEntriesCard(context),
         const SizedBox(height: 12),
         Card(
           elevation: 1,
@@ -747,6 +780,163 @@ class _ProjectConfigEditorPageState extends State<ProjectConfigEditorPage> {
                 ),
               ],
             ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// WP5/WP7: structured scope entry editor.
+  Widget _buildScopeEntriesCard(BuildContext context) {
+    return Card(
+      elevation: 1,
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text('coreProjectFolderNames (scopes)', style: Theme.of(context).textTheme.titleMedium),
+            const SizedBox(height: 6),
+            Text(
+              'Local scopes are writable by default. Cross-project scopes reference a sibling '
+              'project under the workspace folder and default to READ-ONLY (context only). '
+              'Empty path = whole project (local: read-only required). '
+              'Allowed file names attach exact-name files (e.g. Dockerfile) in addition to '
+              'extensions; dot-named files (.gitignore) are always read-only context.',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            const SizedBox(height: 12),
+            ListView.separated(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              itemCount: _scopeRows.length,
+              separatorBuilder: (_, __) => const Divider(height: 24),
+              itemBuilder: (context, index) => _buildScopeRowEditor(context, index),
+            ),
+            const SizedBox(height: 12),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: ElevatedButton.icon(
+                onPressed: () {
+                  setState(() {
+                    _scopeRows.add(
+                      _ScopeRow(
+                        pathController: TextEditingController(text: ''),
+                        fileNamesController: TextEditingController(text: ''),
+                      ),
+                    );
+                  });
+                },
+                icon: const Icon(Icons.add),
+                label: const Text('Add Scope'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildScopeRowEditor(BuildContext context, int index) {
+    final row = _scopeRows[index];
+
+    final projectValues = <String?>{null, ..._siblingProjects};
+    if (row.project != null) {
+      projectValues.add(row.project);
+    }
+    final items = projectValues.toList(growable: false);
+
+    final isCross = row.project != null;
+    final hasScopeExtOverride = row.scopeExtensions != null;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            SizedBox(
+              width: 220,
+              child: DropdownButtonFormField<String?>(
+                value: row.project,
+                isDense: true,
+                isExpanded: true,
+                decoration: const InputDecoration(
+                  labelText: 'Owner project',
+                  border: OutlineInputBorder(),
+                ),
+                items: items
+                    .map((p) => DropdownMenuItem<String?>(
+                          value: p,
+                          child: Text(p ?? '(this project)', overflow: TextOverflow.ellipsis),
+                        ))
+                    .toList(growable: false),
+                onChanged: (value) {
+                  setState(() {
+                    final wasCross = row.project != null;
+                    row.project = value;
+                    final nowCross = value != null;
+
+                    if (!wasCross && nowCross) row.readOnly = true;
+                    if (wasCross && !nowCross) row.readOnly = false;
+                  });
+                },
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: TextField(
+                controller: row.pathController,
+                decoration: InputDecoration(
+                  labelText: isCross
+                      ? 'Path inside ${row.project} (empty = whole project)'
+                      : 'Path (e.g. lib; empty = whole project, RO only)',
+                  border: const OutlineInputBorder(),
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Tooltip(
+              message: 'Read-only: attached as AI context, never written, ignored by git lifecycle.',
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Checkbox(
+                    value: row.readOnly,
+                    onChanged: (v) => setState(() => row.readOnly = v ?? row.readOnly),
+                  ),
+                  const Text('RO'),
+                ],
+              ),
+            ),
+            IconButton(
+              icon: const Icon(Icons.delete, color: Colors.red),
+              tooltip: 'Remove scope',
+              onPressed: () {
+                if (_scopeRows.length > 1) {
+                  setState(() {
+                    _scopeRows[index].dispose();
+                    _scopeRows.removeAt(index);
+                  });
+                } else {
+                  _showSnack('You must have at least one scope entry.');
+                }
+              },
+            ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        TextField(
+          controller: row.fileNamesController,
+          decoration: InputDecoration(
+            labelText:
+                'Allowed file names (comma-separated, e.g. Dockerfile, docker-compose.yml, .gitignore)',
+            helperText: hasScopeExtOverride
+                ? 'This scope has a per-scope extension override in JSON: '
+                    '${row.scopeExtensions!.isEmpty ? '(names-only, no extensions)' : row.scopeExtensions!.join(', ')} — preserved on save.'
+                : 'Dot-named files are always read-only context.',
+            border: const OutlineInputBorder(),
+            isDense: true,
           ),
         ),
       ],
@@ -895,21 +1085,6 @@ class _ProjectConfigEditorPageState extends State<ProjectConfigEditorPage> {
     });
   }
 
-  String? _validateCoreFolderName(String value) {
-    final v = value.trim();
-    if (v.isEmpty) return 'Core folder name cannot be empty.';
-    if (v.startsWith('/') || v.startsWith('\\')) return 'Absolute paths are not allowed: $v';
-    if (v.endsWith('/') || v.endsWith('\\')) return 'Trailing slashes are not allowed: $v';
-    if (v.contains('//') || v.contains('\\\\')) return 'Repeated slashes are not allowed: $v';
-
-    final segments = v.split(RegExp(r'[\\/]'));
-    for (final s in segments) {
-      if (s.trim().isEmpty) return 'Empty segments are not allowed: $v';
-      if (s == '.' || s == '..') return 'Relative segments (. or ..) are not allowed: $v';
-    }
-    return null;
-  }
-
   Future<void> _saveAndClose() async {
     final src = _selectedSource;
     if (src == null) {
@@ -927,13 +1102,8 @@ class _ProjectConfigEditorPageState extends State<ProjectConfigEditorPage> {
       }
 
       // Validate and reload the active config snapshot after saving.
-      //
-      // Important:
-      // The old pick-scope/current-scope behavior is no longer used as a
-      // workflow/write-scope source. Resolving the snapshot here is enough to:
-      // - fail loudly for invalid config/override state,
-      // - refresh compatibility additional instructions,
-      // - keep the active named config as the only source of truth.
+      // Fail-loud for invalid config/override state (including invalid
+      // cross-project references) before closing the editor.
       await ProjectConfigProvider.resolveActiveConfigSnapshot(widget.projectRootPath);
 
       if (!mounted) return;
@@ -947,22 +1117,52 @@ class _ProjectConfigEditorPageState extends State<ProjectConfigEditorPage> {
   }
 
   Future<void> _saveRootConfig() async {
-    final validFolders = <String>[];
-    for (final ctrl in _coreFolderControllers) {
-      final text = ctrl.text.trim();
-      final coreError = _validateCoreFolderName(text);
-      if (coreError != null) {
-        throw Exception(coreError);
-      }
-      validFolders.add(text);
-    }
-
-    if (validFolders.isEmpty) {
-      throw Exception('Please add at least one valid core project folder.');
+    if (_scopeRows.isEmpty) {
+      throw Exception('Please add at least one scope entry.');
     }
 
     if (_selectedRootExtensions.isEmpty) {
       throw Exception('Please select at least one allowed file extension for root config.');
+    }
+
+    // Validate each row via the canonical parser and serialize via
+    // ScopeEntry.toSerializable():
+    // - plain local writable  -> compact string (legacy-identical JSON)
+    // - cross-project         -> compact "@..."/"@rw:..." string
+    // - WP7 fields / local RO -> object form
+    final serializedScopes = <dynamic>[];
+    final seenKeys = <String>{};
+    var hasWritable = false;
+
+    for (final row in _scopeRows) {
+      final names = row.fileNamesController.text
+          .split(',')
+          .map((s) => s.trim())
+          .where((s) => s.isNotEmpty)
+          .toList(growable: false);
+
+      final map = <String, dynamic>{
+        'path': row.pathController.text.trim(),
+        if ((row.project ?? '').trim().isNotEmpty) 'project': row.project!.trim(),
+        'readOnly': row.readOnly,
+        if (names.isNotEmpty) 'allowedFileNames': names,
+        if (row.scopeExtensions != null) 'allowedFileExtensions': row.scopeExtensions,
+      };
+
+      // Throws ProjectConfigException with a precise message on invalid input.
+      final entry = ScopeEntry.parse(map);
+
+      if (!seenKeys.add(entry.dedupeKey)) {
+        throw Exception('Duplicate scope entry: ${_scopeEntryLabel(entry)}');
+      }
+
+      if (!entry.readOnly) hasWritable = true;
+
+      serializedScopes.add(entry.toSerializable());
+    }
+
+    if (!hasWritable) {
+      _showSnack('Note: this config has only READ-ONLY scopes. Plan/update workflows will refuse to run.');
     }
 
     final payload = <String, dynamic>{
@@ -970,7 +1170,7 @@ class _ProjectConfigEditorPageState extends State<ProjectConfigEditorPage> {
       'projectKind': _selectedProjectKind.trim(),
       'additionalAiInstructions': _additionalInstructionsController.text,
       'allowedFileExtensions': _sortedExtensions(_selectedRootExtensions),
-      'coreProjectFolderNames': validFolders,
+      'coreProjectFolderNames': serializedScopes,
     };
 
     final sourcePath = _selectedSource?.filePath ?? '${widget.projectRootPath}/.ai_shaper.json';
@@ -1001,6 +1201,13 @@ class _ProjectConfigEditorPageState extends State<ProjectConfigEditorPage> {
     );
 
     _loadedOverrideByPath[filePath] = cfg;
+  }
+
+  String _scopeEntryLabel(ScopeEntry e) {
+    final base = e.isCrossProject
+        ? (e.path.isEmpty ? e.project! : '${e.project}/${e.path}')
+        : (e.path.isEmpty ? '.' : e.path);
+    return e.readOnly ? '$base (RO)' : base;
   }
 
   List<String> _sortedExtensions(Set<String> source) {
@@ -1036,6 +1243,15 @@ class _ProjectConfigEditorPageState extends State<ProjectConfigEditorPage> {
     final idx = norm.lastIndexOf('/');
     if (idx <= 0) return norm;
     return norm.substring(0, idx);
+  }
+
+  String _basenameOf(String fullPath) {
+    var normalized = fullPath.replaceAll('\\', '/').trim();
+    while (normalized.endsWith('/') && normalized.length > 1) {
+      normalized = normalized.substring(0, normalized.length - 1);
+    }
+    final idx = normalized.lastIndexOf('/');
+    return idx >= 0 ? normalized.substring(idx + 1) : normalized;
   }
 
   bool _samePath(String a, String b) {

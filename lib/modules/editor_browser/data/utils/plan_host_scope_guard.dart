@@ -54,8 +54,9 @@ class PlanTaskFilterResult {
       ..writeln()
       ..writeln(
         'The following plan-origin tasks were skipped by the scoped write policy. '
-        'Plan-task writes are only allowed inside the selected workflow scope folders '
-        'and only for the file extensions allowed by the effective config of that specific scope.',
+        'Plan-task writes are only allowed inside the selected WRITABLE workflow scope folders '
+        'and only for the file extensions allowed by the effective config of that specific scope. '
+        'Read-only scopes never accept writes.',
       )
       ..writeln();
 
@@ -73,9 +74,13 @@ class PlanTaskFilterResult {
 }
 
 class _ResolvedScopePolicy {
+  final ProjectConfigSnapshot snapshot;
+  final String effectiveRootPath;
   final List<_ResolvedScopeWritePolicy> scopes;
 
   const _ResolvedScopePolicy({
+    required this.snapshot,
+    required this.effectiveRootPath,
     required this.scopes,
   });
 
@@ -101,21 +106,38 @@ class _ResolvedScopeWritePolicy {
   final String relPath;
   final Set<String> allowedExtensions;
 
+  /// WP7: exact file names allowlisted for this scope.
+  final Set<String> allowedFileNames;
+
   const _ResolvedScopeWritePolicy({
     required this.absPath,
     required this.relPath,
     required this.allowedExtensions,
+    required this.allowedFileNames,
   });
+
+  bool allowsFileName(String fileName) {
+    final b = fileName.trim().toLowerCase();
+    if (b.isEmpty) return false;
+
+    for (final n in allowedFileNames) {
+      if (n.toLowerCase() == b) return true;
+    }
+
+    return false;
+  }
 }
 
 /// Guard helper for implementation-plan task application.
 ///
-/// Policy:
-/// - A target path must explicitly resolve inside one selected scope folder.
+/// WP3 policy:
+/// - All path math is anchored at the snapshot's effectiveRootPath.
+/// - Only WRITABLE scopes are valid write targets; read-only scopes are
+///   filtered out and produce an explicit "READ-ONLY" block reason.
+/// - A target path must explicitly resolve inside one writable scope folder.
 /// - Raw suspicious paths are blocked before sanitization.
 /// - Extension policy is resolved per selected scope.
-/// - Empty/missing paths are blocked.
-/// - Ambiguous bare filenames are blocked.
+/// - Empty/missing paths and ambiguous bare filenames are blocked.
 class PlanHostScopeGuard {
   PlanHostScopeGuard._();
 
@@ -193,23 +215,29 @@ class PlanHostScopeGuard {
         isBlocked: true,
         normalizedRelativePath: '',
         reason:
-            'Missing target path. Plan-task writes require an explicit file inside one of the selected scope folders (${_formatScopes(policy.scopeLabels)}) with an allowed extension (${_formatExtensions(policy.allAllowedExtensions)}).',
+            'Missing target path. Plan-task writes require an explicit file inside one of the writable scope folders (${_formatScopes(policy.scopeLabels)}) with an allowed extension (${_formatExtensions(policy.allAllowedExtensions)}) or allowlisted file name.',
       );
     }
 
     final strictDecision = PersistantFileHelper.inspectStrictInsideScopes(
       trimmed,
-      projectRoot: projectRoot,
+      projectRoot: policy.effectiveRootPath,
       scopeFolderPaths: policy.scopeAbsPaths,
       allowPlanningMetaFiles: false,
     );
 
     if (!strictDecision.isAllowed) {
+      final previewRel = strictDecision.normalizedRelativePath.trim().isNotEmpty
+          ? strictDecision.normalizedRelativePath
+          : _displayOnlyUnsafePreview(trimmed, projectRoot: policy.effectiveRootPath);
+
+      final readOnlyHint = _readOnlyHintFor(policy, previewRel);
+
       return PlanTaskPathDecision(
         isBlocked: true,
         normalizedRelativePath: strictDecision.normalizedRelativePath,
         reason:
-            '${strictDecision.reason} Selected scopes: ${_formatScopes(policy.scopeLabels)}. Allowed extensions: ${_formatExtensions(policy.allAllowedExtensions)}.',
+            '${strictDecision.reason}$readOnlyHint Writable scopes: ${_formatScopes(policy.scopeLabels)}. Allowed extensions: ${_formatExtensions(policy.allAllowedExtensions)}.',
       );
     }
 
@@ -220,18 +248,41 @@ class PlanHostScopeGuard {
         isBlocked: true,
         normalizedRelativePath: normTarget,
         reason:
-            'Target path could not be normalized into a safe project-relative file path. Selected scopes: ${_formatScopes(policy.scopeLabels)}.',
+            'Target path could not be normalized into a safe project-relative file path. Writable scopes: ${_formatScopes(policy.scopeLabels)}.',
       );
     }
 
     final matchingScope = _matchingScopeForTarget(normTarget, policy.scopes);
 
     if (matchingScope == null) {
+      final readOnlyHint = _readOnlyHintFor(policy, normTarget);
+
       return PlanTaskPathDecision(
         isBlocked: true,
         normalizedRelativePath: normTarget,
         reason:
-            'Target is outside the selected scope folders ${_formatScopes(policy.scopeLabels)}. Use an explicit path beginning with one of those scope folders.',
+            'Target is outside the writable scope folders ${_formatScopes(policy.scopeLabels)}.$readOnlyHint Use an explicit path beginning with one of those scope folders.',
+      );
+    }
+
+    // WP7: exact-name allowlist handling.
+    final baseName = _baseNameOf(normTarget);
+
+    if (matchingScope.allowsFileName(baseName)) {
+      if (baseName.startsWith('.')) {
+        return PlanTaskPathDecision(
+          isBlocked: true,
+          normalizedRelativePath: normTarget,
+          reason:
+              'File name "$baseName" is allowlisted for scope "${matchingScope.relPath}", but dot-named files are always read-only context and never accept task writes.',
+        );
+      }
+
+      return PlanTaskPathDecision(
+        isBlocked: false,
+        normalizedRelativePath: normTarget,
+        reason:
+            'Allowed: file name "$baseName" is explicitly allowlisted for writable scope "${matchingScope.relPath}".',
       );
     }
 
@@ -239,7 +290,8 @@ class PlanHostScopeGuard {
       return PlanTaskPathDecision(
         isBlocked: true,
         normalizedRelativePath: normTarget,
-        reason: 'No allowed file extensions are configured for selected scope "${matchingScope.relPath}".',
+        reason:
+            'No allowed file extensions are configured for selected scope "${matchingScope.relPath}" and "$baseName" is not in its allowedFileNames.',
       );
     }
 
@@ -250,7 +302,7 @@ class PlanHostScopeGuard {
         isBlocked: true,
         normalizedRelativePath: normTarget,
         reason:
-            'Target has no file extension. Allowed extensions for scope "${matchingScope.relPath}" are: ${_formatExtensions(matchingScope.allowedExtensions)}.',
+            'Target has no file extension and "$baseName" is not an allowlisted file name for scope "${matchingScope.relPath}". Allowed extensions: ${_formatExtensions(matchingScope.allowedExtensions)}.',
       );
     }
 
@@ -267,8 +319,21 @@ class PlanHostScopeGuard {
       isBlocked: false,
       normalizedRelativePath: normTarget,
       reason:
-          'Allowed: target is inside selected scope "${matchingScope.relPath}" and extension "$ext" is allowed for that scope.',
+          'Allowed: target is inside writable scope "${matchingScope.relPath}" and extension "$ext" is allowed for that scope.',
     );
+  }
+
+  /// WP3: when a target matches a READ-ONLY scope in the snapshot, produce a
+  /// dedicated hint instead of only "outside scopes".
+  static String _readOnlyHintFor(_ResolvedScopePolicy policy, String relPath) {
+    if (relPath.trim().isEmpty) return '';
+
+    final match = policy.snapshot.matchingFolderPolicyForRelativePath(relPath);
+    if (match != null && match.isReadOnly) {
+      return ' Target is inside READ-ONLY scope "${match.folderRelPath}"; read-only scopes never accept writes.';
+    }
+
+    return '';
   }
 
   static Future<_ResolvedScopePolicy> _resolvePolicy(
@@ -279,17 +344,20 @@ class PlanHostScopeGuard {
     final effectiveSnapshot =
         configSnapshot ?? await ProjectConfigProvider.resolveActiveConfigSnapshot(projectRoot);
 
+    final effRoot = _normalizePath(effectiveSnapshot.effectiveRootPath);
+
     final requestedScopes = <String>[];
 
     if (scopeFolderPaths != null && scopeFolderPaths.isNotEmpty) {
       requestedScopes.addAll(scopeFolderPaths);
     } else {
-      requestedScopes.addAll(effectiveSnapshot.activeFolderAbsPaths);
+      requestedScopes.addAll(effectiveSnapshot.activeWriteFolderAbsPaths);
     }
 
     if (requestedScopes.isEmpty) {
       throw ProjectConfigException(
-        'No selected scope folders are available in config "${effectiveSnapshot.configName}".',
+        'No writable scope folders are available in config "${effectiveSnapshot.configName}". '
+        'Read-only scopes never accept plan-task writes.',
       );
     }
 
@@ -297,8 +365,8 @@ class PlanHostScopeGuard {
     final seen = <String>{};
 
     for (final rawScope in requestedScopes) {
-      final abs = _scopeToAbsolute(rawScope, projectRoot);
-      final rel = _normalizeRelative(_toProjectRelativePath(abs, projectRoot));
+      final abs = _scopeToAbsolute(rawScope, effRoot);
+      final rel = _normalizeRelative(_toProjectRelativePath(abs, effRoot));
 
       final policy = effectiveSnapshot.matchingFolderPolicyForAbsolutePath(abs) ??
           effectiveSnapshot.matchingFolderPolicyForRelativePath(rel);
@@ -309,11 +377,15 @@ class PlanHostScopeGuard {
         );
       }
 
+      // Defensively drop read-only scopes even when passed explicitly.
+      if (policy.isReadOnly) continue;
+
       final allowed = _normalizeExtensions(policy.effectiveAllowedFileExtensions);
 
-      if (allowed.isEmpty) {
+      // WP7: a scope may be names-only (no extensions).
+      if (allowed.isEmpty && policy.effectiveAllowedFileNames.isEmpty) {
         throw ProjectConfigException(
-          'No allowed file extensions configured for scope "$rel".',
+          'No allowed file extensions or file names configured for scope "$rel".',
         );
       }
 
@@ -324,15 +396,23 @@ class PlanHostScopeGuard {
           absPath: abs,
           relPath: rel,
           allowedExtensions: allowed,
+          allowedFileNames: policy.effectiveAllowedFileNames,
         ),
       );
     }
 
     if (scopes.isEmpty) {
-      throw const ProjectConfigException('No valid scope policies could be resolved.');
+      throw ProjectConfigException(
+        'Only read-only scopes were available/requested; no writable scope policies could be resolved '
+        'for config "${effectiveSnapshot.configName}".',
+      );
     }
 
-    return _ResolvedScopePolicy(scopes: scopes);
+    return _ResolvedScopePolicy(
+      snapshot: effectiveSnapshot,
+      effectiveRootPath: effRoot,
+      scopes: scopes,
+    );
   }
 
   static _ResolvedScopeWritePolicy? _matchingScopeForTarget(
@@ -452,6 +532,12 @@ class PlanHostScopeGuard {
     if (dot <= 0) return '';
 
     return name.substring(dot);
+  }
+
+  static String _baseNameOf(String relativePath) {
+    final norm = relativePath.replaceAll('\\', '/');
+    final idx = norm.lastIndexOf('/');
+    return idx == -1 ? norm : norm.substring(idx + 1);
   }
 
   static String _formatExtensions(Set<String> exts) {

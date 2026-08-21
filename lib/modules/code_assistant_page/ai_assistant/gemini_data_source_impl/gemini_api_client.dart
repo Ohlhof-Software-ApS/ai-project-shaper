@@ -40,7 +40,7 @@ class GeminiApiClient {
       };
 
       final body = jsonEncode(payload);
-      await Clipboard.setData(ClipboardData(text: jsonEncode(payload)));
+      // await Clipboard.setData(ClipboardData(text: jsonEncode(payload)));
 
       res = await _http
           .post(

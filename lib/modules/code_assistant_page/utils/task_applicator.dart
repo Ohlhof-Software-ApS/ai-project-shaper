@@ -65,16 +65,16 @@ class TaskApplyReport {
 
 /// Utility responsible for applying textual tasks as //TODO lines to project files.
 ///
-/// New fail-closed behavior:
-/// - Task target file names must explicitly resolve inside selected config scopes.
-/// - No bare filename fallback.
-/// - No automatic first-scope fallback.
-/// - No out_of_scope metadata rerouting.
-/// - When a [ProjectConfigSnapshot] is supplied, extension policy is checked
-///   against the captured snapshot, not mutable active config state.
+/// WP3 semantics:
+/// - [apply]'s rootPath is the EFFECTIVE root (snapshot.effectiveRootPath).
+///   For legacy configs this equals the project root (unchanged behavior).
+/// - Default scopes are the snapshot's WRITE scopes only; read-only scopes
+///   never receive //TODO writes.
 ///
-/// The legacy helper methods below are kept for compatibility, but [apply]
-/// itself now uses strict selected-scope inspection.
+/// Fail-closed behavior (unchanged):
+/// - Task target file names must explicitly resolve inside selected scopes.
+/// - No bare filename fallback, no first-scope fallback, no out_of_scope rerouting.
+/// - Extension policy is checked against the captured snapshot.
 class TaskApplicator {
   TaskApplicator._();
 
@@ -90,11 +90,14 @@ class TaskApplicator {
     final tasksPerFile = <String, List<String>>{};
 
     final root = _normalizePath(rootPath);
-    final effectiveScopeFolderPaths = scopeFolderPaths ?? configSnapshot?.activeFolderAbsPaths;
+
+    // WP3: default to WRITE scopes only.
+    final effectiveScopeFolderPaths = scopeFolderPaths ?? configSnapshot?.activeWriteFolderAbsPaths;
 
     if (effectiveScopeFolderPaths == null || effectiveScopeFolderPaths.isEmpty) {
       throw const ProjectConfigException(
-        'Cannot apply plan tasks because no selected config scope folders were provided.',
+        'Cannot apply plan tasks because no writable config scope folders were provided. '
+        'Read-only scopes never accept task writes.',
       );
     }
 
@@ -115,8 +118,20 @@ class TaskApplicator {
         );
 
         if (!decision.isAllowed) {
+          var reason = decision.reason;
+
+          // WP3: explicit read-only feedback when the target matched a RO scope.
+          if (configSnapshot != null && decision.normalizedRelativePath.trim().isNotEmpty) {
+            final policy =
+                configSnapshot.matchingFolderPolicyForRelativePath(decision.normalizedRelativePath);
+            if (policy != null && policy.isReadOnly) {
+              reason =
+                  'Target is inside READ-ONLY scope "${policy.folderRelPath}"; read-only scopes never accept writes. $reason';
+            }
+          }
+
           failures.add(
-            'Skipped task #${i + 1} for "$fileLabel": ${decision.reason}',
+            'Skipped task #${i + 1} for "$fileLabel": $reason',
           );
           continue;
         }
@@ -144,7 +159,7 @@ class TaskApplicator {
 
         if (!_isInsideAnyScopeAbs(abs, root, effectiveScopeFolderPaths)) {
           failures.add(
-            'Skipped task #${i + 1} for "$fileLabel": resolved path is outside selected scope folders.',
+            'Skipped task #${i + 1} for "$fileLabel": resolved path is outside writable scope folders.',
           );
           continue;
         }

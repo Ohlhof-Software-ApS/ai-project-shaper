@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:ai_project_shaper/constants.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/utils/meta_store.dart';
 
 import '../../../utils/project_config.dart';
 import 'persistant_file_helper.dart';
@@ -33,14 +34,14 @@ abstract class PersistableResult {
   /// For those files, persistence is fail-closed:
   /// - no fallback to first selected scope,
   /// - no out_of_scope metadata rerouting,
-  /// - output path must explicitly be inside one selected scope,
+  /// - output path must explicitly be inside one selected WRITE scope,
   /// - a captured [ProjectConfigSnapshot] must be provided so extension policy
   ///   cannot drift if the user changes the active config while a job runs.
   bool shouldPersistUsingStrictSelectedScopes(String relativePath) => false;
 
   /// Result/report artifacts like `result.md`, `tasks.md`, `_raw.json`, etc.
-  /// should be stored under [_ai_planning_meta_files] when they are not already
-  /// scoped. This avoids accidental writes like `bin/result.md`.
+  /// are stored in the workspace [MetaStore] when they are not already scoped.
+  /// WP2: they never land inside the project repository anymore.
   bool get routeUnscopedResultArtifactsToPlanningMeta => true;
 
   Map<String, String> filesToPersistWithRaw() {
@@ -53,19 +54,30 @@ abstract class PersistableResult {
     return map;
   }
 
+  /// WP3 semantics:
+  /// - [basePath] is the ANCHOR project root (meta-store key, unchanged API).
+  /// - Code writes are anchored at the snapshot's effectiveRootPath when a
+  ///   snapshot is provided; identical to [basePath] for legacy configs.
+  /// - Default write scopes are the snapshot's WRITE scopes only; read-only
+  ///   scopes never accept writes.
   Future<String> saveToDisk({
     required String basePath,
     bool treatBaseAsProjectRoot = true,
     List<String>? scopeFolderPaths,
     ProjectConfigSnapshot? configSnapshot,
   }) async {
-    final outDir = Directory(basePath);
+    final String codeRootPath =
+        (treatBaseAsProjectRoot && configSnapshot != null) ? configSnapshot.effectiveRootPath : basePath;
+    final String metaProjectRootPath = basePath;
+
+    final outDir = Directory(codeRootPath);
     final files = filesToPersistWithRaw();
 
     final strictOutputPaths =
         files.keys.where((path) => shouldPersistUsingStrictSelectedScopes(path)).toList(growable: false);
 
-    final effectiveScopeFolderPaths = scopeFolderPaths ?? configSnapshot?.activeFolderAbsPaths;
+    // WP3: write scopes only.
+    final effectiveScopeFolderPaths = scopeFolderPaths ?? configSnapshot?.activeWriteFolderAbsPaths;
 
     if (strictOutputPaths.isNotEmpty) {
       if (configSnapshot == null) {
@@ -85,8 +97,9 @@ abstract class PersistableResult {
 
       if (effectiveScopeFolderPaths == null || effectiveScopeFolderPaths.isEmpty) {
         throw ProjectConfigException(
-          'Generated code output requires selected config scope folders, '
-          'but snapshot "${configSnapshot.configName}" has no active folders.',
+          'Generated code output requires selected WRITABLE config scope folders, '
+          'but snapshot "${configSnapshot.configName}" has no writable folders '
+          '(read-only scopes never accept writes).',
         );
       }
     }
@@ -97,7 +110,8 @@ abstract class PersistableResult {
       if (treatBaseAsProjectRoot) {
         await _persistProjectRootEntry(
           outDir: outDir,
-          basePath: basePath,
+          codeRootPath: codeRootPath,
+          metaProjectRootPath: metaProjectRootPath,
           rawPath: entry.key,
           contents: entry.value,
           scopeFolderPaths: effectiveScopeFolderPaths,
@@ -116,7 +130,7 @@ abstract class PersistableResult {
 
     if (treatBaseAsProjectRoot && skipped.isNotEmpty) {
       await _writeSkippedOutputsReport(
-        outDir: outDir,
+        metaProjectRootPath: metaProjectRootPath,
         skipped: skipped,
       );
     }
@@ -127,7 +141,8 @@ abstract class PersistableResult {
 
   Future<void> _persistProjectRootEntry({
     required Directory outDir,
-    required String basePath,
+    required String codeRootPath,
+    required String metaProjectRootPath,
     required String rawPath,
     required String contents,
     required List<String>? scopeFolderPaths,
@@ -145,7 +160,8 @@ abstract class PersistableResult {
           _SkippedPersistedOutput(
             rawPath: rawPath,
             normalizedPath: '',
-            reason: 'Generated code output requires selected config scope folders, but none were provided.',
+            reason:
+                'Generated code output requires selected writable config scope folders, but none were provided.',
           ),
         );
         return;
@@ -153,7 +169,7 @@ abstract class PersistableResult {
 
       final decision = PersistantFileHelper.inspectStrictInsideScopes(
         rawPath,
-        projectRoot: basePath,
+        projectRoot: codeRootPath,
         scopeFolderPaths: scopeFolderPaths,
         allowPlanningMetaFiles: false,
       );
@@ -163,7 +179,8 @@ abstract class PersistableResult {
           _SkippedPersistedOutput(
             rawPath: rawPath,
             normalizedPath: decision.normalizedRelativePath,
-            reason: decision.reason,
+            reason:
+                _augmentWithReadOnlyHint(decision.reason, decision.normalizedRelativePath, configSnapshot),
           ),
         );
         return;
@@ -178,14 +195,25 @@ abstract class PersistableResult {
       } else {
         resolvedRelPath = PersistantFileHelper.resolveProjectPath(
           rawPath,
-          projectRoot: basePath,
+          projectRoot: codeRootPath,
           scopeFolderPaths: scopeFolderPaths,
         );
       }
 
+      // WP2: planning-meta artifacts are stored in the workspace meta store,
+      // keyed by the ANCHOR project, never inside any project repository.
+      if (PersistantFileHelper.isPlanningMetaPath(resolvedRelPath)) {
+        await MetaStore.writeMetaFile(
+          metaProjectRootPath,
+          MetaStore.stripPlanningMetaPrefix(resolvedRelPath),
+          contents,
+        );
+        return;
+      }
+
       extensionScopeFolderPath = PersistantFileHelper.matchingScopeFolderPathForRelativePath(
         resolvedRelPath,
-        projectRoot: basePath,
+        projectRoot: codeRootPath,
         scopeFolderPaths: scopeFolderPaths,
       );
     }
@@ -195,7 +223,7 @@ abstract class PersistableResult {
     final allowed = bypassGate
         ? true
         : await ProjectConfigProvider.isAllowedExtension(
-            basePath,
+            codeRootPath,
             resolvedRelPath,
             scopeFolderPath: extensionScopeFolderPath,
             snapshot: configSnapshot,
@@ -221,6 +249,25 @@ abstract class PersistableResult {
     );
   }
 
+  /// WP3: when a blocked target actually falls inside a READ-ONLY scope, say so
+  /// explicitly instead of only "outside selected scopes".
+  String _augmentWithReadOnlyHint(
+    String reason,
+    String normalizedRelPath,
+    ProjectConfigSnapshot? configSnapshot,
+  ) {
+    if (configSnapshot == null) return reason;
+    if (normalizedRelPath.trim().isEmpty) return reason;
+
+    final policy = configSnapshot.matchingFolderPolicyForRelativePath(normalizedRelPath);
+    if (policy != null && policy.isReadOnly) {
+      return 'Target is inside READ-ONLY scope "${policy.folderRelPath}". '
+          'Read-only scopes are context-only and never accept writes. $reason';
+    }
+
+    return reason;
+  }
+
   bool _shouldBypassExtensionGate(String resolvedRelPath) {
     if (PersistantFileHelper.isPlanningMetaPath(resolvedRelPath)) return true;
 
@@ -233,11 +280,10 @@ abstract class PersistableResult {
   }
 
   Future<void> _writeSkippedOutputsReport({
-    required Directory outDir,
+    required String metaProjectRootPath,
     required List<_SkippedPersistedOutput> skipped,
   }) async {
     final ts = PersistantFileHelper.timestampYYYYMMddHHmmsss(DateTime.now());
-    final reportPath = '$kPlanningMetaDir/skipped_outputs_$ts.md';
 
     final sb = StringBuffer()
       ..writeln('# Skipped AI output files')
@@ -258,9 +304,10 @@ abstract class PersistableResult {
       sb.writeln('  - Reason: ${item.reason}');
     }
 
-    await PersistantFileHelper.writeProjectRelativeFile(
-      outDir,
-      reportPath,
+    // WP2: skipped-output reports live in the workspace meta store.
+    await MetaStore.writeMetaFile(
+      metaProjectRootPath,
+      'skipped_outputs_$ts.md',
       sb.toString(),
     );
   }

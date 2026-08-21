@@ -14,7 +14,9 @@ import 'package:ai_project_shaper/modules/code_assistant_page/utils/job_models.d
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/project_config.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/project_snapshot_builder.dart';
 import 'package:ai_project_shaper/modules/git/git_client.dart';
+import 'package:ai_project_shaper/modules/git/git_repo_resolver.dart';
 import 'package:ai_project_shaper/modules/git/git_workflow_context.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/utils/auto_warn_debug_builder.dart';
 
 class AssistantWorkflowService {
   AssistantWorkflowService._internal();
@@ -46,6 +48,14 @@ class AssistantWorkflowService {
     final policy = snapshot.matchingFolderPolicyForAbsolutePath(targetPath);
     if (policy == null) {
       throw Exception('Target path is outside active config folder policies.');
+    }
+
+    // WP3: //PLAN comments are writes; read-only scopes never accept them.
+    if (policy.isReadOnly) {
+      throw Exception(
+        'Target path is inside READ-ONLY scope "${policy.folderRelPath}". '
+        'Read-only scopes are context-only and never accept writes.',
+      );
     }
 
     final normalizedPath = targetPath.replaceAll('\\', '/');
@@ -349,6 +359,14 @@ class AssistantWorkflowService {
           'Please configure coreProjectFolderNames before starting plan workflow.',
         );
       }
+
+      // WP3: plan workflows produce writes; at least one writable scope required.
+      if (snapshot.writeFolderPolicies.isEmpty) {
+        throw Exception(
+          'Active config "${snapshot.configName}" has only READ-ONLY scopes. '
+          'A plan workflow requires at least one writable scope.',
+        );
+      }
     } catch (e) {
       AiCodeJobManager.instance.startFailedJob(
         type: JobType.plan,
@@ -386,10 +404,23 @@ class AssistantWorkflowService {
     }
 
     // Side effects start only after user confirmed auto-warn dialog.
-    await prepareOrchestrationGitBranch(
-      flowName: flowName,
-      root: rootPath,
-    );
+    // WP4: git preflight failures become a visible failed job instead of an
+    // unhandled exception.
+    try {
+      await prepareOrchestrationGitBranch(
+        flowName: flowName,
+        root: rootPath,
+        snapshot: snapshot,
+      );
+    } catch (e) {
+      AiCodeJobManager.instance.startFailedJob(
+        type: JobType.plan,
+        prompt: jobPrompt,
+        basePathSnapshot: rootPath,
+        errorMessage: 'Git Preflight Failed:\n$e',
+      );
+      return;
+    }
 
     final primaryScope = orchestrationScopes.first;
 
@@ -457,9 +488,16 @@ class AssistantWorkflowService {
     }
   }
 
+  /// WP4: multi-repo branch preflight.
+  ///
+  /// - Resolves the git repo root of every WRITE scope (fail loud if missing).
+  /// - Creates the SAME `ai/<flow>_<ts>` branch in every participating repo
+  ///   (all-or-nothing: any failure rolls back branches created so far).
+  /// - Registers per-repo branch context and the repo set for the anchor root.
   Future<void> prepareOrchestrationGitBranch({
     required String flowName,
     required String root,
+    required ProjectConfigSnapshot snapshot,
   }) async {
     if (root.trim().isEmpty || !Directory(root).existsSync()) {
       throw Exception('Pick a project first from the top-left project picker.');
@@ -467,52 +505,79 @@ class AssistantWorkflowService {
 
     final git = const GitClient();
 
-    final inside = await git.run(
-      ['rev-parse', '--is-inside-work-tree'],
-      workingDirectory: root,
-    );
-
-    if (!inside.isSuccess) {
-      throw Exception('Selected project is not a git repository. Initialize git first.');
-    }
-
-    await ensureDevBranchCheckedOut(
+    final repoRoots = await GitRepoResolver.resolveWriteRepoRoots(
+      snapshot: snapshot,
       git: git,
-      root: root,
     );
 
-    final baseCommitRes = await git.run(
-      ['rev-parse', 'HEAD'],
-      workingDirectory: root,
-    );
-
-    if (!baseCommitRes.isSuccess || baseCommitRes.stdout.trim().isEmpty) {
-      throw Exception('Failed to read dev HEAD commit.');
-    }
-
-    final baseCommit = baseCommitRes.stdout.trim();
     final safeFlowName = sanitizeFlowName(flowName);
     final tempBranch = 'ai/${safeFlowName}_${DateTime.now().millisecondsSinceEpoch}';
 
-    final createTemp = await git.run(
-      ['checkout', '-b', tempBranch],
-      workingDirectory: root,
-    );
+    final prepared = <String>[];
 
-    if (!createTemp.isSuccess) {
-      throw Exception(
-        'Failed to create temporary branch "$tempBranch": '
-        '${createTemp.stderr.trim().isEmpty ? createTemp.stdout.trim() : createTemp.stderr.trim()}',
-      );
+    try {
+      for (final repoRoot in repoRoots) {
+        final inside = await git.run(
+          ['rev-parse', '--is-inside-work-tree'],
+          workingDirectory: repoRoot,
+        );
+
+        if (!inside.isSuccess) {
+          throw Exception('"$repoRoot" is not a git repository. Initialize git first.');
+        }
+
+        await ensureDevBranchCheckedOut(git: git, root: repoRoot);
+
+        final baseCommitRes = await git.run(
+          ['rev-parse', 'HEAD'],
+          workingDirectory: repoRoot,
+        );
+
+        if (!baseCommitRes.isSuccess || baseCommitRes.stdout.trim().isEmpty) {
+          throw Exception('Failed to read dev HEAD commit in "$repoRoot".');
+        }
+
+        final baseCommit = baseCommitRes.stdout.trim();
+
+        final createTemp = await git.run(
+          ['checkout', '-b', tempBranch],
+          workingDirectory: repoRoot,
+        );
+
+        if (!createTemp.isSuccess) {
+          throw Exception(
+            'Failed to create temporary branch "$tempBranch" in "$repoRoot": '
+            '${createTemp.stderr.trim().isEmpty ? createTemp.stdout.trim() : createTemp.stderr.trim()}',
+          );
+        }
+
+        prepared.add(repoRoot);
+
+        GitWorkflowContext.instance.setAllForRoot(
+          repoRoot,
+          workingBranch: tempBranch,
+          baseBranch: 'dev',
+          baseCommit: baseCommit,
+          integrationBranch: 'dev',
+        );
+      }
+    } catch (e) {
+      // All-or-nothing rollback: undo branches created in earlier repos.
+      for (final repoRoot in prepared.reversed) {
+        try {
+          await git.run(['checkout', 'dev'], workingDirectory: repoRoot);
+          await git.run(['branch', '-D', tempBranch], workingDirectory: repoRoot);
+        } catch (_) {
+          print('Rollback of "$tempBranch" failed in "$repoRoot"; manual cleanup may be required.');
+        }
+        GitWorkflowContext.instance.clearBranchInfoForRoot(repoRoot);
+      }
+
+      GitWorkflowContext.instance.clearRepoRootsForAnchor(root);
+      rethrow;
     }
 
-    GitWorkflowContext.instance.setAllForRoot(
-      root,
-      workingBranch: tempBranch,
-      baseBranch: 'dev',
-      baseCommit: baseCommit,
-      integrationBranch: 'dev',
-    );
+    GitWorkflowContext.instance.setRepoRootsForAnchor(root, repoRoots);
   }
 
   Future<void> ensureDevBranchCheckedOut({
@@ -532,7 +597,7 @@ class AssistantWorkflowService {
       );
 
       if (!checkoutDev.isSuccess) {
-        throw Exception('Failed to checkout "dev": ${checkoutDev.stderr}');
+        throw Exception('Failed to checkout "dev" in "$root": ${checkoutDev.stderr}');
       }
 
       return;
@@ -554,7 +619,7 @@ class AssistantWorkflowService {
       );
 
       if (!mainExists) {
-        throw Exception('Cannot create "dev": neither "master" nor "main" exists.');
+        throw Exception('Cannot create "dev" in "$root": neither "master" nor "main" exists.');
       }
 
       seedBranch = 'main';
@@ -566,7 +631,7 @@ class AssistantWorkflowService {
     );
 
     if (!checkoutSeed.isSuccess) {
-      throw Exception('Failed to checkout "$seedBranch": ${checkoutSeed.stderr}');
+      throw Exception('Failed to checkout "$seedBranch" in "$root": ${checkoutSeed.stderr}');
     }
 
     final createDev = await git.run(
@@ -575,7 +640,7 @@ class AssistantWorkflowService {
     );
 
     if (!createDev.isSuccess) {
-      throw Exception('Failed to create "dev" from "$seedBranch": ${createDev.stderr}');
+      throw Exception('Failed to create "dev" from "$seedBranch" in "$root": ${createDev.stderr}');
     }
   }
 
@@ -621,60 +686,14 @@ class AssistantWorkflowService {
     required List<String> scopeFolderPaths,
     required List<ProjectFile> projectFiles,
   }) {
-    final root = _normalizePath(rootPath);
-    final files = projectFiles.map((e) => e.filePath).toList()..sort();
-    final selectedScopeLabels = scopeFolderPaths.map((p) => _projectRel(p, root)).toList()..sort();
-
-    final sb = StringBuffer()..writeln('Phase: $phaseLabel');
-    if (snapshot != null) {
-      sb.writeln('Active Config: ${snapshot.configName}');
-      sb.writeln('Config File: ${_projectRel(snapshot.configFilePath, root)}');
-    }
-    sb.writeln('Project Root: $root');
-    sb.writeln();
-    sb.writeln('Selected / applied core folders (${selectedScopeLabels.length}):');
-
-    for (final scope in selectedScopeLabels) {
-      sb.writeln('- $scope');
-    }
-
-    sb.writeln();
-
-    if (snapshot != null) sb.writeln('Folder policies (${snapshot.folderPolicies.length}):');
-
-    if (snapshot != null) {
-      for (final policy in snapshot.folderPolicies) {
-        final allowed = policy.effectiveAllowedFileExtensions.toList()..sort();
-
-        sb
-          ..writeln('- Folder: ${policy.folderRelPath}')
-          ..writeln('  Absolute: ${policy.folderAbsPath}')
-          ..writeln('  Allowed extensions: ${allowed.isEmpty ? '(none)' : allowed.join(', ')}')
-          ..writeln('  Extension source: ${_projectRel(policy.allowedFileExtensionsSourcePath, root)}')
-          ..writeln(
-            '  Additional instructions source: ${_projectRel(policy.additionalAiInstructionsSourcePath, root)}',
-          );
-      }
-    }
-    sb
-      ..writeln()
-      ..writeln('Attached snapshot files (${files.length}):');
-
-    for (final file in files) {
-      sb.writeln('- $file');
-    }
-
-    return sb.toString();
-  }
-
-  String _projectRel(String path, String rootPath) {
-    final root = _normalizePath(rootPath);
-    final p = _normalizePath(path);
-
-    if (p == root) return '.';
-    if (p.startsWith('$root/')) return p.substring(root.length + 1);
-
-    return p;
+    // WP5: single shared builder for auto-warn content across all flows.
+    return AutoWarnDebugBuilder.build(
+      phaseLabel: phaseLabel,
+      anchorRootPath: rootPath,
+      snapshot: snapshot,
+      scopeFolderPaths: scopeFolderPaths,
+      projectFiles: projectFiles,
+    );
   }
 
   String _normalizePath(String path) {

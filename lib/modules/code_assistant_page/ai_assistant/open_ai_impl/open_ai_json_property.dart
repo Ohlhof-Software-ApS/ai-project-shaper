@@ -62,12 +62,13 @@ class ObjectPropery extends JsonPropery {
       // IMPORTANT: Pass compatibilityMode recursively to children
       'properties': properties.map((k, v) => MapEntry(k, v.toJson(compatibilityMode: compatibilityMode))),
       'required': req,
+      'additionalProperties': false,
     };
 
     // Gemini does not support additionalProperties
-    if (!compatibilityMode) {
-      result['additionalProperties'] = additionalProperties;
-    }
+    // if (!compatibilityMode) {
+    //   result['additionalProperties'] = additionalProperties;
+    // }
 
     return result;
   }
@@ -135,11 +136,12 @@ class ArrayPropery extends JsonPropery {
           'properties':
               objectProperties.map((k, v) => MapEntry(k, v.toJson(compatibilityMode: compatibilityMode))),
           'required': req,
+          'additionalProperties': false,
         };
         // Gemini does not support additionalProperties
-        if (!compatibilityMode) {
-          itemsSchema['additionalProperties'] = itemsAdditionalProperties;
-        }
+        // if (!compatibilityMode) {
+        //   itemsSchema['additionalProperties'] = itemsAdditionalProperties;
+        // }
         break;
 
       case JsonPropertyType.array:

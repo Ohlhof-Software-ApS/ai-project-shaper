@@ -20,7 +20,13 @@ class GitWorkflowContext {
   GitWorkflowContext._();
   static final GitWorkflowContext instance = GitWorkflowContext._();
 
+  /// Branch lifecycle info, keyed by REPO root (WP4).
+  /// Legacy single-project flows keyed this by project root; since a project's
+  /// repo root usually equals its project root, lookups remain compatible.
   final Map<String, GitBranchInfo> _infoByRoot = HashMap();
+
+  /// WP4: participating repo roots per orchestration anchor (project root).
+  final Map<String, List<String>> _repoRootsByAnchor = HashMap();
 
   // Backward-compatible wrapper: sets the working branch only
   void setBranchForRoot(String root, String? branchName) {
@@ -68,6 +74,29 @@ class GitWorkflowContext {
   String? getBaseBranchForRoot(String root) => _infoByRoot[root]?.baseBranch;
   String? getBaseCommitForRoot(String root) => _infoByRoot[root]?.baseCommit;
 
+  /// WP4: clears all branch lifecycle info for a repo root (rollback helper).
+  void clearBranchInfoForRoot(String root) {
+    _infoByRoot.remove(root);
+  }
+
+  /// WP4: registers the repo roots participating in orchestration for an anchor
+  /// project root. Overwrites any previous registration for that anchor.
+  void setRepoRootsForAnchor(String anchorRoot, List<String> repoRoots) {
+    final key = _normalizePath(anchorRoot);
+    _repoRootsByAnchor[key] = List.unmodifiable(
+      repoRoots.map(_normalizePath).toList(growable: false),
+    );
+  }
+
+  /// WP4: returns registered repo roots for an anchor, or an empty list.
+  List<String> getRepoRootsForAnchor(String anchorRoot) {
+    return _repoRootsByAnchor[_normalizePath(anchorRoot)] ?? const <String>[];
+  }
+
+  void clearRepoRootsForAnchor(String anchorRoot) {
+    _repoRootsByAnchor.remove(_normalizePath(anchorRoot));
+  }
+
   /// Ensures that [root] is a git repo and that the current branch matches the
   /// stored working branch for this root (if any). If a different branch is checked out,
   /// tries `git checkout <branch>`. Returns false if repo not found or commands fail.
@@ -90,5 +119,13 @@ class GitWorkflowContext {
     } catch (_) {
       return false;
     }
+  }
+
+  static String _normalizePath(String path) {
+    var p = path.replaceAll('\\', '/').trim();
+    while (p.endsWith('/') && p.length > 1) {
+      p = p.substring(0, p.length - 1);
+    }
+    return p;
   }
 }

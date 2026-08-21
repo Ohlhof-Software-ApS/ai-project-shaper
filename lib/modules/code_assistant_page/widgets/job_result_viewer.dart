@@ -164,6 +164,40 @@ class _JobResultViewerState extends State<JobResultViewer> {
     super.dispose();
   }
 
+  /// WP3: all viewer path math anchors at the snapshot's effective root.
+  String _effectiveRootForJob(GenerationJob job) {
+    return _snapshotForJob(job)?.effectiveRootPath ?? job.basePathSnapshot;
+  }
+
+  List<String>? _scopeFolderPathsForJob(GenerationJob job) {
+    final snapshot = _snapshotForJob(job);
+    if (snapshot == null || snapshot.folderPolicies.isEmpty) return null;
+    // WP3: manual task application targets WRITE scopes only.
+    return snapshot.activeWriteFolderAbsPaths;
+  }
+
+  void _refreshPathResolverForCurrentJob() {
+    _pathResolver = JobPathResolver(
+      _effectiveRootForJob(_currentJob),
+      scopeFolderPaths: _scopeFolderPathsForJob(_currentJob),
+    );
+  }
+
+  String _absProjectRelative(String projectRelativePath) {
+    final root = _effectiveRootForJob(_currentJob).replaceAll('\\', '/').trim();
+    var rel = projectRelativePath.replaceAll('\\', '/').trim();
+
+    while (rel.startsWith('/')) {
+      rel = rel.substring(1);
+    }
+
+    if (rel.isEmpty) {
+      throw StateError('Refusing to create file for empty relative path.');
+    }
+
+    return '$root/$rel';
+  }
+
   String _groupKeyForJob(GenerationJob job) {
     final key = (job.groupId ?? job.id).trim();
     return key.isEmpty ? job.id : key;
@@ -174,12 +208,6 @@ class _JobResultViewerState extends State<JobResultViewer> {
   ProjectConfigSnapshot? _snapshotForJob(GenerationJob job) {
     final groupKey = _groupKeyForJob(job);
     return job.configSnapshot ?? GlobalJobStarter.instance.getGroupSnapshot(groupKey);
-  }
-
-  List<String>? _scopeFolderPathsForJob(GenerationJob job) {
-    final snapshot = _snapshotForJob(job);
-    if (snapshot == null || snapshot.folderPolicies.isEmpty) return null;
-    return snapshot.activeFolderAbsPaths;
   }
 
   String? _primaryScope(List<String>? scopes) {
@@ -211,13 +239,6 @@ class _JobResultViewerState extends State<JobResultViewer> {
     if (folder.isEmpty) return 'new_file$ext';
 
     return '$folder/new_file$ext';
-  }
-
-  void _refreshPathResolverForCurrentJob() {
-    _pathResolver = JobPathResolver(
-      _currentJob.basePathSnapshot,
-      scopeFolderPaths: _scopeFolderPathsForJob(_currentJob),
-    );
   }
 
   GenerationJob? _rootPlanJobForCurrent() {
@@ -940,7 +961,7 @@ class _JobResultViewerState extends State<JobResultViewer> {
   Future<void> _onApplyAllTasks() async {
     if (_planTasks.isEmpty) return;
 
-    final root = _currentJob.basePathSnapshot;
+    final root = _effectiveRootForJob(_currentJob);
     final snapshot = _snapshotForJob(_currentJob);
 
     if (snapshot == null || snapshot.folderPolicies.isEmpty) {
@@ -952,7 +973,7 @@ class _JobResultViewerState extends State<JobResultViewer> {
 
     GlobalJobStarter.instance.registerGroupSnapshot(_currentGroupKey, snapshot);
 
-    final scopeFolderPaths = snapshot.activeFolderAbsPaths;
+    final scopeFolderPaths = snapshot.activeWriteFolderAbsPaths;
 
     final guarded = await PlanHostScopeGuard.filterPlanTasks(
       tasks: _planTasks,
@@ -1266,7 +1287,7 @@ class _JobResultViewerState extends State<JobResultViewer> {
     if (item.source == _TaskSource.plan) {
       final initialDecision = await PlanHostScopeGuard.inspectTargetPath(
         item.fileLabel,
-        projectRoot: _currentJob.basePathSnapshot,
+        projectRoot: _effectiveRootForJob(_currentJob),
         scopeFolderPaths: scopeFolderPaths,
         configSnapshot: snapshot,
       );
@@ -1302,7 +1323,7 @@ class _JobResultViewerState extends State<JobResultViewer> {
 
         suggestedRel = PersistantFileHelper.resolveProjectPath(
           logicalDefault,
-          projectRoot: _currentJob.basePathSnapshot,
+          projectRoot: _effectiveRootForJob(_currentJob),
           scopeFolderPaths: scopeFolderPaths,
         );
       }
@@ -1318,7 +1339,7 @@ class _JobResultViewerState extends State<JobResultViewer> {
 
           final createDecision = await PlanHostScopeGuard.inspectTargetPath(
             rawEdited,
-            projectRoot: _currentJob.basePathSnapshot,
+            projectRoot: _effectiveRootForJob(_currentJob),
             scopeFolderPaths: scopeFolderPaths,
             configSnapshot: snapshot,
           );
@@ -1335,7 +1356,7 @@ class _JobResultViewerState extends State<JobResultViewer> {
         } else {
           projectRel = PersistantFileHelper.resolveProjectPath(
             res.editedRelativePath,
-            projectRoot: _currentJob.basePathSnapshot,
+            projectRoot: _effectiveRootForJob(_currentJob),
             scopeFolderPaths: scopeFolderPaths,
           );
         }
@@ -1355,7 +1376,7 @@ class _JobResultViewerState extends State<JobResultViewer> {
       } else if (res.action == _NotFoundAction.pickExisting) {
         final picked = await EditorFilePickerModalPage.show(
           context,
-          selectedProjectRoot: _currentJob.basePathSnapshot,
+          selectedProjectRoot: _effectiveRootForJob(_currentJob),
         );
 
         if (picked == null || picked.isEmpty) return;
@@ -1368,7 +1389,7 @@ class _JobResultViewerState extends State<JobResultViewer> {
     if (item.source == _TaskSource.plan) {
       final finalDecision = await PlanHostScopeGuard.inspectTargetPath(
         resolvedPath,
-        projectRoot: _currentJob.basePathSnapshot,
+        projectRoot: _effectiveRootForJob(_currentJob),
         scopeFolderPaths: scopeFolderPaths,
         configSnapshot: snapshot,
       );
@@ -1431,21 +1452,6 @@ class _JobResultViewerState extends State<JobResultViewer> {
     if (a.startsWith('$root/')) return a.substring(root.length + 1);
 
     return absolute;
-  }
-
-  String _absProjectRelative(String projectRelativePath) {
-    final root = _currentJob.basePathSnapshot.replaceAll('\\', '/').trim();
-    var rel = projectRelativePath.replaceAll('\\', '/').trim();
-
-    while (rel.startsWith('/')) {
-      rel = rel.substring(1);
-    }
-
-    if (rel.isEmpty) {
-      throw StateError('Refusing to create file for empty relative path.');
-    }
-
-    return '$root/$rel';
   }
 
   Future<_NotFoundResult?> _showFileNotFoundDialog(String suggestedRelative) async {

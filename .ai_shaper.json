@@ -1,11 +1,14 @@
 {
   "projectName": "project-shaper-tool-updated",
   "projectKind": "Flutter",
-  "additionalAiInstructions": "This project is a local first tool used exclusively on Frank's Macbook and his iPhone and iPad for the remote_control_client folder. The Macbook is the core version and all hard coded paths are pragmatic and intentional. The Mac version acts as a local server (all logic in the local_server folder) to allow the iOS version to connect to it and fire off functionality from here.",
+  "additionalAiInstructions": "",
   "allowedFileExtensions": [
     ".dart",
     ".json",
     ".yaml"
   ],
-  "coreProjectFolderName": "lib"
+  "coreProjectFolderNames": [
+    "lib",
+    "test"
+  ]
 }

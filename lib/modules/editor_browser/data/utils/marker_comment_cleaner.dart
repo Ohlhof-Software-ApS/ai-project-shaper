@@ -124,8 +124,13 @@ class MarkerCommentCleaner {
           if (type != FileSystemEntityType.file) continue;
           if (DevPathFilter.shouldExcludePath(path, isDirectory: false)) continue;
 
-          final lower = path.toLowerCase();
-          if (!allowedExt.any((e) => lower.endsWith(e))) continue;
+          final lower = path.toLowerCase().replaceAll('\\', '/');
+          final baseName = lower.split('/').last;
+
+          // WP7: also clean marker lines in session-allowlisted extensionless
+          // files (e.g. Dockerfile) so leftover //TODO markers don't survive.
+          final extAllowed = allowedExt.any((e) => lower.endsWith(e));
+          if (!extAllowed && !DevPathFilter.isSessionAllowedFileName(baseName)) continue;
 
           report.filesScanned += 1;
           try {

@@ -262,28 +262,160 @@ class ClaudeDataSource extends AiDataSource {
     return result;
   }
 
-  // Same boilerplate scope parsing functions as OpenAI/Gemini implementations
   List<_ResolvedPromptScope> _resolvePromptScopes(ProjectConfigSnapshot? configSnapshot) {
-    if (configSnapshot == null || configSnapshot.folderPolicies.isEmpty)
-      throw ProjectConfigException('Missing scopes.');
-    return configSnapshot.folderPolicies
-        .map((p) => _ResolvedPromptScope(p.folderAbsPath, p.folderRelPath, p.effectiveAllowedFileExtensions))
-        .toList();
+    if (configSnapshot == null || configSnapshot.folderPolicies.isEmpty) {
+      throw ProjectConfigException('configSnapshot must be provided and contain folder policies.');
+    }
+
+    final out = <_ResolvedPromptScope>[];
+    final seenRel = <String>{};
+
+    for (final policy in configSnapshot.folderPolicies) {
+      if (!seenRel.add(policy.folderRelPath)) continue;
+
+      out.add(
+        _ResolvedPromptScope(
+          rawScopePath: policy.folderAbsPath,
+          relPath: policy.folderRelPath,
+          allowedExtensions: policy.effectiveAllowedFileExtensions,
+          allowedFileNames: policy.effectiveAllowedFileNames,
+          allowedExtensionsSourcePath: policy.allowedFileExtensionsSourcePath,
+          isReadOnly: policy.isReadOnly,
+        ),
+      );
+    }
+
+    if (!out.any((s) => !s.isReadOnly)) {
+      throw ProjectConfigException(
+        'Config snapshot "${configSnapshot.configName}" has only READ-ONLY scopes. '
+        'At least one writable scope is required for code-producing workflows.',
+      );
+    }
+
+    return out;
   }
 
-  String _scopeFoldersString(List<_ResolvedPromptScope> scopes) =>
-      scopes.map((s) => "'${s.relPath.isEmpty ? '.' : s.relPath}'").join(', ');
-  List<String> _unionAllowedExtensions(List<_ResolvedPromptScope> scopes) =>
-      scopes.expand((s) => s.allowedExtensions).toSet().toList()..sort();
-  List<String>? _withScopePolicyContextSection(List<String>? existing, List<_ResolvedPromptScope> scopes) {
-    final section = '### SCOPES ###\n' +
-        scopes.map((s) => '- ${s.relPath}: ${s.allowedExtensions.join(", ")}').join('\n');
-    return [...?existing, section];
+  String _buildScopePolicyContextSection(List<_ResolvedPromptScope> scopes) {
+    if (scopes.isEmpty) return '';
+
+    final sb = StringBuffer()
+      ..writeln('### SELECTED WORKFLOW SCOPES AND WRITE POLICY ###')
+      ..writeln()
+      ..writeln(
+          'All generated/modified code file paths must be project-relative and must start with exactly one WRITABLE scope below.')
+      ..writeln(
+          'Scopes marked READ-ONLY are attached as context only. NEVER output changes for files inside a READ-ONLY scope; such outputs will be ignored.')
+      ..writeln(
+          'Some scopes additionally allow EXACT file names (e.g. Dockerfile). Those files may be created/updated even without a matching extension — EXCEPT files whose name starts with ".", which are always read-only context.')
+      ..writeln(
+          'Do not output bare filenames like `App.tsx` when the selected scope is `some_folder`; output `some_folder/...` instead.')
+      ..writeln(
+          'Do not nest one selected scope inside another, e.g. `bin/other_scope/...` is invalid when both `bin` and `other_scope` are selected.')
+      ..writeln();
+
+    for (final scope in scopes) {
+      final label = scope.relPath.isEmpty ? '.' : scope.relPath;
+      final allowed = scope.allowedExtensions.isEmpty
+          ? '(none configured)'
+          : (scope.allowedExtensions.toList()..sort()).join(', ');
+      final roMarker =
+          scope.isReadOnly ? ' — READ-ONLY (context only, never output changes here)' : ' — writable';
+
+      sb.writeln('- Scope: `$label`$roMarker');
+      sb.writeln('  - Allowed extensions for this scope: $allowed');
+
+      if (scope.allowedFileNames.isNotEmpty) {
+        final names = scope.allowedFileNames.toList()..sort();
+        sb.writeln(
+            '  - Additionally allowed exact file names: ${names.join(', ')} (names starting with "." are READ-ONLY — never output changes for them)');
+      }
+
+      sb.writeln(
+          '  - Extension policy source: ${_toProjectRelativePath(scope.allowedExtensionsSourcePath, projectRoot)}');
+    }
+
+    return sb.toString();
+  }
+
+  /// WP3: write-instruction scope list — WRITABLE scopes only.
+  String _scopeFoldersString(List<_ResolvedPromptScope> scopes) {
+    final writable = scopes.where((s) => !s.isReadOnly).toList(growable: false);
+
+    if (writable.isEmpty) {
+      throw ProjectConfigException('No writable scopes available for write instructions.');
+    }
+
+    return writable.map((s) {
+      final label = s.relPath.isEmpty ? '.' : s.relPath;
+      return "'$label'";
+    }).join(', ');
+  }
+
+  /// WP3: union of allowed extensions for WRITABLE scopes only
+  /// (plan/review tasks may only target writable scopes).
+  List<String> _unionAllowedExtensions(List<_ResolvedPromptScope> scopes) {
+    final out = <String>{};
+
+    for (final scope in scopes) {
+      if (scope.isReadOnly) continue;
+      out.addAll(scope.allowedExtensions);
+    }
+
+    final list = out.toList()..sort();
+    return list;
+  }
+
+  List<String>? _withScopePolicyContextSection(
+    List<String>? existing,
+    List<_ResolvedPromptScope> scopes,
+  ) {
+    final section = _buildScopePolicyContextSection(scopes);
+    final out = <String>[...?existing];
+
+    if (section.trim().isNotEmpty) {
+      out.add(section);
+    }
+
+    return out.isEmpty ? null : out;
+  }
+
+  String _toProjectRelativePath(String path, String root) {
+    var p = path.replaceAll('\\', '/').trim();
+    final r = root.replaceAll('\\', '/').trim();
+    if (p == r) return '';
+    if (p.startsWith('$r/')) return _normalizeRelative(p.substring(r.length + 1));
+    while (p.startsWith('/')) {
+      p = p.substring(1);
+    }
+    return _normalizeRelative(p);
+  }
+
+  String _normalizeRelative(String path) {
+    var p = path.replaceAll('\\', '/').trim();
+    while (p.startsWith('/')) {
+      p = p.substring(1);
+    }
+    while (p.endsWith('/') && p.length > 1) {
+      p = p.substring(0, p.length - 1);
+    }
+    return p;
   }
 }
 
 class _ResolvedPromptScope {
-  final String rawScopePath, relPath;
+  final String rawScopePath;
+  final String relPath;
   final Set<String> allowedExtensions;
-  const _ResolvedPromptScope(this.rawScopePath, this.relPath, this.allowedExtensions);
+  final Set<String> allowedFileNames;
+  final String allowedExtensionsSourcePath;
+  final bool isReadOnly;
+
+  const _ResolvedPromptScope({
+    required this.rawScopePath,
+    required this.relPath,
+    required this.allowedExtensions,
+    required this.allowedFileNames,
+    required this.allowedExtensionsSourcePath,
+    required this.isReadOnly,
+  });
 }

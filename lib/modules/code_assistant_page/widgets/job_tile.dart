@@ -48,17 +48,24 @@ class JobTile extends StatelessWidget {
 
     final groupKey = (job.groupId ?? job.id).trim();
     final snapshot = job.configSnapshot ?? GlobalJobStarter.instance.getGroupSnapshot(groupKey);
-    final scopeRelPaths = snapshot?.activeFolderRelPaths ?? const <String>[];
 
-    final String scopeLabel = scopeRelPaths.isEmpty
-        ? 'no config snapshot'
-        : scopeRelPaths.map((s) => s.trim().isEmpty ? '.' : s).join(', ');
+    // WP5: scope chips carry read-only markers and a workspace indicator.
+    final String scopeLabel;
+    if (snapshot == null || snapshot.folderPolicies.isEmpty) {
+      scopeLabel = 'no config snapshot';
+    } else {
+      scopeLabel = snapshot.folderPolicies.map((p) {
+        final label = p.folderRelPath.trim().isEmpty ? '.' : p.folderRelPath;
+        return p.isReadOnly ? '$label (RO)' : label;
+      }).join(', ');
+    }
 
     final isChild = job.parentId != null;
 
     final chipTexts = <String>[
       projectName,
       if (snapshot != null) 'cfg ${snapshot.configName}',
+      if (snapshot?.isWorkspaceMode == true) 'workspace',
       scopeLabel,
       if (job.groupId != null) 'grp ${_shortId(job.groupId!, 4)}',
       if (job.iteration != null) 'iter ${job.iteration}',

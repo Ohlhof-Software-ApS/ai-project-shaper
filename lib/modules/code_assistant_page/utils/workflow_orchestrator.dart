@@ -11,6 +11,7 @@ import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_da
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_source_factory.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/models/context_image.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/models/project_file.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/utils/auto_warn_debug_builder.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/global_job_starter.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/job_manager.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/job_models.dart';
@@ -25,6 +26,13 @@ import 'package:ai_project_shaper/modules/git/git_workflow_context.dart';
 import 'project_config.dart';
 
 /// Orchestrates automatic cycles: apply tasks -> update -> review.
+///
+/// WP3/WP4 semantics:
+/// - `root` (anchor project root) is used for job basePathSnapshot and meta.
+/// - All scope path math is anchored at the snapshot's effectiveRootPath.
+/// - Read scopes (all policies) feed the AI snapshot; write scopes only feed
+///   guards, task application, marker cleaning and persistence.
+/// - Git lifecycle (finalize/pub-get/summary) runs per participating repo.
 class WorkflowOrchestrator {
   final AiCodeJobManager manager;
 
@@ -56,8 +64,17 @@ class WorkflowOrchestrator {
       );
     }
 
+    if (snapshot.writeFolderPolicies.isEmpty) {
+      throw ProjectConfigException(
+        'Cannot run auto plan cycle because config snapshot "${snapshot.configName}" has only READ-ONLY scopes.',
+      );
+    }
+
     GlobalJobStarter.instance.registerGroupSnapshot(groupId, snapshot);
-    final workflowScopeFolderPaths = snapshot.activeFolderAbsPaths;
+
+    final effectiveRoot = snapshot.effectiveRootPath;
+    final workflowReadScopes = snapshot.activeFolderAbsPaths;
+    final workflowWriteScopes = snapshot.activeWriteFolderAbsPaths;
 
     // Fresh orchestration request for this group.
     GlobalJobStarter.instance.clearGroupCancellation(groupId);
@@ -96,8 +113,8 @@ class WorkflowOrchestrator {
         final guarded = await PlanHostScopeGuard.filterPlanTasks(
           tasks: currentTasks,
           fileNames: currentFiles,
-          projectRoot: root,
-          scopeFolderPaths: workflowScopeFolderPaths,
+          projectRoot: effectiveRoot,
+          scopeFolderPaths: workflowWriteScopes,
           configSnapshot: snapshot,
         );
 
@@ -122,8 +139,8 @@ class WorkflowOrchestrator {
             final report = await TaskApplicator.apply(
               tasks: cappedTasks,
               fileNames: cappedFiles,
-              rootPath: root,
-              scopeFolderPaths: workflowScopeFolderPaths,
+              rootPath: effectiveRoot,
+              scopeFolderPaths: workflowWriteScopes,
               configSnapshot: snapshot,
             );
 
@@ -177,7 +194,7 @@ class WorkflowOrchestrator {
 
         final updatedProjectFileList = await ProjectSnapshotBuilder.buildStructuredCoreSnapshot(
           rootPath: root,
-          scopeFolderPaths: workflowScopeFolderPaths,
+          scopeFolderPaths: workflowReadScopes,
           snapshot: snapshot,
         );
 
@@ -185,7 +202,7 @@ class WorkflowOrchestrator {
           root: root,
           groupId: groupId,
           snapshot: snapshot,
-          scopeFolderPaths: workflowScopeFolderPaths,
+          scopeFolderPaths: workflowReadScopes,
           projectFiles: updatedProjectFileList,
           autoWarn: autoWarn,
           onAutoWarnRequest: onAutoWarnRequest,
@@ -239,10 +256,11 @@ class WorkflowOrchestrator {
         }
 
         try {
+          // WP3: marker cleaning never touches read-only scopes.
           await MarkerCommentCleaner.cleanProject(
-            rootPath: root,
+            rootPath: effectiveRoot,
             kinds: {MarkerKind.plan, MarkerKind.todo, MarkerKind.question},
-            scopeFolderPaths: snapshot.activeFolderAbsPaths,
+            scopeFolderPaths: workflowWriteScopes,
           );
         } catch (e) {
           print('Failed to clean AI markers before review: $e');
@@ -275,6 +293,7 @@ class WorkflowOrchestrator {
                     id: DateTime.now().microsecondsSinceEpoch.toString(),
                     path: path,
                     description: 'Generated asset: $fileName',
+                    mimeType: 'image/jpeg',
                   ),
                 );
               }
@@ -341,7 +360,7 @@ class WorkflowOrchestrator {
 
         final reviewProjectFiles = await ProjectSnapshotBuilder.buildStructuredCoreSnapshot(
           rootPath: root,
-          scopeFolderPaths: workflowScopeFolderPaths,
+          scopeFolderPaths: workflowReadScopes,
           snapshot: snapshot,
         );
 
@@ -349,7 +368,7 @@ class WorkflowOrchestrator {
           root: root,
           groupId: groupId,
           snapshot: snapshot,
-          scopeFolderPaths: workflowScopeFolderPaths,
+          scopeFolderPaths: workflowReadScopes,
           projectFiles: reviewProjectFiles,
           autoWarn: autoWarn,
           onAutoWarnRequest: onAutoWarnRequest,
@@ -440,32 +459,37 @@ class WorkflowOrchestrator {
         iteration += 1;
       }
     } finally {
-      await _runFlutterPubGet(root);
+      // WP4: pub get per participating repo.
+      await _runFlutterPubGetForRepos(root);
     }
 
     await _finalizeWorkingBranchLifecycle(root: root);
 
-    final baseBranch = GitWorkflowContext.instance.getBaseBranchForRoot(root);
-    final baseCommit = GitWorkflowContext.instance.getBaseCommitForRoot(root);
+    // WP4: one git summary job per participating repo.
     final git = const GitClient();
+    for (final repoRoot in _repoRootsForAnchor(root)) {
+      final repoName = _basenameOf(repoRoot);
+      final baseBranch = GitWorkflowContext.instance.getBaseBranchForRoot(repoRoot);
+      final baseCommit = GitWorkflowContext.instance.getBaseCommitForRoot(repoRoot);
 
-    manager.startJob(
-      type: JobType.gitSummary,
-      prompt: 'Git summary',
-      generator: (_) => GitSummaryService.build(
-        projectRoot: root,
-        git: git,
-        baseBranch: baseBranch,
-        baseCommit: baseCommit,
-        iteration: performedIterations,
-      ),
-      basePathSnapshot: root,
-      titleSuffix: 'summary • iter $performedIterations',
-      parentId: planJob.id,
-      groupId: planJob.id,
-      iteration: performedIterations == 0 ? null : performedIterations,
-      configSnapshot: snapshot,
-    );
+      manager.startJob(
+        type: JobType.gitSummary,
+        prompt: 'Git summary ($repoName)',
+        generator: (_) => GitSummaryService.build(
+          projectRoot: repoRoot,
+          git: git,
+          baseBranch: baseBranch,
+          baseCommit: baseCommit,
+          iteration: performedIterations,
+        ),
+        basePathSnapshot: root,
+        titleSuffix: 'summary • $repoName • iter $performedIterations',
+        parentId: planJob.id,
+        groupId: planJob.id,
+        iteration: performedIterations == 0 ? null : performedIterations,
+        configSnapshot: snapshot,
+      );
+    }
 
     if (cycleFailed) {
       print('Auto plan cycle finished with failures.');
@@ -474,6 +498,15 @@ class WorkflowOrchestrator {
     if (terminatedByCancellation) {
       print('Auto plan cycle terminated by cancellation.');
     }
+  }
+
+  /// WP4: repos participating in orchestration for [anchorRoot].
+  /// Fallback is the anchor root itself (legacy single-repo behavior;
+  /// GitSummaryService handles non-repo roots with a friendly message).
+  List<String> _repoRootsForAnchor(String anchorRoot) {
+    final repos = GitWorkflowContext.instance.getRepoRootsForAnchor(anchorRoot);
+    if (repos.isNotEmpty) return repos;
+    return <String>[anchorRoot];
   }
 
   Future<bool> _maybeAutoWarnForProjectFiles({
@@ -520,55 +553,14 @@ class WorkflowOrchestrator {
     required List<ProjectFile> projectFiles,
     required String phaseLabel,
   }) {
-    final files = projectFiles.map((e) => e.filePath).toList()..sort();
-    final selectedScopeLabels = scopeFolderPaths.map((p) => _projectRel(p, root)).toList()..sort();
-
-    final sb = StringBuffer()
-      ..writeln('Phase: $phaseLabel')
-      ..writeln('Active Config: ${snapshot.configName}')
-      ..writeln('Config File: ${_projectRel(snapshot.configFilePath, root)}')
-      ..writeln('Project Root: $root')
-      ..writeln()
-      ..writeln('Selected / applied core folders (${selectedScopeLabels.length}):');
-
-    for (final scope in selectedScopeLabels) {
-      sb.writeln('- $scope');
-    }
-
-    sb
-      ..writeln()
-      ..writeln('Folder policies (${snapshot.folderPolicies.length}):');
-
-    for (final policy in snapshot.folderPolicies) {
-      final allowed = policy.effectiveAllowedFileExtensions.toList()..sort();
-      sb
-        ..writeln('- Folder: ${policy.folderRelPath}')
-        ..writeln('  Absolute: ${policy.folderAbsPath}')
-        ..writeln('  Allowed extensions: ${allowed.isEmpty ? '(none)' : allowed.join(', ')}')
-        ..writeln('  Extension source: ${_projectRel(policy.allowedFileExtensionsSourcePath, root)}')
-        ..writeln(
-            '  Additional instructions source: ${_projectRel(policy.additionalAiInstructionsSourcePath, root)}');
-    }
-
-    sb
-      ..writeln()
-      ..writeln('Attached snapshot files (${files.length}):');
-
-    for (final file in files) {
-      sb.writeln('- $file');
-    }
-
-    return sb.toString();
-  }
-
-  String _projectRel(String path, String root) {
-    final r = root.replaceAll('\\', '/').trim();
-    final p = path.replaceAll('\\', '/').trim();
-
-    if (p == r) return '.';
-    if (p.startsWith('$r/')) return p.substring(r.length + 1);
-
-    return p;
+    // WP5: single shared builder for auto-warn content across all flows.
+    return AutoWarnDebugBuilder.build(
+      phaseLabel: phaseLabel,
+      anchorRootPath: root,
+      snapshot: snapshot,
+      scopeFolderPaths: scopeFolderPaths,
+      projectFiles: projectFiles,
+    );
   }
 
   Future<_ImageGenerationBatchResult> _handleImageGenerations({
@@ -704,13 +696,20 @@ class WorkflowOrchestrator {
     );
   }
 
+  /// WP4: images always live inside the anchor project; the commit targets the
+  /// repository CONTAINING the anchor (which may be the anchor itself).
   Future<void> _commitGeneratedImagesBatch({required String root}) async {
     final git = const GitClient();
 
     try {
+      final repoRoot = _repoContainingPath(root, _repoRootsForAnchor(root)) ?? root;
+      final anchorPrefix = _relBetween(repoRoot, root);
+      final marker =
+          anchorPrefix.isEmpty ? 'assets/generated_in_flow' : '$anchorPrefix/assets/generated_in_flow';
+
       final onDesiredBranch = await GitWorkflowContext.instance.ensureOnBranch(
         client: git,
-        root: root,
+        root: repoRoot,
       );
 
       if (!onDesiredBranch) {
@@ -720,7 +719,7 @@ class WorkflowOrchestrator {
 
       final statusRes = await git.run(
         ['status', '--porcelain'],
-        workingDirectory: root,
+        workingDirectory: repoRoot,
       );
 
       if (!statusRes.isSuccess) {
@@ -732,19 +731,19 @@ class WorkflowOrchestrator {
       if (changedFiles.isEmpty) return;
 
       final hasGeneratedInFlowChange = changedFiles.any(
-        (p) => p == 'assets/generated_in_flow' || p.startsWith('assets/generated_in_flow/'),
+        (p) => p == marker || p.startsWith('$marker/'),
       );
 
       if (!hasGeneratedInFlowChange) return;
 
       await git.run(
         ['add', '-A'],
-        workingDirectory: root,
+        workingDirectory: repoRoot,
       );
 
       final commitRes = await git.run(
         ['commit', '-m', 'add newly generated images'],
-        workingDirectory: root,
+        workingDirectory: repoRoot,
       );
 
       if (!commitRes.isSuccess) {
@@ -783,9 +782,21 @@ class WorkflowOrchestrator {
     return out;
   }
 
+  /// WP4: finalize per participating repo, best-effort per repo (a merge
+  /// conflict in one repo must not abort the other repos' finalize).
   Future<void> _finalizeWorkingBranchLifecycle({required String root}) async {
-    final integrationBranch = GitWorkflowContext.instance.getIntegrationBranchForRoot(root);
-    final workingBranch = GitWorkflowContext.instance.getWorkingBranchForRoot(root);
+    for (final repoRoot in _repoRootsForAnchor(root)) {
+      try {
+        await _finalizeRepoWorkingBranchLifecycle(repoRoot: repoRoot);
+      } catch (e) {
+        print('Finalize failed for repo "$repoRoot": $e');
+      }
+    }
+  }
+
+  Future<void> _finalizeRepoWorkingBranchLifecycle({required String repoRoot}) async {
+    final integrationBranch = GitWorkflowContext.instance.getIntegrationBranchForRoot(repoRoot);
+    final workingBranch = GitWorkflowContext.instance.getWorkingBranchForRoot(repoRoot);
 
     if ((integrationBranch ?? '').trim().isEmpty || (workingBranch ?? '').trim().isEmpty) {
       return;
@@ -800,26 +811,26 @@ class WorkflowOrchestrator {
     try {
       final inside = await git.run(
         ['rev-parse', '--is-inside-work-tree'],
-        workingDirectory: root,
+        workingDirectory: repoRoot,
       );
 
       if (!inside.isSuccess) return;
 
       final workingExists = await _localBranchExists(
         git: git,
-        root: root,
+        root: repoRoot,
         branch: workingBranch!,
       );
 
       if (!workingExists) {
         final checkoutIntegration = await git.run(
           ['checkout', integrationBranch!],
-          workingDirectory: root,
+          workingDirectory: repoRoot,
         );
 
         if (checkoutIntegration.isSuccess) {
-          GitWorkflowContext.instance.setBranchForRoot(root, integrationBranch);
-          GitWorkflowContext.instance.setIntegrationBranchForRoot(root, integrationBranch);
+          GitWorkflowContext.instance.setBranchForRoot(repoRoot, integrationBranch);
+          GitWorkflowContext.instance.setIntegrationBranchForRoot(repoRoot, integrationBranch);
         }
 
         return;
@@ -827,60 +838,61 @@ class WorkflowOrchestrator {
 
       final prep = await _prepareFinalizeMergePendingChanges(
         git: git,
-        root: root,
+        root: repoRoot,
         workingBranch: workingBranch,
       );
 
       if (!prep.success) {
-        print('Finalize merge skipped: ${prep.reason}');
+        print('Finalize merge skipped for "$repoRoot": ${prep.reason}');
         return;
       }
 
       final checkoutIntegration = await git.run(
         ['checkout', integrationBranch!],
-        workingDirectory: root,
+        workingDirectory: repoRoot,
       );
 
       if (!checkoutIntegration.isSuccess) {
         print(
-          'Finalize merge skipped: failed to checkout "$integrationBranch": ${checkoutIntegration.stderr}',
+          'Finalize merge skipped for "$repoRoot": failed to checkout "$integrationBranch": ${checkoutIntegration.stderr}',
         );
         return;
       }
 
       final mergeRes = await git.run(
         ['merge', workingBranch],
-        workingDirectory: root,
+        workingDirectory: repoRoot,
       );
 
       if (!mergeRes.isSuccess) {
         await git.run(
           ['merge', '--abort'],
-          workingDirectory: root,
+          workingDirectory: repoRoot,
         );
 
         await git.run(
           ['checkout', workingBranch],
-          workingDirectory: root,
+          workingDirectory: repoRoot,
         );
 
-        print('Finalize merge failed for "$workingBranch" -> "$integrationBranch": ${mergeRes.stderr}');
+        print(
+            'Finalize merge failed for "$workingBranch" -> "$integrationBranch" in "$repoRoot": ${mergeRes.stderr}');
         return;
       }
 
       final deleteRes = await git.run(
         ['branch', '-D', workingBranch],
-        workingDirectory: root,
+        workingDirectory: repoRoot,
       );
 
       if (!deleteRes.isSuccess) {
-        print('Merged branch but failed to delete "$workingBranch": ${deleteRes.stderr}');
+        print('Merged branch but failed to delete "$workingBranch" in "$repoRoot": ${deleteRes.stderr}');
       }
 
-      GitWorkflowContext.instance.setBranchForRoot(root, integrationBranch);
-      GitWorkflowContext.instance.setIntegrationBranchForRoot(root, integrationBranch);
+      GitWorkflowContext.instance.setBranchForRoot(repoRoot, integrationBranch);
+      GitWorkflowContext.instance.setIntegrationBranchForRoot(repoRoot, integrationBranch);
     } catch (e) {
-      print('Finalize working branch lifecycle failed: $e');
+      print('Finalize working branch lifecycle failed for "$repoRoot": $e');
     }
   }
 
@@ -1058,6 +1070,13 @@ class WorkflowOrchestrator {
     }
   }
 
+  /// WP4: run pub get for every participating repo containing a pubspec.
+  Future<void> _runFlutterPubGetForRepos(String anchorRoot) async {
+    for (final repoRoot in _repoRootsForAnchor(anchorRoot)) {
+      await _runFlutterPubGet(repoRoot);
+    }
+  }
+
   Future<void> _runFlutterPubGet(String root) async {
     final fvmDir = Directory('$root/.fvm');
     final useFvm = await fvmDir.exists();
@@ -1069,7 +1088,7 @@ class WorkflowOrchestrator {
 
     if (await pubspec.exists()) {
       try {
-        print('Running $executable ${args.join(" ")}...');
+        print('Running $executable ${args.join(" ")} in $root...');
 
         await Process.run(
           executable,
@@ -1078,7 +1097,7 @@ class WorkflowOrchestrator {
           runInShell: true,
         );
       } catch (e) {
-        print('Failed to run flutter pub get: $e');
+        print('Failed to run flutter pub get in $root: $e');
       }
     }
   }
@@ -1105,6 +1124,12 @@ class WorkflowOrchestrator {
       );
     }
 
+    if (snapshot.writeFolderPolicies.isEmpty) {
+      throw ProjectConfigException(
+        'Cannot resume workflow because config snapshot "${snapshot.configName}" has only READ-ONLY scopes.',
+      );
+    }
+
     GlobalJobStarter.instance.registerGroupSnapshot(groupId, snapshot);
 
     final effectiveAutoWarn = autoWarn || GlobalJobStarter.instance.getGroupAutoWarn(groupId);
@@ -1119,8 +1144,10 @@ class WorkflowOrchestrator {
       );
     }
 
-    final effectiveScopeFolderPaths = snapshot.activeFolderAbsPaths;
-    final primaryScope = effectiveScopeFolderPaths.isNotEmpty ? effectiveScopeFolderPaths.first : null;
+    final effectiveRoot = snapshot.effectiveRootPath;
+    final readScopes = snapshot.activeFolderAbsPaths;
+    final writeScopes = snapshot.activeWriteFolderAbsPaths;
+    final primaryScope = readScopes.isNotEmpty ? readScopes.first : null;
 
     final planJob = manager.jobs.firstWhere(
       (j) => j.id == groupId && j.type == JobType.plan && j.result is CodePlanResult,
@@ -1138,7 +1165,7 @@ class WorkflowOrchestrator {
     if (lastJob.type == JobType.update) {
       final reviewSnapshotProjectFileList = await ProjectSnapshotBuilder.buildStructuredCoreSnapshot(
         rootPath: root,
-        scopeFolderPaths: effectiveScopeFolderPaths,
+        scopeFolderPaths: readScopes,
         snapshot: snapshot,
       );
 
@@ -1146,7 +1173,7 @@ class WorkflowOrchestrator {
         root: root,
         groupId: groupId,
         snapshot: snapshot,
-        scopeFolderPaths: effectiveScopeFolderPaths,
+        scopeFolderPaths: readScopes,
         projectFiles: reviewSnapshotProjectFileList,
         autoWarn: effectiveAutoWarn,
         onAutoWarnRequest: effectiveAutoWarnCallback,
@@ -1205,8 +1232,8 @@ class WorkflowOrchestrator {
       final guarded = await PlanHostScopeGuard.filterPlanTasks(
         tasks: tasks,
         fileNames: files,
-        projectRoot: root,
-        scopeFolderPaths: effectiveScopeFolderPaths,
+        projectRoot: effectiveRoot,
+        scopeFolderPaths: writeScopes,
         configSnapshot: snapshot,
       );
 
@@ -1232,8 +1259,8 @@ class WorkflowOrchestrator {
           final report = await TaskApplicator.apply(
             tasks: cappedTasks,
             fileNames: cappedFiles,
-            rootPath: root,
-            scopeFolderPaths: effectiveScopeFolderPaths,
+            rootPath: effectiveRoot,
+            scopeFolderPaths: writeScopes,
             configSnapshot: snapshot,
           );
 
@@ -1272,7 +1299,7 @@ class WorkflowOrchestrator {
 
       final updatedProjectFileList = await ProjectSnapshotBuilder.buildStructuredCoreSnapshot(
         rootPath: root,
-        scopeFolderPaths: effectiveScopeFolderPaths,
+        scopeFolderPaths: readScopes,
         snapshot: snapshot,
       );
 
@@ -1280,7 +1307,7 @@ class WorkflowOrchestrator {
         root: root,
         groupId: groupId,
         snapshot: snapshot,
-        scopeFolderPaths: effectiveScopeFolderPaths,
+        scopeFolderPaths: readScopes,
         projectFiles: updatedProjectFileList,
         autoWarn: effectiveAutoWarn,
         onAutoWarnRequest: effectiveAutoWarnCallback,
@@ -1321,7 +1348,7 @@ class WorkflowOrchestrator {
 
       final reviewProjectFileList = await ProjectSnapshotBuilder.buildStructuredCoreSnapshot(
         rootPath: root,
-        scopeFolderPaths: effectiveScopeFolderPaths,
+        scopeFolderPaths: readScopes,
         snapshot: snapshot,
       );
 
@@ -1329,7 +1356,7 @@ class WorkflowOrchestrator {
         root: root,
         groupId: groupId,
         snapshot: snapshot,
-        scopeFolderPaths: effectiveScopeFolderPaths,
+        scopeFolderPaths: readScopes,
         projectFiles: reviewProjectFileList,
         autoWarn: effectiveAutoWarn,
         onAutoWarnRequest: effectiveAutoWarnCallback,
@@ -1564,6 +1591,43 @@ class WorkflowOrchestrator {
 
       await Future.delayed(const Duration(milliseconds: 250));
     }
+  }
+
+  String? _repoContainingPath(String path, List<String> repoRoots) {
+    final p = _normPath(path);
+    String? best;
+
+    for (final raw in repoRoots) {
+      final repo = _normPath(raw);
+      if (p == repo || p.startsWith('$repo/')) {
+        if (best == null || repo.length > best.length) best = repo;
+      }
+    }
+
+    return best;
+  }
+
+  String _relBetween(String root, String path) {
+    final r = _normPath(root);
+    final p = _normPath(path);
+
+    if (p == r) return '';
+    if (p.startsWith('$r/')) return p.substring(r.length + 1);
+    return '';
+  }
+
+  String _basenameOf(String path) {
+    final norm = _normPath(path);
+    final idx = norm.lastIndexOf('/');
+    return idx == -1 ? norm : norm.substring(idx + 1);
+  }
+
+  String _normPath(String path) {
+    var p = path.replaceAll('\\', '/').trim();
+    while (p.endsWith('/') && p.length > 1) {
+      p = p.substring(0, p.length - 1);
+    }
+    return p;
   }
 }
 

@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:ai_project_shaper/constants.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/utils/meta_store.dart';
+import 'package:ai_project_shaper/modules/editor_browser/data/utils/path_filters.dart';
 import 'package:flutter/foundation.dart';
 
 class ProjectConfigException implements Exception {
@@ -12,19 +14,200 @@ class ProjectConfigException implements Exception {
   String toString() => message;
 }
 
+/// One configured scope entry of a project config.
+///
+/// Supported JSON forms inside `coreProjectFolderNames`:
+/// - Local string: `"lib"` or `"lib/module_1"` (local, writable)
+/// - Compact cross-project string:
+///   - `"@project_c/lib"`   -> sibling project scope, READ-ONLY (default)
+///   - `"@rw:project_c/lib"` -> sibling project scope, writable (explicit opt-in)
+///   - `"@project_c"`       -> whole sibling project, READ-ONLY
+/// - Object form (canonical; required for WP7 fields):
+///   {
+///     "path": "deploy",                 // "" = whole project (local: RO only)
+///     "project": "project_c",           // optional sibling project
+///     "readOnly": true,
+///     "allowedFileNames": ["Dockerfile", ".gitignore"],  // WP7
+///     "allowedFileExtensions": [".dart"]                 // WP7 per-scope override
+///   }
+///
+/// WP7 semantics:
+/// - allowedFileNames: exact file names (case-insensitive) attached in
+///   ADDITION to extension matches. Dot-named files are always read-only.
+/// - allowedFileExtensions (nullable): null = inherit root config/overrides;
+///   [] = no extension matching for this scope (names-only scope).
+/// - Local empty-path scopes ("whole project") must be readOnly:true.
+///
+/// Cross-project entries always reference a folder DIRECTLY under
+/// [kAiProjectsFolderPath]. Relative traversal (`..`, `.`) stays banned.
+class ScopeEntry {
+  /// Project-relative path inside the owning project. May be empty for
+  /// cross-project entries or read-only local entries (whole project).
+  final String path;
+
+  /// Sibling project folder name under [kAiProjectsFolderPath].
+  /// Null means: the anchor (local) project owns this scope.
+  final String? project;
+
+  /// Read-only scopes are attached as context but must never receive writes.
+  /// Defaults: local -> false, cross-project -> true.
+  final bool readOnly;
+
+  /// WP7: exact file names allowed in this scope in addition to extensions.
+  final List<String> allowedFileNames;
+
+  /// WP7: per-scope extension override. null = inherit; [] = names-only.
+  final List<String>? allowedFileExtensions;
+
+  const ScopeEntry({
+    required this.path,
+    this.project,
+    required this.readOnly,
+    this.allowedFileNames = const <String>[],
+    this.allowedFileExtensions,
+  });
+
+  bool get isCrossProject => (project ?? '').trim().isNotEmpty;
+
+  String get dedupeKey {
+    final names = allowedFileNames.map((e) => e.toLowerCase()).toList()..sort();
+    return '${project ?? ''}::$path::$readOnly::${names.join('|')}';
+  }
+
+  /// True when this entry cannot be expressed as a compact string.
+  bool get needsObjectForm =>
+      allowedFileNames.isNotEmpty ||
+      allowedFileExtensions != null ||
+      (!isCrossProject && readOnly) ||
+      (!isCrossProject && path.isEmpty);
+
+  /// Compact string form (lossy for WP7 fields — use [toSerializable]).
+  String toCompactString() {
+    if (!isCrossProject) return path;
+    final body = path.isEmpty ? project! : '$project/$path';
+    return readOnly ? '@$body' : '@rw:$body';
+  }
+
+  /// WP7: lossless serialization — compact string when possible, object form
+  /// when the entry carries fields the compact syntax cannot express.
+  dynamic toSerializable() {
+    if (!needsObjectForm) return toCompactString();
+
+    return <String, dynamic>{
+      if (isCrossProject) 'project': project,
+      'path': path,
+      'readOnly': readOnly,
+      if (allowedFileNames.isNotEmpty) 'allowedFileNames': allowedFileNames,
+      if (allowedFileExtensions != null) 'allowedFileExtensions': allowedFileExtensions,
+    };
+  }
+
+  static ScopeEntry parse(dynamic raw) {
+    if (raw is Map) {
+      final map = Map<String, dynamic>.from(raw);
+
+      final projectRaw = (map['project'] ?? '').toString().trim();
+      final String? project = projectRaw.isEmpty ? null : _validateScopeProjectName(projectRaw);
+
+      final bool defaultReadOnly = project != null;
+      final bool readOnly = map.containsKey('readOnly') ? _asBool(map['readOnly']) : defaultReadOnly;
+
+      final pathRaw = (map['path'] ?? '').toString().trim();
+      final String path;
+      if (pathRaw.isEmpty) {
+        if (project == null && !readOnly) {
+          throw const ProjectConfigException(
+            'A local whole-project scope (empty path) must be read-only. '
+            'Set "readOnly": true, or provide a folder path.',
+          );
+        }
+        path = '';
+      } else {
+        path = _normalizeConfiguredFolderPathValue(pathRaw);
+      }
+
+      final names = _normalizeAllowedFileNamesList(map['allowedFileNames']);
+
+      List<String>? scopeExts;
+      if (map.containsKey('allowedFileExtensions')) {
+        final rawExts = map['allowedFileExtensions'];
+        if (rawExts is! List) {
+          throw const ProjectConfigException(
+            'Scope entry "allowedFileExtensions" must be a list of extensions.',
+          );
+        }
+        scopeExts = _normalizeExtensions(rawExts.map((e) => e.toString()));
+      }
+
+      return ScopeEntry(
+        path: path,
+        project: project,
+        readOnly: readOnly,
+        allowedFileNames: names,
+        allowedFileExtensions: scopeExts,
+      );
+    }
+
+    final s = (raw ?? '').toString().trim();
+    if (s.isEmpty) {
+      throw const ProjectConfigException('Configured folder entry cannot be empty.');
+    }
+
+    if (s.startsWith('@')) {
+      var rest = s.substring(1).trim();
+      var readOnly = true;
+
+      if (rest.toLowerCase().startsWith('rw:')) {
+        readOnly = false;
+        rest = rest.substring(3).trim();
+      }
+
+      rest = rest.replaceAll('\\', '/');
+      while (rest.startsWith('/')) {
+        rest = rest.substring(1);
+      }
+      while (rest.endsWith('/') && rest.length > 1) {
+        rest = rest.substring(0, rest.length - 1);
+      }
+
+      if (rest.isEmpty) {
+        throw ProjectConfigException('Cross-project scope entry "$s" is missing a project name.');
+      }
+
+      final idx = rest.indexOf('/');
+      final projectName = idx == -1 ? rest : rest.substring(0, idx);
+      final pathPart = idx == -1 ? '' : rest.substring(idx + 1).trim();
+
+      final project = _validateScopeProjectName(projectName);
+      final path = pathPart.isEmpty ? '' : _normalizeConfiguredFolderPathValue(pathPart);
+
+      return ScopeEntry(path: path, project: project, readOnly: readOnly);
+    }
+
+    return ScopeEntry(
+      path: _normalizeConfiguredFolderPathValue(s),
+      project: null,
+      readOnly: false,
+    );
+  }
+}
+
 class ProjectConfig {
   final String? projectName;
   final String? projectKind;
   final String? additionalAiInstructions;
   final List<String> allowedFileExtensions;
-  final List<String> coreProjectFolderNames;
+
+  /// Canonical scope model. Mixed string/object JSON entries are parsed
+  /// into [ScopeEntry] values.
+  final List<ScopeEntry> scopeEntries;
 
   const ProjectConfig({
     this.projectName,
     this.projectKind,
     this.additionalAiInstructions,
     required this.allowedFileExtensions,
-    required this.coreProjectFolderNames,
+    required this.scopeEntries,
   });
 
   factory ProjectConfig.fromJson(Map<String, dynamic> json) {
@@ -34,15 +217,27 @@ class ProjectConfig {
 
     final exts = _normalizeExtensions(_asStringList(json['allowedFileExtensions']));
 
-    var folders = _asStringList(json['coreProjectFolderNames']);
-    if (folders.isEmpty) {
-      final legacy = (json['coreProjectFolderName'] ?? json['coreFolderName'] ?? '').toString().trim();
-      if (legacy.isNotEmpty) {
-        folders = [legacy];
+    final entries = <ScopeEntry>[];
+    final seen = <String>{};
+
+    final rawList = json['coreProjectFolderNames'];
+    if (rawList is List) {
+      for (final item in rawList) {
+        final entry = ScopeEntry.parse(item);
+        if (seen.add(entry.dedupeKey)) {
+          entries.add(entry);
+        }
       }
     }
 
-    if (folders.isEmpty) {
+    if (entries.isEmpty) {
+      final legacy = (json['coreProjectFolderName'] ?? json['coreFolderName'] ?? '').toString().trim();
+      if (legacy.isNotEmpty) {
+        entries.add(ScopeEntry.parse(legacy));
+      }
+    }
+
+    if (entries.isEmpty) {
       throw const ProjectConfigException('Missing required field: coreProjectFolderNames');
     }
 
@@ -51,7 +246,7 @@ class ProjectConfig {
       projectKind: projectKindRaw.isEmpty ? null : projectKindRaw,
       additionalAiInstructions: addRaw.trim().isEmpty ? null : addRaw,
       allowedFileExtensions: exts,
-      coreProjectFolderNames: folders,
+      scopeEntries: List.unmodifiable(entries),
     );
   }
 
@@ -60,13 +255,19 @@ class ProjectConfig {
         'projectKind': projectKind ?? '',
         'additionalAiInstructions': additionalAiInstructions ?? '',
         'allowedFileExtensions': allowedFileExtensions,
-        'coreProjectFolderNames': coreProjectFolderNames,
+        // WP7: lossless serialization. Plain scopes stay compact strings,
+        // entries with WP7 fields or local-RO become object form.
+        'coreProjectFolderNames': scopeEntries.map((e) => e.toSerializable()).toList(growable: false),
       };
+
+  /// Backward-compat view for older display call sites (lossy for WP7 fields).
+  List<String> get coreProjectFolderNames =>
+      scopeEntries.map((e) => e.toCompactString()).toList(growable: false);
 
   /// Backward-compat helper for older call sites.
   String get coreProjectFolderName {
-    if (coreProjectFolderNames.isEmpty) return 'lib';
-    return coreProjectFolderNames.first;
+    if (scopeEntries.isEmpty) return 'lib';
+    return scopeEntries.first.toCompactString();
   }
 
   static Future<ProjectConfig?> loadFor(
@@ -165,10 +366,6 @@ class ProjectConfigOverride {
   /// Important fail-closed behavior:
   /// - Missing override file => returns null.
   /// - Existing but unreadable/invalid override file => throws [ProjectConfigException].
-  ///
-  /// This intentionally avoids silently replacing malformed overrides with an
-  /// empty config, because that can disable intended folder-specific extension
-  /// and instruction restrictions without the user noticing.
   static Future<ProjectConfigOverride?> loadForFolder(String folderPath) async {
     final folder = _normalizePath(folderPath);
     final filePath = _normalizePath('$folder/$fileName');
@@ -272,10 +469,26 @@ class ResolvedProjectConfig {
 class ProjectConfigFolderPolicy {
   final String configName;
   final String configFilePath;
+
+  /// Anchor project root (where the active config file lives).
   final String projectRootPath;
+
+  /// Root of the project that owns this scope. Equals [projectRootPath]
+  /// for local scopes; equals the sibling project root for cross-project scopes.
+  final String ownerProjectRootPath;
+
+  /// Relative to the snapshot's effectiveRootPath.
   final String folderRelPath;
   final String folderAbsPath;
+
+  /// Read-only scopes are context-only.
+  final bool isReadOnly;
+
   final Set<String> effectiveAllowedFileExtensions;
+
+  /// WP7: exact file names allowed in this scope (matched case-insensitively).
+  final Set<String> effectiveAllowedFileNames;
+
   final String effectiveAdditionalAiInstructions;
   final String additionalAiInstructionsSourcePath;
   final String allowedFileExtensionsSourcePath;
@@ -284,35 +497,84 @@ class ProjectConfigFolderPolicy {
     required this.configName,
     required this.configFilePath,
     required this.projectRootPath,
+    required this.ownerProjectRootPath,
     required this.folderRelPath,
     required this.folderAbsPath,
+    required this.isReadOnly,
     required this.effectiveAllowedFileExtensions,
+    this.effectiveAllowedFileNames = const <String>{},
     required this.effectiveAdditionalAiInstructions,
     required this.additionalAiInstructionsSourcePath,
     required this.allowedFileExtensionsSourcePath,
   });
+
+  /// WP7: case-insensitive exact-name match against the allowlist.
+  bool allowsFileName(String fileName) {
+    if (effectiveAllowedFileNames.isEmpty) return false;
+
+    final b = fileName.trim().toLowerCase();
+    if (b.isEmpty) return false;
+
+    for (final n in effectiveAllowedFileNames) {
+      if (n.toLowerCase() == b) return true;
+    }
+
+    return false;
+  }
 }
 
 class ProjectConfigSnapshot {
   final String configName;
   final String configFilePath;
+
+  /// Anchor project root (where the config file lives). Semantics unchanged.
   final String projectRootPath;
+
+  /// Root that all folderRelPaths are relative to.
+  /// - == [projectRootPath] when the config has no cross-project entries,
+  /// - == [kAiProjectsFolderPath] when any cross-project entry exists.
+  final String effectiveRootPath;
+
   final List<ProjectConfigFolderPolicy> folderPolicies;
 
   const ProjectConfigSnapshot({
     required this.configName,
     required this.configFilePath,
     required this.projectRootPath,
+    required this.effectiveRootPath,
     required this.folderPolicies,
   });
 
+  bool get isWorkspaceMode => !_samePath(effectiveRootPath, projectRootPath);
+
+  List<ProjectConfigFolderPolicy> get writeFolderPolicies =>
+      folderPolicies.where((p) => !p.isReadOnly).toList(growable: false);
+
+  List<ProjectConfigFolderPolicy> get readOnlyFolderPolicies =>
+      folderPolicies.where((p) => p.isReadOnly).toList(growable: false);
+
   List<String> get activeFolderRelPaths => folderPolicies.map((e) => e.folderRelPath).toList(growable: false);
   List<String> get activeFolderAbsPaths => folderPolicies.map((e) => e.folderAbsPath).toList(growable: false);
+
+  List<String> get activeWriteFolderRelPaths =>
+      writeFolderPolicies.map((e) => e.folderRelPath).toList(growable: false);
+  List<String> get activeWriteFolderAbsPaths =>
+      writeFolderPolicies.map((e) => e.folderAbsPath).toList(growable: false);
 
   List<String> get unionAllowedExtensions {
     final out = <String>{};
     for (final p in folderPolicies) {
       out.addAll(p.effectiveAllowedFileExtensions);
+    }
+    final list = out.toList()..sort();
+    return list;
+  }
+
+  /// WP7: union of all allowlisted exact file names across policies.
+  List<String> get unionAllowedFileNames {
+    final out = <String>{};
+    for (final p in folderPolicies) {
+      out.addAll(p.effectiveAllowedFileNames);
     }
     final list = out.toList()..sort();
     return list;
@@ -333,6 +595,42 @@ class ProjectConfigSnapshot {
     return blocks.join('\n\n').trim();
   }
 
+  /// WP7: READ eligibility (snapshot attachment) — extension match OR
+  /// exact-name allowlist match (including dot-named files).
+  bool isReadEligibleRelativePath(String relativePath) {
+    final rel = _normalizeRelative(relativePath);
+    if (rel.isEmpty) return false;
+
+    final policy = matchingFolderPolicyForRelativePath(rel);
+    if (policy == null) return false;
+
+    final ext = _extensionOf(rel);
+    if (ext.isNotEmpty && policy.effectiveAllowedFileExtensions.contains(ext)) return true;
+
+    return policy.allowsFileName(_basename(rel));
+  }
+
+  /// WP7: WRITE eligibility (generated code / task targets) — extension match
+  /// OR exact-name allowlist match; dot-named files are NEVER write-eligible.
+  ///
+  /// Note: read-only scope filtering happens at the write-scope-list level;
+  /// this method only decides extension/name policy for the matched folder.
+  bool isWriteEligibleRelativePath(String relativePath) {
+    final rel = _normalizeRelative(relativePath);
+    if (rel.isEmpty) return false;
+
+    final policy = matchingFolderPolicyForRelativePath(rel);
+    if (policy == null) return false;
+
+    final base = _basename(rel);
+    if (base.startsWith('.')) return false; // dot-named files: read-only context, always
+
+    final ext = _extensionOf(rel);
+    if (ext.isNotEmpty && policy.effectiveAllowedFileExtensions.contains(ext)) return true;
+
+    return policy.allowsFileName(base);
+  }
+
   ProjectConfigFolderPolicy? matchingFolderPolicyForRelativePath(String relativePath) {
     final rel = _normalizeRelative(relativePath);
     ProjectConfigFolderPolicy? best;
@@ -350,7 +648,7 @@ class ProjectConfigSnapshot {
 
   ProjectConfigFolderPolicy? matchingFolderPolicyForAbsolutePath(String absolutePath) {
     final abs = _normalizePath(absolutePath);
-    final root = _normalizePath(projectRootPath);
+    final root = _normalizePath(effectiveRootPath);
 
     if (!_isWithinRoot(root, abs)) return null;
 
@@ -377,10 +675,6 @@ class ProjectConfigProvider {
   static final Map<String, String> _activeConfigNameByRoot = {};
 
   /// Compatibility cache for older config-editor style call sites.
-  ///
-  /// This is deliberately not used as workflow/write scope state. The selected
-  /// config snapshot is the source of truth for orchestration, snapshots,
-  /// persistence, task application, and guards.
   static final Map<String, ResolvedProjectConfig> _lastResolvedCompatByRoot = {};
 
   static final ValueNotifier<int> _activeConfigStateNotifier = ValueNotifier<int>(0);
@@ -415,9 +709,6 @@ class ProjectConfigProvider {
       activeName = defaultCfg.isNotEmpty ? defaultCfg.first.name : descriptors.first.name;
       _activeConfigNameByRoot[root] = activeName;
 
-      // Best-effort repair for stale remembered config name. If this write fails,
-      // config listing should still work; explicit setActiveConfigForRoot remains
-      // fail-loud.
       try {
         await _persistActiveConfigName(root, activeName);
       } catch (_) {}
@@ -459,15 +750,12 @@ class ProjectConfigProvider {
       throw ProjectConfigException('Config "$normalizedName" does not exist for this project.');
     }
 
-    // Persist first so an explicit config switch is fail-loud if local metadata
-    // cannot be written.
     await _persistActiveConfigName(root, normalizedName);
 
     _activeConfigNameByRoot[root] = normalizedName;
     _lastResolvedCompatByRoot.remove(root);
     _notifyActiveConfigStateChanged();
 
-    // Validate activation eagerly.
     await resolveActiveConfigSnapshot(root);
   }
 
@@ -522,6 +810,12 @@ class ProjectConfigProvider {
     );
   }
 
+  /// Resolves the active config into an immutable snapshot.
+  ///
+  /// Invariant: configs WITHOUT cross-project entries resolve with
+  /// effectiveRootPath == projectRootPath. Configs WITH cross-project entries
+  /// use the workspace folder as effective root; all rel paths then carry the
+  /// owning project as first segment.
   static Future<ProjectConfigSnapshot> resolveActiveConfigSnapshot(String projectRoot) async {
     final root = _normalizePath(projectRoot);
     final rootDir = Directory(root);
@@ -538,47 +832,117 @@ class ProjectConfigProvider {
       );
     }
 
-    final normalizedFolders = _normalizeConfiguredFolderList(rootConfig.coreProjectFolderNames);
-    if (normalizedFolders.isEmpty) {
+    final entries = rootConfig.scopeEntries;
+    if (entries.isEmpty) {
       throw ProjectConfigException(
         'Active config "${activeDescriptor.name}" has no configured coreProjectFolderNames.',
       );
     }
 
+    final workspaceRoot = _normalizePath(kAiProjectsFolderPath);
+    final hasCross = entries.any((e) => e.isCrossProject);
+
+    String effectiveRoot = root;
+    final anchorProjectDirName = _basename(root);
+
+    if (hasCross) {
+      if (!_samePath(_parentPath(root), workspaceRoot)) {
+        throw ProjectConfigException(
+          'Config "${activeDescriptor.name}" uses cross-project scopes, but the project root "$root" '
+          'is not a direct child of the workspace folder "$workspaceRoot". '
+          'Cross-project scopes are only supported for projects living directly under the workspace.',
+        );
+      }
+      effectiveRoot = workspaceRoot;
+    }
+
     final policies = <ProjectConfigFolderPolicy>[];
     ResolvedProjectConfig? firstResolvedForCompat;
+    final seenRel = <String>{};
 
-    for (final folderRel in normalizedFolders) {
-      final abs = _normalizePath('$root/$folderRel');
+    for (final entry in entries) {
+      final String ownerRoot;
 
-      if (!_isWithinRoot(root, abs)) {
+      if (entry.isCrossProject) {
+        if (entry.project == anchorProjectDirName) {
+          throw ProjectConfigException(
+            'Cross-project scope "${entry.toCompactString()}" points at the project itself. '
+            'Use a plain local scope path instead.',
+          );
+        }
+
+        ownerRoot = _normalizePath('$workspaceRoot/${entry.project}');
+        final ownerDir = Directory(ownerRoot);
+        if (!await ownerDir.exists()) {
+          throw ProjectConfigException(
+            'Cross-project scope "${entry.toCompactString()}" references project "${entry.project}", '
+            'but "$ownerRoot" does not exist.',
+          );
+        }
+        await _assertDirectoryReadable(ownerDir, folderRelPath: entry.project!);
+      } else {
+        ownerRoot = root;
+      }
+
+      final scopeAbs = entry.path.isEmpty ? ownerRoot : _normalizePath('$ownerRoot/${entry.path}');
+
+      if (!_isWithinRoot(ownerRoot, scopeAbs)) {
         throw ProjectConfigException(
-          'Configured folder "$folderRel" escapes project root in config "${activeDescriptor.name}".',
+          'Configured folder "${entry.toCompactString()}" escapes its owning project root '
+          'in config "${activeDescriptor.name}".',
         );
       }
 
-      final dir = Directory(abs);
+      final dir = Directory(scopeAbs);
       if (!await dir.exists()) {
         throw ProjectConfigException(
-          'Configured folder "$folderRel" does not exist for config "${activeDescriptor.name}".',
+          'Configured folder "${entry.toCompactString()}" does not exist for config "${activeDescriptor.name}".',
         );
       }
 
-      await _assertDirectoryReadable(dir, folderRelPath: folderRel);
+      await _assertDirectoryReadable(dir, folderRelPath: entry.toCompactString());
 
+      final String folderRel;
+      if (!hasCross) {
+        // Legacy equivalence: identical to the configured folder path.
+        folderRel = entry.path;
+      } else if (entry.isCrossProject) {
+        folderRel = entry.path.isEmpty ? entry.project! : '${entry.project}/${entry.path}';
+      } else {
+        folderRel = entry.path.isEmpty ? anchorProjectDirName : '$anchorProjectDirName/${entry.path}';
+      }
+
+      if (!seenRel.add(folderRel)) continue;
+
+      // Override walk runs against the OWNING project's root, so per-folder
+      // `.ai_shaper_override.json` files stop at the owner project boundary.
       final resolved = await getEffectiveResolvedConfig(
-        root,
-        scopeFolderPath: abs,
+        ownerRoot,
+        scopeFolderPath: scopeAbs,
         configFilePath: activeDescriptor.filePath,
         configName: activeDescriptor.name,
       );
 
       firstResolvedForCompat ??= resolved;
 
-      final allowed = _normalizeExtensions(resolved.effectiveAllowedFileExtensions).toSet();
-      if (allowed.isEmpty) {
+      // WP7: per-entry extension override takes precedence over the resolved
+      // (root config + folder overrides) extension policy.
+      final Set<String> allowed;
+      final String extSourcePath;
+
+      if (entry.allowedFileExtensions != null) {
+        allowed = _normalizeExtensions(entry.allowedFileExtensions!).toSet();
+        extSourcePath = activeDescriptor.filePath;
+      } else {
+        allowed = _normalizeExtensions(resolved.effectiveAllowedFileExtensions).toSet();
+        extSourcePath = resolved.allowedFileExtensionsSourcePath;
+      }
+
+      // WP7: a scope needs SOME inclusion policy — extensions or exact names.
+      if (allowed.isEmpty && entry.allowedFileNames.isEmpty) {
         throw ProjectConfigException(
-          'Configured folder "$folderRel" in config "${activeDescriptor.name}" has no allowed extension policy.',
+          'Configured folder "${entry.toCompactString()}" in config "${activeDescriptor.name}" '
+          'has neither allowed file extensions nor allowed file names.',
         );
       }
 
@@ -587,13 +951,22 @@ class ProjectConfigProvider {
           configName: activeDescriptor.name,
           configFilePath: activeDescriptor.filePath,
           projectRootPath: root,
+          ownerProjectRootPath: ownerRoot,
           folderRelPath: folderRel,
-          folderAbsPath: abs,
+          folderAbsPath: scopeAbs,
+          isReadOnly: entry.readOnly,
           effectiveAllowedFileExtensions: allowed,
+          effectiveAllowedFileNames: entry.allowedFileNames.toSet(),
           effectiveAdditionalAiInstructions: resolved.effectiveAdditionalAiInstructions,
           additionalAiInstructionsSourcePath: resolved.additionalAiInstructionsSourcePath,
-          allowedFileExtensionsSourcePath: resolved.allowedFileExtensionsSourcePath,
+          allowedFileExtensionsSourcePath: extSourcePath,
         ),
+      );
+    }
+
+    if (policies.isEmpty) {
+      throw ProjectConfigException(
+        'Active config "${activeDescriptor.name}" resolved to no usable folder policies.',
       );
     }
 
@@ -601,6 +974,7 @@ class ProjectConfigProvider {
       configName: activeDescriptor.name,
       configFilePath: activeDescriptor.filePath,
       projectRootPath: root,
+      effectiveRootPath: effectiveRoot,
       folderPolicies: List.unmodifiable(policies),
     );
 
@@ -609,6 +983,11 @@ class ProjectConfigProvider {
     }
 
     setCurrentAdditional(snapshot.combinedAdditionalInstructions);
+
+    // WP7: expose allowlisted file names to filesystem filtering (session-wide,
+    // additive) so dotfiles/extensionless files become visible in traversal
+    // and the file browser.
+    DevPathFilter.registerSessionAllowedFileNames(snapshot.unionAllowedFileNames);
 
     return snapshot;
   }
@@ -644,10 +1023,6 @@ class ProjectConfigProvider {
   }
 
   /// Compatibility method for old config-editor style refresh flows.
-  ///
-  /// This no longer chooses a workflow/write scope. It only validates and stores
-  /// the most recently resolved config for display/compatibility and refreshes
-  /// additional instructions used by non-snapshot legacy flows.
   static Future<void> setCurrentForRoot(
     String projectRoot, {
     String? scopeFolderPath,
@@ -700,6 +1075,12 @@ class ProjectConfigProvider {
     final loadedRoot = await ProjectConfig.loadFor(root, configFilePath: rootConfigPath);
     if (loadedRoot == null) {
       throw ProjectConfigException('Failed to parse config JSON at $rootConfigPath');
+    }
+
+    // WP7: register names on config reads too so the file browser shows
+    // allowlisted files before the first full snapshot resolution.
+    for (final entry in loadedRoot.scopeEntries) {
+      DevPathFilter.registerSessionAllowedFileNames(entry.allowedFileNames);
     }
 
     final normalizedScope = await _normalizeScopeFolderPath(root, scopeFolderPath);
@@ -827,21 +1208,24 @@ class ProjectConfigProvider {
     return List<String>.from(resolved.effectiveAllowedFileExtensions);
   }
 
+  /// WRITE-eligibility gate for generated output and task targets.
+  ///
+  /// WP7 semantics (snapshot branch): extension match OR exact-name allowlist
+  /// match of the matching folder policy; dot-named files are never
+  /// write-eligible. Legacy (no snapshot) branch stays extension-only.
   static Future<bool> isAllowedExtension(
     String projectRoot,
     String path, {
     String? scopeFolderPath,
     ProjectConfigSnapshot? snapshot,
   }) async {
+    if (snapshot != null) {
+      final rel = _toProjectRelativePath(path, snapshot.effectiveRootPath);
+      return snapshot.isWriteEligibleRelativePath(rel);
+    }
+
     final ext = _extensionOf(path);
     if (ext.isEmpty) return false;
-
-    if (snapshot != null) {
-      final rel = _toProjectRelativePath(path, snapshot.projectRootPath);
-      final policy = snapshot.matchingFolderPolicyForRelativePath(rel);
-      if (policy == null) return false;
-      return policy.effectiveAllowedFileExtensions.contains(ext);
-    }
 
     final allowed = await getAllowedFileExtensions(
       projectRoot,
@@ -895,7 +1279,7 @@ class ProjectConfigProvider {
     if (raw.isEmpty) return null;
 
     final normalizedRaw = _normalizePath(raw);
-    final root = _normalizePath(snapshot.projectRootPath);
+    final root = _normalizePath(snapshot.effectiveRootPath);
 
     String relCandidate;
     if (_isAbsolutePath(normalizedRaw)) {
@@ -937,8 +1321,6 @@ class ProjectConfigProvider {
       active = defaults.isNotEmpty ? defaults.first : available.first;
       _activeConfigNameByRoot[root] = active.name;
 
-      // Best-effort repair for stale remembered config. Do not fail descriptor
-      // resolution just because local metadata cannot be repaired.
       try {
         await _persistActiveConfigName(root, active.name);
       } catch (_) {}
@@ -1012,10 +1394,6 @@ class ProjectConfigProvider {
     return _normalizePath('$projectRoot/.ai_shaper_${configName.toLowerCase()}.json');
   }
 
-  static String _activeConfigStatePath(String projectRoot) {
-    return _normalizePath('$projectRoot/$kPlanningMetaDir/active_config.json');
-  }
-
   static Future<String?> _rememberedActiveConfigNameForRoot(String root) async {
     final normalizedRoot = _normalizePath(root);
 
@@ -1033,11 +1411,19 @@ class ProjectConfigProvider {
     return null;
   }
 
+  /// Active-config state lives in the workspace meta store.
+  /// Legacy in-project state is read as a one-time migration fallback.
   static Future<String?> _readPersistedActiveConfigName(String projectRoot) async {
     final root = _normalizePath(projectRoot);
-    final path = _activeConfigStatePath(root);
-    final file = File(path);
 
+    final primary = await _readActiveConfigNameFromFile(MetaStore.activeConfigStatePath(root));
+    if (primary != null) return primary;
+
+    return _readActiveConfigNameFromFile(MetaStore.legacyActiveConfigStatePath(root));
+  }
+
+  static Future<String?> _readActiveConfigNameFromFile(String path) async {
+    final file = File(path);
     if (!await file.exists()) return null;
 
     final String content;
@@ -1084,16 +1470,15 @@ class ProjectConfigProvider {
     final normalizedName =
         configName.trim().toLowerCase() == 'default' ? 'default' : sanitizeConfigName(configName);
 
-    final file = File(_activeConfigStatePath(root));
-    await file.parent.create(recursive: true);
-
     final payload = <String, dynamic>{
       'activeConfigName': normalizedName,
       'updatedAt': DateTime.now().toIso8601String(),
     };
 
     final pretty = const JsonEncoder.withIndent('  ').convert(payload);
-    await file.writeAsString('$pretty\n');
+
+    // Persisted in the workspace meta store, never inside the project repo.
+    await MetaStore.writeMetaFile(root, 'active_config.json', '$pretty\n');
   }
 
   static String _deriveConfigNameFromFilePath(String filePath) {
@@ -1106,60 +1491,6 @@ class ProjectConfigProvider {
 
     final raw = (match.group(1) ?? '').trim();
     return raw.isEmpty ? 'default' : raw.toLowerCase();
-  }
-
-  static List<String> _normalizeConfiguredFolderList(Iterable<String> rawFolders) {
-    final out = <String>[];
-    final seen = <String>{};
-
-    for (final raw in rawFolders) {
-      final rel = _normalizeConfiguredFolderPath(raw);
-      if (seen.add(rel)) {
-        out.add(rel);
-      }
-    }
-
-    return out;
-  }
-
-  static String _normalizeConfiguredFolderPath(String raw) {
-    final original = raw;
-    final v = raw.replaceAll('\\', '/').trim();
-
-    if (v.isEmpty) {
-      throw const ProjectConfigException('Configured folder path cannot be empty.');
-    }
-
-    if (_isAbsolutePath(v)) {
-      throw ProjectConfigException('Configured folder "$original" must be project-relative, not absolute.');
-    }
-
-    if (v.startsWith('/')) {
-      throw ProjectConfigException('Configured folder "$original" must be project-relative, not absolute.');
-    }
-
-    if (v.endsWith('/')) {
-      throw ProjectConfigException('Configured folder "$original" must not have a trailing slash.');
-    }
-
-    if (v.contains('//')) {
-      throw ProjectConfigException(
-        'Configured folder "$original" contains repeated slashes. '
-        'Use single slashes for nested folders, e.g. "lib/module_1".',
-      );
-    }
-
-    final segs = v.split('/');
-
-    if (segs.any((s) => s.trim().isEmpty)) {
-      throw ProjectConfigException('Configured folder "$original" contains invalid empty path segments.');
-    }
-
-    if (segs.any((s) => s == '.' || s == '..')) {
-      throw ProjectConfigException('Configured folder "$original" cannot contain "." or ".." segments.');
-    }
-
-    return segs.join('/');
   }
 
   static Future<List<_OverrideEntry>> _collectOverridesFromScopeToRootExclusive({
@@ -1279,6 +1610,47 @@ List<String> _normalizeExtensions(Iterable<String> input) {
   return list;
 }
 
+/// WP7: validation for exact-name allowlists (bare file names only).
+List<String> _normalizeAllowedFileNamesList(dynamic raw) {
+  if (raw == null) return const <String>[];
+
+  if (raw is! List) {
+    throw const ProjectConfigException('allowedFileNames must be a list of bare file names.');
+  }
+
+  final out = <String>[];
+  final seen = <String>{};
+
+  for (final item in raw) {
+    final s = item.toString().trim();
+    if (s.isEmpty) continue;
+
+    if (s.contains('/') || s.contains('\\')) {
+      throw ProjectConfigException(
+        'allowedFileNames entry "$s" must be a bare file name without path segments.',
+      );
+    }
+
+    if (s == '.' || s == '..') {
+      throw ProjectConfigException('allowedFileNames entry "$s" is invalid.');
+    }
+
+    if (RegExp(r'[:*?"<>|]').hasMatch(s)) {
+      throw ProjectConfigException('allowedFileNames entry "$s" contains unsupported characters.');
+    }
+
+    if (s.toLowerCase().endsWith('.lock')) {
+      throw ProjectConfigException(
+        'allowedFileNames entry "$s" is not allowed: .lock files stay excluded by design.',
+      );
+    }
+
+    if (seen.add(s.toLowerCase())) out.add(s);
+  }
+
+  return out;
+}
+
 String _extensionOf(String path) {
   final norm = path.toLowerCase().replaceAll('\\', '/').trim();
   final slash = norm.lastIndexOf('/');
@@ -1365,4 +1737,72 @@ String _basename(String fullPath) {
   final normalized = fullPath.replaceAll('\\', '/');
   final idx = normalized.lastIndexOf('/');
   return idx >= 0 ? normalized.substring(idx + 1) : normalized;
+}
+
+/// Strict validation of a project-relative scope path.
+/// (No absolute paths, no "."/".."/empty segments, no trailing/repeated slashes.)
+String _normalizeConfiguredFolderPathValue(String raw) {
+  final original = raw;
+  final v = raw.replaceAll('\\', '/').trim();
+
+  if (v.isEmpty) {
+    throw const ProjectConfigException('Configured folder path cannot be empty.');
+  }
+
+  if (_isAbsolutePath(v)) {
+    throw ProjectConfigException('Configured folder "$original" must be project-relative, not absolute.');
+  }
+
+  if (v.startsWith('/')) {
+    throw ProjectConfigException('Configured folder "$original" must be project-relative, not absolute.');
+  }
+
+  if (v.endsWith('/')) {
+    throw ProjectConfigException('Configured folder "$original" must not have a trailing slash.');
+  }
+
+  if (v.contains('//')) {
+    throw ProjectConfigException(
+      'Configured folder "$original" contains repeated slashes. '
+      'Use single slashes for nested folders, e.g. "lib/module_1".',
+    );
+  }
+
+  final segs = v.split('/');
+
+  if (segs.any((s) => s.trim().isEmpty)) {
+    throw ProjectConfigException('Configured folder "$original" contains invalid empty path segments.');
+  }
+
+  if (segs.any((s) => s == '.' || s == '..')) {
+    throw ProjectConfigException('Configured folder "$original" cannot contain "." or ".." segments.');
+  }
+
+  return segs.join('/');
+}
+
+/// Validates a cross-project reference: exactly one folder name directly
+/// under the workspace root. Traversal and nesting are rejected.
+String _validateScopeProjectName(String raw) {
+  final v = raw.replaceAll('\\', '/').trim();
+
+  if (v.isEmpty) {
+    throw const ProjectConfigException('Cross-project scope is missing a project name.');
+  }
+
+  if (v.contains('/')) {
+    throw ProjectConfigException(
+      'Cross-project reference "$raw" must be a single folder name directly under the workspace folder.',
+    );
+  }
+
+  if (v == '.' || v == '..') {
+    throw ProjectConfigException('Cross-project reference "$raw" must not use "." or "..".');
+  }
+
+  if (v.startsWith('@')) {
+    throw ProjectConfigException('Cross-project reference "$raw" contains an invalid "@" character.');
+  }
+
+  return v;
 }

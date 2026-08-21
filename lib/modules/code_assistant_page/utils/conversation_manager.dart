@@ -1,11 +1,16 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:ai_project_shaper/constants.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/models/conversation.dart';
-import 'package:ai_project_shaper/modules/code_assistant_page/models/project_file.dart';
-import 'package:ai_project_shaper/modules/code_assistant_page/utils/project_snapshot_builder.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/utils/meta_store.dart';
 
+/// WP2: conversations live in the workspace meta store:
+///   {kAiProjectsFolderPath}/_ai_planning_meta_files/<projectName>/conversation_<id>/...
+///
+/// Legacy in-project conversations ({projectRoot}/_ai_planning_meta_files/...)
+/// remain readable (and listable) as a migration fallback. Any write (new
+/// message, rename) persists the conversation into the meta store, which
+/// effectively migrates it forward.
 class ConversationManager {
   ConversationManager._();
 
@@ -23,17 +28,20 @@ class ConversationManager {
 
   Future<Conversation?> loadConversation(String id, {required String rootPath}) async {
     if (_cache.containsKey(id)) return _cache[id];
-    final file = File(_conversationJsonPath(rootPath, id));
-    if (!await file.exists()) return null;
-    try {
-      final content = await file.readAsString();
-      final jsonMap = jsonDecode(content);
-      if (jsonMap is Map<String, dynamic>) {
-        final conversation = Conversation.fromJson(jsonMap);
-        _cache[id] = conversation;
-        return conversation;
-      }
-    } catch (_) {}
+
+    final primary = await _tryReadConversationJson(File(_conversationJsonPath(rootPath, id)));
+    if (primary != null) {
+      _cache[id] = primary;
+      return primary;
+    }
+
+    // WP2 migration fallback: read old in-project location.
+    final legacy = await _tryReadConversationJson(File(_legacyConversationJsonPath(rootPath, id)));
+    if (legacy != null) {
+      _cache[id] = legacy;
+      return legacy;
+    }
+
     return null;
   }
 
@@ -138,29 +146,13 @@ class ConversationManager {
   }
 
   Future<List<Conversation>> listConversations({required String rootPath}) async {
-    final root = rootPath.replaceAll('\\', '/');
-    final dir = Directory('$root/$kPlanningMetaDir');
-    if (!await dir.exists()) return [];
+    final byId = <String, Conversation>{};
 
-    final list = <Conversation>[];
-    await for (final entity in dir.list(recursive: false, followLinks: false)) {
-      if (entity is Directory) {
-        final name = entity.path.split('/').last;
-        if (name.startsWith('conversation_')) {
-          final file = File('${entity.path}/conversation.json');
-          if (await file.exists()) {
-            try {
-              final content = await file.readAsString();
-              final jsonMap = jsonDecode(content);
-              if (jsonMap is Map<String, dynamic>) {
-                list.add(Conversation.fromJson(jsonMap));
-              }
-            } catch (_) {}
-          }
-        }
-      }
-    }
-    list.sort((a, b) => b.startedAt.compareTo(a.startedAt));
+    // Legacy first, meta store second, so meta-store versions win on id conflicts.
+    await _collectConversations(Directory(MetaStore.legacyMetaRootFor(rootPath)), byId);
+    await _collectConversations(Directory(MetaStore.metaRootFor(rootPath)), byId);
+
+    final list = byId.values.toList()..sort((a, b) => b.startedAt.compareTo(a.startedAt));
     return list;
   }
 
@@ -175,11 +167,44 @@ class ConversationManager {
 
   String newAnswerId() => _newId();
 
+  Future<void> _collectConversations(Directory dir, Map<String, Conversation> into) async {
+    try {
+      if (!await dir.exists()) return;
+
+      await for (final entity in dir.list(recursive: false, followLinks: false)) {
+        if (entity is! Directory) continue;
+
+        final name = entity.path.replaceAll('\\', '/').split('/').last;
+        if (!name.startsWith('conversation_')) continue;
+
+        final conv = await _tryReadConversationJson(File('${entity.path}/conversation.json'));
+        if (conv != null && conv.id.trim().isNotEmpty) {
+          into[conv.id] = conv;
+        }
+      }
+    } catch (_) {
+      // Listing is best-effort; unreadable directories are skipped.
+    }
+  }
+
+  Future<Conversation?> _tryReadConversationJson(File file) async {
+    try {
+      if (!await file.exists()) return null;
+      final content = await file.readAsString();
+      final jsonMap = jsonDecode(content);
+      if (jsonMap is Map<String, dynamic>) {
+        return Conversation.fromJson(jsonMap);
+      }
+    } catch (_) {}
+    return null;
+  }
+
   Future<void> _persistConversation(Conversation conversation, String rootPath) async {
-    final dir = Directory(_conversationDirPath(rootPath, conversation.id));
-    await dir.create(recursive: true);
-    final file = File('${dir.path}/conversation.json');
-    await file.writeAsString(jsonEncode(conversation.toJson()));
+    await MetaStore.writeMetaFile(
+      rootPath,
+      'conversation_${conversation.id}/conversation.json',
+      jsonEncode(conversation.toJson()),
+    );
   }
 
   Future<void> _persistMessageFile({
@@ -189,21 +214,28 @@ class ConversationManager {
     required bool isAnswer,
     required String content,
   }) async {
-    final dir = Directory(_conversationDirPath(rootPath, conversationId));
-    await dir.create(recursive: true);
     final prefix = isAnswer ? 'answer' : 'prompt';
-    final fileName = '${prefix}_${conversationId}_$messageId.md';
-    final file = File('${dir.path}/$fileName');
-    await file.writeAsString(content);
+    await MetaStore.writeMetaFile(
+      rootPath,
+      'conversation_$conversationId/${prefix}_${conversationId}_$messageId.md',
+      content,
+    );
   }
 
   String _conversationDirPath(String rootPath, String conversationId) {
-    final root = rootPath.replaceAll('\\', '/');
-    return '$root/$kPlanningMetaDir/conversation_$conversationId';
+    return '${MetaStore.metaRootFor(rootPath)}/conversation_$conversationId';
   }
 
   String _conversationJsonPath(String rootPath, String conversationId) {
     return '${_conversationDirPath(rootPath, conversationId)}/conversation.json';
+  }
+
+  String _legacyConversationDirPath(String rootPath, String conversationId) {
+    return '${MetaStore.legacyMetaRootFor(rootPath)}/conversation_$conversationId';
+  }
+
+  String _legacyConversationJsonPath(String rootPath, String conversationId) {
+    return '${_legacyConversationDirPath(rootPath, conversationId)}/conversation.json';
   }
 
   String _newId() => DateTime.now().microsecondsSinceEpoch.toString();

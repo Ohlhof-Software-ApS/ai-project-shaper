@@ -9,6 +9,15 @@ import 'package:ai_project_shaper/modules/editor_browser/data/utils/path_filters
 
 /// Utility: produce a structured snapshot of a project suitable for prompting.
 ///
+/// WP3: all traversal and relative-path math is anchored at the config
+/// snapshot's [ProjectConfigSnapshot.effectiveRootPath]:
+/// - legacy configs: effective root == project root (identical behavior),
+/// - workspace configs: effective root == the ai_projects workspace folder and
+///   file paths carry the owning project as their first segment.
+///
+/// Each [ProjectFile] carries [ProjectFile.isReadOnly] derived from the
+/// matching folder policy so payload builders and write policy can act on it.
+///
 /// Fail-closed behavior:
 /// - Selected/configured scope folders must exist and be readable.
 /// - Missing/unreadable scope folders throw [ProjectConfigException].
@@ -22,11 +31,13 @@ class ProjectSnapshotBuilder {
     List<String>? scopeFolderPaths,
     ProjectConfigSnapshot? snapshot,
   }) async {
-    final base = _normalizePath(rootPath ?? currentGlobalEditorRootPath);
+    final anchor = _normalizePath(rootPath ?? currentGlobalEditorRootPath);
+    final effectiveSnapshot = snapshot ?? await ProjectConfigProvider.resolveActiveConfigSnapshot(anchor);
+
+    // Effective root drives traversal and relative paths.
+    final base = _normalizePath(effectiveSnapshot.effectiveRootPath);
+
     final files = <ProjectFile>[];
-
-    final effectiveSnapshot = snapshot ?? await ProjectConfigProvider.resolveActiveConfigSnapshot(base);
-
     final dirsToProcess = <Directory>[];
 
     if (scopeFolderPaths != null && scopeFolderPaths.isNotEmpty) {
@@ -34,7 +45,9 @@ class ProjectSnapshotBuilder {
         final abs = _scopeToAbsolute(raw, base);
 
         if (!_isWithinRoot(base, abs)) {
-          throw ProjectConfigException('Selected scope folder is outside project root: $raw');
+          throw ProjectConfigException(
+            'Selected scope folder is outside the effective root "$base": $raw',
+          );
         }
 
         final d = Directory(abs);
@@ -110,27 +123,27 @@ class ProjectSnapshotBuilder {
         if (type != FileSystemEntityType.file) continue;
         if (DevPathFilter.shouldExcludePath(path, isDirectory: false)) continue;
 
-        bool allowedFileExtension;
-        try {
-          allowedFileExtension = await ProjectConfigProvider.isAllowedExtension(
-            base,
-            path,
-            snapshot: effectiveSnapshot,
-          );
-        } catch (e) {
-          throw ProjectConfigException('Failed to resolve extension policy for "$path": $e');
-        }
+        final rel = _toProjectRelativePath(path, base);
 
-        if (!allowedFileExtension) continue;
+        // WP7: READ eligibility — extension match OR exact-name allowlist.
+        if (!effectiveSnapshot.isReadEligibleRelativePath(rel)) continue;
 
         try {
           final file = File(path);
           final raw = await file.readAsString();
           final cleaned = FilePathCommentLineCleaner.removeLinesWithFilePathComments(raw, path);
+
+          final matchedPolicy = effectiveSnapshot.matchingFolderPolicyForRelativePath(rel);
+
+          // WP7: dot-named files (e.g. .gitignore) are ALWAYS read-only context.
+          final baseName = rel.split('/').last;
+          final forceReadOnly = baseName.startsWith('.');
+
           files.add(
             ProjectFile(
-              filePath: _toProjectRelativePath(path, base),
+              filePath: rel,
               content: cleaned,
+              isReadOnly: forceReadOnly || (matchedPolicy?.isReadOnly ?? false),
             ),
           );
         } catch (_) {
@@ -148,6 +161,9 @@ class ProjectSnapshotBuilder {
   /// an 'assets', 'asset', 'images', 'image', or 'public' folder.
   /// Excludes any folder named 'generated' but explicitly includes 'generated_in_flow'.
   /// Returns a formatted string listing existing assets.
+  ///
+  /// Note: intentionally still anchored at the ANCHOR project root, because
+  /// generated assets are always written into the anchor project.
   static Future<String> buildAssetListSnapshot({required String rootPath, String? header}) async {
     final base = _normalizePath(rootPath);
     final rootDir = Directory(base);

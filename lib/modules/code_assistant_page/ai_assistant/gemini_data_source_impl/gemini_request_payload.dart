@@ -72,7 +72,7 @@ class GeminiRequestPayload implements BaseRequestPayload {
     // Structured project files: one entry per file.
     if (projectFiles != null && projectFiles!.isNotEmpty) {
       for (final file in projectFiles!) {
-        final String usabilitySnippet = file.filePath.toUpperCase().contains('READ_ONLY')
+        final String usabilitySnippet = file.isReadOnly
             ? '### USER NOTE: THIS FILE ${file.filePath} IS READ ONLY! IT IS LIKELY IMPORTANT FOR THE PROJECT CONTEXT BUT DO NOT OUTPUT ANY CHANGES TO IT. ALL OUTPUTS WITH THIS FILEPATH WILL BE IGNORED. IF YOU WANT TO CHANGE IT NONETHELESS YOU NEED TO CREATE A NEW FILE WITH DIFFERENT NAME OUTSIDE OF ANY read_only FOLDER. ###\n\n'
             : '';
 
@@ -139,6 +139,7 @@ class GeminiRequestPayload implements BaseRequestPayload {
     // NEW: Conditionally apply JSON enforcement
     final generationConfig = <String, dynamic>{
       'maxOutputTokens': 65536,
+      // 'thinking_level': 'high',
     };
 
     if (enforceJson) {

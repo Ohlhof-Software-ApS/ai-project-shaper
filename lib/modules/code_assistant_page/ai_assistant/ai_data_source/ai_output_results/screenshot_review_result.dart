@@ -5,6 +5,7 @@ import 'package:ai_project_shaper/constants.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistable_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistant_file_helper.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/open_ai_json_property.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/utils/meta_store.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/project_config.dart';
 
 class ScreenshotReviewResult extends PersistableResult {
@@ -94,10 +95,11 @@ class ScreenshotReviewResult extends PersistableResult {
     List<String>? scopeFolderPaths,
     ProjectConfigSnapshot? configSnapshot,
   }) async {
-    final outDir = Directory(basePath);
     final files = filesToPersistWithRaw();
 
     if (!treatBaseAsProjectRoot) {
+      final outDir = Directory(basePath);
+
       for (final entry in files.entries) {
         if (entry.key == 'screenshot.png') {
           try {
@@ -121,19 +123,17 @@ class ScreenshotReviewResult extends PersistableResult {
       return outDir.path;
     }
 
-    // Screenshot review is a report artifact, not generated code. Keep all text
-    // outputs and the screenshot itself under planning meta, independent of the
-    // selected code scopes.
+    // WP2: screenshot review is a report artifact, not generated code.
+    // All outputs (text + screenshot binary) live in the workspace meta store,
+    // independent of the selected code scopes and outside the project repo.
     for (final entry in files.entries) {
       if (entry.key == 'screenshot.png') {
         try {
           final bytes = base64Decode(entry.value);
           final ts = PersistantFileHelper.timestampYYYYMMddHHmmsss(DateTime.now());
-          final rel = '$kPlanningMetaDir/screenshot_review_$ts.png';
-
-          await _writeProjectRelativeBytes(
-            outDir,
-            rel,
+          await MetaStore.writeMetaBytes(
+            basePath,
+            'screenshot_review_$ts.png',
             bytes,
           );
         } catch (e) {
@@ -143,50 +143,15 @@ class ScreenshotReviewResult extends PersistableResult {
         continue;
       }
 
-      final rel = PersistantFileHelper.resolvePlanningMetaPath(entry.key);
-
-      await PersistantFileHelper.writeProjectRelativeFile(
-        outDir,
-        rel,
-        entry.value,
+      final rel = MetaStore.stripPlanningMetaPrefix(
+        PersistantFileHelper.resolvePlanningMetaPath(entry.key),
       );
+
+      await MetaStore.writeMetaFile(basePath, rel, entry.value);
     }
 
-    print('output dir: ${outDir.path}');
-    return outDir.path;
-  }
-
-  Future<void> _writeProjectRelativeBytes(
-    Directory dir,
-    String projectRelativePath,
-    List<int> bytes,
-  ) async {
-    final relPath = PersistantFileHelper.sanitizeRelativePath(projectRelativePath);
-
-    if (relPath.trim().isEmpty) {
-      throw StateError('Refusing to write empty relative path.');
-    }
-
-    final file = File('${dir.path}/$relPath').absolute;
-
-    final baseAbs = _normalizePath(dir.absolute.path);
-    final fileAbs = _normalizePath(file.path);
-
-    if (fileAbs != baseAbs && !fileAbs.startsWith('$baseAbs/')) {
-      throw StateError('Refusing to write outside of base directory: ${file.path}');
-    }
-
-    await file.parent.create(recursive: true);
-    await file.writeAsBytes(bytes);
-  }
-
-  String _normalizePath(String path) {
-    var p = path.replaceAll('\\', '/').trim();
-
-    while (p.endsWith('/') && p.length > 1) {
-      p = p.substring(0, p.length - 1);
-    }
-
-    return p;
+    final metaDir = MetaStore.metaRootFor(basePath);
+    print('output dir: $metaDir');
+    return metaDir;
   }
 }

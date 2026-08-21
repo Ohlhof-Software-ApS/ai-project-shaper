@@ -15,6 +15,13 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 
 /// Manages AI code generation jobs. Supports running multiple jobs in parallel.
+///
+/// WP3/WP4 semantics:
+/// - job.basePathSnapshot remains the ANCHOR project root (meta-store key).
+/// - Code persistence anchors at the captured snapshot's effectiveRootPath
+///   (handled inside PersistableResult.saveToDisk).
+/// - Auto-commit runs PER REPOSITORY for all repos registered for the anchor
+///   (multi-repo orchestrations); legacy single-repo behavior is preserved.
 class AiCodeJobManager extends ChangeNotifier {
   AiCodeJobManager._internal();
 
@@ -193,77 +200,87 @@ class AiCodeJobManager extends ChangeNotifier {
         GlobalJobStarter.instance.registerGroupSnapshot(groupKey, effectiveSnapshot);
       }
 
-      final List<String>? scopeFolderPaths = effectiveSnapshot?.activeFolderAbsPaths;
+      // WP3: write scopes only for persistence policy.
+      final List<String>? writeScopeFolderPaths = effectiveSnapshot?.activeWriteFolderAbsPaths;
 
-      if (resultRequiresStrictScopes && (scopeFolderPaths == null || scopeFolderPaths.isEmpty)) {
+      if (resultRequiresStrictScopes && (writeScopeFolderPaths == null || writeScopeFolderPaths.isEmpty)) {
         throw ProjectConfigException(
-          'Generated code output requires a captured config snapshot with at least one configured folder, '
-          'but none was available for job ${job.id}.',
+          'Generated code output requires at least one WRITABLE configured folder, '
+          'but snapshot "${effectiveSnapshot?.configName}" has only read-only scopes for job ${job.id}.',
         );
       }
 
-      final String? desiredBranch = GitWorkflowContext.instance.getBranchForRoot(job.basePathSnapshot);
-      GitClient? git;
-      bool onBranchBefore = false;
+      // WP4: repositories participating in this job's orchestration.
+      final anchorRoot = job.basePathSnapshot;
+      final repoRoots = _resolveParticipatingRepoRoots(anchorRoot);
 
-      try {
-        if (desiredBranch != null && desiredBranch.trim().isNotEmpty) {
-          git = const GitClient();
-          onBranchBefore =
-              await GitWorkflowContext.instance.ensureOnBranch(client: git, root: job.basePathSnapshot);
+      GitClient? git;
+      final onBranchBeforeByRepo = <String, bool>{};
+
+      if (repoRoots.isNotEmpty) {
+        git = const GitClient();
+        for (final repoRoot in repoRoots) {
+          try {
+            onBranchBeforeByRepo[repoRoot] =
+                await GitWorkflowContext.instance.ensureOnBranch(client: git, root: repoRoot);
+          } catch (_) {
+            // Ignore branch check failure before saving. The job result should still persist.
+            onBranchBeforeByRepo[repoRoot] = false;
+          }
         }
-      } catch (_) {
-        // Ignore branch check failure before saving. The job result should still persist.
       }
 
       await res.saveToDisk(
-        basePath: job.basePathSnapshot,
-        scopeFolderPaths: scopeFolderPaths,
+        basePath: anchorRoot,
+        scopeFolderPaths: writeScopeFolderPaths,
         configSnapshot: effectiveSnapshot,
       );
 
-      final canAttemptCommit =
-          job.autoCommitEnabled && desiredBranch != null && desiredBranch.trim().isNotEmpty && git != null;
+      final canAttemptCommit = job.autoCommitEnabled && git != null && repoRoots.isNotEmpty;
 
       if (canAttemptCommit) {
-        try {
-          final onBranchNow =
-              await GitWorkflowContext.instance.ensureOnBranch(client: git!, root: job.basePathSnapshot);
+        final isImageJob = job.type == JobType.imageCreate || res is ImageResult;
 
-          if (onBranchBefore && onBranchNow) {
-            final changedFiles = await _listChangedFiles(git!, job.basePathSnapshot);
+        for (final repoRoot in repoRoots) {
+          try {
+            if (onBranchBeforeByRepo[repoRoot] != true) continue;
 
-            if (changedFiles.isNotEmpty) {
-              final isImageJob = job.type == JobType.imageCreate || res is ImageResult;
+            final onBranchNow =
+                await GitWorkflowContext.instance.ensureOnBranch(client: git!, root: repoRoot);
+            if (!onBranchNow) continue;
 
-              bool shouldCommit = false;
+            final changedFiles = await _listChangedFiles(git, repoRoot);
+            if (changedFiles.isEmpty) continue;
 
-              if (isImageJob) {
-                shouldCommit = true;
-              } else {
-                shouldCommit = await _hasChangesInsideEffectiveWriteScopes(
-                  rootPath: job.basePathSnapshot,
-                  changedFiles: changedFiles,
-                  groupId: groupKey,
-                  configSnapshot: effectiveSnapshot,
-                );
-              }
+            bool shouldCommit = false;
 
-              if (shouldCommit) {
-                final commitMessage = _resolveCommitMessage(
-                  result: res,
-                  isImageJob: isImageJob,
-                );
+            if (isImageJob) {
+              // Images always land inside the anchor project; commit only its repo.
+              shouldCommit = _isPathInsideRoot(repoRoot, anchorRoot);
+            } else {
+              shouldCommit = await _hasRepoWriteScopedChanges(
+                repoRoot: repoRoot,
+                anchorRoot: anchorRoot,
+                changedFiles: changedFiles,
+                groupId: groupKey,
+                configSnapshot: effectiveSnapshot,
+              );
+            }
 
-                if (commitMessage != null) {
-                  await git!.run(['add', '-A'], workingDirectory: job.basePathSnapshot);
-                  await git!.run(['commit', '-m', commitMessage], workingDirectory: job.basePathSnapshot);
-                }
+            if (shouldCommit) {
+              final commitMessage = _resolveCommitMessage(
+                result: res,
+                isImageJob: isImageJob,
+              );
+
+              if (commitMessage != null) {
+                await git.run(['add', '-A'], workingDirectory: repoRoot);
+                await git.run(['commit', '-m', commitMessage], workingDirectory: repoRoot);
               }
             }
+          } catch (_) {
+            // Never fail the job because a git commit was skipped/failed in one repo.
           }
-        } catch (_) {
-          // Never fail the job because git commit was skipped/failed.
         }
       }
 
@@ -324,6 +341,22 @@ class AiCodeJobManager extends ChangeNotifier {
     }
   }
 
+  /// WP4: resolves the repositories participating in this job's orchestration.
+  /// - Multi-repo orchestrations register their repo set per anchor root.
+  /// - Legacy flows registered branch info directly under the anchor root.
+  /// - No branch context at all => no git side effects (empty list).
+  List<String> _resolveParticipatingRepoRoots(String anchorRoot) {
+    final registered = GitWorkflowContext.instance.getRepoRootsForAnchor(anchorRoot);
+    if (registered.isNotEmpty) return registered;
+
+    final legacyBranch = GitWorkflowContext.instance.getBranchForRoot(anchorRoot);
+    if ((legacyBranch ?? '').trim().isNotEmpty) {
+      return <String>[anchorRoot];
+    }
+
+    return const <String>[];
+  }
+
   bool _resultRequiresStrictScopedPersistence(PersistableResult result) {
     final files = result.filesToPersistWithRaw();
 
@@ -367,30 +400,43 @@ class AiCodeJobManager extends ChangeNotifier {
     return out;
   }
 
-  Future<bool> _hasChangesInsideEffectiveWriteScopes({
-    required String rootPath,
+  /// WP4: maps repo-relative changed files to EFFECTIVE-ROOT-relative paths and
+  /// checks them against the snapshot's WRITE policies only.
+  Future<bool> _hasRepoWriteScopedChanges({
+    required String repoRoot,
+    required String anchorRoot,
     required List<String> changedFiles,
     String? groupId,
     ProjectConfigSnapshot? configSnapshot,
   }) async {
     try {
-      final normalizedChanged = changedFiles
-          .map((f) => f.replaceAll('\\', '/').trim())
-          .where((f) => f.isNotEmpty)
-          .toList(growable: false);
-
-      if (normalizedChanged.isEmpty) return false;
-
       final snapshot = configSnapshot ??
           ((groupId ?? '').trim().isEmpty ? null : GlobalJobStarter.instance.getGroupSnapshot(groupId!)) ??
-          await ProjectConfigProvider.resolveActiveConfigSnapshot(rootPath);
+          await ProjectConfigProvider.resolveActiveConfigSnapshot(anchorRoot);
 
-      if (snapshot.folderPolicies.isEmpty) {
-        return false;
-      }
+      if (snapshot.folderPolicies.isEmpty) return false;
 
-      for (final file in normalizedChanged) {
-        if (snapshot.matchingFolderPolicyForRelativePath(file) != null) {
+      final effRoot = _normalizePath(snapshot.effectiveRootPath);
+      final repo = _normalizePath(repoRoot);
+
+      for (final raw in changedFiles) {
+        final file = raw.replaceAll('\\', '/').trim();
+        if (file.isEmpty) continue;
+
+        final abs = '$repo/$file';
+
+        String effRel;
+        if (abs == effRoot) {
+          continue;
+        } else if (abs.startsWith('$effRoot/')) {
+          effRel = abs.substring(effRoot.length + 1);
+        } else {
+          // Changed file lives outside the effective root; never in scope.
+          continue;
+        }
+
+        final policy = snapshot.matchingFolderPolicyForRelativePath(effRel);
+        if (policy != null && !policy.isReadOnly) {
           return true;
         }
       }
@@ -400,6 +446,20 @@ class AiCodeJobManager extends ChangeNotifier {
       // Scope/config resolution failure should not create a permissive commit path.
       return false;
     }
+  }
+
+  bool _isPathInsideRoot(String rootPath, String path) {
+    final root = _normalizePath(rootPath);
+    final p = _normalizePath(path);
+    return p == root || p.startsWith('$root/');
+  }
+
+  String _normalizePath(String path) {
+    var p = path.replaceAll('\\', '/').trim();
+    while (p.endsWith('/') && p.length > 1) {
+      p = p.substring(0, p.length - 1);
+    }
+    return p;
   }
 
   bool _isPlaceholderCommitMessage(String message) {
