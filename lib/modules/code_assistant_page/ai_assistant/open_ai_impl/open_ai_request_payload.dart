@@ -1,11 +1,12 @@
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/open_ai_json_property.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/base_request_payload.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/models/project_file.dart';
-export 'coding_orchestration_ai_requests_payloads.dart';
 export 'generic_prompt_ai_requests_payload.dart';
-export 'marketing_assistant_request_payload.dart';
 
-abstract class OpenAiRequestPayload implements BaseRequestPayload {
+/// Responses-API payload. Concrete since Shaper 2.0 / WP1: structured stages
+/// construct it directly from a StructuredCallPart; the remaining subclasses
+/// (generic prompt, imagine artwork) only bake in fixed instructions.
+class OpenAiRequestPayload implements BaseRequestPayload {
   final String instructions;
   final String input;
   final String outputName;
@@ -22,7 +23,7 @@ abstract class OpenAiRequestPayload implements BaseRequestPayload {
   /// Optional: project files to be attached as discrete text entries.
   final List<ProjectFile>? projectFiles;
 
-  /// Optional: dedicated contextual sections (tests/assets/note/etc.)
+  /// Optional: dedicated contextual sections (assets/scope policy/etc.)
   /// added as separate input entries rather than concatenating everything into [input].
   final List<String>? contextSections;
 
@@ -41,7 +42,7 @@ abstract class OpenAiRequestPayload implements BaseRequestPayload {
     required this.outputObjectDescription,
     required this.properties,
     this.endpointUrl = '',
-    this.model = 'gpt-5.3-codex',
+    this.model = 'gpt-6-astra',
     this.additionalInstructions = '',
     this.images,
     this.conversationHistory,
@@ -65,8 +66,7 @@ abstract class OpenAiRequestPayload implements BaseRequestPayload {
     // This is the canonical structured file attachment contract for OpenAI payloads
     // across the app. Runtime/helper implementations MUST mirror this exact shape:
     // - one `input_text` item per file
-    // - text body formatted as:
-    //   //beginning of new file. file name: <path>\n\n<file content>
+    // - text body formatted with the file markers below
     // Any deviation breaks provider-parity and deterministic context behavior.
     if (projectFiles != null && projectFiles!.isNotEmpty) {
       for (final file in projectFiles!) {
@@ -81,7 +81,7 @@ abstract class OpenAiRequestPayload implements BaseRequestPayload {
       }
     }
 
-    // Additional contextual sections (currently just asset list)
+    // Additional contextual sections (asset list, scope policy, plan context, ...)
     if (contextSections != null && contextSections!.isNotEmpty) {
       for (final section in contextSections!) {
         final text = section.trim();
@@ -117,10 +117,9 @@ abstract class OpenAiRequestPayload implements BaseRequestPayload {
           : '$instructions $additionalInstructions'.trim(),
       'input': inputMessages,
       'max_output_tokens': 128000,
-      'reasoning': {'effort': 'xhigh'},
+      'reasoning': {'effort': 'max'},
     };
 
-    // NEW: Conditionally apply schema
     if (enforceJson) {
       output['text'] = {
         'verbosity': 'medium',
@@ -217,8 +216,6 @@ abstract class OpenAiRequestPayload implements BaseRequestPayload {
           final text = (item['text'] ?? '').toString().trim();
           if (text.isEmpty) continue;
 
-          // Normalize to input_text to keep conversation transport uniform
-          // and compatible across all resumed/seeded prompts.
           parts.add({'type': textType, 'text': prefixAdded ? text : '$prefix$text'});
           prefixAdded = true;
         }

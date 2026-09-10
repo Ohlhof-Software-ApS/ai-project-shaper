@@ -5,12 +5,9 @@ import 'dart:io';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_data_source.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_exceptions.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/artwork_description_result.dart';
-import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_plan_result.dart';
-import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_update_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/image_result.dart';
-import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/marketing_assistant_result.dart';
-import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistable_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/simple_text_result.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/structured_call.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/base_request_payload.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/imagine_artwork_request_payload.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/open_ai_image_payload.dart';
@@ -18,7 +15,6 @@ import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_
 import 'package:ai_project_shaper/modules/code_assistant_page/models/context_image.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/models/project_file.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/conversation_parser.dart';
-import 'package:ai_project_shaper/modules/code_assistant_page/utils/project_config.dart';
 import 'package:http/http.dart' as http;
 import 'package:http_parser/http_parser.dart';
 
@@ -34,7 +30,7 @@ class OpenAiDataSource implements AiDataSource {
     required this.apiKey,
     http.Client? httpClient,
     String baseUrl = 'https://api.openai.com/v1/responses',
-    Duration requestTimeout = const Duration(minutes: 60),
+    Duration requestTimeout = const Duration(minutes: 61),
   })  : _http = httpClient ?? http.Client(),
         _defaultEndpoint = Uri.parse(baseUrl),
         _requestTimeout = requestTimeout;
@@ -45,198 +41,44 @@ class OpenAiDataSource implements AiDataSource {
   @override
   final String additionalInstructions;
 
-  String _toProjectRelativePath(String path, String root) {
-    var p = path.replaceAll('\\', '/').trim();
-    final r = root.replaceAll('\\', '/').trim();
-
-    if (p == r) return '';
-
-    if (p.startsWith('$r/')) {
-      p = p.substring(r.length + 1);
-      return _normalizeRelative(p);
-    }
-
-    while (p.startsWith('/')) {
-      p = p.substring(1);
-    }
-
-    return _normalizeRelative(p);
-  }
-
-  Future<List<Map<String, dynamic>>> _loadContextImagesAsOpenAiParts(
-    List<ContextImage>? contextImages,
-  ) async {
-    if (contextImages == null || contextImages.isEmpty) return [];
-
-    final parts = <Map<String, dynamic>>[];
-    final limit = contextImages.length > 20 ? 20 : contextImages.length;
-
-    for (var i = 0; i < limit; i++) {
-      final img = contextImages[i];
-      String? b64 = img.base64;
-
-      if (b64 == null) {
-        try {
-          final file = File(img.path);
-          if (await file.exists()) {
-            final bytes = await file.readAsBytes();
-            b64 = base64Encode(bytes);
-          } else {
-            print('Context image not found at ${img.path}');
-            continue;
-          }
-        } catch (e) {
-          print('Error reading context image at ${img.path}: $e');
-          continue;
-        }
-      }
-
-      if (b64 != null) {
-        final dataUrl = _asDataUrl(b64, img.mimeType);
-
-        parts.add({
-          'type': 'input_image',
-          'image_url': dataUrl,
-        });
-      }
-    }
-
-    return parts;
-  }
-
-  Future<List<String>> contextImagesToPathList(List<ContextImage>? contextImages) async {
-    if (contextImages == null || contextImages.isEmpty) return [];
-
-    final parts = List<String>.empty(growable: true);
-    final limit = contextImages.length > 20 ? 20 : contextImages.length;
-
-    for (var i = 0; i < limit; i++) {
-      final img = contextImages[i];
-      parts.add(img.path);
-    }
-
-    return parts;
-  }
-
-  String _asDataUrl(String b64, String mime) {
-    final trimmed = b64.trim();
-
-    if (trimmed.startsWith('data:') || trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
-      return trimmed;
-    }
-
-    return 'data:$mime;base64,$trimmed';
-  }
-
-  ResponseParseException _jsonMissing(Map<String, dynamic> resp, {String? message}) {
-    return ResponseParseException(
-      message ?? 'Structured JSON not found in response.',
-      statusCode: 200,
-      rawResponse: jsonEncode(resp),
-      retryable: true,
-      phase: 'response_parse',
-      detailsCode: 'OPENAI_MISSING_STRUCTURED_JSON',
-    );
-  }
+  // ---------------------------------------------------------------------
+  // Build: structured stages
+  // ---------------------------------------------------------------------
 
   @override
-  Future<CodeUpdateResult> continueCode({
-    List<ContextImage>? contextImages,
-    required List<ProjectFile> projectFiles,
-    List<String>? contextSections,
-    ProjectConfigSnapshot? configSnapshot,
-  }) async {
-    final parts = await _loadContextImagesAsOpenAiParts(contextImages);
-    final scopes = _resolvePromptScopes(configSnapshot);
-    final scopeFoldersStr = _scopeFoldersString(scopes);
-    final scopedContextSections = _withScopePolicyContextSection(
-      contextSections,
-      scopes,
-    );
-
-    final payload = ContinueCodingRequestPayload(
-      additionalInstructions: additionalInstructions,
-      images: parts,
-      projectFiles: projectFiles,
-      contextSections: scopedContextSections,
-      scopeFoldersStr: scopeFoldersStr,
-    );
-
-    return _executePayload<CodeUpdateResult>(
-      payload,
-      CodeUpdateResult.fromJson,
-    );
-  }
-
-  @override
-  Future<CodePlanResult> planImplementation(
-    String input, {
-    List<ContextImage>? contextImages,
-    List<ProjectFile>? projectFiles,
-    List<String>? contextSections,
-    String? conversationHistoryJson,
-    ProjectConfigSnapshot? configSnapshot,
-  }) async {
-    final parts = await _loadContextImagesAsOpenAiParts(contextImages);
-    final scopes = _resolvePromptScopes(configSnapshot);
-    final scopeFoldersStr = _scopeFoldersString(scopes);
-    final allowedFileExtensions = _unionAllowedExtensions(scopes);
-    final scopedContextSections = _withScopePolicyContextSection(
-      contextSections,
-      scopes,
-    );
-
-    final payload = CreateImplementationPlanRequestPayload(
-      input: input,
-      additionalInstructions: additionalInstructions,
-      images: parts,
-      projectFiles: projectFiles,
-      contextSections: scopedContextSections,
-      conversationHistory: ConversationParser.parseConversationHistory(conversationHistoryJson),
-      allowedExtensions: allowedFileExtensions,
-      coreFolder: scopeFoldersStr,
-    );
-
-    return _executePayload<CodePlanResult>(
-      payload,
-      CodePlanResult.fromJson,
-    );
-  }
-
-  @override
-  Future<CodePlanResult> reviewImplementation({
+  Future<StructuredCallResult> executeStructured(
+    StructuredCallPart part, {
     required String input,
-    required String acceptanceCriteria,
-    List<ContextImage>? contextImages,
     List<ProjectFile>? projectFiles,
     List<String>? contextSections,
-    ProjectConfigSnapshot? configSnapshot,
+    List<ContextImage>? contextImages,
+    String? conversationHistoryJson,
   }) async {
-    final parts = await _loadContextImagesAsOpenAiParts(contextImages);
-    final scopes = _resolvePromptScopes(configSnapshot);
-    final scopeFoldersStr = _scopeFoldersString(scopes);
-    final allowedFileExtensions = _unionAllowedExtensions(scopes);
-    final scopedContextSections = _withScopePolicyContextSection(
-      contextSections,
-      scopes,
-    );
-
-    final payload = ReviewImplementationRequestPayload(
+    final payload = OpenAiRequestPayload(
+      instructions: part.systemInstructions,
       input: input,
+      outputName: part.outputName,
+      outputObjectDescription: part.outputDescription,
+      properties: part.properties,
       additionalInstructions: additionalInstructions,
-      acceptanceCriteria: acceptanceCriteria,
-      images: parts,
+      images: await _loadContextImagesAsOpenAiParts(contextImages),
       projectFiles: projectFiles,
-      contextSections: scopedContextSections,
-      coreFolder: scopeFoldersStr,
-      allowedExtensions: allowedFileExtensions,
+      contextSections: contextSections,
+      conversationHistory: ConversationParser.parseConversationHistory(conversationHistoryJson),
+      // Structured code/plan stages must never wander off into web search.
+      useWebSearch: false,
     );
 
-    return _executePayload<CodePlanResult>(
-      payload,
-      CodePlanResult.fromJson,
-    );
+    final resp = await _post(payload);
+    final jsonOut = _extractFirstJson(resp);
+    if (jsonOut == null) throw _jsonMissing(resp);
+
+    return StructuredCallResult(json: jsonOut, rawResponseJson: jsonEncode(resp));
   }
+
+  // ---------------------------------------------------------------------
+  // Images
+  // ---------------------------------------------------------------------
 
   @override
   Future<ImageResult> createImage(
@@ -247,7 +89,7 @@ class OpenAiDataSource implements AiDataSource {
     String? aspectRatio,
     String? resolution,
   }) async {
-    final parts = await contextImagesToPathList(contextImages);
+    final parts = await _contextImagesToPathList(contextImages);
 
     if (parts.isNotEmpty) {
       final resp = await _generateEditedImage(
@@ -277,6 +119,75 @@ class OpenAiDataSource implements AiDataSource {
     return result;
   }
 
+  @override
+  Future<ArtworkDescriptionResult> imagineArtwork({
+    required String input,
+    List<ContextImage>? contextImages,
+  }) async {
+    final parts = await _loadContextImagesAsOpenAiParts(contextImages);
+    final payload = ImagineArtworkRequestPayload(input: input, images: parts);
+    final resp = await _post(payload);
+    final jsonOut = _extractFirstJson(resp);
+
+    if (jsonOut == null) throw _jsonMissing(resp);
+
+    final result = ArtworkDescriptionResult.fromJson(jsonOut);
+    result.rawJson = jsonEncode(resp);
+    return result;
+  }
+
+  // ---------------------------------------------------------------------
+  // Ask
+  // ---------------------------------------------------------------------
+
+  @override
+  Future<SimpleTextResult> genericPrompt(
+    String prompt, {
+    List<ContextImage>? contextImages,
+    bool useGoogleSearch = false,
+    String? conversationHistoryJson,
+    List<ProjectFile>? projectFiles,
+    List<String>? contextSections,
+    String? instructionAddendum,
+  }) async {
+    final parts = await _loadContextImagesAsOpenAiParts(contextImages);
+
+    final addendum = (instructionAddendum ?? '').trim();
+    final mergedAdditional =
+        addendum.isEmpty ? additionalInstructions : '$addendum\n\n$additionalInstructions'.trim();
+
+    final payload = GenericPromptRequestPayload(
+      input: prompt,
+      additionalInstructions: mergedAdditional,
+      images: parts,
+      conversationHistory: ConversationParser.parseConversationHistory(conversationHistoryJson),
+      projectFiles: projectFiles,
+      contextSections: contextSections,
+    );
+
+    final resp = await _post(payload);
+    final jsonOut = _extractFirstJson(resp);
+
+    if (jsonOut != null && jsonOut.containsKey('content')) {
+      return SimpleTextResult.fromJson(
+        jsonOut,
+        rawJson: jsonEncode(resp),
+      );
+    }
+
+    final rawText = _extractRawText(resp) ?? '';
+    return SimpleTextResult(
+      fileName: 'answer.md',
+      content: rawText,
+      commitMessage: 'Generic assistant answer',
+      rawJson: jsonEncode(resp),
+    );
+  }
+
+  // ---------------------------------------------------------------------
+  // Image helpers
+  // ---------------------------------------------------------------------
+
   Future<Map<String, dynamic>> _generateEditedImage({
     required String apiKey,
     required List<String> imagePaths,
@@ -294,7 +205,7 @@ class OpenAiDataSource implements AiDataSource {
     request.fields['prompt'] = prompt;
     request.fields['n'] = '1';
     request.fields['size'] = aspectRatioString;
-    request.fields['model'] = 'gpt-image-1.5';
+    request.fields['model'] = 'gpt-image-2.5-sunburst';
     request.fields['background'] = 'transparent';
     request.fields['output_format'] = 'png';
 
@@ -404,230 +315,75 @@ class OpenAiDataSource implements AiDataSource {
     );
   }
 
-  @override
-  Future<ArtworkDescriptionResult> imagineArtwork({
-    required String input,
+  // ---------------------------------------------------------------------
+  // Context images
+  // ---------------------------------------------------------------------
+
+  Future<List<Map<String, dynamic>>> _loadContextImagesAsOpenAiParts(
     List<ContextImage>? contextImages,
-  }) async {
-    final parts = await _loadContextImagesAsOpenAiParts(contextImages);
-    final payload = ImagineArtworkRequestPayload(input: input, images: parts);
-    final resp = await _post(payload);
-    final jsonOut = _extractFirstJson(resp);
-
-    if (jsonOut == null) throw _jsonMissing(resp);
-
-    final result = ArtworkDescriptionResult.fromJson(jsonOut);
-    result.rawJson = jsonEncode(resp);
-    return result;
-  }
-
-  @override
-  Future<SimpleTextResult> genericPrompt(
-    String prompt, {
-    List<ContextImage>? contextImages,
-    bool useGoogleSearch = false,
-    String? conversationHistoryJson,
-    List<ProjectFile>? projectFiles,
-    List<String>? contextSections,
-  }) async {
-    final parts = await _loadContextImagesAsOpenAiParts(contextImages);
-
-    final payload = GenericPromptRequestPayload(
-      input: prompt,
-      additionalInstructions: additionalInstructions,
-      images: parts,
-      conversationHistory: ConversationParser.parseConversationHistory(conversationHistoryJson),
-      projectFiles: projectFiles,
-      contextSections: contextSections,
-    );
-
-    final resp = await _post(payload);
-    final jsonOut = _extractFirstJson(resp);
-
-    if (jsonOut != null && jsonOut.containsKey('content')) {
-      return SimpleTextResult.fromJson(
-        jsonOut,
-        rawJson: jsonEncode(resp),
-      );
-    }
-
-    final rawText = _extractRawText(resp) ?? '';
-    return SimpleTextResult(
-      fileName: 'answer.md',
-      content: rawText,
-      commitMessage: 'Generic assistant answer',
-      rawJson: jsonEncode(resp),
-    );
-  }
-
-  @override
-  Future<MarketingAssistantResult> marketingAssistant(
-    String prompt, {
-    required List<ContextImage> contextImages,
-  }) async {
-    final parts = await _loadContextImagesAsOpenAiParts(contextImages);
-
-    final payload = MarketingAssistantRequestPayload(
-      input: prompt,
-      images: parts,
-      additionalInstructions: additionalInstructions,
-    );
-
-    return _executePayload<MarketingAssistantResult>(
-      payload,
-      (json, {rawJson}) => MarketingAssistantResult.fromJson(
-        json,
-        contextImages: contextImages,
-        rawJson: rawJson,
-      ),
-    );
-  }
-
-  Future<T> _executePayload<T extends PersistableResult>(
-    OpenAiRequestPayload payload,
-    T Function(Map<String, dynamic>, {String? rawJson}) factory,
   ) async {
-    final resp = await _post(payload);
-    final jsonOut = _extractFirstJson(resp);
+    if (contextImages == null || contextImages.isEmpty) return [];
 
-    if (jsonOut == null) throw _jsonMissing(resp);
+    final parts = <Map<String, dynamic>>[];
+    final limit = contextImages.length > 20 ? 20 : contextImages.length;
 
-    final raw = jsonEncode(resp);
-    final result = factory(jsonOut, rawJson: raw);
-    result.rawJson = raw;
-    return result;
-  }
+    for (var i = 0; i < limit; i++) {
+      final img = contextImages[i];
+      String? b64 = img.base64;
 
-  List<_ResolvedPromptScope> _resolvePromptScopes(ProjectConfigSnapshot? configSnapshot) {
-    if (configSnapshot == null || configSnapshot.folderPolicies.isEmpty) {
-      throw ProjectConfigException('configSnapshot must be provided and contain folder policies.');
-    }
-
-    final out = <_ResolvedPromptScope>[];
-    final seenRel = <String>{};
-
-    for (final policy in configSnapshot.folderPolicies) {
-      if (!seenRel.add(policy.folderRelPath)) continue;
-
-      out.add(
-        _ResolvedPromptScope(
-          rawScopePath: policy.folderAbsPath,
-          relPath: policy.folderRelPath,
-          allowedExtensions: policy.effectiveAllowedFileExtensions,
-          allowedFileNames: policy.effectiveAllowedFileNames,
-          allowedExtensionsSourcePath: policy.allowedFileExtensionsSourcePath,
-          isReadOnly: policy.isReadOnly,
-        ),
-      );
-    }
-
-    if (!out.any((s) => !s.isReadOnly)) {
-      throw ProjectConfigException(
-        'Config snapshot "${configSnapshot.configName}" has only READ-ONLY scopes. '
-        'At least one writable scope is required for code-producing workflows.',
-      );
-    }
-
-    return out;
-  }
-
-  String _buildScopePolicyContextSection(List<_ResolvedPromptScope> scopes) {
-    if (scopes.isEmpty) return '';
-
-    final sb = StringBuffer()
-      ..writeln('### SELECTED WORKFLOW SCOPES AND WRITE POLICY ###')
-      ..writeln()
-      ..writeln(
-          'All generated/modified code file paths must be project-relative and must start with exactly one WRITABLE scope below.')
-      ..writeln(
-          'Scopes marked READ-ONLY are attached as context only. NEVER output changes for files inside a READ-ONLY scope; such outputs will be ignored.')
-      ..writeln(
-          'Some scopes additionally allow EXACT file names (e.g. Dockerfile). Those files may be created/updated even without a matching extension — EXCEPT files whose name starts with ".", which are always read-only context.')
-      ..writeln(
-          'Do not output bare filenames like `App.tsx` when the selected scope is `some_folder`; output `some_folder/...` instead.')
-      ..writeln(
-          'Do not nest one selected scope inside another, e.g. `bin/other_scope/...` is invalid when both `bin` and `other_scope` are selected.')
-      ..writeln();
-
-    for (final scope in scopes) {
-      final label = scope.relPath.isEmpty ? '.' : scope.relPath;
-      final allowed = scope.allowedExtensions.isEmpty
-          ? '(none configured)'
-          : (scope.allowedExtensions.toList()..sort()).join(', ');
-      final roMarker =
-          scope.isReadOnly ? ' — READ-ONLY (context only, never output changes here)' : ' — writable';
-
-      sb.writeln('- Scope: `$label`$roMarker');
-      sb.writeln('  - Allowed extensions for this scope: $allowed');
-
-      if (scope.allowedFileNames.isNotEmpty) {
-        final names = scope.allowedFileNames.toList()..sort();
-        sb.writeln(
-            '  - Additionally allowed exact file names: ${names.join(', ')} (names starting with "." are READ-ONLY — never output changes for them)');
+      if (b64 == null) {
+        try {
+          final file = File(img.path);
+          if (await file.exists()) {
+            final bytes = await file.readAsBytes();
+            b64 = base64Encode(bytes);
+          } else {
+            print('Context image not found at ${img.path}');
+            continue;
+          }
+        } catch (e) {
+          print('Error reading context image at ${img.path}: $e');
+          continue;
+        }
       }
 
-      sb.writeln(
-          '  - Extension policy source: ${_toProjectRelativePath(scope.allowedExtensionsSourcePath, projectRoot)}');
+      if (b64 != null) {
+        parts.add({
+          'type': 'input_image',
+          'image_url': _asDataUrl(b64, img.mimeType),
+        });
+      }
     }
 
-    return sb.toString();
+    return parts;
   }
 
-  /// WP3: write-instruction scope list — WRITABLE scopes only.
-  String _scopeFoldersString(List<_ResolvedPromptScope> scopes) {
-    final writable = scopes.where((s) => !s.isReadOnly).toList(growable: false);
+  Future<List<String>> _contextImagesToPathList(List<ContextImage>? contextImages) async {
+    if (contextImages == null || contextImages.isEmpty) return [];
 
-    if (writable.isEmpty) {
-      throw ProjectConfigException('No writable scopes available for write instructions.');
+    final parts = List<String>.empty(growable: true);
+    final limit = contextImages.length > 20 ? 20 : contextImages.length;
+
+    for (var i = 0; i < limit; i++) {
+      parts.add(contextImages[i].path);
     }
 
-    return writable.map((s) {
-      final label = s.relPath.isEmpty ? '.' : s.relPath;
-      return "'$label'";
-    }).join(', ');
+    return parts;
   }
 
-  /// WP3: union of allowed extensions for WRITABLE scopes only
-  /// (plan/review tasks may only target writable scopes).
-  List<String> _unionAllowedExtensions(List<_ResolvedPromptScope> scopes) {
-    final out = <String>{};
+  String _asDataUrl(String b64, String mime) {
+    final trimmed = b64.trim();
 
-    for (final scope in scopes) {
-      if (scope.isReadOnly) continue;
-      out.addAll(scope.allowedExtensions);
+    if (trimmed.startsWith('data:') || trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+      return trimmed;
     }
 
-    final list = out.toList()..sort();
-    return list;
+    return 'data:$mime;base64,$trimmed';
   }
 
-  List<String>? _withScopePolicyContextSection(
-    List<String>? existing,
-    List<_ResolvedPromptScope> scopes,
-  ) {
-    final section = _buildScopePolicyContextSection(scopes);
-    final out = <String>[...?existing];
-
-    if (section.trim().isNotEmpty) {
-      out.add(section);
-    }
-
-    return out.isEmpty ? null : out;
-  }
-
-  String _normalizeRelative(String path) {
-    var p = path.replaceAll('\\', '/').trim();
-
-    while (p.startsWith('/')) {
-      p = p.substring(1);
-    }
-
-    while (p.endsWith('/') && p.length > 1) {
-      p = p.substring(0, p.length - 1);
-    }
-
-    return p;
-  }
+  // ---------------------------------------------------------------------
+  // Transport
+  // ---------------------------------------------------------------------
 
   Future<Map<String, dynamic>> _post(
     BaseRequestPayload payload, {
@@ -638,9 +394,6 @@ class OpenAiDataSource implements AiDataSource {
     final body = jsonEncode(payloadAsJsonMap);
 
     http.Response res;
-    final overrideTimeOut = const Duration(minutes: 61);
-
-    print('overrideDuration: $overrideTimeOut');
 
     try {
       res = await _http
@@ -652,7 +405,7 @@ class OpenAiDataSource implements AiDataSource {
             },
             body: body,
           )
-          .timeout(overrideTimeOut);
+          .timeout(_requestTimeout);
     } on TimeoutException {
       throw NetworkException(
         'Request timeout contacting OpenAI. Please try again.',
@@ -762,6 +515,17 @@ class OpenAiDataSource implements AiDataSource {
     }
   }
 
+  ResponseParseException _jsonMissing(Map<String, dynamic> resp, {String? message}) {
+    return ResponseParseException(
+      message ?? 'Structured JSON not found in response.',
+      statusCode: 200,
+      rawResponse: jsonEncode(resp),
+      retryable: true,
+      phase: 'response_parse',
+      detailsCode: 'OPENAI_MISSING_STRUCTURED_JSON',
+    );
+  }
+
   Map<String, dynamic>? _extractFirstJson(Map<String, dynamic> resp) {
     final output = resp['output'];
 
@@ -826,22 +590,4 @@ class OpenAiDataSource implements AiDataSource {
 
     return body;
   }
-}
-
-class _ResolvedPromptScope {
-  final String rawScopePath;
-  final String relPath;
-  final Set<String> allowedExtensions;
-  final Set<String> allowedFileNames;
-  final String allowedExtensionsSourcePath;
-  final bool isReadOnly;
-
-  const _ResolvedPromptScope({
-    required this.rawScopePath,
-    required this.relPath,
-    required this.allowedExtensions,
-    required this.allowedFileNames,
-    required this.allowedExtensionsSourcePath,
-    required this.isReadOnly,
-  });
 }

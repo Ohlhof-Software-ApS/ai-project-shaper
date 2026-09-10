@@ -1,6 +1,5 @@
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/project_config.dart';
 import 'package:ai_project_shaper/modules/editor_browser/data/utils/path_filters.dart';
-import 'package:ai_project_shaper/modules/editor_browser/data/utils/plan_host_scope_guard.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 ProjectConfigSnapshot _snapshotWithNames() {
@@ -140,38 +139,6 @@ void main() {
       expect(s.isWriteEligibleRelativePath('lib/Dockerfile'), isTrue);
       expect(s.isWriteEligibleRelativePath('lib/.gitignore'), isFalse);
       expect(s.isWriteEligibleRelativePath('lib/notes.txt'), isFalse);
-    });
-  });
-
-  group('PlanHostScopeGuard - WP7 exact-name targets', () {
-    final snap = _snapshotWithNames();
-
-    test('allowlisted non-dot name is a valid task target', () async {
-      final d = await PlanHostScopeGuard.inspectTargetPath(
-        'lib/Dockerfile',
-        projectRoot: '/p',
-        configSnapshot: snap,
-      );
-      expect(d.isBlocked, isFalse);
-    });
-
-    test('allowlisted dot-name is blocked as read-only', () async {
-      final d = await PlanHostScopeGuard.inspectTargetPath(
-        'lib/.gitignore',
-        projectRoot: '/p',
-        configSnapshot: snap,
-      );
-      expect(d.isBlocked, isTrue);
-      expect(d.reason.toLowerCase(), contains('read-only'));
-    });
-
-    test('non-allowlisted extensionless name stays blocked', () async {
-      final d = await PlanHostScopeGuard.inspectTargetPath(
-        'lib/Makefile',
-        projectRoot: '/p',
-        configSnapshot: snap,
-      );
-      expect(d.isBlocked, isTrue);
     });
   });
 }

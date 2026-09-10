@@ -31,7 +31,7 @@ VERY IMPORTANT: In case any import, any parts of the history, the history itself
           outputName: 'generic_response',
           outputObjectDescription: 'A generic markdown response',
           properties: SimpleTextResult.payloadProperties(),
-          model: 'gpt-5.5',
+          model: 'gpt-6-astra',
           enforceJson: false,
         );
 }

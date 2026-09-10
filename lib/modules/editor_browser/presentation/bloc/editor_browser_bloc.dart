@@ -106,9 +106,8 @@ class EditorBrowserBloc {
     try {
       List<FsNode> nodes = await _listChildren(directoryPath);
 
-      // Inject special _screenshot folder if at root
+      // Inject the special _screenshot folder at root level.
       if (directoryPath == _state.rootPath) {
-        // Normalize both paths to prevent recursion if we are already viewing the screenshot folder
         final rootNorm = _state.rootPath.trim().replaceAll('\\', '/');
         final screenNorm = kScreenshotFolderPath.trim().replaceAll('\\', '/');
 
@@ -120,9 +119,6 @@ class EditorBrowserBloc {
                 path: screenNode.path,
                 name: '_screenshot',
                 isDirectory: screenNode.isDirectory,
-                todoCount: screenNode.todoCount,
-                questionCount: screenNode.questionCount,
-                planCount: screenNode.planCount,
               );
 
               nodes = List.of(nodes);
@@ -177,7 +173,6 @@ class EditorBrowserBloc {
   }
 
   /// Replaces current file selection in one atomic update.
-  /// Useful for constrained picker modes (e.g. single-select replacement).
   void setSelectedFilePaths(Set<String> filePaths) {
     _emit(_state.copyWith(selectedFilePaths: Set<String>.from(filePaths)));
   }
@@ -206,12 +201,10 @@ class EditorBrowserBloc {
   }
 
   Future<void> toggleSelectAllInDirectory(String directoryPath) async {
-    // Collect all files under directoryPath (recursively), loading any missing children as we go.
     final visited = <String>{};
     final queue = <String>[directoryPath];
     final List<String> allFiles = [];
 
-    // Mark the root dir as loading if needed so UI can reflect background work
     if (!_state.loadingDirPaths.contains(directoryPath)) {
       final newLoading = Set<String>.from(_state.loadingDirPaths)..add(directoryPath);
       _emit(_state.copyWith(loadingDirPaths: newLoading));
@@ -226,7 +219,6 @@ class EditorBrowserBloc {
       final needsLoad = children == null;
 
       if (needsLoad) {
-        // Show loading indicator for this specific dir while fetching
         final loadingNow = Set<String>.from(_state.loadingDirPaths)..add(dir);
         _emit(_state.copyWith(loadingDirPaths: loadingNow));
         try {
@@ -243,7 +235,6 @@ class EditorBrowserBloc {
         } catch (e) {
           final loadingDone = Set<String>.from(_state.loadingDirPaths)..remove(dir);
           _emit(_state.copyWith(loadingDirPaths: loadingDone, errorMessage: e.toString()));
-          // Skip this dir on error
           continue;
         }
       }
@@ -257,7 +248,6 @@ class EditorBrowserBloc {
       }
     }
 
-    // Decide whether to select or deselect all based on current selection
     final currentlySelected = _state.selectedFilePaths;
     final allAlreadySelected = allFiles.isNotEmpty && allFiles.every(currentlySelected.contains);
 
@@ -268,7 +258,6 @@ class EditorBrowserBloc {
       newSelected.addAll(allFiles);
     }
 
-    // Clear root loading marker if present
     final loadingDone = Set<String>.from(_state.loadingDirPaths)..remove(directoryPath);
 
     _emit(_state.copyWith(selectedFilePaths: newSelected, loadingDirPaths: loadingDone));

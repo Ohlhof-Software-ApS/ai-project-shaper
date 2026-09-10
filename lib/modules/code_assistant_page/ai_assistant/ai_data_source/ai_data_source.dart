@@ -1,44 +1,36 @@
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/artwork_description_result.dart';
-import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_plan_result.dart';
-import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_update_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/image_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/simple_text_result.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/structured_call.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/models/context_image.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/models/project_file.dart';
-import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/marketing_assistant_result.dart';
-import 'package:ai_project_shaper/modules/code_assistant_page/utils/project_config.dart';
 
-/// Abstract AI data source interface used across the app.
-/// Methods accept optional [ContextImage]s for general visual context.
+/// Shaper 2.0 / WP1: the provider contract, reduced to what the three core
+/// functions need.
 ///
-/// [conversationHistoryJson] is currently only relevant for plan/generic generation.
+/// - Ask:    [genericPrompt] (free-form markdown; Google grounding on Gemini)
+/// - Images: [createImage], [imagineArtwork]
+/// - Build:  [executeStructured] — provider-agnostic structured output driven
+///           by a [StructuredCallPart] (plan craft/revise, WP execute, review).
+///
+/// Removed with WP1 (superseded by the work-plan flow):
+/// continueCode, planImplementation, reviewImplementation, marketingAssistant.
+/// Datasources know nothing about config snapshots anymore — scope policy
+/// travels as a context section built by [ScopePolicyContext].
 abstract class AiDataSource {
   String get projectRoot;
   String get additionalInstructions;
 
-  Future<CodeUpdateResult> continueCode({
-    List<ContextImage>? contextImages,
-    required List<ProjectFile> projectFiles,
-    List<String>? contextSections,
-    ProjectConfigSnapshot? configSnapshot,
-  });
-
-  Future<CodePlanResult> planImplementation(
-    String input, {
-    List<ContextImage>? contextImages,
-    List<ProjectFile>? projectFiles,
-    List<String>? contextSections,
-    String? conversationHistoryJson,
-    ProjectConfigSnapshot? configSnapshot,
-  });
-
-  Future<CodePlanResult> reviewImplementation({
+  /// Executes one structured stage. Whole project files, extra context
+  /// sections, images and an optional conversation history are all optional;
+  /// the part decides what it needs.
+  Future<StructuredCallResult> executeStructured(
+    StructuredCallPart part, {
     required String input,
-    required String acceptanceCriteria,
-    List<ContextImage>? contextImages,
     List<ProjectFile>? projectFiles,
     List<String>? contextSections,
-    ProjectConfigSnapshot? configSnapshot,
+    List<ContextImage>? contextImages,
+    String? conversationHistoryJson,
   });
 
   Future<ImageResult> createImage(
@@ -56,8 +48,9 @@ abstract class AiDataSource {
     List<ContextImage>? contextImages,
   });
 
-  /// Generic prompt response.
+  /// Generic prompt response (markdown).
   /// [conversationHistoryJson] is a JSON list of message objects.
+  /// [instructionAddendum] switches the posture (e.g. "Discuss Build").
   Future<SimpleTextResult> genericPrompt(
     String prompt, {
     List<ContextImage>? contextImages,
@@ -65,10 +58,6 @@ abstract class AiDataSource {
     String? conversationHistoryJson,
     List<ProjectFile>? projectFiles,
     List<String>? contextSections,
-  });
-
-  Future<MarketingAssistantResult> marketingAssistant(
-    String prompt, {
-    required List<ContextImage> contextImages,
+    String? instructionAddendum,
   });
 }

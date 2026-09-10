@@ -1,15 +1,10 @@
 import 'package:ai_project_shaper/modules/code_assistant_page/models/project_file.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/project_config.dart';
-import 'package:ai_project_shaper/modules/git/git_workflow_context.dart';
 
-/// WP5: single shared builder for the auto-warn confirmation dialog content.
-///
-/// This is the user's primary safety window before any AI run touches files,
-/// so it must be unambiguous about:
-/// - which config/effective root is active (workspace vs legacy),
-/// - which scopes are writable vs READ-ONLY and which project owns them,
-/// - which git repositories participate (once resolved at git preflight),
-/// - exactly which files are attached to the prompt.
+/// The "preflight" window: which config/root is active, which scopes are
+/// writable vs READ-ONLY, and exactly which files are attached to the prompt.
+/// Used by Project Discussion / Discuss Build (auto-warn) and by every Build
+/// stage when the preflight checkbox is on.
 class AutoWarnDebugBuilder {
   AutoWarnDebugBuilder._();
 
@@ -38,19 +33,8 @@ class AutoWarnDebugBuilder {
         ..writeln('Effective Root: $effRoot');
     }
 
-    sb.writeln('Project Root (anchor): $root');
-
-    final repoRoots = GitWorkflowContext.instance.getRepoRootsForAnchor(root);
-    if (repoRoots.isNotEmpty) {
-      sb.writeln('Participating git repos (${repoRoots.length}):');
-      for (final r in repoRoots) {
-        sb.writeln('- $r');
-      }
-    } else {
-      sb.writeln('Participating git repos: (not resolved yet — resolved at git preflight)');
-    }
-
     sb
+      ..writeln('Project Root (anchor): $root')
       ..writeln()
       ..writeln('Selected / applied core folders (${selectedScopeLabels.length}):');
 

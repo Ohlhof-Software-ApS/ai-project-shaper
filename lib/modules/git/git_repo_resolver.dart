@@ -1,72 +1,19 @@
-import 'package:ai_project_shaper/modules/code_assistant_page/utils/project_config.dart';
 import 'package:ai_project_shaper/modules/git/git_client.dart';
 
-class GitRepoResolveException implements Exception {
-  final String message;
-  const GitRepoResolveException(this.message);
-
-  @override
-  String toString() => message;
-}
-
-/// WP4: Resolves the git repositories participating in an orchestration run.
+/// Shaper 2.0 / WP6: the two git lookups the Build flow needs.
 ///
-/// Policy:
-/// - Every WRITE scope must live inside a git repository (fail loud otherwise).
-/// - Read-only scopes are ignored entirely by git lifecycle.
-/// - Repo roots are resolved via `git -C <scope> rev-parse --show-toplevel`,
-///   which also handles projects living as subfolders of a larger repo.
+/// - [repoRootForPath]: `git rev-parse --show-toplevel` for a directory, so
+///   commit-per-WP can group written files by the repo that owns them (also
+///   handles projects living as subfolders of a larger repo).
+/// - [repoRootContaining]: longest-match lookup within a known set of roots.
+///
+/// The orchestration-era branch/merge lifecycle is gone; auto-run commits
+/// straight to the current branch.
 class GitRepoResolver {
   GitRepoResolver._();
 
-  /// Resolves the deduplicated set of repo roots for all write scopes of
-  /// [snapshot]. Order is deterministic: the anchor project's repo first,
-  /// remaining repos sorted alphabetically.
-  static Future<List<String>> resolveWriteRepoRoots({
-    required ProjectConfigSnapshot snapshot,
-    GitClient git = const GitClient(),
-  }) async {
-    final writePolicies = snapshot.writeFolderPolicies;
-
-    if (writePolicies.isEmpty) {
-      throw GitRepoResolveException(
-        'Config snapshot "${snapshot.configName}" has no writable scopes. '
-        'Git orchestration requires at least one non-readOnly scope.',
-      );
-    }
-
-    final repoRoots = <String>[];
-    final seen = <String>{};
-
-    for (final policy in writePolicies) {
-      final repoRoot = await repoRootForPath(policy.folderAbsPath, git: git);
-
-      if (repoRoot == null) {
-        throw GitRepoResolveException(
-          'Write scope "${policy.folderRelPath}" (${policy.folderAbsPath}) is not inside a git repository. '
-          'Initialize git for the owning project, or mark this scope as read-only (e.g. "@project/...").',
-        );
-      }
-
-      if (seen.add(repoRoot)) {
-        repoRoots.add(repoRoot);
-      }
-    }
-
-    final anchor = _normalizePath(snapshot.projectRootPath);
-
-    repoRoots.sort((a, b) {
-      final aIsAnchor = _repoContainsPath(a, anchor) ? 0 : 1;
-      final bIsAnchor = _repoContainsPath(b, anchor) ? 0 : 1;
-      if (aIsAnchor != bIsAnchor) return aIsAnchor - bIsAnchor;
-      return a.compareTo(b);
-    });
-
-    return repoRoots;
-  }
-
   /// Returns the git repo root containing [path], or null when [path] is not
-  /// inside a git work tree.
+  /// inside a git work tree (or git is unavailable).
   static Future<String?> repoRootForPath(
     String path, {
     GitClient git = const GitClient(),
@@ -103,12 +50,6 @@ class GitRepoResolver {
     }
 
     return best;
-  }
-
-  static bool _repoContainsPath(String repoRoot, String path) {
-    final repo = _normalizePath(repoRoot);
-    final p = _normalizePath(path);
-    return p == repo || p.startsWith('$repo/');
   }
 
   static String _normalizePath(String path) {

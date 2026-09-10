@@ -1,17 +1,12 @@
-import 'dart:convert';
 import 'dart:io';
 
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/image_result.dart';
 import 'package:flutter/material.dart';
 
 import '../utils/job_models.dart';
-import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/image_result.dart';
-import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/screenshot_review_result.dart';
-import 'package:ai_project_shaper/modules/code_assistant_page/models/context_image.dart';
-import 'package:ai_project_shaper/modules/code_assistant_page/widgets/visual_review_dialog.dart';
-import 'thumb.dart' as thumb;
 import 'more_thumb.dart' as more_thumb;
+import 'thumb.dart' as thumb;
 import 'working_preview.dart';
-import '../utils/global_job_starter.dart';
 
 class JobTile extends StatelessWidget {
   const JobTile({
@@ -31,25 +26,18 @@ class JobTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
 
-    final isWaiting = job.status == JobStatus.waiting;
-
     Color? groupTint;
-    if (isWaiting) {
-      groupTint = Colors.amber.withOpacity(0.15);
-    } else if (job.groupId != null) {
+    if (job.groupId != null) {
       final int hash = job.groupId!.hashCode.abs();
       final double hue = (hash % 360).toDouble();
       groupTint = HSLColor.fromAHSL(0.12, hue, 0.6, 0.5).toColor();
+    } else if (job.isBuildStage) {
+      groupTint = colorScheme.primary.withOpacity(0.06);
     }
 
-    final tileColor = groupTint;
-
     final String projectName = _projectNameFromPath(job.basePathSnapshot);
+    final snapshot = job.configSnapshot;
 
-    final groupKey = (job.groupId ?? job.id).trim();
-    final snapshot = job.configSnapshot ?? GlobalJobStarter.instance.getGroupSnapshot(groupKey);
-
-    // WP5: scope chips carry read-only markers and a workspace indicator.
     final String scopeLabel;
     if (snapshot == null || snapshot.folderPolicies.isEmpty) {
       scopeLabel = 'no config snapshot';
@@ -67,6 +55,7 @@ class JobTile extends StatelessWidget {
       if (snapshot != null) 'cfg ${snapshot.configName}',
       if (snapshot?.isWorkspaceMode == true) 'workspace',
       scopeLabel,
+      if (job.workPackageIndex != null) 'WP ${job.workPackageIndex}',
       if (job.groupId != null) 'grp ${_shortId(job.groupId!, 4)}',
       if (job.iteration != null) 'iter ${job.iteration}',
       job.type.label.toLowerCase(),
@@ -77,7 +66,6 @@ class JobTile extends StatelessWidget {
         case JobStatus.queued:
           return const Icon(Icons.schedule);
         case JobStatus.running:
-          return const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2));
         case JobStatus.saving:
           return const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2));
         case JobStatus.success:
@@ -86,8 +74,6 @@ class JobTile extends StatelessWidget {
           return Icon(Icons.error_outline, color: colorScheme.error);
         case JobStatus.cancelled:
           return const Icon(Icons.cancel, color: Colors.orange);
-        case JobStatus.waiting:
-          return const Icon(Icons.pending_actions, color: Colors.amber);
       }
     }
 
@@ -98,61 +84,25 @@ class JobTile extends StatelessWidget {
     );
 
     Widget? previewRow;
-    if (job.status == JobStatus.success) {
-      if (job.result is ImageResult) {
-        final imgs = (job.result as ImageResult).images;
-        if (imgs.isNotEmpty) {
-          const maxPreview = 3;
-          final count = imgs.length;
-          final toShow = count > maxPreview ? maxPreview : count;
-          final remain = count - toShow;
-          previewRow = Padding(
-            padding: const EdgeInsets.only(top: 6),
-            child: Row(
-              children: [
-                for (int i = 0; i < toShow; i++) ...[
-                  thumb.Thumb(img: imgs[i]),
-                  if (i != toShow - 1 || remain > 0) const SizedBox(width: 6),
-                ],
-                if (remain > 0) more_thumb.MoreThumb(count: remain),
+    if (job.status == JobStatus.success && job.result is ImageResult) {
+      final imgs = (job.result as ImageResult).images;
+      if (imgs.isNotEmpty) {
+        const maxPreview = 3;
+        final count = imgs.length;
+        final toShow = count > maxPreview ? maxPreview : count;
+        final remain = count - toShow;
+        previewRow = Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Row(
+            children: [
+              for (int i = 0; i < toShow; i++) ...[
+                thumb.Thumb(img: imgs[i]),
+                if (i != toShow - 1 || remain > 0) const SizedBox(width: 6),
               ],
-            ),
-          );
-        }
-      } else if (job.result is ScreenshotReviewResult) {
-        final res = job.result as ScreenshotReviewResult;
-        if (res.originalImageBase64 != null) {
-          try {
-            final bytes = base64Decode(res.originalImageBase64!);
-            previewRow = Padding(
-              padding: const EdgeInsets.only(top: 6),
-              child: Row(
-                children: [
-                  thumb.Thumb(img: bytes),
-                  const SizedBox(width: 8),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                    decoration: BoxDecoration(
-                      color: res.passed ? Colors.green.withOpacity(0.2) : Colors.red.withOpacity(0.2),
-                      borderRadius: BorderRadius.circular(4),
-                      border: Border.all(color: res.passed ? Colors.green : Colors.red),
-                    ),
-                    child: Text(
-                      res.passed ? 'PASS' : 'FAIL',
-                      style: TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.bold,
-                        color: res.passed ? Colors.green[800] : Colors.red[800],
-                      ),
-                    ),
-                  )
-                ],
-              ),
-            );
-          } catch (_) {
-            // ignore decode error
-          }
-        }
+              if (remain > 0) more_thumb.MoreThumb(count: remain),
+            ],
+          ),
+        );
       }
     }
 
@@ -163,29 +113,13 @@ class JobTile extends StatelessWidget {
     final failureBadges = _buildFailureBadges(context);
 
     final tile = ListTile(
-      tileColor: tileColor,
-      onTap: isWaiting
-          ? () async {
-              final action = GlobalJobStarter.instance.getPendingAction(job.id);
-              if (action != null) {
-                final initialImages = action.payload as List<ContextImage>?;
-                final result = await VisualReviewDialog.show(context, initialImages: initialImages);
-                GlobalJobStarter.instance.resolvePendingAction(job.id, result);
-              }
-            }
-          : onOpenResults,
-      contentPadding: EdgeInsets.only(
-        left: isChild ? 20 : 8,
-        right: 8,
-        top: 6,
-        bottom: 6,
-      ),
+      tileColor: groupTint,
+      onTap: onOpenResults,
+      contentPadding: EdgeInsets.only(left: isChild ? 20 : 8, right: 8, top: 6, bottom: 6),
       leading: leadingIconFor(job.status),
       title: Row(
         children: [
-          if (isChild) ...[
-            const Text('↳ ', style: TextStyle(fontWeight: FontWeight.bold)),
-          ],
+          if (isChild) const Text('↳ ', style: TextStyle(fontWeight: FontWeight.bold)),
           Icon(job.type.icon, size: 18),
           const SizedBox(width: 6),
           Expanded(child: Text(head.toString(), overflow: TextOverflow.ellipsis)),
@@ -245,24 +179,12 @@ class JobTile extends StatelessWidget {
                   .toList(growable: false),
             ),
           if (!isChild) const SizedBox(height: 6),
-          if (failureBadges.isNotEmpty)
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: failureBadges,
-            ),
+          if (failureBadges.isNotEmpty) Wrap(spacing: 6, runSpacing: 6, children: failureBadges),
           if (failureBadges.isNotEmpty) const SizedBox(height: 6),
-          Row(
-            children: [
-              Flexible(
-                child: Text(
-                  'Saved to: ${job.basePathSnapshot}',
-                  style: Theme.of(context).textTheme.bodySmall,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-              const SizedBox(width: 8),
-            ],
+          Text(
+            'Project: ${job.basePathSnapshot}',
+            style: Theme.of(context).textTheme.bodySmall,
+            overflow: TextOverflow.ellipsis,
           ),
           if (job.status == JobStatus.error && job.error != null) ...[
             const SizedBox(height: 4),
@@ -274,7 +196,7 @@ class JobTile extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          if (job.status == JobStatus.running || job.status == JobStatus.saving) ...[
+          if (job.status == JobStatus.running || job.status == JobStatus.saving)
             Padding(
               padding: const EdgeInsets.only(right: 8.0),
               child: WorkingPreview(
@@ -283,26 +205,14 @@ class JobTile extends StatelessWidget {
                 label: job.status == JobStatus.saving ? 'Saving results…' : 'Working…',
               ),
             ),
-          ],
           Wrap(
             spacing: 6,
             children: [
-              IconButton(
-                onPressed: onRerun,
-                icon: const Icon(Icons.refresh),
-                tooltip: 'Re-run job',
-              ),
+              IconButton(onPressed: onRerun, icon: const Icon(Icons.refresh), tooltip: 'Re-run job'),
               if (onOpenResults != null)
                 IconButton(
-                  onPressed: onOpenResults,
-                  icon: const Icon(Icons.visibility),
-                  tooltip: 'View results',
-                ),
-              IconButton(
-                onPressed: onRemove,
-                icon: const Icon(Icons.close),
-                tooltip: 'Remove',
-              ),
+                    onPressed: onOpenResults, icon: const Icon(Icons.visibility), tooltip: 'View results'),
+              IconButton(onPressed: onRemove, icon: const Icon(Icons.close), tooltip: 'Remove'),
             ],
           ),
         ],
@@ -344,11 +254,6 @@ class JobTile extends StatelessWidget {
         bg = theme.colorScheme.errorContainer;
         fg = theme.colorScheme.onErrorContainer;
         break;
-      case JobStatus.waiting:
-        label = 'WAITING';
-        bg = Colors.amber.withOpacity(0.22);
-        fg = Colors.amber.shade900;
-        break;
       case JobStatus.running:
       case JobStatus.saving:
       case JobStatus.queued:
@@ -360,17 +265,8 @@ class JobTile extends StatelessWidget {
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(999),
-      ),
-      child: Text(
-        label,
-        style: theme.textTheme.bodySmall?.copyWith(
-          fontWeight: FontWeight.w700,
-          color: fg,
-        ),
-      ),
+      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(999)),
+      child: Text(label, style: theme.textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w700, color: fg)),
     );
   }
 
@@ -391,9 +287,7 @@ class JobTile extends StatelessWidget {
     if (job.status != JobStatus.error) return out;
 
     final reason = outcome.reasonLabel.trim();
-    if (reason.isNotEmpty) {
-      out.add(_badge(context, reason, color: Colors.red));
-    }
+    if (reason.isNotEmpty) out.add(_badge(context, reason, color: Colors.red));
 
     if (outcome.statusCode != null && !reason.contains('HTTP ${outcome.statusCode}')) {
       out.add(_badge(context, 'HTTP ${outcome.statusCode}', color: Colors.red));
@@ -422,10 +316,7 @@ class JobTile extends StatelessWidget {
       ),
       child: Text(
         text,
-        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-              color: color,
-              fontWeight: FontWeight.w600,
-            ),
+        style: Theme.of(context).textTheme.bodySmall?.copyWith(color: color, fontWeight: FontWeight.w600),
       ),
     );
   }
@@ -437,10 +328,7 @@ class JobTile extends StatelessWidget {
     return '$h:$m:$s';
   }
 
-  String _shortId(String value, int max) {
-    if (value.length <= max) return value;
-    return value.substring(0, max);
-  }
+  String _shortId(String value, int max) => value.length <= max ? value : value.substring(0, max);
 
   String _projectNameFromPath(String path) {
     final normalized = path.replaceAll('\\', '/').trim();

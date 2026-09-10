@@ -11,16 +11,13 @@ import '../bloc/editor_browser_bloc.dart';
 class EditorFilePickerModalPage extends StatefulWidget {
   final String selectedProjectRoot;
 
-  /// Optional max number of selectable files.
-  /// null => unlimited (legacy behavior)
+  /// Optional max number of selectable files. null => unlimited.
   final int? maxSelectableFiles;
 
-  /// Optional extension restriction flag.
-  /// false => any extension is selectable (legacy behavior)
+  /// When true, only files matching [allowedFileExtensions] are selectable.
   final bool onlyFromAllowedFileExtensions;
 
   /// Optional allowed extensions list (e.g. ['.dart', '.md']).
-  /// Used only when [onlyFromAllowedFileExtensions] is true.
   final List<String>? allowedFileExtensions;
 
   final bool pickDirectory;
@@ -99,13 +96,12 @@ class _EditorFilePickerModalPageState extends State<EditorFilePickerModalPage> {
   @override
   void initState() {
     super.initState();
-    // Wire up dependencies for this module (Presentation -> UseCase -> Repo -> DataSource)
     final dataSource = const FileSystemDataSourceIo();
     final repo = EditorFileBrowserImpl(dataSource);
     final listUseCase = ListDirectoryChildrenUseCase(repo);
     final nodeUseCase = GetFsNodeUseCase(repo);
 
-    assert(widget.selectedProjectRoot != '', 'kEditorRootPath must be provided via import.');
+    assert(widget.selectedProjectRoot != '', 'selectedProjectRoot must be provided.');
 
     _normalizedAllowedExtensions =
         EditorFilePickerModalPage._normalizeExtensions(widget.allowedFileExtensions ?? const <String>[]);
@@ -115,7 +111,6 @@ class _EditorFilePickerModalPageState extends State<EditorFilePickerModalPage> {
       listChildren: listUseCase,
       getNode: nodeUseCase,
     );
-    // Kick off initial load of root directory
     _bloc.init();
   }
 
@@ -159,7 +154,6 @@ class _EditorFilePickerModalPageState extends State<EditorFilePickerModalPage> {
           final rootChildren = state.childrenByPath[state.rootPath];
           final isRootLoading = state.loadingDirPaths.contains(state.rootPath) && rootChildren == null;
 
-          // Keep selection constrained with current picker configuration.
           final constrained = _applySelectionConstraints(Set<String>.from(state.selectedFilePaths));
           if (!_sameSelection(constrained, state.selectedFilePaths)) {
             WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -225,16 +219,7 @@ class _EditorFilePickerModalPageState extends State<EditorFilePickerModalPage> {
         onChanged = _isSingleFileMode ? null : (_) => _handleDirectoryBulkSelect(node.path);
       }
 
-      Color? folderColor;
-      if (node.todoCount > 0) {
-        folderColor = Colors.orange;
-      } else if (node.questionCount > 0) {
-        folderColor = Colors.blueAccent;
-      } else if (node.planCount > 0) {
-        folderColor = Colors.green;
-      }
-
-      final tile = ExpansionTile(
+      return ExpansionTile(
         tilePadding: EdgeInsets.only(left: leftIndent, right: 8.0),
         leading: Row(
           mainAxisSize: MainAxisSize.min,
@@ -252,15 +237,12 @@ class _EditorFilePickerModalPageState extends State<EditorFilePickerModalPage> {
               ),
             ),
             const SizedBox(width: 4),
-            Icon(Icons.folder, color: folderColor),
+            const Icon(Icons.folder),
           ],
         ),
         title: Row(
           children: [
             Expanded(child: Text(node.name)),
-            if (node.todoCount > 0) _todoBadge(context, node.todoCount),
-            if (node.questionCount > 0) _questionBadge(context, node.questionCount),
-            if (node.planCount > 0) _planBadge(context, node.planCount),
             if (isLoading)
               const SizedBox(
                 width: 16,
@@ -296,18 +278,13 @@ class _EditorFilePickerModalPageState extends State<EditorFilePickerModalPage> {
               padding: EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
               child: Align(
                 alignment: Alignment.centerLeft,
-                child: Text(
-                  'Empty folder',
-                  style: TextStyle(color: Colors.grey),
-                ),
+                child: Text('Empty folder', style: TextStyle(color: Colors.grey)),
               ),
             )
           else
             ...children.map((c) => _buildNode(c, state, depth: depth + 1)).toList(growable: false),
         ],
       );
-
-      return tile;
     }
 
     final checked = state.selectedFilePaths.contains(node.path);
@@ -330,19 +307,11 @@ class _EditorFilePickerModalPageState extends State<EditorFilePickerModalPage> {
               padding: const EdgeInsets.only(left: 8.0),
               child: Icon(Icons.block, size: 16, color: Theme.of(context).colorScheme.error),
             ),
-          if (node.todoCount > 0) _todoBadge(context, node.todoCount),
-          if (node.questionCount > 0) _questionBadge(context, node.questionCount),
-          if (node.planCount > 0) _planBadge(context, node.planCount),
         ],
       ),
       secondary: isImage
           ? _imageThumb(node.path)
-          : Icon(
-              isAllowedByExtension ? Icons.insert_drive_file : Icons.block,
-              color: node.todoCount > 0
-                  ? Colors.orange
-                  : (node.questionCount > 0 ? Colors.blueAccent : (node.planCount > 0 ? Colors.green : null)),
-            ),
+          : Icon(isAllowedByExtension ? Icons.insert_drive_file : Icons.block),
       controlAffinity: ListTileControlAffinity.leading,
       contentPadding: EdgeInsets.only(left: leftIndent, right: 8.0),
     );
@@ -399,7 +368,7 @@ class _EditorFilePickerModalPageState extends State<EditorFilePickerModalPage> {
           selected = {preferredPath};
         } else {
           selected = {ordered.first};
-        } // Ensure we don't clear explicitly chosen path
+        }
       } else {
         selected = ordered.take(max).toSet();
       }
@@ -496,57 +465,6 @@ class _EditorFilePickerModalPageState extends State<EditorFilePickerModalPage> {
           fit: BoxFit.cover,
           errorBuilder: (_, __, ___) => const Icon(Icons.broken_image),
         ),
-      ),
-    );
-  }
-
-  Widget _todoBadge(BuildContext context, int count) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-      decoration: BoxDecoration(
-        color: colorScheme.tertiaryContainer,
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: colorScheme.tertiary.withOpacity(0.5)),
-      ),
-      margin: const EdgeInsets.only(left: 8),
-      child: Text(
-        '$count TODO',
-        style: TextStyle(color: colorScheme.onTertiaryContainer, fontSize: 12),
-      ),
-    );
-  }
-
-  Widget _questionBadge(BuildContext context, int count) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-      decoration: BoxDecoration(
-        color: colorScheme.secondaryContainer,
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: colorScheme.secondary.withOpacity(0.5)),
-      ),
-      margin: const EdgeInsets.only(left: 8),
-      child: Text(
-        '$count QUESTION',
-        style: TextStyle(color: colorScheme.onSecondaryContainer, fontSize: 12),
-      ),
-    );
-  }
-
-  Widget _planBadge(BuildContext context, int count) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-      decoration: BoxDecoration(
-        color: colorScheme.primaryContainer,
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: colorScheme.primary.withOpacity(0.5)),
-      ),
-      margin: const EdgeInsets.only(left: 8),
-      child: Text(
-        '$count PLAN',
-        style: TextStyle(color: colorScheme.onPrimaryContainer, fontSize: 12),
       ),
     );
   }

@@ -18,7 +18,7 @@ class ClaudeRequestPayload implements BaseRequestPayload {
     required this.instructions,
     required this.inputText,
     required this.properties,
-    this.model = 'claude-fable-5',
+    this.model = 'claude-fable-5-1',
     this.additionalInstructions = '',
     List<Map<String, dynamic>>? extraParts,
     this.conversationHistory,

@@ -27,7 +27,7 @@ class ImageRequestPayload implements BaseRequestPayload {
   @override
   Map<String, dynamic> toJson() {
     return {
-      'model': 'gpt-image-1.5',
+      'model': 'gpt-image-2.5-sunburst',
       'prompt': prompt,
       'n': n,
       'size': mapOpenAiAspectRatio(aspectRatio),
