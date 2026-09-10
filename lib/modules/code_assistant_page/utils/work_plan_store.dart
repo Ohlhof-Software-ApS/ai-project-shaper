@@ -1,15 +1,115 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/model_pricing.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/structured_call.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/models/work_plan.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/meta_store.dart';
 import 'package:flutter/foundation.dart';
 
-/// Shaper 2.0 / WP2: persistence for work plans in the workspace meta store.
+/// One line of `workplan_<id>/ai_calls.jsonl` (written by WorkPlanService).
+class AiCallLogEntry {
+  final DateTime at;
+  final String stage;
+  final int? wpIndex;
+  final String provider;
+  final String model;
+  final int inputTokens;
+  final int outputTokens;
+  final int durationMs;
+  final int retries;
+
+  const AiCallLogEntry({
+    required this.at,
+    required this.stage,
+    this.wpIndex,
+    this.provider = '',
+    this.model = '',
+    this.inputTokens = 0,
+    this.outputTokens = 0,
+    this.durationMs = 0,
+    this.retries = 0,
+  });
+
+  static int _int(dynamic v) => v is num ? v.toInt() : (int.tryParse((v ?? '').toString()) ?? 0);
+
+  factory AiCallLogEntry.fromJson(Map<String, dynamic> json) => AiCallLogEntry(
+        at: DateTime.tryParse((json['at'] ?? '').toString()) ?? DateTime.fromMillisecondsSinceEpoch(0),
+        stage: (json['stage'] ?? '').toString(),
+        wpIndex: json['wpIndex'] == null ? null : _int(json['wpIndex']),
+        provider: (json['provider'] ?? '').toString(),
+        model: (json['model'] ?? '').toString(),
+        inputTokens: _int(json['inputTokens']),
+        outputTokens: _int(json['outputTokens']),
+        durationMs: _int(json['durationMs']),
+        retries: _int(json['retries']),
+      );
+
+  StructuredCallUsage get usage =>
+      StructuredCallUsage(inputTokens: inputTokens, outputTokens: outputTokens, model: model);
+
+  double? get costUsd => ModelPricing.estimateTextCostUsd(usage);
+
+  Duration get duration => Duration(milliseconds: durationMs);
+
+  String get label => '$stage${wpIndex == null ? '' : ' · WP $wpIndex'}';
+}
+
+/// Totals over a plan's call log.
+class PlanCallStats {
+  final int calls;
+  final int inputTokens;
+  final int outputTokens;
+  final Duration totalDuration;
+  final double knownCostUsd;
+  final int callsWithUnknownCost;
+
+  const PlanCallStats({
+    required this.calls,
+    required this.inputTokens,
+    required this.outputTokens,
+    required this.totalDuration,
+    required this.knownCostUsd,
+    required this.callsWithUnknownCost,
+  });
+
+  factory PlanCallStats.from(List<AiCallLogEntry> entries) {
+    var inTok = 0, outTok = 0, ms = 0, unknown = 0;
+    var cost = 0.0;
+    for (final e in entries) {
+      inTok += e.inputTokens;
+      outTok += e.outputTokens;
+      ms += e.durationMs;
+      final c = e.costUsd;
+      if (c == null) {
+        unknown++;
+      } else {
+        cost += c;
+      }
+    }
+    return PlanCallStats(
+      calls: entries.length,
+      inputTokens: inTok,
+      outputTokens: outTok,
+      totalDuration: Duration(milliseconds: ms),
+      knownCostUsd: cost,
+      callsWithUnknownCost: unknown,
+    );
+  }
+
+  String get costLabel {
+    if (calls == 0) return 'no calls yet';
+    final base = '~${ModelPricing.formatUsd(knownCostUsd)}';
+    return callsWithUnknownCost == 0 ? base : '$base (+$callsWithUnknownCost call(s) with unknown price)';
+  }
+}
+
+/// Shaper 2.0: persistence for work plans in the workspace meta store.
 ///
 ///   <meta>/<project>/workplan_<id>/workplan.json       the artifact
 ///   <meta>/<project>/workplan_<id>/wp_03_output.json   execution output (written by WpExecutionResult)
 ///   <meta>/<project>/workplan_<id>/review_<ts>.json    review output (written by PlanReviewResult)
+///   <meta>/<project>/workplan_<id>/ai_calls.jsonl      per-call usage log (written by WorkPlanService)
 ///   <meta>/<project>/active_workplan.json              pointer to the active plan
 ///
 /// [activePlanNotifier] carries the active plan of the currently tracked
@@ -24,6 +124,8 @@ class WorkPlanStore {
   static String workPlanDirRel(String planId) => 'workplan_$planId';
 
   static String workPlanFileRel(String planId) => '${workPlanDirRel(planId)}/workplan.json';
+
+  static String callLogFileRel(String planId) => '${workPlanDirRel(planId)}/ai_calls.jsonl';
 
   static String wpOutputFileName(int index) => 'wp_${index.toString().padLeft(2, '0')}_output.json';
 
@@ -205,6 +307,24 @@ class WorkPlanStore {
       }
     } catch (_) {}
 
+    return out;
+  }
+
+  /// The plan's AI call log, oldest first. Malformed lines are skipped.
+  Future<List<AiCallLogEntry>> readCallLog(String projectRoot, String planId) async {
+    final file = File(absPathFor(projectRoot, callLogFileRel(planId)));
+    final out = <AiCallLogEntry>[];
+    try {
+      if (!await file.exists()) return out;
+      for (final line in await file.readAsLines()) {
+        final t = line.trim();
+        if (t.isEmpty) continue;
+        try {
+          final decoded = jsonDecode(t);
+          if (decoded is Map) out.add(AiCallLogEntry.fromJson(Map<String, dynamic>.from(decoded)));
+        } catch (_) {}
+      }
+    } catch (_) {}
     return out;
   }
 

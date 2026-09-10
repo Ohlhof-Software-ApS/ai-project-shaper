@@ -6,6 +6,7 @@ import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_da
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/artwork_description_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/image_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/simple_text_result.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/image_generation_options.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/shared_instructions.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/structured_call.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/models/context_image.dart';
@@ -75,10 +76,7 @@ class ClaudeDataSource extends AiDataSource {
   @override
   Future<ImageResult> createImage(
     String input, {
-    int n = 1,
-    String background = 'auto',
-    String? aspectRatio,
-    String? resolution,
+    ImageGenerationOptions options = const ImageGenerationOptions(),
     List<ContextImage>? contextImages,
   }) async {
     // Anthropic API strictly does not generate images; only reads them.

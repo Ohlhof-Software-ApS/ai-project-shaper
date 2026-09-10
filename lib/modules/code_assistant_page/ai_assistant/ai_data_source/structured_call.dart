@@ -1,7 +1,11 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_exceptions.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/open_ai_json_property.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/project_config.dart';
 
-/// Shaper 2.0 / WP1: one AI stage = one part (instructions + output schema).
+/// Shaper 2.0: one AI stage = one part (instructions + output schema).
 ///
 /// Mirrors the API's `AiFeaturePayloadPart`: providers are dumb executors,
 /// every new capability (plan craft, plan revise, WP execute, plan review, …)
@@ -17,6 +21,66 @@ abstract class StructuredCallPart {
   String get outputDescription;
 }
 
+/// Token/duration accounting for one structured call (the API's D4 "cost
+/// transparency instead of budget limits"). Extracted from the raw provider
+/// response so datasources need no changes:
+/// - Gemini: `usageMetadata.promptTokenCount / candidatesTokenCount (+thoughts)`, `modelVersion`
+/// - Claude / OpenAI Responses: `usage.input_tokens / output_tokens`, `model`
+class StructuredCallUsage {
+  final int inputTokens;
+  final int outputTokens;
+  final String model;
+
+  const StructuredCallUsage({required this.inputTokens, required this.outputTokens, this.model = ''});
+
+  static const StructuredCallUsage zero = StructuredCallUsage(inputTokens: 0, outputTokens: 0);
+
+  bool get isKnown => inputTokens > 0 || outputTokens > 0;
+
+  static StructuredCallUsage fromRawResponse(String? raw) {
+    if (raw == null || raw.trim().isEmpty) return zero;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return zero;
+
+      final model = (decoded['modelVersion'] ?? decoded['model'] ?? '').toString();
+
+      final um = decoded['usageMetadata'];
+      if (um is Map) {
+        return StructuredCallUsage(
+          inputTokens: _int(um['promptTokenCount']),
+          outputTokens: _int(um['candidatesTokenCount']) + _int(um['thoughtsTokenCount']),
+          model: model,
+        );
+      }
+
+      final u = decoded['usage'];
+      if (u is Map) {
+        return StructuredCallUsage(
+          inputTokens: _int(u['input_tokens']),
+          outputTokens: _int(u['output_tokens']),
+          model: model,
+        );
+      }
+    } catch (_) {}
+    return zero;
+  }
+
+  /// `84.2k in / 12.1k out`
+  String get label =>
+      isKnown ? '${_k(inputTokens)} in / ${_k(outputTokens)} out tokens' : 'token usage unknown';
+
+  Map<String, dynamic> toJson() => {'inputTokens': inputTokens, 'outputTokens': outputTokens, 'model': model};
+
+  static String _k(int n) => n >= 1000 ? '${(n / 1000).toStringAsFixed(1)}k' : '$n';
+
+  static int _int(dynamic v) {
+    if (v is int) return v;
+    if (v is num) return v.toInt();
+    return int.tryParse((v ?? '').toString()) ?? 0;
+  }
+}
+
 /// Result of one structured call: the decoded JSON object plus the raw
 /// provider response (persisted as `_raw.json` for debugging).
 class StructuredCallResult {
@@ -28,21 +92,54 @@ class StructuredCallResult {
   /// All request payloads auto-inject a `commit_message` property; the work
   /// plan flow reuses it as the per-WP git commit message in auto-run.
   String get commitMessage => (json['commit_message'] ?? '').toString().trim();
+
+  StructuredCallUsage get usage => StructuredCallUsage.fromRawResponse(rawResponseJson);
 }
 
-/// Single home for the scope/write-policy context section that used to be
-/// duplicated in all three datasources. Callers (WorkPlanService) build the
-/// section and pass it as a normal context section — datasources know
-/// nothing about config snapshots anymore.
+/// The API executors' proven retry semantics, ported for the build stages:
+/// 3 attempts, 5 s / 30 s backoff, retry ONLY on failures the datasources
+/// flagged retryable (429, 5xx, 408, network, parse). 400/401 fail at once.
+///
+/// Manual mode gets the re-run button anyway; auto-run is where a single
+/// rate-limit blip used to kill a whole night's run.
+class StructuredCallRetry {
+  StructuredCallRetry._();
+
+  static const List<Duration> defaultBackoffs = [Duration(seconds: 5), Duration(seconds: 30)];
+
+  static Future<T> run<T>(
+    Future<T> Function() call, {
+    int attempts = 3,
+    List<Duration> backoffs = defaultBackoffs,
+    void Function(int attempt, Object error, Duration wait)? onRetry,
+  }) async {
+    Object? last;
+    for (var attempt = 1; attempt <= attempts; attempt++) {
+      try {
+        return await call();
+      } catch (e) {
+        last = e;
+        final retryable = e is AiApiException ? e.retryable : (e is TimeoutException);
+        if (!retryable || attempt == attempts) rethrow;
+        final wait = backoffs[(attempt - 1).clamp(0, backoffs.length - 1)];
+        onRetry?.call(attempt, e, wait);
+        await Future<void>.delayed(wait);
+      }
+    }
+    throw last ?? StateError('retry loop ended without result');
+  }
+}
+
+/// Single home for the scope/write-policy context section. Callers
+/// (WorkPlanService) build the section and pass it as a normal context
+/// section — datasources know nothing about config snapshots.
 class ScopePolicyContext {
   ScopePolicyContext._();
 
   /// Fail-loud guard for code-producing stages.
   static void requireWritableScope(ProjectConfigSnapshot snapshot) {
     if (snapshot.folderPolicies.isEmpty) {
-      throw ProjectConfigException(
-        'Config snapshot "${snapshot.configName}" has no folder policies.',
-      );
+      throw ProjectConfigException('Config snapshot "${snapshot.configName}" has no folder policies.');
     }
     if (snapshot.writeFolderPolicies.isEmpty) {
       throw ProjectConfigException(
@@ -50,28 +147,6 @@ class ScopePolicyContext {
         'At least one writable scope is required for code-producing workflows.',
       );
     }
-  }
-
-  /// `'lib', 'test'` — writable scopes only, for write instructions.
-  static String writableScopeLabels(ProjectConfigSnapshot snapshot) {
-    final writable = snapshot.writeFolderPolicies;
-    if (writable.isEmpty) {
-      throw ProjectConfigException('No writable scopes available for write instructions.');
-    }
-    return writable.map((p) {
-      final label = p.folderRelPath.isEmpty ? '.' : p.folderRelPath;
-      return "'$label'";
-    }).join(', ');
-  }
-
-  /// Union of allowed extensions across WRITABLE scopes, sorted.
-  static List<String> unionWritableExtensions(ProjectConfigSnapshot snapshot) {
-    final out = <String>{};
-    for (final p in snapshot.writeFolderPolicies) {
-      out.addAll(p.effectiveAllowedFileExtensions);
-    }
-    final list = out.toList()..sort();
-    return list;
   }
 
   /// The "SELECTED WORKFLOW SCOPES AND WRITE POLICY" context section.

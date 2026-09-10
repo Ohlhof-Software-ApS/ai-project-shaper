@@ -7,6 +7,7 @@ import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_da
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/artwork_description_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/image_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/simple_text_result.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/image_generation_options.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/structured_call.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/base_request_payload.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/imagine_artwork_request_payload.dart';
@@ -80,24 +81,21 @@ class OpenAiDataSource implements AiDataSource {
   // Images
   // ---------------------------------------------------------------------
 
+  /// With context images → `images/edits` (multipart); without → generations.
+  /// Both use the size computed from the shared aspect/resolution vocabulary.
   @override
   Future<ImageResult> createImage(
     String input, {
-    int n = 1,
-    String background = 'auto',
+    ImageGenerationOptions options = const ImageGenerationOptions(),
     List<ContextImage>? contextImages,
-    String? aspectRatio,
-    String? resolution,
   }) async {
     final parts = await _contextImagesToPathList(contextImages);
 
     if (parts.isNotEmpty) {
       final resp = await _generateEditedImage(
-        apiKey: apiKey,
         imagePaths: parts,
         prompt: input,
-        aspectRatio: aspectRatio,
-        resolution: resolution,
+        options: options,
       );
 
       final result = _parseImageResponse(resp);
@@ -105,13 +103,7 @@ class OpenAiDataSource implements AiDataSource {
       return result;
     }
 
-    final payload = ImageRequestPayload(
-      prompt: input,
-      background: background,
-      n: n,
-      aspectRatio: aspectRatio,
-      resolution: resolution,
-    );
+    final payload = ImageRequestPayload(prompt: input, options: options);
 
     final resp = await _post(payload);
     final result = _parseImageResponse(resp);
@@ -189,24 +181,21 @@ class OpenAiDataSource implements AiDataSource {
   // ---------------------------------------------------------------------
 
   Future<Map<String, dynamic>> _generateEditedImage({
-    required String apiKey,
     required List<String> imagePaths,
     required String prompt,
-    String? aspectRatio,
-    String? resolution,
+    required ImageGenerationOptions options,
   }) async {
     final uri = Uri.parse('https://api.openai.com/v1/images/edits');
     final request = http.MultipartRequest('POST', uri);
 
     request.headers['Authorization'] = 'Bearer $apiKey';
 
-    final aspectRatioString = mapOpenAiAspectRatio(aspectRatio);
-
     request.fields['prompt'] = prompt;
     request.fields['n'] = '1';
-    request.fields['size'] = aspectRatioString;
-    request.fields['model'] = 'gpt-image-2.5-sunburst';
-    request.fields['background'] = 'transparent';
+    request.fields['size'] = options.openAiSize.sizeString;
+    request.fields['quality'] = options.quality;
+    request.fields['model'] = options.openAiModel;
+    request.fields['background'] = options.background;
     request.fields['output_format'] = 'png';
 
     for (int i = 0; i < imagePaths.length; i++) {
@@ -268,12 +257,6 @@ class OpenAiDataSource implements AiDataSource {
         detailsCode: 'OPENAI_IMAGE_EDIT_INVALID_JSON',
       );
     }
-  }
-
-  String mapOpenAiAspectRatio(String? ratio) {
-    if (ratio == '16:9' || ratio == '3:2' || ratio == '21:9') return '1536x1024';
-    if (ratio == '9:16' || ratio == '2:3' || ratio == '3:4' || ratio == '4:5') return '1024x1536';
-    return '1024x1024';
   }
 
   ImageResult _parseImageResponse(Map<String, dynamic> resp) {

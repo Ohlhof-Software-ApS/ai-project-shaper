@@ -1,22 +1,22 @@
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/artwork_description_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/image_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/simple_text_result.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/image_generation_options.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/structured_call.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/models/context_image.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/models/project_file.dart';
 
-/// Shaper 2.0 / WP1: the provider contract, reduced to what the three core
+/// Shaper 2.0: the provider contract, reduced to what the three core
 /// functions need.
 ///
 /// - Ask:    [genericPrompt] (free-form markdown; Google grounding on Gemini)
-/// - Images: [createImage], [imagineArtwork]
+/// - Images: [createImage] (options object: aspect/resolution for all,
+///           model/quality/background for OpenAI), [imagineArtwork]
 /// - Build:  [executeStructured] — provider-agnostic structured output driven
 ///           by a [StructuredCallPart] (plan craft/revise, WP execute, review).
 ///
-/// Removed with WP1 (superseded by the work-plan flow):
-/// continueCode, planImplementation, reviewImplementation, marketingAssistant.
-/// Datasources know nothing about config snapshots anymore — scope policy
-/// travels as a context section built by [ScopePolicyContext].
+/// Datasources know nothing about config snapshots — scope policy travels as
+/// a context section built by [ScopePolicyContext].
 abstract class AiDataSource {
   String get projectRoot;
   String get additionalInstructions;
@@ -33,12 +33,11 @@ abstract class AiDataSource {
     String? conversationHistoryJson,
   });
 
+  /// Generates image(s) for [input]. Context images switch OpenAI to the
+  /// edits endpoint and travel as inline parts on Gemini.
   Future<ImageResult> createImage(
     String input, {
-    int n = 1,
-    String background = 'auto',
-    String? aspectRatio,
-    String? resolution,
+    ImageGenerationOptions options = const ImageGenerationOptions(),
     List<ContextImage>? contextImages,
   });
 

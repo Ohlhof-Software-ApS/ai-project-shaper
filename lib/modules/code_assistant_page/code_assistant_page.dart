@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:ai_project_shaper/constants.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/image_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistant_file_helper.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/image_generation_options.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_source_factory.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/models/context_image.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/models/conversation.dart';
@@ -25,12 +26,14 @@ import 'package:ai_project_shaper/modules/code_assistant_page/widgets/work_plan_
 import 'package:ai_project_shaper/modules/project_selection/project_picker_model_button.dart';
 import 'package:flutter/material.dart';
 
-/// Shaper 2.0 / WP4: the page.
+/// Shaper 2.0: the page.
 ///
 /// Three core functions:
 /// - Ask:    General Assistant · Project Discussion · Discuss Build (left)
 /// - Build:  WorkPlanPanel (left, below the ask row)
-/// - Images: artwork pipeline + create image (right column)
+/// - Images: artwork pipeline + create image (right column) with one
+///           ImageGenerationOptions object: aspect/resolution for both
+///           providers, model/quality/background for OpenAI.
 ///
 /// The prompt field is the universal input for all of them; context images and
 /// the selected conversation travel with every ask/build call.
@@ -53,8 +56,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
 
   int _imagesPerScene = 3;
   int _numberOfScenes = 3;
-  String _imageResolution = '1K';
-  String _imageAspectRatio = '1:1';
+  ImageGenerationOptions _imageOptions = const ImageGenerationOptions();
 
   final List<ContextImage> _contextImages = List<ContextImage>.empty(growable: true);
   ConversationSummary? _selectedConversation;
@@ -284,22 +286,19 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
   static Future<ImageResult> _createImage(
     String prompt,
     List<ContextImage> contextImages,
-    String aspectRatio,
-    String resolution,
+    ImageGenerationOptions options,
     String rootPath,
   ) async {
     final addIns = ProjectConfigProvider.currentAdditional;
     final ds = AiSourceFactory.createImageGenerator(projectRoot: rootPath, additionalInstructions: addIns);
 
     try {
-      return await ds.createImage(prompt,
-          contextImages: contextImages, aspectRatio: aspectRatio, resolution: resolution);
+      return await ds.createImage(prompt, options: options, contextImages: contextImages);
     } catch (e) {
       return await ds.createImage(
         'generate a visual image response to this user input (might be in other languages, then stay in the language the following text is in regarding potential text in the image): $prompt',
+        options: options,
         contextImages: contextImages,
-        aspectRatio: aspectRatio,
-        resolution: resolution,
       );
     }
   }
@@ -315,8 +314,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
       await AssistantWorkflowService.instance.runArtworkPipeline(
         promptInput: promptInput,
         contextImages: List.from(_contextImages),
-        imageAspectRatio: _imageAspectRatio,
-        imageResolution: _imageResolution,
+        imageOptions: _imageOptions,
         imagesPerScene: _imagesPerScene,
         numberOfScenes: _numberOfScenes,
         rootPath: currentGlobalEditorRootPath,
@@ -334,19 +332,20 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
     }
 
     final currentContext = List<ContextImage>.from(_contextImages);
-    final aspect = _imageAspectRatio;
-    final resolution = _imageResolution;
+    final options = _imageOptions;
     final rootPathSnapshot = currentGlobalEditorRootPath;
 
     AiCodeJobManager.instance.startJob(
       type: JobType.imageCreate,
       prompt: raw,
+      titleSuffix: '${options.aspectRatio} · ${options.resolution}',
       basePathSnapshot: rootPathSnapshot,
       generator: (p) async {
-        final res = await _createImage(p, currentContext, aspect, resolution, rootPathSnapshot);
+        final res = await _createImage(p, currentContext, options, rootPathSnapshot);
         res.styleFolderName = 'generated';
         final base = PersistantFileHelper.toSnakeSlug(_firstWords(raw, 6));
         if (base.trim().isNotEmpty) res.baseFileName = base;
+        res.pairedText = 'Options: ${options.label}\n\nPrompt:\n$raw';
         return res;
       },
     );
@@ -652,6 +651,10 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
     );
   }
 
+  // ---------------------------------------------------------------------
+  // Image column
+  // ---------------------------------------------------------------------
+
   Widget _buildImageColumn() {
     final small = Theme.of(context).textTheme.bodySmall;
 
@@ -687,37 +690,55 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
               ),
             ],
           ),
+          _optionDropdown(
+            label: 'Resolution',
+            value: _imageOptions.resolution,
+            items: ImageResolutions.all,
+            onChanged: (v) => setState(() => _imageOptions = _imageOptions.copyWith(resolution: v)),
+          ),
+          _optionDropdown(
+            label: 'Aspect Ratio',
+            value: _imageOptions.aspectRatio,
+            items: ImageAspectRatios.all,
+            onChanged: (v) => setState(() => _imageOptions = _imageOptions.copyWith(aspectRatio: v)),
+          ),
           ValueListenableBuilder<AiProvider>(
             valueListenable: AiSourceFactory.imageProviderNotifier,
             builder: (context, provider, _) {
-              if (provider != AiProvider.gemini) return const SizedBox.shrink();
+              if (provider != AiProvider.openai) return const SizedBox.shrink();
+              final size = _imageOptions.openAiSize;
               return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Row(
-                    children: [
-                      Expanded(child: Text('Resolution', style: small)),
-                      DropdownButton<String>(
-                        value: _imageResolution,
-                        isDense: true,
-                        items: ['1K', '2K', '4K']
-                            .map((v) => DropdownMenuItem(value: v, child: Text(v)))
-                            .toList(),
-                        onChanged: (v) => setState(() => _imageResolution = v ?? _imageResolution),
-                      ),
-                    ],
+                  _optionDropdown(
+                    label: 'OpenAI model',
+                    value: _imageOptions.openAiModel,
+                    items: OpenAiImageModels.all,
+                    itemLabel: OpenAiImageModels.label,
+                    onChanged: (v) => setState(() => _imageOptions = _imageOptions.copyWith(openAiModel: v)),
                   ),
-                  Row(
-                    children: [
-                      Expanded(child: Text('Aspect Ratio', style: small)),
-                      DropdownButton<String>(
-                        value: _imageAspectRatio,
-                        isDense: true,
-                        items: ['1:1', '2:3', '3:2', '3:4', '4:3', '4:5', '5:4', '9:16', '16:9', '21:9']
-                            .map((v) => DropdownMenuItem(value: v, child: Text(v)))
-                            .toList(),
-                        onChanged: (v) => setState(() => _imageAspectRatio = v ?? _imageAspectRatio),
+                  _optionDropdown(
+                    label: 'Quality',
+                    value: _imageOptions.quality,
+                    items: OpenAiImageQualities.all,
+                    onChanged: (v) => setState(() => _imageOptions = _imageOptions.copyWith(quality: v)),
+                  ),
+                  _optionDropdown(
+                    label: 'Background',
+                    value: _imageOptions.background,
+                    items: OpenAiImageBackgrounds.all,
+                    onChanged: (v) => setState(() => _imageOptions = _imageOptions.copyWith(background: v)),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2, bottom: 4),
+                    child: Text(
+                      '→ OpenAI size ${size.label}',
+                      style: small?.copyWith(
+                        color: size.isExperimental
+                            ? Colors.amber.shade900
+                            : Theme.of(context).colorScheme.onSurfaceVariant,
                       ),
-                    ],
+                    ),
                   ),
                 ],
               );
@@ -755,6 +776,32 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
           _actionButton(icon: Icons.image_outlined, label: 'Create Image', onPressed: _startCreateImageJob),
         ],
       ),
+    );
+  }
+
+  Widget _optionDropdown({
+    required String label,
+    required String value,
+    required List<String> items,
+    required ValueChanged<String> onChanged,
+    String Function(String)? itemLabel,
+  }) {
+    final small = Theme.of(context).textTheme.bodySmall;
+    final safeValue = items.contains(value) ? value : items.first;
+    return Row(
+      children: [
+        Expanded(child: Text(label, style: small)),
+        DropdownButton<String>(
+          value: safeValue,
+          isDense: true,
+          items: items
+              .map((v) => DropdownMenuItem(value: v, child: Text(itemLabel == null ? v : itemLabel(v))))
+              .toList(),
+          onChanged: (v) {
+            if (v != null) onChanged(v);
+          },
+        ),
+      ],
     );
   }
 

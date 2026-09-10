@@ -1,12 +1,15 @@
 import 'package:flutter/material.dart';
 
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/image_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistable_result.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/model_pricing.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/structured_call.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/project_config.dart';
 
 /// Represents a generator function used to produce a job's result.
 typedef JobGenerator = Future<PersistableResult> Function(String prompt);
 
-/// Shaper 2.0 / WP2: the job kinds of the three core functions.
+/// Shaper 2.0: the job kinds of the three core functions.
 ///
 /// Ask:    generic
 /// Images: imageCreate, artworkPipeline, artworkImagine
@@ -176,7 +179,7 @@ class GenerationJob {
   final int? workPackageIndex;
 
   /// Whether the manager may commit after this job's files were applied.
-  /// Default false; auto-run sets it per applied WP (WP3).
+  /// Default false; auto-run sets it per applied WP.
   final bool autoCommitEnabled;
 
   /// Immutable config snapshot captured at job creation time.
@@ -191,6 +194,9 @@ class GenerationJob {
   String? error;
   PersistableResult? result;
 
+  /// Set by the manager when the job reaches a terminal state.
+  DateTime? finishedAt;
+
   /// Structured terminal outcome metadata (success/cancel/failure details).
   JobOutcomeDetails? outcome;
 
@@ -204,6 +210,23 @@ class GenerationJob {
       status == JobStatus.queued || status == JobStatus.running || status == JobStatus.saving;
 
   bool get isBuildStage => type.isBuildStage;
+
+  /// Wall time so far (live while running, frozen when terminal).
+  Duration get elapsed => (finishedAt ?? DateTime.now()).difference(createdAt);
+
+  /// Token usage read from the raw provider response (all providers).
+  StructuredCallUsage get usage => StructuredCallUsage.fromRawResponse(result?.rawJson);
+
+  /// Estimated cost from the hardcoded price list; null when unknown.
+  double? get estimatedCostUsd {
+    final res = result;
+    if (res == null) return null;
+    if (res is ImageResult) {
+      if (res.images.isEmpty) return null;
+      return ModelPricing.imageCostUsd(usage.model, res.images.length);
+    }
+    return ModelPricing.estimateTextCostUsd(usage);
+  }
 
   @override
   String toString() => 'GenerationJob(id: $id, type: $type, status: $status)';

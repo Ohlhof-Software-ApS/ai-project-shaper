@@ -1,6 +1,9 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_data_source.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistant_file_helper.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/plan_review_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/work_plan_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/wp_execution_result.dart';
@@ -23,11 +26,19 @@ import 'package:ai_project_shaper/modules/git/git_client.dart';
 import 'package:ai_project_shaper/modules/git/git_repo_resolver.dart';
 import 'package:flutter/foundation.dart';
 
-/// Shaper 2.0 / WP3: the Build flow.
+/// Shaper 2.0: the Build flow.
 ///
 /// Every AI stage is one [GenerationJob] (the job list stays the progress UI).
 /// Plan state lives in [WorkPlanStore]; this service is its only writer.
 /// Generated code reaches disk ONLY through [applyWp] → [WorkPlanFileApplier].
+///
+/// Borrowed from the API for reliability (review round):
+/// - every stage call runs through [StructuredCallRetry] (3 attempts, backoff),
+/// - token/duration accounting per call → `workplan_<id>/ai_calls.jsonl`,
+/// - `running` WPs without an alive job are reconciled to `failed`
+///   (the API's boot-time `failInterrupted`), so a crash never wedges a plan,
+/// - crafted/revised plans get a file-ownership check (invalid paths,
+///   files owned by several WPs) logged as plan history + change summary.
 ///
 /// Guard errors (user mistakes) throw [WorkPlanServiceException]; config
 /// resolution failures become a visible failed job.
@@ -134,6 +145,24 @@ class _BuildContext {
       snapshot.activeFolderAbsPaths.isEmpty ? null : snapshot.activeFolderAbsPaths.first;
 }
 
+/// One executed stage call: result + retry count + wall time.
+class _StageRun {
+  final StructuredCallResult result;
+  final int retries;
+  final Duration duration;
+
+  const _StageRun({required this.result, required this.retries, required this.duration});
+
+  StructuredCallUsage get usage => result.usage;
+
+  /// `84.2k in / 12.1k out tokens · 71s · 1 retry`
+  String get label {
+    final sb = StringBuffer(usage.label)..write(' · ${duration.inSeconds}s');
+    if (retries > 0) sb.write(' · $retries retr${retries == 1 ? 'y' : 'ies'}');
+    return sb.toString();
+  }
+}
+
 class WorkPlanService {
   WorkPlanService._();
 
@@ -194,23 +223,24 @@ class WorkPlanService {
       generator: (_) async {
         final ds = await _dataSource(rootPath, bc);
 
-        final res = await ds.executeStructured(
+        final run = await _runStage(
+          ds,
           const PlanCraftPart(),
+          stage: 'plan_craft',
           input: input,
-          projectFiles: bc.files,
-          contextSections: bc.sections,
+          bc: bc,
           contextImages: contextImages,
           conversationHistoryJson: historyJson,
         );
 
-        final draft = PlanCraftPart.parse(res.json);
+        final draft = PlanCraftPart.parse(run.result.json);
         if (draft.workPackages.isEmpty) {
           throw const WorkPlanServiceException(
             'The AI returned a plan without work packages. Sharpen the intent or discuss first, then craft again.',
           );
         }
 
-        final plan = WorkPlan.fromDraft(
+        var plan = WorkPlan.fromDraft(
           draft,
           projectRoot: rootPath,
           configName: bc.snapshot.configName,
@@ -219,14 +249,23 @@ class WorkPlanService {
           prompt: text,
         );
 
+        final warnings = _planFileWarnings(plan, bc.snapshot);
+        if (warnings.isNotEmpty) {
+          plan = plan.addHistory('plan_check', summary: warnings.map((w) => '- $w').join('\n'));
+        }
+
         await _store.save(plan);
         await _store.setActive(rootPath, plan.id);
+        await _logCall(rootPath, plan.id, 'plan_craft', run);
 
         return WorkPlanResult(
           plan: plan,
           kind: WorkPlanResultKind.craft,
-          commitMessage: res.commitMessage.isEmpty ? 'Crafted work plan "${plan.name}"' : res.commitMessage,
-          rawJson: res.rawResponseJson,
+          changeSummary: _summaryWithCheck('', warnings, run),
+          commitMessage: run.result.commitMessage.isEmpty
+              ? 'Crafted work plan "${plan.name}"'
+              : run.result.commitMessage,
+          rawJson: run.result.rawResponseJson,
         );
       },
     );
@@ -245,7 +284,7 @@ class WorkPlanService {
     bool preflight = false,
     Future<bool> Function(String)? onPreflight,
   }) async {
-    final current = await _reload(plan);
+    final current = await _reconcileRunning(await _reload(plan));
     if (current.hasRunningWp) {
       throw const WorkPlanServiceException(
           'A work package is running. Wait for it before revising the plan.');
@@ -273,29 +312,38 @@ class WorkPlanService {
       generator: (_) async {
         final ds = await _dataSource(rootPath, bc);
 
-        final res = await ds.executeStructured(
+        final run = await _runStage(
+          ds,
           const PlanRevisePart(),
+          stage: 'plan_revise',
           input: input,
-          projectFiles: bc.files,
-          contextSections: bc.sections,
+          bc: bc,
           contextImages: contextImages,
         );
 
-        final draft = PlanRevisePart.parse(res.json);
+        final draft = PlanRevisePart.parse(run.result.json);
 
         var latest = await _reload(current);
         latest = latest
             .applyRevision(draft, prompt: notes)
             .copyWith(configName: bc.snapshot.configName, scopeRelPaths: bc.snapshot.activeFolderRelPaths);
 
+        final warnings = _planFileWarnings(latest, bc.snapshot);
+        if (warnings.isNotEmpty) {
+          latest = latest.addHistory('plan_check', summary: warnings.map((w) => '- $w').join('\n'));
+        }
+
         await _store.save(latest);
+        await _logCall(rootPath, latest.id, 'plan_revise', run);
 
         return WorkPlanResult(
           plan: latest,
           kind: WorkPlanResultKind.revise,
-          changeSummary: draft.changeSummary,
-          commitMessage: res.commitMessage.isEmpty ? 'Revised work plan "${latest.name}"' : res.commitMessage,
-          rawJson: res.rawResponseJson,
+          changeSummary: _summaryWithCheck(draft.changeSummary, warnings, run),
+          commitMessage: run.result.commitMessage.isEmpty
+              ? 'Revised work plan "${latest.name}"'
+              : run.result.commitMessage,
+          rawJson: run.result.rawResponseJson,
         );
       },
     );
@@ -315,7 +363,7 @@ class WorkPlanService {
     bool preflight = false,
     Future<bool> Function(String)? onPreflight,
   }) async {
-    var current = await _reload(plan);
+    var current = await _reconcileRunning(await _reload(plan));
 
     final wp = current.wpByIndex(index);
     if (wp == null) {
@@ -347,7 +395,7 @@ class WorkPlanService {
     final rootPath = current.projectRoot;
     final promptLabel = 'WP $index — ${wp.title}';
 
-    final resolved = await _resolveContextOrFailJob(rootPath, type: JobType.planCraft, prompt: promptLabel);
+    final resolved = await _resolveContextOrFailJob(rootPath, type: JobType.wpExecute, prompt: promptLabel);
     if (resolved.$2 != null) {
       return WpExecutionHandle(job: resolved.$2!, completion: Future.value(current));
     }
@@ -378,22 +426,19 @@ class WorkPlanService {
       generator: (_) async {
         final ds = await _dataSource(rootPath, bc);
 
-        final res = await ds.executeStructured(
-          const WpExecutePart(),
-          input: input,
-          projectFiles: bc.files,
-          contextSections: bc.sections,
-        );
+        final run = await _runStage(ds, const WpExecutePart(), stage: 'wp_execute', input: input, bc: bc);
+        final output = WpExecutePart.parse(run.result.json);
 
-        final output = WpExecutePart.parse(res.json);
+        await _logCall(rootPath, current.id, 'wp_execute', run, wpIndex: index);
 
         return WpExecutionResult(
           planId: current.id,
           wpIndex: index,
           wpTitle: wp.title,
           output: output,
-          commitMessage: res.commitMessage.isEmpty ? 'WP $index: ${wp.title}' : res.commitMessage,
-          rawJson: res.rawResponseJson,
+          commitMessage:
+              run.result.commitMessage.isEmpty ? 'WP $index: ${wp.title}' : run.result.commitMessage,
+          rawJson: run.result.rawResponseJson,
         );
       },
     );
@@ -429,6 +474,7 @@ class WorkPlanService {
 
     final res = job.result;
     if (job.status == JobStatus.success && res is WpExecutionResult) {
+      final usage = StructuredCallUsage.fromRawResponse(res.rawJson);
       plan = plan.markWp(
         index,
         status: WorkPackageStatus.generated,
@@ -437,8 +483,9 @@ class WorkPlanService {
         executionSummary: res.output.summary,
         parkedManualTasks: res.output.manualTasks,
         historyKind: 'wp_execute',
-        historySummary:
-            'WP $index generated ${res.output.files.length} file(s), ${res.output.manualTasks.length} manual task(s) parked.',
+        historySummary: 'WP $index generated ${res.output.files.length} file(s), '
+            '${res.output.manualTasks.length} manual task(s) parked · ${usage.label}'
+            '${res.output.files.isEmpty ? ' · WARNING: no files returned — read the summary' : ''}',
       );
       return _store.save(plan);
     }
@@ -512,6 +559,7 @@ class WorkPlanService {
       final summary = StringBuffer()
         ..write('WP ${result.wpIndex} applied: ${report.writtenCount} written '
             '(${report.replacedCount} replaced, ${report.createdCount} created), ${report.skipped.length} skipped.');
+      if (!result.hasFiles) summary.write(' (no-op: the executor returned no files)');
       if (commits.isNotEmpty) summary.write(' Commits: ${commits.join('; ')}.');
       if (commitErrors.isNotEmpty) summary.write(' Commit errors: ${commitErrors.join('; ')}.');
 
@@ -588,7 +636,7 @@ class WorkPlanService {
     bool preflight = false,
     Future<bool> Function(String)? onPreflight,
   }) async {
-    final current = await _reload(plan);
+    final current = await _reconcileRunning(await _reload(plan));
     final rootPath = current.projectRoot;
     final promptLabel = focus.trim().isEmpty ? 'Review plan "${current.name}"' : focus.trim();
 
@@ -611,15 +659,16 @@ class WorkPlanService {
       generator: (_) async {
         final ds = await _dataSource(rootPath, bc);
 
-        final res = await ds.executeStructured(
+        final run = await _runStage(
+          ds,
           const PlanReviewPart(),
+          stage: 'plan_review',
           input: input,
-          projectFiles: bc.files,
-          contextSections: bc.sections,
+          bc: bc,
           contextImages: contextImages,
         );
 
-        final output = PlanReviewPart.parse(res.json);
+        final output = PlanReviewPart.parse(run.result.json);
 
         var latest = await _reload(current);
         latest = latest.addHistory(
@@ -627,18 +676,20 @@ class WorkPlanService {
           prompt: focus,
           summary: '${output.passed ? 'PASSED' : 'NOT PASSED'} — '
               '${output.followUpWorkPackages.length} follow-up(s) proposed, '
-              '${output.manualTasksToVerify.length} manual task(s) to verify.',
+              '${output.manualTasksToVerify.length} manual task(s) to verify · ${run.label}',
         );
         await _store.save(latest);
+        await _logCall(rootPath, latest.id, 'plan_review', run);
 
         return PlanReviewResult(
           planId: latest.id,
           planName: latest.name,
           focus: focus,
           output: output,
-          commitMessage:
-              res.commitMessage.isEmpty ? 'Reviewed work plan "${latest.name}"' : res.commitMessage,
-          rawJson: res.rawResponseJson,
+          commitMessage: run.result.commitMessage.isEmpty
+              ? 'Reviewed work plan "${latest.name}"'
+              : run.result.commitMessage,
+          rawJson: run.result.rawResponseJson,
         );
       },
     );
@@ -738,7 +789,7 @@ class WorkPlanService {
     _autoRunCancelRequested = false;
     final summary = AutoRunSummary();
 
-    var current = await _reload(plan);
+    var current = await _reconcileRunning(await _reload(plan));
 
     if (current.hasRunningWp) {
       throw const WorkPlanServiceException(
@@ -798,6 +849,10 @@ class WorkPlanService {
         }
 
         summary.executedWps.add(next.index);
+        if (res.output.files.isEmpty) {
+          summary.notes
+              .add('WP ${next.index} returned no files — marked applied as a no-op; read its summary.');
+        }
 
         _progress(current.id, AutoRunPhase.applying, wp: next.index, message: 'Applying WP ${next.index}');
 
@@ -855,8 +910,141 @@ class WorkPlanService {
   }
 
   // ---------------------------------------------------------------------
-  // Internals
+  // Internals: stage execution, logging, checks
   // ---------------------------------------------------------------------
+
+  /// One stage call with the API's retry semantics + wall time.
+  Future<_StageRun> _runStage(
+    AiDataSource ds,
+    StructuredCallPart part, {
+    required String stage,
+    required String input,
+    required _BuildContext bc,
+    List<ContextImage> contextImages = const <ContextImage>[],
+    String? conversationHistoryJson,
+  }) async {
+    var retries = 0;
+    final sw = Stopwatch()..start();
+
+    final result = await StructuredCallRetry.run<StructuredCallResult>(
+      () => ds.executeStructured(
+        part,
+        input: input,
+        projectFiles: bc.files,
+        contextSections: bc.sections,
+        contextImages: contextImages,
+        conversationHistoryJson: conversationHistoryJson,
+      ),
+      onRetry: (attempt, error, wait) {
+        retries++;
+        print('WorkPlanService[$stage]: attempt $attempt failed ($error) — retrying in ${wait.inSeconds}s');
+      },
+    );
+
+    sw.stop();
+    return _StageRun(result: result, retries: retries, duration: sw.elapsed);
+  }
+
+  /// Append-only per-call log (the API's ai_call_log, file-based):
+  /// `workplan_<id>/ai_calls.jsonl`. Never throws.
+  Future<void> _logCall(String rootPath, String planId, String stage, _StageRun run, {int? wpIndex}) async {
+    try {
+      final file =
+          File(_store.absPathFor(rootPath, '${WorkPlanStore.workPlanDirRel(planId)}/ai_calls.jsonl'));
+      await file.parent.create(recursive: true);
+      final line = jsonEncode({
+        'at': DateTime.now().toIso8601String(),
+        'stage': stage,
+        if (wpIndex != null) 'wpIndex': wpIndex,
+        'provider': AiSourceFactory.providerLabel(AiSourceFactory.effectiveProvider()),
+        ...run.usage.toJson(),
+        'durationMs': run.duration.inMilliseconds,
+        'retries': run.retries,
+      });
+      await file.writeAsString('$line\n', mode: FileMode.append);
+    } catch (e) {
+      print('WorkPlanService: ai_calls.jsonl write failed: $e');
+    }
+  }
+
+  String _summaryWithCheck(String changeSummary, List<String> warnings, _StageRun run) {
+    final sb = StringBuffer(changeSummary.trim());
+    if (warnings.isNotEmpty) {
+      if (sb.isNotEmpty) sb.writeln('\n');
+      sb
+        ..writeln('### Plan check — ${warnings.length} warning(s)')
+        ..writeln(warnings.map((w) => '- $w').join('\n'));
+    }
+    if (sb.isNotEmpty) sb.writeln();
+    sb.write('_AI call: ${run.label}_');
+    return sb.toString();
+  }
+
+  /// File-ownership sanity for pending/failed packages (the API's
+  /// `_logOwnershipWarnings`): paths outside writable scopes, extensions the
+  /// policy will not write, files owned by more than one package. Warn,
+  /// never gate — the applier stays the fail-closed layer.
+  List<String> _planFileWarnings(WorkPlan plan, ProjectConfigSnapshot snapshot) {
+    final warnings = <String>[];
+    final owners = <String, List<int>>{};
+    final root = snapshot.effectiveRootPath;
+    final writeScopes = snapshot.activeWriteFolderAbsPaths;
+
+    for (final wp in plan.workPackages.where((w) => !w.isDone)) {
+      for (final f in wp.files) {
+        final d = PersistantFileHelper.inspectStrictInsideScopes(f,
+            projectRoot: root, scopeFolderPaths: writeScopes);
+        if (!d.isAllowed) {
+          warnings.add('WP ${wp.index} lists "$f": ${d.reason}');
+          continue;
+        }
+        if (!snapshot.isWriteEligibleRelativePath(d.normalizedRelativePath)) {
+          warnings.add('WP ${wp.index} lists "$f": extension/name is not writable in its scope.');
+          continue;
+        }
+        owners.putIfAbsent(d.normalizedRelativePath, () => <int>[]).add(wp.index);
+      }
+      for (final h in wp.hubFiles) {
+        final d = PersistantFileHelper.inspectStrictInsideScopes(h,
+            projectRoot: root, scopeFolderPaths: writeScopes);
+        if (!d.isAllowed) warnings.add('WP ${wp.index} hub file "$h": ${d.reason}');
+      }
+    }
+
+    for (final e in owners.entries) {
+      if (e.value.length > 1) {
+        warnings.add('"${e.key}" is owned by WP ${e.value.join(' and ')} — expect churn; consider hubFiles.');
+      }
+    }
+
+    return warnings;
+  }
+
+  /// A `running` WP without an alive job (app restart, crash) would block the
+  /// plan forever — reconcile to `failed` so it can be re-run.
+  Future<WorkPlan> _reconcileRunning(WorkPlan plan) async {
+    if (!plan.hasRunningWp) return plan;
+
+    var current = plan;
+    for (final wp in plan.workPackages.where((w) => w.status == WorkPackageStatus.running)) {
+      final alive = _manager.jobs.any((j) =>
+          j.type == JobType.wpExecute &&
+          j.workPlanId == plan.id &&
+          j.workPackageIndex == wp.index &&
+          j.isActive);
+      if (alive) continue;
+      current = current.markWp(
+        wp.index,
+        status: WorkPackageStatus.failed,
+        historyKind: 'wp_execute',
+        historySummary:
+            'WP ${wp.index} was marked running but no job is alive (app restart?) — marked failed; re-run it.',
+      );
+    }
+
+    if (identical(current, plan)) return plan;
+    return _store.save(current);
+  }
 
   Future<WorkPlan> _reload(WorkPlan plan) async {
     return (await _store.load(plan.projectRoot, plan.id)) ?? plan;

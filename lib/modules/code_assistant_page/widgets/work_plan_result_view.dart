@@ -1,20 +1,24 @@
+import 'package:ai_project_shaper/constants.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/work_plan_result.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/model_pricing.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/models/work_plan.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/services/work_plan_asset_service.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/services/work_plan_service.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/utils/work_plan_store.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/widgets/markdown_util.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/widgets/work_plan_view_support.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/widgets/wp_execution_result_view.dart';
+import 'package:ai_project_shaper/modules/editor_browser/presentation/pages/editor_file_picker_modal_page.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-/// Shaper 2.0 / WP5: the plan artifact as a working view.
+/// Shaper 2.0: the plan artifact as a working view.
 ///
 /// Used for craft/revise job results (dispatcher) and for "View plan" from the
 /// build panel ([open]). Always renders the live plan from the store.
 ///
-/// Tabs: Overview · Assumptions (confirm/adjust/reopen) · Work packages
-/// (run/re-run/open files/skip/discard) · Manual tasks · History.
-/// Header shortcut: "Accept all open → run WP n" (your "yes to all, go WP1").
+/// Tabs: Overview (incl. AI calls & cost) · Assumptions · Work packages ·
+/// Assets (exists/missing, generate, place) · Manual tasks · History.
 class WorkPlanResultView extends StatefulWidget {
   const WorkPlanResultView({
     super.key,
@@ -54,9 +58,18 @@ class WorkPlanResultView extends StatefulWidget {
 
 class _WorkPlanResultViewState extends State<WorkPlanResultView> {
   final WorkPlanService _service = WorkPlanService.instance;
+  final WorkPlanAssetService _assets = WorkPlanAssetService.instance;
   final TextEditingController _newTaskCtrl = TextEditingController();
 
   bool _busy = false;
+  bool _placeGenerated = true;
+
+  String? _assetsKey;
+  Future<Map<String, bool>>? _assetsFuture;
+  int _assetsRefresh = 0;
+
+  String? _callsKey;
+  Future<List<AiCallLogEntry>>? _callsFuture;
 
   @override
   void dispose() {
@@ -225,6 +238,67 @@ class _WorkPlanResultViewState extends State<WorkPlanResultView> {
     _snack('Plan markdown copied.');
   }
 
+  // --- Assets ---
+
+  Future<void> _generateAsset(WorkPlan plan, PlannedAsset asset) => _guard(() async {
+        _assets.generateAsset(plan: plan, asset: asset, placeIntoProject: _placeGenerated);
+        _snack('Generating ${asset.fileName} (${asset.aspectRatio}) — watch the job list'
+            '${_placeGenerated ? '; it is placed at ${asset.path} when done.' : '.'}');
+      });
+
+  Future<void> _placeAssetFile(WorkPlan plan, PlannedAsset asset) => _guard(() async {
+        final picked = await EditorFilePickerModalPage.show(
+          context,
+          selectedProjectRoot: currentGlobalEditorRootPath,
+          maxSelectableFiles: 1,
+        );
+        if (picked == null || picked.isEmpty) return;
+        final placed = await _assets.placeFile(plan: plan, asset: asset, sourceAbsPath: picked.first);
+        _snack(
+            'Placed at ${placed.relPath}${placed.extensionChanged ? ' — extension differs from the manifest path, adjust the reference' : ''}.');
+        setState(() => _assetsRefresh++);
+      });
+
+  Future<void> _copyPrompt(PlannedAsset asset) async {
+    await Clipboard.setData(ClipboardData(text: asset.prompt));
+    _snack('Prompt copied.');
+  }
+
+  Future<void> _copyMissingPrompts(WorkPlan plan, Map<String, bool> exists) async {
+    final sb = StringBuffer();
+    for (final a in plan.assetManifest) {
+      if (exists[a.path] == true) continue;
+      sb
+        ..writeln('### ${a.path} (${a.aspectRatio}, ${a.source.name}) — ${a.purpose}')
+        ..writeln(a.prompt.isEmpty ? '(no prompt)' : a.prompt)
+        ..writeln();
+    }
+    if (sb.isEmpty) {
+      _snack('All assets exist.');
+      return;
+    }
+    await Clipboard.setData(ClipboardData(text: sb.toString()));
+    _snack('Copied prompts of all missing assets.');
+  }
+
+  Future<Map<String, bool>> _assetsFor(WorkPlan plan) {
+    final key = '${plan.id}|${plan.updatedAt.toIso8601String()}|$_assetsRefresh';
+    if (key != _assetsKey) {
+      _assetsKey = key;
+      _assetsFuture = _assets.existence(plan).catchError((_) => <String, bool>{});
+    }
+    return _assetsFuture!;
+  }
+
+  Future<List<AiCallLogEntry>> _callsFor(WorkPlan plan) {
+    final key = '${plan.id}|${plan.updatedAt.toIso8601String()}';
+    if (key != _callsKey) {
+      _callsKey = key;
+      _callsFuture = WorkPlanStore.instance.readCallLog(widget.projectRoot, plan.id);
+    }
+    return _callsFuture!;
+  }
+
   // ---------------------------------------------------------------------
   // Build
   // ---------------------------------------------------------------------
@@ -249,7 +323,7 @@ class _WorkPlanResultViewState extends State<WorkPlanResultView> {
         }
 
         return DefaultTabController(
-          length: 5,
+          length: 6,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -260,6 +334,7 @@ class _WorkPlanResultViewState extends State<WorkPlanResultView> {
                   const Tab(text: 'Overview'),
                   Tab(text: 'Assumptions (${plan.openAssumptionCount} open)'),
                   Tab(text: 'Work packages (${plan.doneCount}/${plan.workPackages.length})'),
+                  Tab(text: 'Assets (${plan.assetManifest.length})'),
                   Tab(text: 'Manual tasks (${plan.openManualTaskCount})'),
                   Tab(text: 'History (${plan.history.length})'),
                 ],
@@ -270,6 +345,7 @@ class _WorkPlanResultViewState extends State<WorkPlanResultView> {
                     _overviewTab(context, plan),
                     _assumptionsTab(context, plan),
                     _workPackagesTab(context, plan),
+                    _assetsTab(context, plan),
                     _manualTasksTab(context, plan),
                     _historyTab(context, plan),
                   ],
@@ -322,6 +398,9 @@ class _WorkPlanResultViewState extends State<WorkPlanResultView> {
                     color: Colors.orange.shade800),
               if (plan.openManualTaskCount > 0)
                 WorkPlanUi.chip(context, '${plan.openManualTaskCount} manual task(s)'),
+              if (plan.assetManifest.isNotEmpty)
+                WorkPlanUi.chip(context, '${plan.assetManifest.length} planned asset(s)',
+                    icon: Icons.image_outlined),
               if (stale != null)
                 WorkPlanUi.chip(context, 'WP ${stale.index} generated, not applied',
                     color: Colors.amber.shade800),
@@ -420,6 +499,13 @@ class _WorkPlanResultViewState extends State<WorkPlanResultView> {
             icon: Icons.warning_amber),
         _card(
           context,
+          'Visual strategy',
+          MarkdownRender(markdown: plan.visualStrategy.trim().isEmpty ? '_(none)_' : plan.visualStrategy),
+          icon: Icons.image_outlined,
+        ),
+        _card(context, 'AI calls, time & cost', _costCard(context, plan), icon: Icons.payments_outlined),
+        _card(
+          context,
           'Context',
           Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -439,6 +525,57 @@ class _WorkPlanResultViewState extends State<WorkPlanResultView> {
       ],
     );
   }
+
+  Widget _costCard(BuildContext context, WorkPlan plan) {
+    final theme = Theme.of(context);
+    return FutureBuilder<List<AiCallLogEntry>>(
+      future: _callsFor(plan),
+      builder: (context, snap) {
+        final entries = snap.data;
+        if (entries == null)
+          return const SizedBox(height: 24, child: Center(child: LinearProgressIndicator()));
+        final stats = PlanCallStats.from(entries);
+        if (stats.calls == 0) {
+          return Text('No AI calls logged for this plan yet.', style: theme.textTheme.bodySmall);
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                WorkPlanUi.chip(context, '${stats.calls} call(s)', icon: Icons.call_made),
+                WorkPlanUi.chip(context, 'AI time ${ModelPricing.formatDuration(stats.totalDuration)}',
+                    icon: Icons.timer_outlined),
+                WorkPlanUi.chip(context, '${_k(stats.inputTokens)} in / ${_k(stats.outputTokens)} out tokens',
+                    icon: Icons.data_usage),
+                WorkPlanUi.chip(context, stats.costLabel, color: Colors.teal, icon: Icons.payments_outlined),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Text(
+              'Prices come from the hardcoded ModelPricing map — verify them; wall time of a plan is larger than AI time (apply, review, your own steps).',
+              style: theme.textTheme.bodySmall,
+            ),
+            const SizedBox(height: 8),
+            for (final e in entries.reversed)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 3),
+                child: Text(
+                  '${WorkPlanUi.fmtDateTime(e.at)} · ${e.label} · ${e.model.isEmpty ? e.provider : e.model} · '
+                  '${_k(e.inputTokens)}/${_k(e.outputTokens)} tok · ${ModelPricing.formatDuration(e.duration)}'
+                  '${e.retries > 0 ? ' · ${e.retries} retry' : ''} · ${e.costUsd == null ? 'price ?' : '~${ModelPricing.formatUsd(e.costUsd!)}'}',
+                  style: theme.textTheme.bodySmall,
+                ),
+              ),
+          ],
+        );
+      },
+    );
+  }
+
+  static String _k(int n) => n >= 1000 ? '${(n / 1000).toStringAsFixed(1)}k' : '$n';
 
   Widget _assumptionsTab(BuildContext context, WorkPlan plan) {
     final theme = Theme.of(context);
@@ -656,6 +793,150 @@ class _WorkPlanResultViewState extends State<WorkPlanResultView> {
               ),
             ],
           ),
+        );
+      },
+    );
+  }
+
+  Widget _assetsTab(BuildContext context, WorkPlan plan) {
+    final theme = Theme.of(context);
+
+    if (plan.assetManifest.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(32),
+          child: Text(
+            plan.hasVisualLayer
+                ? 'The plan has a visual strategy but no asset manifest entries.'
+                : 'No visual layer planned (visual strategy: ${plan.visualStrategy.trim().isEmpty ? 'none' : plan.visualStrategy.trim()}).\n'
+                    'Revise with a note like "we need images: hero per section, real photo of the team" to add one.',
+            textAlign: TextAlign.center,
+            style: theme.textTheme.bodyMedium,
+          ),
+        ),
+      );
+    }
+
+    return FutureBuilder<Map<String, bool>>(
+      future: _assetsFor(plan),
+      builder: (context, snap) {
+        final exists = snap.data ?? const <String, bool>{};
+        final missing = plan.assetManifest.where((a) => exists[a.path] != true).length;
+
+        return Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(40, 16, 40, 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (plan.visualStrategy.trim().isNotEmpty)
+                    Text(plan.visualStrategy.trim(),
+                        style: theme.textTheme.bodySmall, maxLines: 4, overflow: TextOverflow.ellipsis),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      WorkPlanUi.chip(context,
+                          snap.data == null ? 'checking…' : '$missing missing / ${plan.assetManifest.length}',
+                          color: missing == 0 ? Colors.green.shade700 : Colors.amber.shade800),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Checkbox(
+                              value: _placeGenerated,
+                              onChanged: (v) => setState(() => _placeGenerated = v ?? true)),
+                          Text('place generated image at the asset path', style: theme.textTheme.bodySmall),
+                        ],
+                      ),
+                      TextButton.icon(
+                        onPressed: () => setState(() => _assetsRefresh++),
+                        icon: const Icon(Icons.refresh, size: 18),
+                        label: const Text('Re-check'),
+                      ),
+                      TextButton.icon(
+                        onPressed: () => _copyMissingPrompts(plan, exists),
+                        icon: const Icon(Icons.copy, size: 18),
+                        label: const Text('Copy missing prompts'),
+                      ),
+                    ],
+                  ),
+                  Text(
+                    'Generated images land in assets/generated of the anchor project as always; with the checkbox on, the first image is also written to the manifest path. '
+                    '"Place file…" copies any picked file (e.g. one of nine pipeline candidates) to the path.',
+                    style: theme.textTheme.bodySmall,
+                  ),
+                ],
+              ),
+            ),
+            const Divider(height: 1),
+            Expanded(
+              child: ListView.builder(
+                padding: const EdgeInsets.fromLTRB(40, 12, 40, 40),
+                itemCount: plan.assetManifest.length,
+                itemBuilder: (context, i) {
+                  final a = plan.assetManifest[i];
+                  final has = exists[a.path] == true;
+                  final color = has ? Colors.green.shade700 : Colors.amber.shade800;
+
+                  return Card(
+                    margin: const EdgeInsets.only(bottom: 10),
+                    child: ExpansionTile(
+                      leading: Icon(has ? Icons.check_circle : Icons.image_not_supported_outlined,
+                          color: color, size: 22),
+                      title: Text(a.path, style: theme.textTheme.titleSmall),
+                      subtitle: Text(
+                        '${has ? 'exists' : 'missing'} · ${a.source.name} · ${a.aspectRatio}${a.purpose.isNotEmpty ? ' — ${a.purpose}' : ''}',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodySmall,
+                      ),
+                      childrenPadding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+                      expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (a.prompt.isNotEmpty) ...[
+                          Text(a.source == PlannedAssetSource.photo ? 'The shot' : 'Prompt',
+                              style: theme.textTheme.labelLarge),
+                          const SizedBox(height: 4),
+                          SelectableText(a.prompt, style: theme.textTheme.bodyMedium),
+                        ],
+                        if (a.note.isNotEmpty) ...[
+                          const SizedBox(height: 6),
+                          Text('Note: ${a.note}', style: theme.textTheme.bodySmall),
+                        ],
+                        const SizedBox(height: 10),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            if (a.isGeneratable)
+                              ElevatedButton.icon(
+                                onPressed: _busy ? null : () => _generateAsset(plan, a),
+                                icon: const Icon(Icons.auto_awesome, size: 18),
+                                label: Text(has ? 'Regenerate' : 'Generate'),
+                              ),
+                            OutlinedButton.icon(
+                              onPressed: _busy ? null : () => _placeAssetFile(plan, a),
+                              icon: const Icon(Icons.file_upload_outlined, size: 18),
+                              label: const Text('Place file…'),
+                            ),
+                            if (a.prompt.isNotEmpty)
+                              TextButton.icon(
+                                onPressed: () => _copyPrompt(a),
+                                icon: const Icon(Icons.copy, size: 18),
+                                label: const Text('Copy prompt'),
+                              ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
         );
       },
     );

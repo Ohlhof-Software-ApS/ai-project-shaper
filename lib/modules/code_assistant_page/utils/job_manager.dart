@@ -11,12 +11,13 @@ import 'package:http/http.dart' as http;
 
 /// Manages AI jobs. Multiple jobs run in parallel.
 ///
-/// Shaper 2.0 / WP3 semantics:
+/// Shaper 2.0 semantics:
 /// - `job.basePathSnapshot` is the ANCHOR project root (meta-store key).
 /// - Results persist META ONLY via `PersistableResult.saveToDisk(basePath)`
 ///   (images override this and write into the anchor project's asset area).
 /// - No git, no group snapshots, no orchestration: generated code reaches
 ///   disk exclusively through WorkPlanService.applyWp.
+/// - Every terminal transition stamps `finishedAt` (elapsed time in the tile).
 class AiCodeJobManager extends ChangeNotifier {
   AiCodeJobManager._internal();
 
@@ -151,6 +152,7 @@ class AiCodeJobManager extends ChangeNotifier {
       job.status = JobStatus.running;
       job.progress = null;
       job.outcome = null;
+      job.finishedAt = null;
       notifyListeners();
 
       final res = await job.generator(job.prompt);
@@ -182,6 +184,7 @@ class AiCodeJobManager extends ChangeNotifier {
       job.status = JobStatus.success;
       job.progress = 1.0;
       job.outcome = const JobOutcomeDetails.success();
+      job.finishedAt = DateTime.now();
       notifyListeners();
     } catch (e, st) {
       if (job.isCancelled) {
@@ -226,6 +229,7 @@ class AiCodeJobManager extends ChangeNotifier {
 
       job.status = JobStatus.error;
       job.error = e.toString();
+      job.finishedAt = DateTime.now();
       notifyListeners();
     }
   }
@@ -362,6 +366,7 @@ class AiCodeJobManager extends ChangeNotifier {
     job.progress = null;
     job.error = null;
     job.outcome = JobOutcomeDetails.userCancelled(reason: reason);
+    job.finishedAt ??= DateTime.now();
   }
 
   /// Cancels a job if active and removes it from the list. Active siblings of

@@ -1,5 +1,6 @@
 import 'package:ai_project_shaper/constants.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/simple_text_result.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/image_generation_options.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_source_factory.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/work_plan/work_plan_stages.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/models/context_image.dart';
@@ -14,14 +15,16 @@ import 'package:ai_project_shaper/modules/code_assistant_page/utils/job_models.d
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/project_config.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/project_snapshot_builder.dart';
 
-/// Shaper 2.0 / WP3: Ask + Images.
+/// Shaper 2.0: Ask + Images.
 ///
 /// - [askGenericAssistantWithParams]: General Assistant (no code), Project
 ///   Discussion (scoped code) and Discuss Build (scoped code + sparring
 ///   posture via [kDiscussBuildAddendum]); optional active plan as context.
-/// - [runArtworkPipeline]: imagine → n images per scene.
+/// - [runArtworkPipeline]: imagine → n images per scene, all with the same
+///   [ImageGenerationOptions] (aspect/resolution for both providers,
+///   model/quality/background for OpenAI).
 ///
-/// The plan/orchestration workflows moved to WorkPlanService.
+/// The plan/orchestration workflows live in WorkPlanService.
 class AssistantWorkflowService {
   AssistantWorkflowService._internal();
 
@@ -30,8 +33,7 @@ class AssistantWorkflowService {
   Future<void> runArtworkPipeline({
     required String promptInput,
     required List<ContextImage> contextImages,
-    required String imageAspectRatio,
-    required String imageResolution,
+    required ImageGenerationOptions imageOptions,
     required int imagesPerScene,
     required int numberOfScenes,
     required String rootPath,
@@ -52,6 +54,7 @@ class AssistantWorkflowService {
       ..writeln('# Artwork Pipeline Run')
       ..writeln('- images per scene: $imagesPerScene')
       ..writeln('- scenes: $numberOfScenes')
+      ..writeln('- image options: ${imageOptions.label}')
       ..writeln('- started: ${DateTime.now()}');
 
     final parentJob = AiCodeJobManager.instance.startJob(
@@ -99,9 +102,8 @@ class AssistantWorkflowService {
 
                 final res = await dsImage.createImage(
                   p,
+                  options: imageOptions,
                   contextImages: contextImages,
-                  aspectRatio: imageAspectRatio,
-                  resolution: imageResolution,
                 );
 
                 res.styleFolderName = 'pipeline';

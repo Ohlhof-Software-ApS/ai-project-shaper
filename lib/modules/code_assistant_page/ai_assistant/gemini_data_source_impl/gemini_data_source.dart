@@ -6,6 +6,7 @@ import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_da
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/artwork_description_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/image_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/simple_text_result.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/image_generation_options.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/shared_instructions.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/structured_call.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/gemini_data_source_impl/gemini_api_client.dart';
@@ -19,7 +20,7 @@ class GeminiDataSource extends AiDataSource {
     required this.projectRoot,
     required this.additionalInstructions,
     required this.apiKey,
-    String model = 'gemini-3.7-flash',
+    String model = 'gemini-3.8-flash',
     String imageModel = 'gemini-3.1-flash-image',
     GeminiApiClient? apiClient,
   })  : _client = apiClient ?? GeminiApiClient(apiKey: apiKey),
@@ -98,14 +99,13 @@ class GeminiDataSource extends AiDataSource {
     return result;
   }
 
+  /// Gemini reads aspectRatio + imageSize from [options]; the OpenAI-only
+  /// fields (model/quality/background/count) are ignored here.
   @override
   Future<ImageResult> createImage(
     String input, {
-    int n = 3,
-    String background = 'auto',
+    ImageGenerationOptions options = const ImageGenerationOptions(),
     List<ContextImage>? contextImages,
-    String? aspectRatio,
-    String? resolution,
   }) async {
     final extraParts = await _buildContextParts(contextImages);
 
@@ -121,8 +121,8 @@ class GeminiDataSource extends AiDataSource {
       'generationConfig': {
         'candidateCount': 1,
         'imageConfig': {
-          'aspectRatio': aspectRatio ?? '1:1',
-          'imageSize': resolution ?? '1K',
+          'aspectRatio': ImageAspectRatios.normalize(options.aspectRatio),
+          'imageSize': ImageResolutions.normalize(options.resolution),
         }
       }
     };

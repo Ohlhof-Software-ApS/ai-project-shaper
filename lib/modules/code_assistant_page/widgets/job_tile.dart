@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/image_result.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/model_pricing.dart';
 import 'package:flutter/material.dart';
 
 import '../utils/job_models.dart';
@@ -111,6 +113,7 @@ class JobTile extends StatelessWidget {
 
     final stateBadge = _buildStateBadge(context);
     final failureBadges = _buildFailureBadges(context);
+    final meterBadges = _buildMeterBadges(context);
 
     final tile = ListTile(
       tileColor: groupTint,
@@ -125,6 +128,8 @@ class JobTile extends StatelessWidget {
           Expanded(child: Text(head.toString(), overflow: TextOverflow.ellipsis)),
           const SizedBox(width: 8),
           stateBadge,
+          const SizedBox(width: 8),
+          _ElapsedChip(job: job),
           const SizedBox(width: 8),
           Text(
             _fmtTime(job.createdAt),
@@ -179,6 +184,8 @@ class JobTile extends StatelessWidget {
                   .toList(growable: false),
             ),
           if (!isChild) const SizedBox(height: 6),
+          if (meterBadges.isNotEmpty) Wrap(spacing: 6, runSpacing: 6, children: meterBadges),
+          if (meterBadges.isNotEmpty) const SizedBox(height: 6),
           if (failureBadges.isNotEmpty) Wrap(spacing: 6, runSpacing: 6, children: failureBadges),
           if (failureBadges.isNotEmpty) const SizedBox(height: 6),
           Text(
@@ -228,6 +235,23 @@ class JobTile extends StatelessWidget {
       ),
       child: tile,
     );
+  }
+
+  /// Tokens + estimated cost (terminal jobs only; usage comes from the raw
+  /// provider response so generic and build jobs alike show it).
+  List<Widget> _buildMeterBadges(BuildContext context) {
+    if (!job.isTerminal || job.status == JobStatus.cancelled) return const <Widget>[];
+    final out = <Widget>[];
+    final usage = job.usage;
+    if (usage.isKnown) out.add(_badge(context, usage.label, color: Colors.blueGrey));
+    if (usage.model.isNotEmpty) out.add(_badge(context, usage.model, color: Colors.blueGrey));
+    final cost = job.estimatedCostUsd;
+    if (cost != null) {
+      out.add(_badge(context, '~${ModelPricing.formatUsd(cost)}', color: Colors.teal));
+    } else if (usage.isKnown) {
+      out.add(_badge(context, 'price unknown for "${usage.model}"', color: Colors.blueGrey));
+    }
+    return out;
   }
 
   Widget _buildStateBadge(BuildContext context) {
@@ -335,5 +359,75 @@ class JobTile extends StatelessWidget {
     final parts = normalized.split('/').where((e) => e.trim().isNotEmpty).toList(growable: false);
     if (parts.isEmpty) return Platform.pathSeparator;
     return parts.last;
+  }
+}
+
+/// Elapsed wall time: ticks every second while the job is active, freezes
+/// at `finishedAt` afterwards.
+class _ElapsedChip extends StatefulWidget {
+  const _ElapsedChip({required this.job});
+
+  final GenerationJob job;
+
+  @override
+  State<_ElapsedChip> createState() => _ElapsedChipState();
+}
+
+class _ElapsedChipState extends State<_ElapsedChip> {
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _sync();
+  }
+
+  @override
+  void didUpdateWidget(covariant _ElapsedChip oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _sync();
+  }
+
+  void _sync() {
+    if (widget.job.isActive) {
+      _timer ??= Timer.periodic(const Duration(seconds: 1), (_) {
+        if (mounted) setState(() {});
+      });
+    } else {
+      _timer?.cancel();
+      _timer = null;
+    }
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final active = widget.job.isActive;
+    final color = active ? theme.colorScheme.primary : theme.colorScheme.onSurfaceVariant;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: color.withOpacity(0.10),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: color.withOpacity(0.35)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.timer_outlined, size: 13, color: color),
+          const SizedBox(width: 4),
+          Text(
+            ModelPricing.formatDuration(widget.job.elapsed),
+            style: theme.textTheme.bodySmall?.copyWith(color: color, fontWeight: FontWeight.w600),
+          ),
+        ],
+      ),
+    );
   }
 }

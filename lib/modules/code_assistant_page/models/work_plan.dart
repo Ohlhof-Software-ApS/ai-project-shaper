@@ -2,15 +2,20 @@ import 'dart:convert';
 
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/project_config.dart';
 
-/// Shaper 2.0 / WP2: the persistent Work Plan artifact plus the value objects
-/// the four build stages exchange (plan drafts, WP execution outputs, reviews).
+/// Shaper 2.0: the persistent Work Plan artifact plus the value objects the
+/// four build stages exchange (plan drafts, WP execution outputs, reviews).
 ///
 /// Storage (see WorkPlanStore):
 ///   {kAiProjectsFolderPath}/_ai_planning_meta_files/<project>/workplan_<id>/workplan.json
 /// Never inside a project repository.
 ///
+/// Visual layer (this round): a plan carries `visualStrategy` and an
+/// `assetManifest` — the factory's S1 asset manifest, human-in-the-loop.
+/// Every manifest entry also becomes a parked manual task; the plan view's
+/// Assets tab is the tool to work them off (exists/missing, generate, place).
+///
 /// The model is immutable; every mutation returns a new instance with a fresh
-/// `updatedAt`. The service (WP3) is the only writer, the store persists.
+/// `updatedAt`. The service is the only writer, the store persists.
 
 enum WorkPlanStatus { planned, executing, done }
 
@@ -19,6 +24,11 @@ enum WorkPackageStatus { pending, running, generated, applied, failed, skipped }
 enum WorkPackageSource { plan, revise, review }
 
 enum AssumptionStatus { open, confirmed, adjusted }
+
+/// Where an image comes from. `generate` = your image tools from the prompt,
+/// `photo` = a real photograph you take/provide, `existing` = a file from the
+/// asset list, `icon` = handled in code / icon kit.
+enum PlannedAssetSource { generate, photo, existing, icon, other }
 
 extension WorkPackageStatusX on WorkPackageStatus {
   String get label {
@@ -83,6 +93,9 @@ DateTime? _dateOf(dynamic raw) {
 
 String _normRel(String v) {
   var s = v.replaceAll('\\', '/').trim();
+  while (s.startsWith('./')) {
+    s = s.substring(2);
+  }
   while (s.startsWith('/')) {
     s = s.substring(1);
   }
@@ -154,6 +167,89 @@ class PlanAssumption {
     if (userNote.isNotEmpty) sb.write(' — user note: $userNote');
     return sb.toString();
   }
+}
+
+// ---------------------------------------------------------------------------
+// Planned assets (the visual layer)
+// ---------------------------------------------------------------------------
+
+class PlannedAsset {
+  /// Project-relative path the code references (effective-root relative in
+  /// cross-project configs), e.g. `public/images/hero.png`.
+  final String path;
+
+  /// Where/how it is used ("hero of the landing page", "card image service X").
+  final String purpose;
+
+  /// `16:9`, `1:1`, `3:4`, …
+  final String aspectRatio;
+
+  /// generate: the generation prompt (incl. shared style block).
+  /// photo: what the photograph should show.
+  final String prompt;
+
+  final PlannedAssetSource source;
+
+  /// Free note (style, fallback, "optional").
+  final String note;
+
+  const PlannedAsset({
+    required this.path,
+    this.purpose = '',
+    this.aspectRatio = '1:1',
+    this.prompt = '',
+    this.source = PlannedAssetSource.generate,
+    this.note = '',
+  });
+
+  static PlannedAssetSource _sourceOf(dynamic raw) {
+    final s = _str(raw).toLowerCase();
+    if (s.startsWith('gen')) return PlannedAssetSource.generate;
+    if (s.startsWith('photo') || s.startsWith('real')) return PlannedAssetSource.photo;
+    if (s.startsWith('exist')) return PlannedAssetSource.existing;
+    if (s.startsWith('icon')) return PlannedAssetSource.icon;
+    return _enumByName(PlannedAssetSource.values, raw, PlannedAssetSource.other);
+  }
+
+  factory PlannedAsset.fromJson(Map<String, dynamic> json) => PlannedAsset(
+        path: _normRel(_str(json['path'] ?? json['targetPath'])),
+        purpose: _str(json['purpose'] ?? json['description']),
+        aspectRatio: _str(json['aspectRatio']).isEmpty ? '1:1' : _str(json['aspectRatio']),
+        prompt: (json['prompt'] ?? '').toString().trim(),
+        source: _sourceOf(json['source']),
+        note: _str(json['note']),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'path': path,
+        'purpose': purpose,
+        'aspectRatio': aspectRatio,
+        'prompt': prompt,
+        'source': source.name,
+        'note': note,
+      };
+
+  String get fileName {
+    final idx = path.lastIndexOf('/');
+    return idx == -1 ? path : path.substring(idx + 1);
+  }
+
+  String get baseName {
+    final n = fileName;
+    final dot = n.lastIndexOf('.');
+    return dot <= 0 ? n : n.substring(0, dot);
+  }
+
+  bool get isGeneratable => source == PlannedAssetSource.generate && prompt.isNotEmpty;
+
+  String toPromptLine() {
+    final sb = StringBuffer('- $path ($aspectRatio, ${source.name}) — $purpose');
+    if (note.isNotEmpty) sb.write(' · $note');
+    return sb.toString();
+  }
+
+  String toManualTaskText() =>
+      'Provide asset `$path` ($aspectRatio, ${source.name}) — $purpose. See the Assets tab of the plan.';
 }
 
 // ---------------------------------------------------------------------------
@@ -354,7 +450,7 @@ class ManualTask {
 class PlanHistoryEntry {
   final DateTime at;
 
-  /// craft | revise | wp_execute | wp_apply | wp_skip | review | followups | assumptions
+  /// craft | revise | wp_execute | wp_apply | wp_skip | review | followups | assumptions | plan_check | asset
   final String kind;
   final String prompt;
   final String summary;
@@ -503,6 +599,8 @@ class PlanDraft {
   final List<PlanAssumption> assumptions;
   final List<WorkPackage> workPackages;
   final String changeSummary;
+  final String visualStrategy;
+  final List<PlannedAsset> assetManifest;
 
   const PlanDraft({
     required this.name,
@@ -512,7 +610,23 @@ class PlanDraft {
     required this.assumptions,
     required this.workPackages,
     this.changeSummary = '',
+    this.visualStrategy = '',
+    this.assetManifest = const <PlannedAsset>[],
   });
+
+  static List<PlannedAsset> parseAssets(dynamic raw) {
+    if (raw is! List) return const <PlannedAsset>[];
+    final out = <PlannedAsset>[];
+    final seen = <String>{};
+    for (final item in raw) {
+      if (item is! Map) continue;
+      final a = PlannedAsset.fromJson(Map<String, dynamic>.from(item));
+      if (a.path.isEmpty || a.path.contains('..')) continue;
+      if (!seen.add(a.path.toLowerCase())) continue;
+      out.add(a);
+    }
+    return out;
+  }
 
   factory PlanDraft.fromJson(Map<String, dynamic> json, {required WorkPackageSource source}) {
     final rawAssumptions = json['assumptions'];
@@ -547,6 +661,8 @@ class PlanDraft {
       assumptions: assumptions,
       workPackages: wps,
       changeSummary: (json['changeSummary'] ?? '').toString().trim(),
+      visualStrategy: (json['visualStrategy'] ?? '').toString().trim(),
+      assetManifest: parseAssets(json['assetManifest']),
     );
   }
 }
@@ -576,6 +692,10 @@ class WorkPlan {
   final List<ManualTask> manualTasks;
   final List<PlanHistoryEntry> history;
 
+  /// Markdown; `none` (or empty) = no visual layer (API work etc.).
+  final String visualStrategy;
+  final List<PlannedAsset> assetManifest;
+
   const WorkPlan({
     required this.id,
     required this.name,
@@ -593,6 +713,8 @@ class WorkPlan {
     required this.workPackages,
     this.manualTasks = const <ManualTask>[],
     this.history = const <PlanHistoryEntry>[],
+    this.visualStrategy = '',
+    this.assetManifest = const <PlannedAsset>[],
   });
 
   static String newId() => DateTime.now().microsecondsSinceEpoch.toString();
@@ -609,6 +731,9 @@ class WorkPlan {
     final now = DateTime.now();
     final wps = _renumberIfBroken(draft.workPackages);
 
+    var manual = _collectManualTasks(wps, const <ManualTask>[]);
+    manual = _addAssetTasks(manual, draft.assetManifest);
+
     return WorkPlan(
       id: id ?? newId(),
       name: draft.name.isEmpty ? 'Work plan ${_shortDate(now)}' : draft.name,
@@ -624,14 +749,17 @@ class WorkPlan {
       coreRisk: draft.coreRisk,
       assumptions: List.unmodifiable(draft.assumptions),
       workPackages: List.unmodifiable(wps),
-      manualTasks: List.unmodifiable(_collectManualTasks(wps, const <ManualTask>[])),
+      manualTasks: List.unmodifiable(manual),
+      visualStrategy: draft.visualStrategy,
+      assetManifest: List.unmodifiable(draft.assetManifest),
       history: [
         PlanHistoryEntry(
           at: now,
           kind: 'craft',
           prompt: prompt,
           summary: draft.changeSummary.isEmpty
-              ? 'Plan crafted with ${wps.length} work packages and ${draft.assumptions.length} assumptions.'
+              ? 'Plan crafted with ${wps.length} work packages, ${draft.assumptions.length} assumptions '
+                  'and ${draft.assetManifest.length} planned asset(s).'
               : draft.changeSummary,
         ),
       ],
@@ -644,8 +772,9 @@ class WorkPlan {
     if (rawA is List) {
       for (var i = 0; i < rawA.length; i++) {
         final item = rawA[i];
-        if (item is Map)
+        if (item is Map) {
           assumptions.add(PlanAssumption.fromJson(Map<String, dynamic>.from(item), fallbackIndex: i));
+        }
       }
     }
 
@@ -698,6 +827,8 @@ class WorkPlan {
       workPackages: List.unmodifiable(wps),
       manualTasks: List.unmodifiable(manual),
       history: List.unmodifiable(history),
+      visualStrategy: (json['visualStrategy'] ?? '').toString(),
+      assetManifest: List.unmodifiable(PlanDraft.parseAssets(json['assetManifest'])),
     );
   }
 
@@ -714,6 +845,8 @@ class WorkPlan {
         'goal': goal,
         'valueMoment': valueMoment,
         'coreRisk': coreRisk,
+        'visualStrategy': visualStrategy,
+        'assetManifest': assetManifest.map((a) => a.toJson()).toList(growable: false),
         'assumptions': assumptions.map((a) => a.toJson()).toList(growable: false),
         'workPackages': workPackages.map((w) => w.toJson()).toList(growable: false),
         'manualTasks': manualTasks.map((m) => m.toJson()).toList(growable: false),
@@ -730,6 +863,8 @@ class WorkPlan {
         'goal': goal,
         'valueMoment': valueMoment,
         'coreRisk': coreRisk,
+        'visualStrategy': visualStrategy,
+        'assetManifest': assetManifest.map((a) => a.toJson()).toList(growable: false),
         'assumptions': assumptions.map((a) => a.toJson()).toList(growable: false),
         'workPackages': workPackages.map((w) => w.toAiJson()).toList(growable: false),
         'manualTasks': manualTasks
@@ -748,6 +883,11 @@ class WorkPlan {
   int get pendingCount => workPackages.where((w) => w.status == WorkPackageStatus.pending).length;
   int get openAssumptionCount => assumptions.where((a) => a.isOpen).length;
   int get openManualTaskCount => manualTasks.where((m) => !m.done).length;
+
+  bool get hasVisualLayer {
+    final v = visualStrategy.trim().toLowerCase();
+    return assetManifest.isNotEmpty || (v.isNotEmpty && v != 'none' && v != '(none)');
+  }
 
   List<PlanAssumption> get openAssumptions => assumptions.where((a) => a.isOpen).toList(growable: false);
 
@@ -829,6 +969,8 @@ class WorkPlan {
     List<WorkPackage>? workPackages,
     List<ManualTask>? manualTasks,
     List<PlanHistoryEntry>? history,
+    String? visualStrategy,
+    List<PlannedAsset>? assetManifest,
   }) {
     return WorkPlan(
       id: id,
@@ -847,6 +989,8 @@ class WorkPlan {
       workPackages: workPackages == null ? this.workPackages : List.unmodifiable(workPackages),
       manualTasks: manualTasks == null ? this.manualTasks : List.unmodifiable(manualTasks),
       history: history == null ? this.history : List.unmodifiable(history),
+      visualStrategy: visualStrategy ?? this.visualStrategy,
+      assetManifest: assetManifest == null ? this.assetManifest : List.unmodifiable(assetManifest),
     );
   }
 
@@ -864,6 +1008,9 @@ class WorkPlan {
   /// Merges a revised draft. Protected packages (running/generated/applied/
   /// skipped) survive untouched, pending/failed ones are replaced by the draft,
   /// new packages get fresh indexes, assumption statuses never regress to open.
+  /// Asset manifest: a non-empty draft manifest replaces ours (the AI sends
+  /// the full list); an empty one keeps ours (conservative — assets already on
+  /// disk are never "unplanned" by an omission).
   WorkPlan applyRevision(PlanDraft draft, {required String prompt}) {
     final existingByIndex = <int, WorkPackage>{for (final w in workPackages) w.index: w};
     final protectedByIndex = <int, WorkPackage>{
@@ -897,6 +1044,10 @@ class WorkPlan {
     }
 
     final wps = merged.values.toList()..sort((a, b) => a.index.compareTo(b.index));
+    final assets = draft.assetManifest.isEmpty ? assetManifest : draft.assetManifest;
+
+    var manual = _collectManualTasks(wps, manualTasks);
+    manual = _addAssetTasks(manual, assets);
 
     final summary =
         draft.changeSummary.isEmpty ? 'Plan revised (${wps.length} work packages).' : draft.changeSummary;
@@ -906,9 +1057,11 @@ class WorkPlan {
       goal: draft.goal.isEmpty ? goal : draft.goal,
       valueMoment: draft.valueMoment.isEmpty ? valueMoment : draft.valueMoment,
       coreRisk: draft.coreRisk.isEmpty ? coreRisk : draft.coreRisk,
+      visualStrategy: draft.visualStrategy.isEmpty ? visualStrategy : draft.visualStrategy,
+      assetManifest: assets,
       assumptions: _mergeAssumptions(draft.assumptions),
       workPackages: wps,
-      manualTasks: _collectManualTasks(wps, manualTasks),
+      manualTasks: manual,
       history: [
         ...history,
         PlanHistoryEntry(at: DateTime.now(), kind: 'revise', prompt: prompt, summary: summary),
@@ -992,6 +1145,14 @@ class WorkPlan {
     return copyWith(manualTasks: list);
   }
 
+  /// Marks the manual task belonging to an asset done/undone (Assets tab).
+  WorkPlan setAssetTaskDone(PlannedAsset asset, bool done) {
+    final key = asset.toManualTaskText().trim().toLowerCase();
+    final list =
+        manualTasks.map((m) => m.dedupeKey == key ? m.copyWith(done: done) : m).toList(growable: false);
+    return copyWith(manualTasks: list);
+  }
+
   WorkPlan confirmAllOpenAssumptions() {
     final list = assumptions
         .map((a) => a.isOpen ? a.copyWith(status: AssumptionStatus.confirmed) : a)
@@ -1031,6 +1192,21 @@ class WorkPlan {
       ..writeln()
       ..writeln('## Core risk')
       ..writeln(coreRisk.trim().isEmpty ? '(none)' : coreRisk.trim())
+      ..writeln()
+      ..writeln('## Visual strategy')
+      ..writeln(visualStrategy.trim().isEmpty ? '(none)' : visualStrategy.trim())
+      ..writeln()
+      ..writeln('## Asset manifest (${assetManifest.length})');
+
+    if (assetManifest.isEmpty) {
+      sb.writeln('(none)');
+    } else {
+      for (final a in assetManifest) {
+        sb.writeln(a.toPromptLine());
+      }
+    }
+
+    sb
       ..writeln()
       ..writeln('## Assumptions');
 
@@ -1082,6 +1258,20 @@ class WorkPlan {
     return sb.toString();
   }
 
+  /// The PLANNED ASSETS block for executors / reviewers.
+  String plannedAssetsBlock() {
+    if (assetManifest.isEmpty) return '';
+    final sb = StringBuffer()
+      ..writeln(
+          '### PLANNED ASSETS (paths are the contract — reference them exactly; files may not exist on disk yet, code must tolerate that) ###');
+    if (visualStrategy.trim().isNotEmpty) sb.writeln('Visual strategy: ${visualStrategy.trim()}');
+    for (final a in assetManifest) {
+      sb.writeln(a.toPromptLine());
+    }
+    sb.writeln('### END PLANNED ASSETS ###');
+    return sb.toString();
+  }
+
   // ---------------------------------------------------------------------
   // Internals
   // ---------------------------------------------------------------------
@@ -1124,6 +1314,11 @@ class WorkPlan {
       out = _addManualTasks(out, w.manualTasks, w.index);
     }
     return out;
+  }
+
+  static List<ManualTask> _addAssetTasks(List<ManualTask> current, List<PlannedAsset> assets) {
+    if (assets.isEmpty) return current;
+    return _addManualTasks(current, assets.map((a) => a.toManualTaskText()).toList(growable: false), null);
   }
 
   static List<ManualTask> _addManualTasks(List<ManualTask> current, List<String> texts, int? wpIndex) {
