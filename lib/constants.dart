@@ -14,6 +14,8 @@ const kOpenAiApiKey = String.fromEnvironment('OPEN_AI_KEY', defaultValue: kUnkno
 const kGeminiApiKey = String.fromEnvironment('GEMINI_API_KEY', defaultValue: kUnknown);
 const String kClaudeApiKey = String.fromEnvironment('CLAUDE_API_KEY', defaultValue: kUnknown);
 
+const String kLyceumApiKey = String.fromEnvironment('LYCEUM_API_KEY', defaultValue: kUnknown);
+
 /// Centralized folder name for planning/meta files (conversations, work
 /// plans, results). Lives in the workspace meta store, never inside repos.
 const String kPlanningMetaDir = '_ai_planning_meta_files';

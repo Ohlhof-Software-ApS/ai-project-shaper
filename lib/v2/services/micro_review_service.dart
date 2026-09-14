@@ -43,7 +43,9 @@ class _Ref<T> {
 /// owner project (that project's files in full, everything else as surface
 /// map), then the seam-checking reducer without code. Follow-ups are
 /// appended as pending (never auto-executed this round); mapper verdicts
-/// refine the ledger; a red final gate marks the review not passed.
+/// refine the ledger; the tool forces NOT PASSED on a red final gate, an
+/// unsatisfied must-requirement, a mapper blocker or an open seam conflict —
+/// whatever the reducer said.
 class MicroReviewService {
   MicroReviewService._();
 
@@ -129,11 +131,13 @@ class MicroReviewService {
         );
         currentMicro = currentMicro.logStage(reduceRun.entry);
 
+        // ledger refinement from the mappers' verdicts, then the tool's own
+        // verdict on top of the reducer's flag
+        currentMicro = refineLedger(currentMicro, mappers);
+
         var output = ReviewReducePart.parse(reduceRun.result.json);
         output = enforceFinalGates(output, finalGates);
-
-        // ledger refinement from the mappers' verdicts
-        currentMicro = refineLedger(currentMicro, mappers);
+        output = enforceMustEvidence(output, currentMicro, mappers);
 
         // follow-ups (pending, never auto-executed) + their contracts
         final beforeMax = _maxIndex(current.workPackages);
@@ -189,13 +193,53 @@ class MicroReviewService {
   static ReviewReduceOutput enforceFinalGates(ReviewReduceOutput output, List<GateResult> finalGates) {
     final red = finalGates.where((g) => !g.ok).toList(growable: false);
     if (red.isEmpty || !output.passed) return output;
+    return _forceNotPassed(
+      output,
+      'the final gate is RED (${red.map((g) => g.label).join('; ')})',
+    );
+  }
 
+  /// The tool's evidence check on top of the reducer: NOT PASSED when a
+  /// must-requirement is not satisfied on the (refined) ledger, a mapper
+  /// reported a blocker, or the reducer itself listed an open seam conflict.
+  /// A claim without a citation never became "satisfied" in the first place
+  /// (see [refineLedger] and the verify parser), so "not satisfied" here means
+  /// "no cited evidence anywhere".
+  static ReviewReduceOutput enforceMustEvidence(
+    ReviewReduceOutput output,
+    MicroPlan micro,
+    List<ReviewMapOutput> mappers,
+  ) {
+    if (!output.passed) return output;
+    final reasons = <String>[];
+
+    final openMust = micro.requirements.where((q) => q.isMust && !q.isSatisfied).map((q) => q.id).toList();
+    if (openMust.isNotEmpty) {
+      reasons.add('must-requirement(s) without cited satisfaction on the ledger: ${openMust.join(', ')}');
+    }
+
+    for (final m in mappers) {
+      for (final f in m.findings) {
+        if (f.severity != ReviewSeverity.blocker) continue;
+        reasons.add('mapper blocker${m.projectFolder.isEmpty ? '' : ' (${m.projectFolder})'}: ${f.text}');
+      }
+    }
+
+    if (output.seamConflicts.isNotEmpty) {
+      reasons.add('${output.seamConflicts.length} open seam conflict(s) listed by the reducer');
+    }
+
+    if (reasons.isEmpty) return output;
+    return _forceNotPassed(output, reasons.map((r) => '- $r').join('\n'));
+  }
+
+  static ReviewReduceOutput _forceNotPassed(ReviewReduceOutput output, String reason) {
     final o = output.output;
     final verdict = StringBuffer(o.verdict.trim())
       ..writeln()
       ..writeln()
-      ..writeln('_Tool note: the final gate is RED (${red.map((g) => g.label).join('; ')}) — '
-          'the review is marked NOT PASSED regardless of the verdict above._');
+      ..writeln('_Tool note: the review is marked NOT PASSED regardless of the verdict above —_')
+      ..writeln(reason);
 
     return ReviewReduceOutput(
       output: PlanReviewOutput(

@@ -8,7 +8,8 @@ import 'package:ai_project_shaper/v2/models/wp_contract.dart';
 /// same WP outputs) so v1 and v2 can execute the same plan for an A/B. This
 /// sidecar carries what v2 adds: the externalised big picture (system spec,
 /// value/money moment, requirements ledger), the per-WP contracts, gate and
-/// verify results, spec amendments and the stage log.
+/// verify results, the paths each WP actually wrote, spec amendments and the
+/// stage log.
 ///
 /// Storage (see MicroPlanStore):
 ///   <meta>/<project>/workplan_<id>/micro/microplan.json
@@ -229,7 +230,8 @@ class WpVerifyResult {
       attempt: v2IntOf(json['attempt'], 1),
       passed: v2Bool(json['passed'], false),
       criteria: List.unmodifiable(criteria),
-      satisfiedRequirementIds: v2StringList(json['satisfiedRequirementIds']).map(_normId).toList(growable: false),
+      satisfiedRequirementIds:
+          v2StringList(json['satisfiedRequirementIds']).map(_normId).toList(growable: false),
       missingRequirementIds: v2StringList(json['missingRequirementIds']).map(_normId).toList(growable: false),
       seamDeviations: v2StringList(json['seamDeviations']),
       fixInstructions: (json['fixInstructions'] ?? '').toString().trim(),
@@ -377,7 +379,8 @@ class StageLogEntry {
 
   Duration get duration => Duration(milliseconds: durationMs);
 
-  String get label => '$stage${wpIndex == null ? '' : ' · WP $wpIndex'} · ${model.isEmpty ? provider : model}';
+  String get label =>
+      '$stage${wpIndex == null ? '' : ' · WP $wpIndex'} · ${model.isEmpty ? provider : model}';
 }
 
 /// One row of the ledger matrix.
@@ -408,6 +411,11 @@ class MicroPlan {
   final Map<int, WpContract> contracts;
   final Map<int, List<WpVerifyResult>> verifyResults;
   final Map<int, List<GateResult>> gateResults;
+
+  /// Effective-root relative paths ACTUALLY written per WP (from apply
+  /// reports), cumulative over rounds and re-runs — the basis for final
+  /// gates and manual review, also after a reload or a stepped WP.
+  final Map<int, List<String>> writtenPaths;
   final List<StageLogEntry> stageLog;
 
   /// The routing table as it was when the run started (stage → provider/model).
@@ -427,6 +435,7 @@ class MicroPlan {
     this.contracts = const <int, WpContract>{},
     this.verifyResults = const <int, List<WpVerifyResult>>{},
     this.gateResults = const <int, List<GateResult>>{},
+    this.writtenPaths = const <int, List<String>>{},
     this.stageLog = const <StageLogEntry>[],
     this.routingSnapshot = const <String, dynamic>{},
     this.valueMoment = '',
@@ -503,9 +512,11 @@ class MicroPlan {
       requirements: List.unmodifiable(reqs),
       specAmendments: List.unmodifiable(amendments),
       contracts: Map.unmodifiable(_contractsOf(json['contracts'])),
-      verifyResults: Map.unmodifiable(_listMapOf<WpVerifyResult>(
-          json['verifyResults'], (m) => WpVerifyResult.fromJson(m))),
-      gateResults: Map.unmodifiable(_listMapOf<GateResult>(json['gateResults'], (m) => GateResult.fromJson(m))),
+      verifyResults: Map.unmodifiable(
+          _listMapOf<WpVerifyResult>(json['verifyResults'], (m) => WpVerifyResult.fromJson(m))),
+      gateResults:
+          Map.unmodifiable(_listMapOf<GateResult>(json['gateResults'], (m) => GateResult.fromJson(m))),
+      writtenPaths: Map.unmodifiable(_pathsMapOf(json['writtenPaths'])),
       stageLog: List.unmodifiable(log),
       routingSnapshot: rawRouting is Map ? Map<String, dynamic>.from(rawRouting) : const <String, dynamic>{},
       valueMoment: (json['valueMoment'] ?? '').toString().trim(),
@@ -549,6 +560,18 @@ class MicroPlan {
     return out;
   }
 
+  static Map<int, List<String>> _pathsMapOf(dynamic raw) {
+    final out = <int, List<String>>{};
+    if (raw is! Map) return out;
+    raw.forEach((k, v) {
+      final idx = v2IntOf(k, -1);
+      if (idx < 0) return;
+      final list = v2StringList(v).map(v2NormRel).where((p) => p.isNotEmpty).toSet().toList()..sort();
+      if (list.isNotEmpty) out[idx] = List.unmodifiable(list);
+    });
+    return out;
+  }
+
   static Map<String, dynamic> _intKeyed<T>(Map<int, T> m, Object? Function(T) encode) {
     final keys = m.keys.toList()..sort();
     return <String, dynamic>{for (final k in keys) '$k': encode(m[k] as T)};
@@ -570,6 +593,7 @@ class MicroPlan {
             verifyResults, (l) => l.map((r) => r.toJson()).toList(growable: false)),
         'gateResults':
             _intKeyed<List<GateResult>>(gateResults, (l) => l.map((r) => r.toJson()).toList(growable: false)),
+        'writtenPaths': _intKeyed<List<String>>(writtenPaths, (l) => l),
         'stageLog': stageLog.map((e) => e.toJson()).toList(growable: false),
         'routingSnapshot': routingSnapshot,
       };
@@ -612,9 +636,23 @@ class MicroPlan {
     return list.last;
   }
 
+  /// Paths one WP actually wrote (all rounds, all re-runs).
+  List<String> writtenPathsFor(int wpIndex) => writtenPaths[wpIndex] ?? const <String>[];
+
+  /// Every path any WP of this plan actually wrote — what final gates and a
+  /// manual review must cover, independent of the current run's memory.
+  List<String> get allWrittenPaths {
+    final out = <String>{};
+    for (final l in writtenPaths.values) {
+      out.addAll(l);
+    }
+    final list = out.toList()..sort();
+    return list;
+  }
+
   /// Every WP index the sidecar knows (contracts, ledger, verify results).
   List<int> get knownWpIndexes {
-    final out = <int>{...contracts.keys, ...verifyResults.keys, ...gateResults.keys};
+    final out = <int>{...contracts.keys, ...verifyResults.keys, ...gateResults.keys, ...writtenPaths.keys};
     for (final q in requirements) {
       out.addAll(q.wpIndexes);
     }
@@ -670,8 +708,8 @@ class MicroPlan {
       final cells = <int, LedgerCell>{};
       for (final w in sortedWps) {
         final contract = contracts[w];
-        final referenced =
-            (contract != null && contract.requirementIds.any((x) => _normId(x) == id)) || q.wpIndexes.contains(w);
+        final referenced = (contract != null && contract.requirementIds.any((x) => _normId(x) == id)) ||
+            q.wpIndexes.contains(w);
         if (!referenced) {
           cells[w] = LedgerCell.none;
           continue;
@@ -708,6 +746,7 @@ class MicroPlan {
     Map<int, WpContract>? contracts,
     Map<int, List<WpVerifyResult>>? verifyResults,
     Map<int, List<GateResult>>? gateResults,
+    Map<int, List<String>>? writtenPaths,
     List<StageLogEntry>? stageLog,
     Map<String, dynamic>? routingSnapshot,
     String? valueMoment,
@@ -725,6 +764,7 @@ class MicroPlan {
       contracts: contracts == null ? this.contracts : Map.unmodifiable(contracts),
       verifyResults: verifyResults == null ? this.verifyResults : Map.unmodifiable(verifyResults),
       gateResults: gateResults == null ? this.gateResults : Map.unmodifiable(gateResults),
+      writtenPaths: writtenPaths == null ? this.writtenPaths : Map.unmodifiable(writtenPaths),
       stageLog: stageLog == null ? this.stageLog : List.unmodifiable(stageLog),
       routingSnapshot: routingSnapshot == null ? this.routingSnapshot : Map.unmodifiable(routingSnapshot),
       valueMoment: valueMoment ?? this.valueMoment,
@@ -784,6 +824,20 @@ class MicroPlan {
     final map = _copyLists<WpVerifyResult>(verifyResults);
     map.putIfAbsent(wpIndex, () => <WpVerifyResult>[]).add(r);
     return copyWith(verifyResults: map);
+  }
+
+  /// Records paths a WP actually wrote (apply report). Cumulative, deduped,
+  /// sorted — call it right after every apply, before anything that can fail.
+  MicroPlan recordWritten(int wpIndex, Iterable<String> relPaths) {
+    final clean = relPaths.map(v2NormRel).where((p) => p.isNotEmpty).toList();
+    if (clean.isEmpty) return this;
+    final map = <int, List<String>>{for (final e in writtenPaths.entries) e.key: List<String>.from(e.value)};
+    final list = map.putIfAbsent(wpIndex, () => <String>[]);
+    for (final p in clean) {
+      if (!list.contains(p)) list.add(p);
+    }
+    list.sort();
+    return copyWith(writtenPaths: map);
   }
 
   /// Ledger update from a verify result: satisfied ids → `satisfied` (+ merged

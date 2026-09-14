@@ -102,7 +102,7 @@ void main() {
           RoutingTable.presetClaudePlansFlashExecutes);
       expect(RoutingTable.preset('claude-full-context').presetName, RoutingTable.presetClaudeFullContext);
       expect(RoutingTable.preset('nope').presetName, RoutingTable.presetAllFlash);
-      expect(RoutingTable.presetNames.length, 4);
+      expect(RoutingTable.presetNames.length, 5);
     });
 
     test('withTarget reroutes one stage and marks the table custom', () {
@@ -129,7 +129,8 @@ void main() {
               maxOutputTokens: 16000,
             ),
           )
-          .copyWith(openaiCompatBaseUrl: 'https://eu.example/v1', openaiCompatApiKey: 'k1', presetName: 'my-mix');
+          .copyWith(
+              openaiCompatBaseUrl: 'https://eu.example/v1', openaiCompatApiKey: 'k1', presetName: 'my-mix');
 
       final json = jsonDecode(t.toPrettyJson()) as Map<String, dynamic>;
       expect(json['preset'], 'my-mix');
@@ -206,7 +207,8 @@ void main() {
       expect(
         router.isAvailable(
           V2Provider.openaiCompatible,
-          table: RoutingTable.allFlash().copyWith(openaiCompatBaseUrl: 'https://eu.example/v1', openaiCompatApiKey: 'k'),
+          table: RoutingTable.allFlash()
+              .copyWith(openaiCompatBaseUrl: 'https://eu.example/v1', openaiCompatApiKey: 'k'),
         ),
         isTrue,
       );
@@ -248,7 +250,8 @@ void main() {
 
       router.tableNotifier.value = RoutingTable.allFlash().withTarget(
         V2Stage.wpVerify,
-        const RouteTarget(provider: V2Provider.openaiCompatible, model: 'm', contextMode: ContextMode.selected),
+        const RouteTarget(
+            provider: V2Provider.openaiCompatible, model: 'm', contextMode: ContextMode.selected),
       );
       expect(
         () => router.dataSourceFor(V2Stage.wpVerify, projectRoot: '/p', additionalInstructions: ''),
@@ -364,7 +367,11 @@ void main() {
 
     test('fromJson accepts flat verifyCommands, string projects, budgetTokens alias and clamps', () {
       final cfg = V2Config.fromJson({
-        'projects': {'a': 'cmd a', 'b': {'command': 'cmd b'}, 'empty': {'verifyCommand': ''}},
+        'projects': {
+          'a': 'cmd a',
+          'b': {'command': 'cmd b'},
+          'empty': {'verifyCommand': ''}
+        },
         'verifyCommands': {'c': 'cmd c'},
         'fixLoopCap': -1,
         'budgetTokens': 90000,
@@ -396,8 +403,8 @@ void main() {
     });
 
     test('exit 3 → exit 3, stderr in tail', () async {
-      final r = await VerifyCommandRunner.run(
-          command: 'echo boom 1>&2; exit 3', workingDirectory: '.', attempt: 2);
+      final r =
+          await VerifyCommandRunner.run(command: 'echo boom 1>&2; exit 3', workingDirectory: '.', attempt: 2);
       expect(r.exitCode, 3);
       expect(r.ok, isFalse);
       expect(r.tail, contains('boom'));
@@ -415,7 +422,8 @@ void main() {
     });
 
     test('missing working directory → exit -1, never throws', () async {
-      final r = await VerifyCommandRunner.run(command: 'echo x', workingDirectory: '/definitely/not/here/xyz');
+      final r =
+          await VerifyCommandRunner.run(command: 'echo x', workingDirectory: '/definitely/not/here/xyz');
       expect(r.exitCode, -1);
       expect(r.tail, contains('failed to start'));
     });

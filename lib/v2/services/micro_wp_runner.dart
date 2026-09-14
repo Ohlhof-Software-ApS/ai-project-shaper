@@ -91,9 +91,9 @@ class _Ref<T> {
 }
 
 /// Micro Shaper v2: the per-WP loop as ONE job — select → execute → persist
-/// output → apply → refresh snapshot → gate → verify → fix (≤ cap) → ledger →
-/// commit → mark applied. Generated code reaches disk only through
-/// [WorkPlanFileApplier].
+/// output → apply → record writes → refresh snapshot → gate → verify → fix
+/// (≤ cap) → ledger → commit → mark applied. Generated code reaches disk only
+/// through [WorkPlanFileApplier].
 class MicroWpRunner {
   MicroWpRunner._();
 
@@ -172,7 +172,9 @@ class MicroWpRunner {
           onProgress?.call(
             attempt == 1 ? MicroRunPhase.executing : MicroRunPhase.fixing,
             attempt,
-            attempt == 1 ? 'WP $index — ${wp.title}: executing' : 'WP $index — ${wp.title}: fix round $attempt',
+            attempt == 1
+                ? 'WP $index — ${wp.title}: executing'
+                : 'WP $index — ${wp.title}: fix round $attempt',
           );
 
           final execTarget = router.targetFor(V2Stage.wpExecute);
@@ -222,7 +224,8 @@ class MicroWpRunner {
           await execResult.saveToDisk(basePath: root);
 
           // (4) apply — path-mistake candidates inside WP-owned folders are accepted as new
-          onProgress?.call(MicroRunPhase.applying, attempt, 'WP $index: applying ${out.output.files.length} file(s)');
+          onProgress?.call(
+              MicroRunPhase.applying, attempt, 'WP $index: applying ${out.output.files.length} file(s)');
           var inspections = await applier.inspectAll(out.output.files);
           final accept = <String>{};
           for (final ins in inspections) {
@@ -253,9 +256,13 @@ class MicroWpRunner {
             notes.add('Round $attempt: the executor returned no files.');
           }
 
-          // (5) refresh the snapshot for the written paths
+          // (5) record the actual writes on the sidecar FIRST — a provider
+          // failure in gate/verify must not lose what is on disk — then
+          // refresh the snapshot for the written paths
           final written = report.applied.map((a) => v2NormRel(a.relPath)).toList();
           writtenAll.addAll(written);
+          wpMicro = wpMicro.recordWritten(index, written);
+          wpMicro = await microStore.save(wpMicro);
           await ctx.refreshPaths(written);
 
           // (6) gates for every owner project that received writes
@@ -271,7 +278,7 @@ class MicroWpRunner {
           }
           gatesOk = gates.every((g) => g.ok);
 
-          // (7) fresh verify against the contract
+          // (7) fresh verify against the contract — validated by the tool
           onProgress?.call(MicroRunPhase.verifying, attempt, 'WP $index: verifying against the contract');
           final delivered = writtenAll.toList()..sort();
           final verifyTarget = router.targetFor(V2Stage.wpVerify);
@@ -282,7 +289,8 @@ class MicroWpRunner {
                   mode: ContextMode.full,
                   budgetTokens: config.contextBudgetTokens,
                 )
-              : ContextSelector.forFiles(ctx.files, ctx.map, delivered, budgetTokens: config.contextBudgetTokens);
+              : ContextSelector.forFiles(ctx.files, ctx.map, delivered,
+                  budgetTokens: config.contextBudgetTokens);
 
           final verifyInput = WpVerifyPart.buildInput(
             wp: wp,
@@ -307,6 +315,9 @@ class MicroWpRunner {
             verifyRun.result.json,
             attempt: attempt,
             mustRequirementIds: _mustIds(wpMicro, contract),
+            contractCriteria: contract.acceptanceCriteria,
+            contractRequirementIds: contract.requirementIds,
+            attachedFiles: verifySelection.fullFiles,
           );
           await microStore.saveVerify(root, planId, index, verify);
           wpMicro = wpMicro.recordVerify(index, verify);
@@ -346,7 +357,8 @@ class MicroWpRunner {
         final finalExec = execResult!;
         final rounds = round?.attempt ?? attempt;
 
-        wpMicro = wpMicro.applyVerifyToLedger(index, finalVerify).addAmendments(index, finalOut.specAmendments);
+        wpMicro =
+            wpMicro.applyVerifyToLedger(index, finalVerify).addAmendments(index, finalOut.specAmendments);
 
         final gateLabel = gates.isEmpty ? 'none' : (gatesOk ? 'green' : 'RED');
         final oneLiner = 'v2 · $rounds round(s) · gates $gateLabel · ${finalVerify.label}';
@@ -468,7 +480,7 @@ class MicroWpRunner {
       wpIndex: wpIndex,
       lastRound: done?.lastRound ?? (res is MicroWpRoundResult ? res : null),
       attempts: done?.attempts ?? 0,
-      writtenPaths: done?.writtenPaths ?? const <String>[],
+      writtenPaths: done?.writtenPaths ?? micro.writtenPathsFor(wpIndex),
       gates: done?.gates ?? const <GateResult>[],
       commits: done?.commits ?? const <String>[],
       notes: done?.notes ?? const <String>[],

@@ -15,7 +15,9 @@ import 'package:ai_project_shaper/v2/store/micro_plan_store.dart';
 
 String _microDir(String planId) => '$kPlanningMetaDir/${MicroPlanStore.microDirRel(planId)}';
 
-String _ts() => PersistantFileHelper.timestampYYYYMMddHHmmsss(DateTime.now());
+/// File-name timestamp (same format as the v1 `review_<ts>.json`). Named
+/// `_nowTs` so it never clashes with the `_ts` fields of the result classes.
+String _nowTs() => PersistantFileHelper.timestampYYYYMMddHHmmsss(DateTime.now());
 
 String _cell(String s) => s.replaceAll('|', '\\|').replaceAll('\n', ' ').trim();
 
@@ -39,8 +41,10 @@ String microVerifyMarkdown(WpVerifyResult v) {
 
   sb
     ..writeln()
-    ..writeln('- Satisfied requirement ids: ${v.satisfiedRequirementIds.isEmpty ? '(none)' : v.satisfiedRequirementIds.join(', ')}')
-    ..writeln('- Missing requirement ids: ${v.missingRequirementIds.isEmpty ? '(none)' : v.missingRequirementIds.join(', ')}');
+    ..writeln(
+        '- Satisfied requirement ids: ${v.satisfiedRequirementIds.isEmpty ? '(none)' : v.satisfiedRequirementIds.join(', ')}')
+    ..writeln(
+        '- Missing requirement ids: ${v.missingRequirementIds.isEmpty ? '(none)' : v.missingRequirementIds.join(', ')}');
 
   if (v.seamDeviations.isNotEmpty) {
     sb.writeln('- Seam deviations:');
@@ -101,7 +105,7 @@ class SpecCraftResult extends PersistableResult {
     this.callLabel = '',
     required super.commitMessage,
     super.rawJson,
-  }) : _ts = _ts();
+  }) : _ts = _nowTs();
 
   /// The run pauses here until the human accepts spec + ledger.
   bool get checkpointPending => !micro.specAccepted;
@@ -126,7 +130,8 @@ class SpecCraftResult extends PersistableResult {
       ..writeln('# Spec — ${plan.name}')
       ..writeln()
       ..writeln('- Plan id: $planId')
-      ..writeln('- Checkpoint: ${checkpointPending ? 'PENDING — accept or edit spec/ledger before planning' : 'accepted'}')
+      ..writeln(
+          '- Checkpoint: ${checkpointPending ? 'PENDING — accept or edit spec/ledger before planning' : 'accepted'}')
       ..writeln('- Requirements: ${draft.requirements.length} (${draft.mustCount} must)')
       ..writeln('- Value moment: ${draft.valueMoment.trim().isEmpty ? '(none)' : draft.valueMoment.trim()}')
       ..writeln('- Money moment: ${draft.moneyMoment.trim().isEmpty ? '(none)' : draft.moneyMoment.trim()}')
@@ -198,7 +203,7 @@ class MicroPlanCraftResult extends PersistableResult {
     this.callLabel = '',
     required super.commitMessage,
     super.rawJson,
-  }) : _ts = _ts();
+  }) : _ts = _nowTs();
 
   @override
   Map<String, String> filesToPersist() => {
@@ -234,7 +239,7 @@ class MicroPlanCraftResult extends PersistableResult {
 
     if (callLabel.isNotEmpty) {
       sb
-        ..writeln('_AI call: $callLabel_')
+        ..writeln('_AI call: ${callLabel}_')
         ..writeln();
     }
 
@@ -354,7 +359,8 @@ class MicroWpRoundResult extends PersistableResult {
       ..writeln('## Executor summary')
       ..writeln(output.output.summary.trim().isEmpty ? '(none)' : output.output.summary.trim())
       ..writeln()
-      ..writeln('- Requirements addressed (claim): ${output.requirementsAddressed.isEmpty ? '(none)' : output.requirementsAddressed.join(', ')}');
+      ..writeln(
+          '- Requirements addressed (claim): ${output.requirementsAddressed.isEmpty ? '(none)' : output.requirementsAddressed.join(', ')}');
 
     if (output.specAmendments.isNotEmpty) {
       sb.writeln('- Spec amendments:');
@@ -424,7 +430,7 @@ class MicroVerifyCalibrationResult extends PersistableResult {
     this.callLabel = '',
     required super.commitMessage,
     super.rawJson,
-  }) : _ts = _ts();
+  }) : _ts = _nowTs();
 
   String get _base => 'wp_${wpIndex.toString().padLeft(2, '0')}_verify_calibration_$_ts';
 
@@ -493,7 +499,7 @@ class MicroReviewResult extends PersistableResult {
     this.callLabel = '',
     required super.commitMessage,
     super.rawJson,
-  }) : _ts = _ts();
+  }) : _ts = _nowTs();
 
   bool get passed => output.passed;
 
@@ -629,6 +635,7 @@ class MicroRunSummary {
     if (cancelled) return 'CANCELLED';
     if (failedWpIndex != null) return 'FAILED at WP $failedWpIndex: ${failureReason ?? '(no reason)'}';
     if (failureReason != null) return 'FAILED: $failureReason';
+    if (reviewPassed == false) return 'COMPLETED — review NOT PASSED';
     return 'COMPLETED';
   }
 
@@ -648,14 +655,17 @@ class MicroRunSummary {
           '${verifyPassedByWp[k] == false ? ' (verify open)' : ''}').join(', ')}');
     }
 
-    sb.writeln('- Final gates: ${finalGates.isEmpty ? '(none run)' : finalGates.map((g) => g.label).join('; ')}');
+    sb.writeln(
+        '- Final gates: ${finalGates.isEmpty ? '(none run)' : finalGates.map((g) => g.label).join('; ')}');
 
     if (requirementCount > 0) {
-      sb.writeln('- Ledger: $mustSatisfied/$mustCount must-requirements satisfied · $satisfiedCount/$requirementCount total');
+      sb.writeln(
+          '- Ledger: $mustSatisfied/$mustCount must-requirements satisfied · $satisfiedCount/$requirementCount total');
     }
 
     if (reviewPassed != null) {
-      sb.writeln('- Review: ${reviewPassed! ? 'PASSED' : 'NOT PASSED'} · $followUpsAppended follow-up(s) appended · ${seamConflicts.length} seam conflict(s)');
+      sb.writeln(
+          '- Review: ${reviewPassed! ? 'PASSED' : 'NOT PASSED'} · $followUpsAppended follow-up(s) appended · ${seamConflicts.length} seam conflict(s)');
     }
 
     sb.writeln('- Commits: ${commits.isEmpty ? '(none)' : commits.length}');

@@ -5,6 +5,8 @@ import 'package:ai_project_shaper/constants.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_data_source.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/claude_data_source/claude_data_source.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/gemini_data_source_impl/gemini_data_source.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/lyceum_data_source/lyceum_data_source.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/lyceum_data_source/lyceum_models.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/meta_store.dart';
 import 'package:ai_project_shaper/v2/context/context_selector.dart';
 import 'package:ai_project_shaper/v2/models/v2_json.dart';
@@ -14,7 +16,11 @@ import 'package:flutter/foundation.dart';
 
 /// Micro Shaper v2: the providers a stage can be routed to. Never touches
 /// `AiSourceFactory` — v2 builds its datasources itself.
-enum V2Provider { gemini, claude, openaiCompatible }
+///
+/// `lyceum` is the EU open-weight slot with the v1 `LyceumDataSource`
+/// (one shared endpoint, per-stage model id); `openaiCompatible` stays the
+/// generic chat-completions slot for any other endpoint.
+enum V2Provider { gemini, claude, lyceum, openaiCompatible }
 
 extension V2ProviderX on V2Provider {
   /// Routing key as used in `v2_routing.json` and the stage log.
@@ -24,6 +30,8 @@ extension V2ProviderX on V2Provider {
         return 'gemini';
       case V2Provider.claude:
         return 'claude';
+      case V2Provider.lyceum:
+        return 'lyceum';
       case V2Provider.openaiCompatible:
         return 'openai_compatible';
     }
@@ -36,6 +44,8 @@ extension V2ProviderX on V2Provider {
         return 'Gemini';
       case V2Provider.claude:
         return 'Claude';
+      case V2Provider.lyceum:
+        return 'Lyceum (EU open weights)';
       case V2Provider.openaiCompatible:
         return 'OpenAI-compatible';
     }
@@ -62,6 +72,12 @@ const String kV2FlashModel = 'gemini-3.8-flash';
 /// The Claude model of the Claude presets.
 const String kV2ClaudeModel = 'claude-fable-5-1';
 
+/// The Lyceum model of the `lyceum-executes` preset.
+const String kV2LyceumModel = LyceumModels.defaultModel;
+
+/// Output cap the Lyceum datasource is given when a route does not say otherwise.
+const int kV2LyceumMaxOutputTokens = 65536;
+
 const Map<V2Stage, ContextMode> _kDefaultContextModes = {
   V2Stage.specCraft: ContextMode.surface,
   V2Stage.planCraft: ContextMode.surface,
@@ -71,8 +87,23 @@ const Map<V2Stage, ContextMode> _kDefaultContextModes = {
   V2Stage.reviewReduce: ContextMode.none,
 };
 
+/// Default model of a provider when a preset builds a table.
+String v2DefaultModelFor(V2Provider provider) {
+  switch (provider) {
+    case V2Provider.gemini:
+      return kV2FlashModel;
+    case V2Provider.claude:
+      return kV2ClaudeModel;
+    case V2Provider.lyceum:
+      return kV2LyceumModel;
+    case V2Provider.openaiCompatible:
+      return kV2FlashModel;
+  }
+}
+
 /// Where one stage goes: provider, model, how much context it sees and an
-/// optional output-token cap (used by the OpenAI-compatible provider).
+/// optional output-token cap (used by the Lyceum and OpenAI-compatible
+/// providers).
 class RouteTarget {
   final V2Provider provider;
   final String model;
@@ -107,7 +138,8 @@ class RouteTarget {
         if (maxOutputTokens != null) 'maxOutputTokens': maxOutputTokens,
       };
 
-  RouteTarget copyWith({V2Provider? provider, String? model, ContextMode? contextMode, int? maxOutputTokens}) {
+  RouteTarget copyWith(
+      {V2Provider? provider, String? model, ContextMode? contextMode, int? maxOutputTokens}) {
     return RouteTarget(
       provider: provider ?? this.provider,
       model: model ?? this.model,
@@ -127,6 +159,7 @@ class RoutingTable {
   static const String presetAllClaude = 'all-claude';
   static const String presetClaudePlansFlashExecutes = 'claude-plans-flash-executes';
   static const String presetClaudeFullContext = 'claude-full-context';
+  static const String presetLyceumExecutes = 'lyceum-executes';
   static const String presetCustom = 'custom';
 
   /// The presets the UI offers, in display order.
@@ -135,6 +168,7 @@ class RoutingTable {
     presetAllClaude,
     presetClaudePlansFlashExecutes,
     presetClaudeFullContext,
+    presetLyceumExecutes,
   ];
 
   final Map<V2Stage, RouteTarget> routes;
@@ -157,8 +191,9 @@ class RoutingTable {
       for (final s in V2Stage.values)
         s: RouteTarget(
           provider: providerOf(s),
-          model: providerOf(s) == V2Provider.claude ? kV2ClaudeModel : kV2FlashModel,
+          model: v2DefaultModelFor(providerOf(s)),
           contextMode: modeOf?.call(s) ?? _kDefaultContextModes[s]!,
+          maxOutputTokens: providerOf(s) == V2Provider.lyceum ? kV2LyceumMaxOutputTokens : null,
         ),
     };
   }
@@ -173,10 +208,9 @@ class RoutingTable {
 
   /// Claude thinks (spec, plan, review reducer), Flash executes and verifies.
   factory RoutingTable.claudePlansFlashExecutes() => RoutingTable(
-        routes: _build((s) =>
-            s == V2Stage.specCraft || s == V2Stage.planCraft || s == V2Stage.reviewReduce
-                ? V2Provider.claude
-                : V2Provider.gemini),
+        routes: _build((s) => s == V2Stage.specCraft || s == V2Stage.planCraft || s == V2Stage.reviewReduce
+            ? V2Provider.claude
+            : V2Provider.gemini),
         presetName: presetClaudePlansFlashExecutes,
       );
 
@@ -185,9 +219,19 @@ class RoutingTable {
   factory RoutingTable.claudeFullContext() => RoutingTable(
         routes: _build(
           (_) => V2Provider.claude,
-          modeOf: (s) => s == V2Stage.wpExecute || s == V2Stage.wpVerify ? ContextMode.full : _kDefaultContextModes[s]!,
+          modeOf: (s) =>
+              s == V2Stage.wpExecute || s == V2Stage.wpVerify ? ContextMode.full : _kDefaultContextModes[s]!,
         ),
         presetName: presetClaudeFullContext,
+      );
+
+  /// Flash thinks (spec, plan, review reducer), the Lyceum open-weight model
+  /// executes, verifies and maps — the EU sovereignty experiment.
+  factory RoutingTable.lyceumExecutes() => RoutingTable(
+        routes: _build((s) => s == V2Stage.wpExecute || s == V2Stage.wpVerify || s == V2Stage.reviewMap
+            ? V2Provider.lyceum
+            : V2Provider.gemini),
+        presetName: presetLyceumExecutes,
       );
 
   /// Preset by name; unknown names yield the Flash default.
@@ -199,6 +243,8 @@ class RoutingTable {
         return RoutingTable.claudePlansFlashExecutes();
       case presetClaudeFullContext:
         return RoutingTable.claudeFullContext();
+      case presetLyceumExecutes:
+        return RoutingTable.lyceumExecutes();
       default:
         return RoutingTable.allFlash();
     }
@@ -306,7 +352,7 @@ class RoutingTable {
 }
 
 /// Micro Shaper v2: stage → provider/model/context mode, persisted in
-/// `<workspace meta root>/v2_routing.json` (defaults written when absent).
+/// `<workspace meta>/v2_routing.json` (defaults written when absent).
 /// Builds the datasources for a stage without touching `AiSourceFactory`.
 class StageRouter {
   StageRouter._();
@@ -401,6 +447,14 @@ class StageRouter {
           additionalInstructions: additionalInstructions,
           model: t.model,
         );
+      case V2Provider.lyceum:
+        return LyceumDataSource(
+          apiKey: kLyceumApiKey,
+          projectRoot: projectRoot,
+          additionalInstructions: additionalInstructions,
+          model: t.model,
+          maxOutputTokens: t.maxOutputTokens ?? kV2LyceumMaxOutputTokens,
+        );
       case V2Provider.openaiCompatible:
         final baseUrl = (table.openaiCompatBaseUrl ?? '').trim();
         if (baseUrl.isEmpty) {
@@ -428,6 +482,8 @@ class StageRouter {
         return kGeminiApiKey.trim() != kUnknown && kGeminiApiKey.trim().isNotEmpty;
       case V2Provider.claude:
         return kClaudeApiKey.trim() != kUnknown && kClaudeApiKey.trim().isNotEmpty;
+      case V2Provider.lyceum:
+        return kLyceumApiKey.trim() != kUnknown && kLyceumApiKey.trim().isNotEmpty;
       case V2Provider.openaiCompatible:
         return tbl.hasCompatEndpoint && tbl.effectiveCompatApiKey.isNotEmpty;
     }

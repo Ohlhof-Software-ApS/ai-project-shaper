@@ -28,16 +28,22 @@ class GateTarget {
 /// analyze, dart analyze …) through `/bin/sh -c` in the project root and
 /// returns a [GateResult] with the ANSI-stripped tail of the combined output.
 /// Gate failures never throw — they are data for the fix loop.
+///
+/// Timeout: SIGTERM to the shell, [killGrace] later SIGKILL, exit code -1 and
+/// a note in the tail. Deliberately no process groups / FFI: a child the
+/// shell spawned (a compiler, a dev server) may survive the shell — the note
+/// tells you to check, the gate itself is reliably red.
 class VerifyCommandRunner {
   VerifyCommandRunner._();
 
   static const int tailLines = 120;
   static const int tailChars = 12000;
   static const Duration defaultTimeout = Duration(minutes: 10);
+  static const Duration killGrace = Duration(seconds: 5);
 
   static final RegExp _ansi = RegExp(r'\x1B(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1B]*(?:\x07|\x1B\\))');
 
-  /// Runs [command] in [workingDirectory]; kills it after [timeout]
+  /// Runs [command] in [workingDirectory]; terminates it after [timeout]
   /// (exit code -1, the tail notes the timeout). A command that cannot even
   /// start (missing directory, no shell) is exit code -1 with the error text.
   static Future<GateResult> run({
@@ -70,11 +76,24 @@ class VerifyCommandRunner {
 
     var exitCode = -1;
     var timedOut = false;
+    var forced = false;
     try {
       exitCode = await process.exitCode.timeout(timeout);
     } on TimeoutException {
       timedOut = true;
-      process.kill(ProcessSignal.sigkill);
+      exitCode = -1;
+      process.kill(ProcessSignal.sigterm);
+      try {
+        await process.exitCode.timeout(killGrace);
+      } on TimeoutException {
+        forced = true;
+        process.kill(ProcessSignal.sigkill);
+        try {
+          await process.exitCode.timeout(const Duration(seconds: 3));
+        } catch (_) {
+          // The shell refused to die within the grace — reported below.
+        }
+      }
     }
 
     try {
@@ -89,7 +108,9 @@ class VerifyCommandRunner {
 
     var tail = tailOf(buf.toString());
     if (timedOut) {
-      final note = '[gate] `$command` timed out after ${timeout.inSeconds}s and was killed.';
+      final note = '[gate] `$command` timed out after ${timeout.inSeconds}s and was terminated'
+          '${forced ? ' (SIGTERM ignored, SIGKILL sent)' : ' (SIGTERM)'}. '
+          'Children the shell spawned may still run — check `ps` before the next round.';
       tail = tail.isEmpty ? note : '$tail\n$note';
     }
 
@@ -111,7 +132,8 @@ class VerifyCommandRunner {
   }) async {
     final out = <GateResult>[];
     for (final t in targets) {
-      out.add(await run(command: t.command, workingDirectory: t.projectRoot, timeout: timeout, attempt: attempt));
+      out.add(
+          await run(command: t.command, workingDirectory: t.projectRoot, timeout: timeout, attempt: attempt));
     }
     return out;
   }

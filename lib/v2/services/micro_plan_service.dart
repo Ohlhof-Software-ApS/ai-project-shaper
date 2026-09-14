@@ -103,7 +103,8 @@ class MicroPlanService {
 
     final planId = WorkPlan.newId();
     final caller = MicroStageCaller(rootPath: rootPath, planId: planId);
-    final input = SpecCraftPart.buildInput(intent: text, hasConversation: historyJson != null, myNote: myNote);
+    final input =
+        SpecCraftPart.buildInput(intent: text, hasConversation: historyJson != null, myNote: myNote);
 
     return _manager.startJob(
       type: JobType.planCraft,
@@ -171,7 +172,8 @@ class MicroPlanService {
           draft: draft,
           micro: micro,
           callLabel: run.label,
-          commitMessage: run.result.commitMessage.isEmpty ? 'v2 spec for "${plan.name}"' : run.result.commitMessage,
+          commitMessage:
+              run.result.commitMessage.isEmpty ? 'v2 spec for "${plan.name}"' : run.result.commitMessage,
           rawJson: run.result.rawResponseJson,
         );
       },
@@ -189,7 +191,8 @@ class MicroPlanService {
     var micro = await loadOrCreateMicro(current);
 
     if (editedSpec != null || editedRequirements != null) {
-      micro = micro.withSpecAndRequirements(editedSpec ?? micro.systemSpec, editedRequirements ?? micro.requirements);
+      micro = micro.withSpecAndRequirements(
+          editedSpec ?? micro.systemSpec, editedRequirements ?? micro.requirements);
     }
     micro = micro.acceptSpec();
 
@@ -312,7 +315,8 @@ class MicroPlanService {
           changeSummary: draft.changeSummary,
           coverageWarnings: warnings,
           callLabel: run.label,
-          commitMessage: run.result.commitMessage.isEmpty ? 'v2 plan for "${latest.name}"' : run.result.commitMessage,
+          commitMessage:
+              run.result.commitMessage.isEmpty ? 'v2 plan for "${latest.name}"' : run.result.commitMessage,
           rawJson: run.result.rawResponseJson,
         );
       },
@@ -427,7 +431,8 @@ class MicroPlanService {
     await _awaitJob(job);
     final res = job.result;
     if (job.status != JobStatus.success || res is! SpecCraftResult) {
-      summary.failureReason = 'spec craft failed: ${job.error ?? job.outcome?.reasonLabel ?? job.status.label}';
+      summary.failureReason =
+          'spec craft failed: ${job.error ?? job.outcome?.reasonLabel ?? job.status.label}';
       _setProgress(job.workPlanId ?? '', MicroRunPhase.done, message: summary.resultLabel);
       return summary;
     }
@@ -475,7 +480,8 @@ class MicroPlanService {
         final job = await craftPlan(current);
         await _awaitJob(job);
         if (job.status != JobStatus.success) {
-          summary.failureReason = 'plan craft failed: ${job.error ?? job.outcome?.reasonLabel ?? job.status.label}';
+          summary.failureReason =
+              'plan craft failed: ${job.error ?? job.outcome?.reasonLabel ?? job.status.label}';
           return summary;
         }
         current = await _reloadPlan(current);
@@ -502,7 +508,8 @@ class MicroPlanService {
         final next = current.nextPendingWp;
         if (next == null) break;
 
-        _setProgress(current.id, MicroRunPhase.executing, wp: next.index, message: 'WP ${next.index} — ${next.title}');
+        _setProgress(current.id, MicroRunPhase.executing,
+            wp: next.index, message: 'WP ${next.index} — ${next.title}');
         final planId = current.id;
 
         final run = await MicroWpRunner.run(
@@ -544,10 +551,12 @@ class MicroPlanService {
       final runFinished = !summary.cancelled && summary.failedWpIndex == null;
 
       if (runFinished && summary.executedWps.isNotEmpty) {
-        // Final gates for every project that received writes.
+        // Final gates for every project that received writes — in this run
+        // AND in earlier stepped WPs / continuations (sidecar record).
         _setProgress(current.id, MicroRunPhase.gating, message: 'Final gates');
+        final cumulativeWrites = <String>{...writtenAll, ...micro.allWrittenPaths};
         final targets = VerifyCommandRunner.gatesFor(
-          writtenRelPaths: writtenAll,
+          writtenRelPaths: cumulativeWrites,
           snapshot: ctx.snapshot,
           config: config,
         );
@@ -579,6 +588,7 @@ class MicroPlanService {
           summary.followUpsAppended = result.output.output.followUpWorkPackages.length;
           summary.seamConflicts.addAll(result.output.seamConflicts);
         } else {
+          summary.failureReason = 'review did not complete: ${ro.failureReason ?? 'unknown'}';
           summary.notes.add('Review job did not succeed: ${ro.failureReason ?? 'unknown'}');
         }
       }
@@ -607,6 +617,8 @@ class MicroPlanService {
   /// Verifies a stored `wp_NN_output.json` against its contract with the
   /// routed `wp_verify` model — the mutation test. Never touches the ledger;
   /// the verdict is persisted as `micro/wp_NN_verify_calibration_<ts>.json`.
+  /// Runs through the same tool validation as a real round (criteria
+  /// completeness, citations inside the attached files, id linking).
   Future<WpVerifyResult> verifyStoredOutput({
     required WorkPlan plan,
     required int wpIndex,
@@ -616,11 +628,14 @@ class MicroPlanService {
     final root = current.projectRoot;
 
     final wp = current.wpByIndex(wpIndex);
-    if (wp == null) throw MicroPlanServiceException('Work package $wpIndex does not exist in "${current.name}".');
+    if (wp == null) {
+      throw MicroPlanServiceException('Work package $wpIndex does not exist in "${current.name}".');
+    }
 
     final output = await _store.readWpOutput(root, current.id, wpIndex);
     if (output == null) {
-      throw MicroPlanServiceException('No stored output for WP $wpIndex (wp_${wpIndex.toString().padLeft(2, '0')}_output.json).');
+      throw MicroPlanServiceException(
+          'No stored output for WP $wpIndex (wp_${wpIndex.toString().padLeft(2, '0')}_output.json).');
     }
 
     final micro = await loadOrCreateMicro(current);
@@ -647,7 +662,8 @@ class MicroPlanService {
     ]..sort((a, b) => a.filePath.toLowerCase().compareTo(b.filePath.toLowerCase()));
     final map = SurfaceExtractor.buildMap(files, cache: ctx.surfaceCache);
 
-    final selection = ContextSelector.forFiles(files, map, outputPaths, budgetTokens: config.contextBudgetTokens);
+    final selection =
+        ContextSelector.forFiles(files, map, outputPaths, budgetTokens: config.contextBudgetTokens);
     final surfaceFiles = selection.hasSurface ? map.paths.difference(selection.fullPaths.toSet()).length : 0;
 
     final mustIds = <String>[];
@@ -685,7 +701,14 @@ class MicroPlanService {
           wpIndex: wpIndex,
           surfaceFilesOverride: surfaceFiles,
         );
-        final verify = WpVerifyPart.parse(run.result.json, attempt: 1, mustRequirementIds: mustIds);
+        final verify = WpVerifyPart.parse(
+          run.result.json,
+          attempt: 1,
+          mustRequirementIds: mustIds,
+          contractCriteria: effectiveContract.acceptanceCriteria,
+          contractRequirementIds: effectiveContract.requirementIds,
+          attachedFiles: selection.fullFiles,
+        );
         return MicroVerifyCalibrationResult(
           planId: current.id,
           wpIndex: wpIndex,
@@ -819,7 +842,8 @@ class MicroPlanService {
 
     for (final wp in plan.workPackages.where((w) => !w.isDone)) {
       for (final f in wp.files) {
-        final d = PersistantFileHelper.inspectStrictInsideScopes(f, projectRoot: root, scopeFolderPaths: writeScopes);
+        final d = PersistantFileHelper.inspectStrictInsideScopes(f,
+            projectRoot: root, scopeFolderPaths: writeScopes);
         if (!d.isAllowed) {
           warnings.add('WP ${wp.index} lists "$f": ${d.reason}');
           continue;
@@ -831,14 +855,16 @@ class MicroPlanService {
         owners.putIfAbsent(d.normalizedRelativePath, () => <int>[]).add(wp.index);
       }
       for (final h in wp.hubFiles) {
-        final d = PersistantFileHelper.inspectStrictInsideScopes(h, projectRoot: root, scopeFolderPaths: writeScopes);
+        final d = PersistantFileHelper.inspectStrictInsideScopes(h,
+            projectRoot: root, scopeFolderPaths: writeScopes);
         if (!d.isAllowed) warnings.add('WP ${wp.index} hub file "$h": ${d.reason}');
       }
     }
 
     for (final e in owners.entries) {
       if (e.value.length > 1) {
-        warnings.add('"${e.key}" is owned by WP ${e.value.join(' and ')} — exclusive ownership violated; consider hubFiles.');
+        warnings.add(
+            '"${e.key}" is owned by WP ${e.value.join(' and ')} — exclusive ownership violated; consider hubFiles.');
       }
     }
 

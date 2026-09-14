@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:ai_project_shaper/constants.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/code_assistant_page.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/global_job_starter.dart';
@@ -14,6 +12,8 @@ void main() async {
   print('gemini key is know: ${!geminiKeyIsUnknown}');
   final claudeKeyIsUnknown = kClaudeApiKey.contains(kUnknown);
   print('claude key is know: ${!claudeKeyIsUnknown}');
+  final lyceumKeyIsUnknown = kLyceumApiKey.contains(kUnknown);
+  print('lyceum key is know: ${!lyceumKeyIsUnknown}');
 
   GlobalJobStarter.instance.attach(AiCodeJobManager.instance);
 
