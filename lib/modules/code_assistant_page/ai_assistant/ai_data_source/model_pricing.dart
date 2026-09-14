@@ -10,29 +10,38 @@ class TokenPrice {
 
 /// Hardcoded price list — the shaper's equivalent of the API's manual
 /// `model_prices` table. Prices change rarely; the model names change more
-/// often, hence PREFIX matching (longest prefix wins): `gemini-3.8-flash-001`
-/// matches `gemini-3.8-flash`, an unknown `claude-…` still hits `claude`.
-///
-/// <important>The numbers below are PLACEHOLDERS to be verified against the
-/// current provider price lists. Cost chips say "~" for a reason. OpenAI image
-/// prices additionally depend on quality/size — the per-model number here is
-/// a "typical" value, not a formula.</important>
+/// often, hence PREFIX matching (longest prefix wins).
 class ModelPricing {
   ModelPricing._();
 
   static const Map<String, TokenPrice> textPrices = {
     // Gemini
-    'gemini-3.8-flash': TokenPrice(0.30, 2.50),
-    'gemini-3.5-flash-lite': TokenPrice(0.10, 0.40),
-    'gemini-3.5-flash': TokenPrice(0.30, 2.50),
+    'gemini-3.8-flash': TokenPrice(0.75, 3.75),
+    'gemini-3.5-flash-lite': TokenPrice(0.30, 2.50),
     'gemini-3.1-pro': TokenPrice(2.00, 12.00),
-    'gemini': TokenPrice(0.30, 2.50),
+    'gemini': TokenPrice(1.5, 7.50),
     // Anthropic
     'claude-fable-5-1': TokenPrice(10.00, 50.00),
     'claude': TokenPrice(3.00, 15.00),
     // OpenAI
     'gpt-6-astra': TokenPrice(10.00, 50.00),
     'gpt': TokenPrice(2.00, 8.00),
+    // Lyceum / Open-weight Models
+    'deepseek/deepseek-v4-pro': TokenPrice(1.75, 3.50),
+    'deepseek/deepseek-v4-flash': TokenPrice(0.15, 0.30),
+    'deepseek': TokenPrice(1.75, 3.50),
+    'moonshotai/kimi-k3': TokenPrice(3.00, 15.00),
+    'moonshotai/kimi-k2.7': TokenPrice(1.25, 4.50),
+    'moonshotai/kimi-k2.6': TokenPrice(1.00, 4.00),
+    'kimi': TokenPrice(1.00, 4.00),
+    'z-ai/glm-5.3-flash': TokenPrice(0.20, 0.50),
+    'z-ai/glm-5.3': TokenPrice(1.75, 4.50),
+    'z-ai/glm-5.2': TokenPrice(1.50, 4.50),
+    'glm': TokenPrice(1.50, 4.50),
+    'qwen/qwen3.5': TokenPrice(0.40, 2.40),
+    'qwen': TokenPrice(0.40, 2.40),
+    'minimax': TokenPrice(0.40, 2.00),
+    'lyceum': TokenPrice(1.00, 3.00),
   };
 
   /// $ per generated image.
@@ -51,7 +60,9 @@ class ModelPricing {
     if (m.isEmpty) return null;
     String? bestKey;
     for (final key in textPrices.keys) {
-      if (m.startsWith(key) && (bestKey == null || key.length > bestKey.length)) bestKey = key;
+      if (m.startsWith(key) && (bestKey == null || key.length > bestKey.length)) {
+        bestKey = key;
+      }
     }
     return bestKey == null ? null : textPrices[bestKey];
   }
@@ -60,7 +71,9 @@ class ModelPricing {
     final m = model.trim().toLowerCase();
     String? bestKey;
     for (final key in imagePrices.keys) {
-      if (m.startsWith(key) && (bestKey == null || key.length > bestKey.length)) bestKey = key;
+      if (m.startsWith(key) && (bestKey == null || key.length > bestKey.length)) {
+        bestKey = key;
+      }
     }
     return bestKey == null ? defaultImagePriceUsd : imagePrices[bestKey]!;
   }

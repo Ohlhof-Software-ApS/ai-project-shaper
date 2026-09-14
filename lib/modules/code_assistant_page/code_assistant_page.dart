@@ -5,6 +5,7 @@ import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_da
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistant_file_helper.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/image_generation_options.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_source_factory.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/lyceum_data_source/lyceum_models.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/models/context_image.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/models/conversation.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/models/work_plan.dart';
@@ -24,6 +25,7 @@ import 'package:ai_project_shaper/modules/code_assistant_page/widgets/latest_scr
 import 'package:ai_project_shaper/modules/code_assistant_page/widgets/project_config_editor_page.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/widgets/work_plan_panel.dart';
 import 'package:ai_project_shaper/modules/project_selection/project_picker_model_button.dart';
+import 'package:ai_project_shaper/v2/ui/micro_shaper_page.dart';
 import 'package:flutter/material.dart';
 
 /// Shaper 2.0: the page.
@@ -31,12 +33,7 @@ import 'package:flutter/material.dart';
 /// Three core functions:
 /// - Ask:    General Assistant · Project Discussion · Discuss Build (left)
 /// - Build:  WorkPlanPanel (left, below the ask row)
-/// - Images: artwork pipeline + create image (right column) with one
-///           ImageGenerationOptions object: aspect/resolution for both
-///           providers, model/quality/background for OpenAI.
-///
-/// The prompt field is the universal input for all of them; context images and
-/// the selected conversation travel with every ask/build call.
+/// - Images: artwork pipeline + create image (right column)
 class AiCodeAssistantPage extends StatefulWidget {
   const AiCodeAssistantPage({super.key});
 
@@ -178,7 +175,6 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
   // Ask
   // ---------------------------------------------------------------------
 
-  /// Signature matches [AskAssistantCallback] (conversation view modal).
   Future<GenerationJob?> _askGenericAssistantWithParams({
     required String prompt,
     required bool attachCode,
@@ -394,7 +390,17 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
         backgroundColor: Theme.of(context).colorScheme.secondaryContainer,
         title: ProjectPickerButton(onProjectSelected: (value) => _onProjectSelected(value.path)),
         actions: [
+          IconButton(
+            icon: const Icon(Icons.hub_outlined),
+            tooltip: 'Micro Shaper v2',
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute(
+                builder: (_) => MicroShaperPage(rootPath: currentGlobalEditorRootPath),
+              ),
+            ),
+          ),
           _buildProviderMenu(),
+          _buildLyceumModelMenu(),
           const SizedBox(width: 6),
           ValueListenableBuilder<int>(
             valueListenable: ProjectConfigProvider.activeConfigStateNotifier,
@@ -459,6 +465,20 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
       valueListenable: AiSourceFactory.providerNotifier,
       builder: (context, provider, _) {
         final label = AiSourceFactory.providerLabel(provider);
+        IconData iconData;
+        switch (provider) {
+          case AiProvider.gemini:
+            iconData = Icons.auto_awesome;
+            break;
+          case AiProvider.openai:
+          case AiProvider.claude:
+            iconData = Icons.psychology;
+            break;
+          case AiProvider.lyceum:
+            iconData = Icons.dns_outlined;
+            break;
+        }
+
         return PopupMenuButton<AiProvider>(
           tooltip: 'AI Provider ($label)',
           onSelected: (choice) {
@@ -476,7 +496,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                 value: p,
                 child: Row(
                   children: [
-                    Icon(p == AiProvider.gemini ? Icons.auto_awesome : Icons.psychology),
+                    Icon(_iconForProvider(p)),
                     const SizedBox(width: 8),
                     Text(AiSourceFactory.providerLabel(p)),
                     const Spacer(),
@@ -493,7 +513,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
             padding: const EdgeInsets.symmetric(horizontal: 8.0),
             child: Row(
               children: [
-                Icon(provider == AiProvider.gemini ? Icons.auto_awesome : Icons.psychology),
+                Icon(iconData),
                 const SizedBox(width: 6),
                 Text(label),
               ],
@@ -502,6 +522,76 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
         );
       },
     );
+  }
+
+  IconData _iconForProvider(AiProvider p) {
+    switch (p) {
+      case AiProvider.gemini:
+        return Icons.auto_awesome;
+      case AiProvider.openai:
+      case AiProvider.claude:
+        return Icons.psychology;
+      case AiProvider.lyceum:
+        return Icons.dns_outlined;
+    }
+  }
+
+  Widget _buildLyceumModelMenu() {
+    return ValueListenableBuilder<AiProvider>(
+      valueListenable: AiSourceFactory.providerNotifier,
+      builder: (context, provider, _) {
+        if (provider != AiProvider.lyceum) return const SizedBox.shrink();
+
+        return ValueListenableBuilder<String>(
+          valueListenable: AiSourceFactory.lyceumModelNotifier,
+          builder: (context, currentModel, _) {
+            final displayLabel = LyceumModels.label(currentModel);
+
+            return PopupMenuButton<String>(
+              tooltip: 'Lyceum Model: $displayLabel',
+              onSelected: (model) => AiSourceFactory.setLyceumModel(model),
+              itemBuilder: (ctx) => [
+                for (final m in LyceumModels.all)
+                  PopupMenuItem<String>(
+                    value: m,
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            LyceumModels.label(m),
+                            style: TextStyle(
+                              fontWeight: m == currentModel ? FontWeight.bold : FontWeight.normal,
+                            ),
+                          ),
+                        ),
+                        if (m == currentModel) const Icon(Icons.check, size: 16),
+                      ],
+                    ),
+                  ),
+              ],
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 6.0),
+                child: Chip(
+                  avatar: const Icon(Icons.memory, size: 16),
+                  label: Text(
+                    _shortModelLabel(currentModel),
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  String _shortModelLabel(String model) {
+    if (model.contains('/')) {
+      final sub = model.split('/').last;
+      return sub.replaceAll('-', ' ');
+    }
+    return model;
   }
 
   Widget _buildLeftColumn() {
@@ -514,7 +604,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
           hintText:
               'Ask, discuss, or describe what to build. Build panel reads this field as intent / notes / WP hint / review focus…',
           minLines: 6,
-          maxHeight: 300,
+          maxHeight: 250,
         ),
         Padding(
           padding: const EdgeInsets.symmetric(vertical: 8.0),
@@ -673,7 +763,9 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
                   return DropdownButton<AiProvider>(
                     value: provider,
                     isDense: true,
-                    items: AiProvider.values.map((p) {
+                    items: AiProvider.values
+                        .where((p) => p == AiProvider.gemini || p == AiProvider.openai)
+                        .map((p) {
                       final label = AiSourceFactory.providerLabel(p);
                       final avail = AiSourceFactory.isAvailable(p);
                       return DropdownMenuItem<AiProvider>(
