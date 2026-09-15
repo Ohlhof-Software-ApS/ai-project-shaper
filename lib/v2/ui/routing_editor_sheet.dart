@@ -446,7 +446,9 @@ class _RoutingEditorSheetState extends State<RoutingEditorSheet> {
 }
 
 /// Micro Shaper v2: gates & run config (`v2_config.json`) — verify commands
-/// per owner project, fix-loop cap, context budget, checkpoint, gate timeout.
+/// per owner project, fix-loop cap, context budget, checkpoint, gate timeout
+/// and (v2.1) the blocker settings: auto-run of safe blockers, the shell PATH
+/// prepend and the blocker timeout.
 class V2ConfigDialog extends StatefulWidget {
   const V2ConfigDialog({super.key, this.suggestedProjects = const <String>[]});
 
@@ -481,7 +483,10 @@ class _V2ConfigDialogState extends State<V2ConfigDialog> {
   late final TextEditingController _fixCap;
   late final TextEditingController _budget;
   late final TextEditingController _timeout;
+  late final TextEditingController _pathPrepend;
+  late final TextEditingController _blockerTimeout;
   late bool _checkpoint;
+  late bool _autoRun;
   final List<_CmdRow> _rows = <_CmdRow>[];
   bool _saving = false;
 
@@ -492,7 +497,10 @@ class _V2ConfigDialogState extends State<V2ConfigDialog> {
     _fixCap = TextEditingController(text: '${cfg.fixLoopCap}');
     _budget = TextEditingController(text: '${cfg.contextBudgetTokens}');
     _timeout = TextEditingController(text: '${cfg.gateTimeoutSeconds}');
+    _pathPrepend = TextEditingController(text: cfg.shellPathPrepend.join(', '));
+    _blockerTimeout = TextEditingController(text: '${cfg.blockerTimeoutSeconds}');
     _checkpoint = cfg.checkpointAfterSpec;
+    _autoRun = cfg.autoRunSafeBlockers;
     final names = cfg.verifyCommands.keys.toList()..sort();
     for (final n in names) {
       _rows.add(_CmdRow(n, cfg.verifyCommands[n]!));
@@ -508,11 +516,21 @@ class _V2ConfigDialogState extends State<V2ConfigDialog> {
     _fixCap.dispose();
     _budget.dispose();
     _timeout.dispose();
+    _pathPrepend.dispose();
+    _blockerTimeout.dispose();
     for (final r in _rows) {
       r.dispose();
     }
     super.dispose();
   }
+
+  /// Comma- or newline-separated PATH entries as typed (`\$HOME` stays literal;
+  /// it is expanded when a blocker runs).
+  List<String> _parsedPrepend() => _pathPrepend.text
+      .split(RegExp(r'[,\n]'))
+      .map((s) => s.trim())
+      .where((s) => s.isNotEmpty)
+      .toList(growable: false);
 
   Future<void> _save() async {
     final cmds = <String, String>{};
@@ -528,6 +546,9 @@ class _V2ConfigDialogState extends State<V2ConfigDialog> {
       contextBudgetTokens: (int.tryParse(_budget.text.trim()) ?? 150000).clamp(1000, 2000000),
       checkpointAfterSpec: _checkpoint,
       gateTimeoutSeconds: (int.tryParse(_timeout.text.trim()) ?? 600).clamp(1, 7200),
+      autoRunSafeBlockers: _autoRun,
+      shellPathPrepend: _parsedPrepend(),
+      blockerTimeoutSeconds: (int.tryParse(_blockerTimeout.text.trim()) ?? 900).clamp(1, 7200),
     );
     setState(() => _saving = true);
     try {
@@ -545,6 +566,8 @@ class _V2ConfigDialogState extends State<V2ConfigDialog> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final resolved = V2Config(shellPathPrepend: _parsedPrepend()).expandedShellPathPrepend();
+
     return AlertDialog(
       title: const Text('Gates & run config (v2_config.json)'),
       content: SizedBox(
@@ -641,6 +664,51 @@ class _V2ConfigDialogState extends State<V2ConfigDialog> {
                 title: const Text('Checkpoint after spec (pause for acceptance)'),
                 subtitle: const Text('Off = fully unattended: spec → plan → WPs → review without a stop.'),
                 onChanged: (v) => setState(() => _checkpoint = v),
+              ),
+              const Divider(),
+              Text('Blockers (v2.1)', style: theme.textTheme.labelLarge),
+              const SizedBox(height: 4),
+              SwitchListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                value: _autoRun,
+                title: const Text('Auto-run safe blocker commands (allowlisted dart/flutter/npm/npx/git/mkdir only)'),
+                subtitle: const Text(
+                    'Off = every bootstrap/dependency task waits for your click in the blocker sheet. Keep it off until the command lists have been reliable for a few runs.'),
+                onChanged: (v) => setState(() => _autoRun = v),
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: _pathPrepend,
+                minLines: 1,
+                maxLines: 3,
+                style: theme.textTheme.bodySmall?.copyWith(fontFamily: 'monospace', height: 1.35),
+                decoration: const InputDecoration(
+                  labelText: 'Shell PATH prepend (comma-separated dirs; \$HOME allowed)',
+                  helperText:
+                      'Prepended to PATH of every blocker shell — point it at your real flutter/dart/node bin dirs when the app is started from Finder.',
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                ),
+                onChanged: (_) => setState(() {}),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                resolved.isEmpty
+                    ? 'None of these directories exists on this machine right now.'
+                    : 'Existing on this machine: ${resolved.join(', ')}',
+                style: theme.textTheme.bodySmall
+                    ?.copyWith(color: resolved.isEmpty ? theme.colorScheme.error : Colors.green.shade700),
+              ),
+              const SizedBox(height: 8),
+              SizedBox(
+                width: 200,
+                child: TextField(
+                  controller: _blockerTimeout,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                      labelText: 'Blocker timeout (s)', border: OutlineInputBorder(), isDense: true),
+                ),
               ),
             ],
           ),

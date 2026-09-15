@@ -32,6 +32,7 @@ import 'package:ai_project_shaper/v2/ui/micro_plan_detail_view.dart';
 import 'package:ai_project_shaper/v2/ui/micro_shaper_dialogs.dart';
 import 'package:ai_project_shaper/v2/ui/routing_editor_sheet.dart';
 import 'package:ai_project_shaper/v2/ui/spec_checkpoint_view.dart';
+import 'package:ai_project_shaper/v2/ui/workspace_create_view.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -44,13 +45,17 @@ import 'package:flutter/services.dart';
 /// the shared v1 [JobList] — every v2 stage is a normal job there.
 ///
 /// v2 adds only what v1 does not have (spec checkpoint, contracts, ledger
-/// matrix, rounds, routing, calibration, v2.1 blockers); assumptions, manual
-/// tasks, assets and generated-file inspection are the v1 widgets on the
-/// same plan.
+/// matrix, rounds, routing, calibration, v2.1 blockers and the Create
+/// workspace wizard); assumptions, manual tasks, assets and generated-file
+/// inspection are the v1 widgets on the same plan. [initialIntent] (the
+/// blueprint seed of a freshly created workspace) prefills the intent field.
 class MicroShaperPage extends StatefulWidget {
-  const MicroShaperPage({super.key, required this.rootPath});
+  const MicroShaperPage({super.key, required this.rootPath, this.initialIntent});
 
   final String rootPath;
+
+  /// Text prefilled into the intent field (expanded) when non-empty.
+  final String? initialIntent;
 
   @override
   State<MicroShaperPage> createState() => _MicroShaperPageState();
@@ -72,6 +77,8 @@ class _MicroShaperPageState extends State<MicroShaperPage> {
   @override
   void initState() {
     super.initState();
+    final seed = (widget.initialIntent ?? '').trim();
+    if (seed.isNotEmpty) _intentCtrl.text = seed;
     _init();
   }
 
@@ -93,7 +100,8 @@ class _MicroShaperPageState extends State<MicroShaperPage> {
       print('MicroShaperPage init: $e');
     }
     if (!mounted) return;
-    setState(() => _intentExpanded = WorkPlanStore.instance.activePlan == null);
+    setState(() =>
+        _intentExpanded = WorkPlanStore.instance.activePlan == null || _intentCtrl.text.trim().isNotEmpty);
   }
 
   Future<void> _reload() async {
@@ -419,6 +427,12 @@ class _MicroShaperPageState extends State<MicroShaperPage> {
     return VerifyStoredOutputDialog.show(context, rootPath: _root, plan: WorkPlanStore.instance.activePlan);
   }
 
+  Future<void> _openCreateWorkspace() {
+    return Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => const WorkspaceCreateView()),
+    );
+  }
+
   // ---------------------------------------------------------------------
   // Context images / conversation (v1 patterns)
   // ---------------------------------------------------------------------
@@ -564,6 +578,11 @@ class _MicroShaperPageState extends State<MicroShaperPage> {
         backgroundColor: Theme.of(context).colorScheme.secondaryContainer,
         title: Text('Micro Shaper v2 · ${_basename(_root)}'),
         actions: [
+          IconButton(
+            tooltip: 'Create workspace…',
+            icon: const Icon(Icons.create_new_folder_outlined),
+            onPressed: _openCreateWorkspace,
+          ),
           _BlockerBadgeButton(onTap: () => _openBlockerSheet(WorkPlanStore.instance.activePlan)),
           _RoutingChip(onTap: () => RoutingEditorSheet.show(context)),
           IconButton(
