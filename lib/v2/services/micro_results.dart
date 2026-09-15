@@ -4,6 +4,7 @@ import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_da
 import 'package:ai_project_shaper/modules/code_assistant_page/models/work_plan.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/work_plan_file_applier.dart';
 import 'package:ai_project_shaper/v2/log/micro_call_log.dart';
+import 'package:ai_project_shaper/v2/models/blocker_task.dart';
 import 'package:ai_project_shaper/v2/models/micro_plan.dart';
 import 'package:ai_project_shaper/v2/models/v2_json.dart';
 import 'package:ai_project_shaper/v2/stages/v2_stages.dart';
@@ -20,6 +21,20 @@ String _microDir(String planId) => '$kPlanningMetaDir/${MicroPlanStore.microDirR
 String _nowTs() => PersistantFileHelper.timestampYYYYMMddHHmmsss(DateTime.now());
 
 String _cell(String s) => s.replaceAll('|', '\\|').replaceAll('\n', ' ').trim();
+
+/// One markdown line of a blocker task: project · title [status] — command
+/// (or the reason for manual tasks).
+String microBlockerLine(BlockerTask t) {
+  final sb = StringBuffer('- ');
+  if (t.projectName.trim().isNotEmpty) sb.write('${t.projectName.trim()} · ');
+  sb.write('${t.title} [${t.status.label}]');
+  if (t.command.trim().isNotEmpty) {
+    sb.write(' — `${t.command.trim()}`');
+  } else if (t.kind == BlockerKind.manual && t.reason.trim().isNotEmpty) {
+    sb.write(' — ${t.reason.trim().replaceAll('\n', ' ')}');
+  }
+  return sb.toString();
+}
 
 /// Markdown table of one verify result (criterion · status · citation · note)
 /// plus the id lists — shared by the round and calibration results.
@@ -186,12 +201,15 @@ class SpecCraftResult extends PersistableResult {
 // ---------------------------------------------------------------------------
 
 /// Result of the v2 plan-craft stage: the v1 plan with WPs plus the sidecar
-/// with contracts; persisted as `micro/plan_<ts>.md`.
+/// with contracts; persisted as `micro/plan_<ts>.md`. [blockersCreated] are
+/// the dependency blocker tasks the reconciler emitted for the declared
+/// contract dependencies (v2.1) — the run pauses on them before execution.
 class MicroPlanCraftResult extends PersistableResult {
   final WorkPlan plan;
   final MicroPlan micro;
   final String changeSummary;
   final List<String> coverageWarnings;
+  final List<BlockerTask> blockersCreated;
   final String callLabel;
   final String _ts;
 
@@ -200,6 +218,7 @@ class MicroPlanCraftResult extends PersistableResult {
     required this.micro,
     this.changeSummary = '',
     this.coverageWarnings = const <String>[],
+    this.blockersCreated = const <BlockerTask>[],
     this.callLabel = '',
     required super.commitMessage,
     super.rawJson,
@@ -237,6 +256,14 @@ class MicroPlanCraftResult extends PersistableResult {
         ..writeln();
     }
 
+    if (blockersCreated.isNotEmpty) {
+      sb
+        ..writeln(
+            '### Blockers created — ${blockersCreated.length} dependency task(s) (run or skip them from the blocker sheet, then Continue run)')
+        ..writeln(blockersCreated.map(microBlockerLine).join('\n'))
+        ..writeln();
+    }
+
     if (callLabel.isNotEmpty) {
       sb
         ..writeln('_AI call: ${callLabel}_')
@@ -270,7 +297,8 @@ class MicroPlanCraftResult extends PersistableResult {
 /// One round of the per-WP loop. The executor output itself lands in
 /// `wp_NN_output.json` via the v1 [WpExecutionResult]; this result persists
 /// the round report `micro/wp_NN_round_k.md` (+ `.json` with requirement ids
-/// and amendments).
+/// and amendments). [blockersCreated] are the dependency blocker tasks the
+/// executor's `newDependencies` produced in this round (v2.1).
 class MicroWpRoundResult extends PersistableResult {
   final String planId;
   final int wpIndex;
@@ -281,6 +309,7 @@ class MicroWpRoundResult extends PersistableResult {
   final WpVerifyResult? verify;
   final WorkPlanApplyReport? applyReport;
   final List<String> notes;
+  final List<BlockerTask> blockersCreated;
 
   MicroWpRoundResult({
     required this.planId,
@@ -292,6 +321,7 @@ class MicroWpRoundResult extends PersistableResult {
     this.verify,
     this.applyReport,
     this.notes = const <String>[],
+    this.blockersCreated = const <BlockerTask>[],
     required super.commitMessage,
     super.rawJson,
   });
@@ -311,6 +341,9 @@ class MicroWpRoundResult extends PersistableResult {
 
   /// Gates green AND verifier passed — the round that ends the loop.
   bool get passed => gatesGreen && verifyPassed;
+
+  /// Dependency blockers of this round that are still open or failed.
+  List<BlockerTask> get openBlockers => blockersCreated.where((t) => t.isOpen).toList(growable: false);
 
   String get _base => 'wp_${wpIndex.toString().padLeft(2, '0')}_round_$attempt';
 
@@ -335,7 +368,11 @@ class MicroWpRoundResult extends PersistableResult {
       ..writeln()
       ..writeln('- Gates: ${gates.isEmpty ? 'none' : gatesGreen ? 'green' : 'RED'}')
       ..writeln('- Verify: ${verify == null ? 'not run' : verify!.label}')
-      ..writeln('- Round result: ${passed ? 'DONE' : 'open findings'}')
+      ..writeln('- Round result: ${passed ? 'DONE' : 'open findings'}');
+    if (blockersCreated.isNotEmpty) {
+      sb.writeln('- Blockers created: ${blockersCreated.length} (${openBlockers.length} open)');
+    }
+    sb
       ..writeln()
       ..writeln('## Files (${output.output.files.length})');
 
@@ -366,6 +403,22 @@ class MicroWpRoundResult extends PersistableResult {
       sb.writeln('- Spec amendments:');
       for (final a in output.specAmendments) {
         sb.writeln('  - $a');
+      }
+    }
+
+    if (output.newDependencies.isNotEmpty) {
+      sb.writeln('- New dependencies declared:');
+      for (final d in output.newDependencies) {
+        sb.writeln('  ${d.toPromptLine()}');
+      }
+    }
+
+    if (blockersCreated.isNotEmpty) {
+      sb
+        ..writeln()
+        ..writeln('## Blockers created');
+      for (final t in blockersCreated) {
+        sb.writeln(microBlockerLine(t));
       }
     }
 
@@ -605,6 +658,12 @@ class MicroRunSummary {
   int? failedWpIndex;
   String? failureReason;
 
+  /// v2.1: the run paused before the next WP because blocker tasks are open
+  /// (plan-level dependencies, WP-level declarations, bootstrap/manual).
+  bool pausedForBlockers = false;
+  int openBlockers = 0;
+  List<String> blockerTitles = <String>[];
+
   final List<int> executedWps = <int>[];
   final List<int> appliedWps = <int>[];
   final Map<int, int> attemptsByWp = <int, int>{};
@@ -625,13 +684,22 @@ class MicroRunSummary {
 
   MicroCallStats stats = MicroCallStats.empty;
 
-  /// Ran to the end without cancellation, failure or checkpoint pause.
-  bool get succeeded => !cancelled && failedWpIndex == null && !pausedAtCheckpoint && failureReason == null;
+  /// Ran to the end without cancellation, failure or a pause (checkpoint or
+  /// open blockers).
+  bool get succeeded =>
+      !cancelled &&
+      failedWpIndex == null &&
+      !pausedAtCheckpoint &&
+      !pausedForBlockers &&
+      failureReason == null;
 
   bool get finalGatesGreen => finalGates.every((g) => g.ok);
 
   String get resultLabel {
     if (pausedAtCheckpoint) return 'PAUSED AT CHECKPOINT — accept the spec to continue';
+    if (pausedForBlockers) {
+      return 'PAUSED — $openBlockers blocker task(s) open (run or skip them, then Continue run)';
+    }
     if (cancelled) return 'CANCELLED';
     if (failedWpIndex != null) return 'FAILED at WP $failedWpIndex: ${failureReason ?? '(no reason)'}';
     if (failureReason != null) return 'FAILED: $failureReason';
@@ -658,6 +726,10 @@ class MicroRunSummary {
     sb.writeln(
         '- Final gates: ${finalGates.isEmpty ? '(none run)' : finalGates.map((g) => g.label).join('; ')}');
 
+    if (pausedForBlockers || blockerTitles.isNotEmpty) {
+      sb.writeln('- Blockers: $openBlockers open — the run continues after they are done or skipped');
+    }
+
     if (requirementCount > 0) {
       sb.writeln(
           '- Ledger: $mustSatisfied/$mustCount must-requirements satisfied · $satisfiedCount/$requirementCount total');
@@ -669,6 +741,15 @@ class MicroRunSummary {
     }
 
     sb.writeln('- Commits: ${commits.isEmpty ? '(none)' : commits.length}');
+
+    if (blockerTitles.isNotEmpty) {
+      sb
+        ..writeln()
+        ..writeln('## Blockers');
+      for (final t in blockerTitles) {
+        sb.writeln('- [ ] $t');
+      }
+    }
 
     if (seamConflicts.isNotEmpty) {
       sb

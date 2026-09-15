@@ -12,12 +12,16 @@ import 'package:ai_project_shaper/modules/code_assistant_page/utils/job_models.d
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/meta_store.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/project_config.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/work_plan_store.dart';
+import 'package:ai_project_shaper/v2/blockers/blocker_runner.dart';
+import 'package:ai_project_shaper/v2/blockers/dependency_reconciler.dart';
 import 'package:ai_project_shaper/v2/context/context_selector.dart';
 import 'package:ai_project_shaper/v2/context/surface_extractor.dart';
 import 'package:ai_project_shaper/v2/gate/verify_command_runner.dart';
 import 'package:ai_project_shaper/v2/log/micro_call_log.dart';
+import 'package:ai_project_shaper/v2/models/blocker_task.dart';
 import 'package:ai_project_shaper/v2/models/micro_plan.dart';
 import 'package:ai_project_shaper/v2/models/v2_json.dart';
+import 'package:ai_project_shaper/v2/models/workspace.dart';
 import 'package:ai_project_shaper/v2/models/wp_contract.dart';
 import 'package:ai_project_shaper/v2/routing/stage_router.dart';
 import 'package:ai_project_shaper/v2/routing/v2_config.dart';
@@ -26,7 +30,9 @@ import 'package:ai_project_shaper/v2/services/micro_review_service.dart';
 import 'package:ai_project_shaper/v2/services/micro_run_context.dart';
 import 'package:ai_project_shaper/v2/services/micro_wp_runner.dart';
 import 'package:ai_project_shaper/v2/stages/v2_stages.dart';
+import 'package:ai_project_shaper/v2/store/blocker_store.dart';
 import 'package:ai_project_shaper/v2/store/micro_plan_store.dart';
+import 'package:ai_project_shaper/v2/store/workspace_store.dart';
 import 'package:flutter/foundation.dart';
 
 export 'package:ai_project_shaper/v2/services/micro_results.dart';
@@ -35,10 +41,15 @@ export 'package:ai_project_shaper/v2/services/micro_run_context.dart';
 export 'package:ai_project_shaper/v2/services/micro_wp_runner.dart';
 
 /// Micro Shaper v2: the orchestration — spec craft → checkpoint → plan craft
-/// with contracts → per-WP execute/apply/gate/verify/fix/commit → final gates
-/// → map-reduce review. Every AI stage is one job in the v1 job list
-/// (`v2 · …` title suffix); the plan is a normal v1 [WorkPlan] plus the
-/// [MicroPlan] sidecar, so the v1 panel and result views can open everything.
+/// with contracts (v2.1: declared dependencies → blocker tasks) → per-WP
+/// execute/apply/gate/verify/fix/commit → final gates → map-reduce review.
+/// Every AI stage is one job in the v1 job list (`v2 · …` title suffix); the
+/// plan is a normal v1 [WorkPlan] plus the [MicroPlan] sidecar, so the v1
+/// panel and result views can open everything.
+///
+/// v2.1: open blocker tasks (of the plan or without a plan) pause a run in
+/// phase `blocked` before the next WP — exactly like the spec checkpoint;
+/// [continueAfterCheckpoint] re-checks the manifests and resumes.
 ///
 /// Guard errors throw [MicroPlanServiceException]; config/scope failures
 /// become failed jobs like v1.
@@ -70,7 +81,8 @@ class MicroPlanService {
   /// Crafts spec + ledger from [intent] (+ optional conversation) into a NEW
   /// v1 plan (no work packages yet) with a sidecar, makes it active. With
   /// [checkpoint] (default: `v2_config.checkpointAfterSpec`) the sidecar
-  /// stays `specPending` until [acceptSpec].
+  /// stays `specPending` until [acceptSpec]. A workspace anchor contributes
+  /// its project list as a `### WORKSPACE ###` block of the intent.
   Future<GenerationJob> craftSpec({
     required String rootPath,
     required String intent,
@@ -101,10 +113,14 @@ class MicroPlanService {
       if (t.isNotEmpty && t != '[]') historyJson = t;
     }
 
+    final ws = await _workspaceFor(rootPath);
     final planId = WorkPlan.newId();
     final caller = MicroStageCaller(rootPath: rootPath, planId: planId);
-    final input =
-        SpecCraftPart.buildInput(intent: text, hasConversation: historyJson != null, myNote: myNote);
+    final input = SpecCraftPart.buildInput(
+      intent: _withWorkspaceBlock(text, ws),
+      hasConversation: historyJson != null,
+      myNote: myNote,
+    );
 
     return _manager.startJob(
       type: JobType.planCraft,
@@ -158,7 +174,8 @@ class MicroPlanService {
           'v2_spec',
           summary: 'v2 spec crafted: ${draft.requirements.length} requirement(s) (${draft.mustCount} must), '
               '${draft.assumptions.length} assumption(s), ${draft.assetManifest.length} planned asset(s) · '
-              'checkpoint ${useCheckpoint ? 'pending' : 'skipped'} · ${run.label}',
+              'checkpoint ${useCheckpoint ? 'pending' : 'skipped'}'
+              '${ws == null ? '' : ' · workspace ${ws.name} (${ws.projects.length} project(s))'} · ${run.label}',
         );
 
         await _store.save(plan);
@@ -216,6 +233,9 @@ class MicroPlanService {
 
   /// Crafts the work packages + contracts from the accepted spec into the
   /// existing plan (`plan.workPackages` replaced, contracts on the sidecar).
+  /// v2.1: the contracts' declared dependencies are diffed against the
+  /// read-only manifests; missing packages become one blocker task per
+  /// project in the workspace's `blockers.json` (origin `plan`).
   Future<GenerationJob> craftPlan(WorkPlan plan, {String? hint}) async {
     final current = await _reloadPlan(plan);
     final micro = await loadOrCreateMicro(current);
@@ -287,16 +307,27 @@ class MicroPlanService {
         for (final w in draft.workPackages) {
           if (w.manualTasks.isNotEmpty) latest = latest.addManualTasks(w.manualTasks, wpIndex: w.index);
         }
+
+        var latestMicro = (await _microStore.load(root, current.id)) ?? micro;
+        latestMicro = latestMicro.withContracts(draft.contracts).logStage(run.entry);
+
+        // v2.1: declared dependencies vs the read-only manifests → blocker tasks.
+        final ws = await _workspaceFor(root);
+        var blockers = await DependencyReconciler.reconcilePlan(latestMicro, ctx.snapshot, ws);
+        if (blockers.isNotEmpty) {
+          final ids = blockers.map((t) => t.id).toSet();
+          final stored = await BlockerStore.instance.add(root, blockers);
+          blockers = stored.where((t) => ids.contains(t.id)).toList(growable: false);
+        }
+        final blockerNote = blockers.isEmpty ? '' : ' · ${blockers.length} dependency blocker(s) created';
+
         latest = latest.addHistory(
           'v2_plan',
           prompt: (hint ?? '').trim(),
           summary: draft.changeSummary.trim().isEmpty
-              ? 'v2 plan crafted with ${draft.workPackages.length} work package(s) and ${draft.contracts.length} contract(s) · ${run.label}'
-              : '${draft.changeSummary.trim()}\n\n_AI call: ${run.label}_',
+              ? 'v2 plan crafted with ${draft.workPackages.length} work package(s) and ${draft.contracts.length} contract(s) · ${run.label}$blockerNote'
+              : '${draft.changeSummary.trim()}\n\n_AI call: ${run.label}$blockerNote_',
         );
-
-        var latestMicro = (await _microStore.load(root, current.id)) ?? micro;
-        latestMicro = latestMicro.withContracts(draft.contracts).logStage(run.entry);
 
         final warnings = <String>[
           ...latestMicro.coverageWarnings(),
@@ -304,6 +335,15 @@ class MicroPlanService {
         ];
         if (warnings.isNotEmpty) {
           latest = latest.addHistory('plan_check', summary: warnings.map((w) => '- $w').join('\n'));
+        }
+
+        if (blockers.isNotEmpty) {
+          latest = latest.addHistory(
+            'v2_blockers',
+            summary:
+                '${blockers.length} dependency blocker(s) created — the run pauses before execution until they are done or skipped:\n'
+                '${blockers.map(microBlockerLine).join('\n')}',
+          );
         }
 
         latest = await _store.save(latest);
@@ -314,6 +354,7 @@ class MicroPlanService {
           micro: latestMicro,
           changeSummary: draft.changeSummary,
           coverageWarnings: warnings,
+          blockersCreated: blockers,
           callLabel: run.label,
           commitMessage:
               run.result.commitMessage.isEmpty ? 'v2 plan for "${latest.name}"' : run.result.commitMessage,
@@ -328,7 +369,8 @@ class MicroPlanService {
   // ---------------------------------------------------------------------
 
   /// Runs the next pending WP through the v2 loop. [ctx]/[config] may be
-  /// shared across WPs of one run (kept hot by the runner).
+  /// shared across WPs of one run (kept hot by the runner). Refuses while
+  /// blocker tasks of the plan (or plan-less ones) are open (v2.1).
   Future<MicroWpRun> runNextWp(
     WorkPlan plan, {
     String? hint,
@@ -375,6 +417,15 @@ class MicroPlanService {
     final cfg = config ?? await V2ConfigStore.load();
     await StageRouter.instance.load();
 
+    // v2.1: re-check the manifests behind done dependency tasks, then refuse
+    // while anything is open (assumption a4: Next WP refuses while blocked).
+    await DependencyReconciler.recheckDone(root, runCtx.snapshot);
+    final open = await _openBlockers(root, current.id, cfg);
+    if (open.isNotEmpty) {
+      throw MicroPlanServiceException(
+          '${open.length} blocker task(s) open — run or skip them first: ${_titlesOf(open)}');
+    }
+
     return MicroWpRunner.run(
       plan: current,
       micro: micro,
@@ -395,8 +446,8 @@ class MicroPlanService {
 
   /// The value-moment path: spec → (checkpoint) → plan → all WPs → final
   /// gates → review. Returns early with `pausedAtCheckpoint` when the spec
-  /// awaits acceptance; [continueAfterCheckpoint] resumes. [unattended]
-  /// skips the checkpoint.
+  /// awaits acceptance, with `pausedForBlockers` when blocker tasks are open;
+  /// [continueAfterCheckpoint] resumes both. [unattended] skips the checkpoint.
   Future<MicroRunSummary> runAll({
     required String rootPath,
     required String intent,
@@ -449,7 +500,9 @@ class MicroPlanService {
     return _continue(res.plan, reviewFocus: reviewFocus, summary: summary);
   }
 
-  /// Resumes a run paused at the checkpoint: plan craft → WPs → gates → review.
+  /// Resumes a run paused at the checkpoint or on open blockers: re-checks
+  /// the manifests behind done dependency tasks, refuses while blockers are
+  /// still open, then plan craft → WPs → gates → review.
   Future<MicroRunSummary> continueAfterCheckpoint(WorkPlan plan, {String reviewFocus = ''}) async {
     if (isRunning) throw const MicroPlanServiceException('A v2 run is already in progress.');
     final current = await _reloadPlan(plan);
@@ -457,17 +510,46 @@ class MicroPlanService {
     if (!micro.specAccepted) {
       throw const MicroPlanServiceException('Accept the spec at the checkpoint first.');
     }
+
+    final root = current.projectRoot;
+    final progress = progressNotifier.value;
+    final resumedAfterBlockers =
+        progress != null && progress.phase == MicroRunPhase.blocked && progress.planId == current.id;
+
+    MicroRunContext ctx;
+    try {
+      ctx = await MicroRunContext.build(root);
+    } catch (e) {
+      throw MicroPlanServiceException('Config preflight failed:\n$e');
+    }
+
+    final config = await V2ConfigStore.load();
+    await DependencyReconciler.recheckDone(root, ctx.snapshot);
+    final open = await _openBlockers(root, current.id, config);
+    if (open.isNotEmpty) {
+      throw MicroPlanServiceException(
+          '${open.length} blocker task(s) open — run or skip them first: ${_titlesOf(open)}');
+    }
+
     _cancelRequested = false;
     final summary = MicroRunSummary()
       ..planId = current.id
       ..planName = current.name;
-    return _continue(current, reviewFocus: reviewFocus, summary: summary);
+    return _continue(
+      current,
+      reviewFocus: reviewFocus,
+      summary: summary,
+      ctx: ctx,
+      resumedAfterBlockers: resumedAfterBlockers,
+    );
   }
 
   Future<MicroRunSummary> _continue(
     WorkPlan plan, {
     required String reviewFocus,
     required MicroRunSummary summary,
+    MicroRunContext? ctx,
+    bool resumedAfterBlockers = false,
   }) async {
     var current = await _reloadPlan(plan);
     final root = current.projectRoot;
@@ -475,6 +557,8 @@ class MicroPlanService {
     summary.planName = current.name;
 
     try {
+      final config = await V2ConfigStore.load();
+
       if (current.workPackages.isEmpty) {
         _setProgress(current.id, MicroRunPhase.planning, message: 'Crafting work packages + contracts');
         final job = await craftPlan(current);
@@ -493,8 +577,7 @@ class MicroPlanService {
         return summary;
       }
 
-      final ctx = await MicroRunContext.build(root);
-      final config = await V2ConfigStore.load();
+      final runCtx = ctx ?? await MicroRunContext.build(root);
       await StageRouter.instance.load();
       var micro = await loadOrCreateMicro(current);
       final writtenAll = <String>{};
@@ -505,6 +588,20 @@ class MicroPlanService {
           break;
         }
         current = await _reloadPlan(current);
+
+        // v2.1: open blocker tasks — plan-level dependencies right after plan
+        // craft, WP-level declarations of the WP just applied, bootstrap and
+        // manual ones without a plan — pause the run before the next WP
+        // (assumptions a4, a7). Safe ones run inline when the config allows.
+        final open = await _openBlockers(root, current.id, config);
+        if (open.isNotEmpty) {
+          summary.pausedForBlockers = true;
+          summary.openBlockers = open.length;
+          summary.blockerTitles = open.map((t) => t.label).toList(growable: false);
+          summary.notes.add('Run paused before the next WP: ${open.length} blocker task(s) open — ${_titlesOf(open)}');
+          break;
+        }
+
         final next = current.nextPendingWp;
         if (next == null) break;
 
@@ -516,7 +613,7 @@ class MicroPlanService {
           plan: current,
           micro: micro,
           wp: next,
-          ctx: ctx,
+          ctx: runCtx,
           config: config,
           onProgress: (phase, attempt, message) =>
               _setProgress(planId, phase, wp: next.index, attempt: attempt, message: message),
@@ -548,16 +645,22 @@ class MicroPlanService {
         writtenAll.addAll(outcome.writtenPaths);
       }
 
-      final runFinished = !summary.cancelled && summary.failedWpIndex == null;
+      final runFinished = !summary.pausedForBlockers && !summary.cancelled && summary.failedWpIndex == null;
 
-      if (runFinished && summary.executedWps.isNotEmpty) {
+      // Final gates + review when WPs ran in this pass — or when the pass
+      // resumes a run that paused on blockers after its last WP (the deferred
+      // compile check of assumption a4 must still happen).
+      final finalize = runFinished &&
+          (summary.executedWps.isNotEmpty || (resumedAfterBlockers && micro.allWrittenPaths.isNotEmpty));
+
+      if (finalize) {
         // Final gates for every project that received writes — in this run
         // AND in earlier stepped WPs / continuations (sidecar record).
         _setProgress(current.id, MicroRunPhase.gating, message: 'Final gates');
         final cumulativeWrites = <String>{...writtenAll, ...micro.allWrittenPaths};
         final targets = VerifyCommandRunner.gatesFor(
           writtenRelPaths: cumulativeWrites,
-          snapshot: ctx.snapshot,
+          snapshot: runCtx.snapshot,
           config: config,
         );
         final finalGates = await VerifyCommandRunner.runAll(targets, timeout: config.gateTimeout, attempt: 0);
@@ -573,7 +676,7 @@ class MicroPlanService {
         final review = await MicroReviewService.instance.review(
           plan: current,
           micro: micro,
-          ctx: ctx,
+          ctx: runCtx,
           focus: reviewFocus,
           finalGates: finalGates,
           onProgress: (m) => _setProgress(reviewPlanId, MicroRunPhase.reviewing, message: m),
@@ -602,7 +705,12 @@ class MicroPlanService {
       summary.failureReason ??= '$e';
       summary.notes.add('Run aborted: $e');
     } finally {
-      _setProgress(current.id, MicroRunPhase.done, message: summary.resultLabel);
+      if (summary.pausedForBlockers) {
+        _setProgress(current.id, MicroRunPhase.blocked,
+            message: '${summary.openBlockers} blocker task(s) open — run them from the sheet, then Continue run');
+      } else {
+        _setProgress(current.id, MicroRunPhase.done, message: summary.resultLabel);
+      }
       final ts = PersistantFileHelper.timestampYYYYMMddHHmmsss(DateTime.now());
       await _persistMeta(root, '${MicroPlanStore.microDirRel(current.id)}/run_$ts.md', summary.toMarkdown());
     }
@@ -740,6 +848,40 @@ class MicroPlanService {
     final existing = await _microStore.load(plan.projectRoot, plan.id);
     if (existing != null) return existing;
     return MicroPlan.forPlan(plan).acceptSpec();
+  }
+
+  // ---------------------------------------------------------------------
+  // Blockers (v2.1)
+  // ---------------------------------------------------------------------
+
+  /// The workspace of [root] (anchor folder), null for non-workspace roots.
+  Future<Workspace?> _workspaceFor(String root) => WorkspaceStore.instance.load(root);
+
+  /// Open blocker tasks of [planId] plus the plan-less ones (bootstrap,
+  /// blueprint, manual). With `autoRunSafeBlockers` the safe open ones are run
+  /// first (assumption a3) and the list re-read.
+  Future<List<BlockerTask>> _openBlockers(String root, String planId, V2Config config) async {
+    var open = await BlockerStore.instance.open(root, planId: planId);
+    if (open.isNotEmpty && config.autoRunSafeBlockers && open.any((t) => t.isAutoRunnable)) {
+      await BlockerRunner.runAllSafe(root, open, config: config);
+      open = await BlockerStore.instance.open(root, planId: planId);
+    }
+    return open;
+  }
+
+  static String _titlesOf(List<BlockerTask> tasks) => tasks
+      .map((t) => t.projectName.trim().isEmpty ? t.title : '${t.projectName.trim()}: ${t.title}')
+      .join('; ');
+
+  /// [intent] plus a `### WORKSPACE ###` block (projects, kinds, roles, gates,
+  /// core risk) when the anchor is a workspace — SpecCraftPart.buildInput has
+  /// no slot for it, so it travels inside the intent text.
+  static String _withWorkspaceBlock(String intent, Workspace? ws) {
+    if (ws == null || ws.projects.isEmpty) return intent;
+    return '${intent.trimRight()}\n\n'
+        '### WORKSPACE (the projects this build lands in — folder = first path segment of every file, kind, role, gate) ###\n'
+        '${ws.toContextMarkdown().trim()}\n'
+        '### END WORKSPACE ###';
   }
 
   // ---------------------------------------------------------------------

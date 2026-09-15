@@ -5,10 +5,14 @@ import 'package:ai_project_shaper/modules/code_assistant_page/models/work_plan.d
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/job_manager.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/job_models.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/meta_store.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/utils/project_config.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/work_plan_file_applier.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/work_plan_store.dart';
+import 'package:ai_project_shaper/v2/blockers/blocker_runner.dart';
+import 'package:ai_project_shaper/v2/blockers/dependency_reconciler.dart';
 import 'package:ai_project_shaper/v2/context/context_selector.dart';
 import 'package:ai_project_shaper/v2/gate/verify_command_runner.dart';
+import 'package:ai_project_shaper/v2/models/blocker_task.dart';
 import 'package:ai_project_shaper/v2/models/micro_plan.dart';
 import 'package:ai_project_shaper/v2/models/v2_json.dart';
 import 'package:ai_project_shaper/v2/models/wp_contract.dart';
@@ -18,13 +22,16 @@ import 'package:ai_project_shaper/v2/services/micro_git.dart';
 import 'package:ai_project_shaper/v2/services/micro_results.dart';
 import 'package:ai_project_shaper/v2/services/micro_run_context.dart';
 import 'package:ai_project_shaper/v2/stages/v2_stages.dart';
+import 'package:ai_project_shaper/v2/store/blocker_store.dart';
 import 'package:ai_project_shaper/v2/store/micro_plan_store.dart';
+import 'package:ai_project_shaper/v2/store/workspace_store.dart';
 
 /// Progress callback of the WP loop: phase, attempt (1-based), message.
 typedef MicroWpProgress = void Function(MicroRunPhase phase, int attempt, String message);
 
 /// What one WP run left behind: the plan and sidecar as saved, the last
-/// round, attempts, written paths, gates, commits and notes.
+/// round, attempts, written paths, gates, commits, notes and (v2.1) the
+/// dependency blocker tasks the executor's declarations produced.
 class MicroWpRunOutcome {
   final WorkPlan plan;
   final MicroPlan micro;
@@ -35,6 +42,10 @@ class MicroWpRunOutcome {
   final List<GateResult> gates;
   final List<String> commits;
   final List<String> notes;
+
+  /// Dependency blocker tasks created (or matched) during this WP run, as
+  /// last stored — open ones make the service pause before the next WP.
+  final List<BlockerTask> blockers;
 
   /// The job finished successfully (the WP is applied — with or without open
   /// findings). False = the job failed or was cancelled.
@@ -52,6 +63,7 @@ class MicroWpRunOutcome {
     this.gates = const <GateResult>[],
     this.commits = const <String>[],
     this.notes = const <String>[],
+    this.blockers = const <BlockerTask>[],
     required this.succeeded,
     this.cancelled = false,
     this.failureReason,
@@ -60,6 +72,9 @@ class MicroWpRunOutcome {
   bool get gatesGreen => gates.every((g) => g.ok);
 
   bool get verifyPassed => lastRound?.verify?.passed ?? false;
+
+  /// Blockers of this run that are still open or failed.
+  List<BlockerTask> get openBlockers => blockers.where((t) => t.isOpen).toList(growable: false);
 
   MicroWpRunOutcome copyWith({WorkPlan? plan, MicroPlan? micro}) => MicroWpRunOutcome(
         plan: plan ?? this.plan,
@@ -71,6 +86,7 @@ class MicroWpRunOutcome {
         gates: gates,
         commits: commits,
         notes: notes,
+        blockers: blockers,
         succeeded: succeeded,
         cancelled: cancelled,
         failureReason: failureReason,
@@ -90,10 +106,14 @@ class _Ref<T> {
   T? value;
 }
 
-/// Micro Shaper v2: the per-WP loop as ONE job — select → execute → persist
-/// output → apply → record writes → refresh snapshot → gate → verify → fix
-/// (≤ cap) → ledger → commit → mark applied. Generated code reaches disk only
-/// through [WorkPlanFileApplier].
+/// Micro Shaper v2: the per-WP loop as ONE job — select → execute →
+/// reconcile declared dependencies (v2.1: `newDependencies` → blocker tasks,
+/// safe ones auto-run when the config allows) → persist output → apply →
+/// record writes → refresh snapshot → gate → verify → fix (≤ cap, never while
+/// a dependency blocker of this WP is open — assumption a4) → ledger →
+/// commit → mark applied. Generated code reaches disk only through
+/// [WorkPlanFileApplier]. The runner never pauses; the service pauses before
+/// the next WP when blockers are open.
 class MicroWpRunner {
   MicroWpRunner._();
 
@@ -143,12 +163,17 @@ class MicroWpRunner {
         await StageRouter.instance.load();
         final router = StageRouter.instance;
         final applier = WorkPlanFileApplier(ctx.snapshot);
+        final blockerStore = BlockerStore.instance;
+        final ws = await WorkspaceStore.instance.load(root);
 
         var wpPlan = startPlan;
         var wpMicro = startMicro;
         final writtenAll = <String>{};
         final notes = <String>[];
         final commits = <String>[];
+        final blockersById = <String, BlockerTask>{};
+        final blockedPackages = <String>[];
+        var deferredForBlockers = false;
         var attempt = 1;
         String? gateTail;
         WpVerifyResult? verify;
@@ -198,6 +223,7 @@ class MicroWpRunner {
             verifyFindings: verify,
             hint: hint,
             attempt: attempt,
+            blockedPackages: List<String>.from(blockedPackages),
           );
 
           final run = await caller.call(
@@ -210,6 +236,37 @@ class MicroWpRunner {
           );
           wpMicro = wpMicro.logStage(run.entry);
           out = MicroWpExecutePart.parse(run.result.json);
+
+          // (2b) v2.1: packages the executor imported without a declaration →
+          // one add/install blocker per project (assumption a4). Safe ones run
+          // inline when the config allows; the rest stay open for the sheet.
+          var created = <BlockerTask>[];
+          final roundBlocked = <String>[];
+          if (out.newDependencies.isNotEmpty) {
+            onProgress?.call(MicroRunPhase.executing, attempt,
+                'WP $index: reconciling ${out.newDependencies.length} newly declared package(s)');
+            final proposed = await DependencyReconciler.reconcileWp(
+                index, out.newDependencies, planId, ctx.snapshot, ws);
+            if (proposed.isNotEmpty) {
+              created = _storedEquivalents(proposed, await blockerStore.add(root, proposed));
+              if (config.autoRunSafeBlockers && created.any((t) => t.isOpen && t.isAutoRunnable)) {
+                onProgress?.call(
+                    MicroRunPhase.executing, attempt, 'WP $index: auto-running safe dependency blocker(s)');
+                await BlockerRunner.runAllSafe(root, created, config: config);
+                created = _storedEquivalents(created, await blockerStore.load(root));
+              }
+              for (final t in created) {
+                blockersById[t.id] = t;
+                if (!t.isOpen) continue;
+                for (final p in _blockedPackagesOf(t, out.newDependencies, ctx.snapshot)) {
+                  if (!roundBlocked.contains(p)) roundBlocked.add(p);
+                  if (!blockedPackages.contains(p)) blockedPackages.add(p);
+                }
+              }
+              notes.add(
+                  'blockers: ${created.map((t) => '${t.title} [${t.status.label}]').join('; ')}');
+            }
+          }
 
           // (3) persist output as the v1 result so wp_NN_output.json exists
           execResult = WpExecutionResult(
@@ -333,12 +390,23 @@ class MicroWpRunner {
             verify: verify,
             applyReport: report,
             notes: List<String>.from(notes),
+            blockersCreated: created,
             commitMessage: execResult.commitMessage,
           );
           await round.saveToDisk(basePath: root);
 
-          // (8) done, fix, or cap
+          // (8) done, deferred (blockers open), fix, or cap
           if (gatesOk && verify.passed) break;
+          if (roundBlocked.isNotEmpty) {
+            // A gate that is red because a command was not run yet is not the
+            // executor's fault (assumption a4): no fix rounds, the final gates
+            // cover this WP once the human ran the blockers.
+            deferredForBlockers = true;
+            notes.add(
+              'gate/verify findings deferred — ${roundBlocked.length} dependency blocker(s) open (${roundBlocked.join(', ')}); run them, the final gates cover this WP',
+            );
+            break;
+          }
           if (attempt >= config.fixLoopCap + 1) {
             notes.add(
               'Fix loop cap (${config.fixLoopCap}) reached after $attempt round(s) — WP marked applied with open findings; they travel into the review and the ledger.',
@@ -356,12 +424,16 @@ class MicroWpRunner {
         final finalVerify = verify!;
         final finalExec = execResult!;
         final rounds = round?.attempt ?? attempt;
+        final blockers = blockersById.values.toList(growable: false);
 
         wpMicro =
             wpMicro.applyVerifyToLedger(index, finalVerify).addAmendments(index, finalOut.specAmendments);
 
         final gateLabel = gates.isEmpty ? 'none' : (gatesOk ? 'green' : 'RED');
-        final oneLiner = 'v2 · $rounds round(s) · gates $gateLabel · ${finalVerify.label}';
+        final blockerLabel = blockers.isEmpty
+            ? ''
+            : ' · ${blockers.length} dependency blocker(s)${deferredForBlockers ? ' (findings deferred until they ran)' : ''}';
+        final oneLiner = 'v2 · $rounds round(s) · gates $gateLabel · ${finalVerify.label}$blockerLabel';
         final summary = '${finalOut.output.summary.trim()}\n\n_${oneLiner}_'.trim();
 
         if (writtenAll.isNotEmpty) {
@@ -405,6 +477,7 @@ class MicroWpRunner {
           gates: gates,
           commits: commits,
           notes: notes,
+          blockers: blockers,
           succeeded: true,
         );
 
@@ -484,6 +557,7 @@ class MicroWpRunner {
       gates: done?.gates ?? const <GateResult>[],
       commits: done?.commits ?? const <String>[],
       notes: done?.notes ?? const <String>[],
+      blockers: done?.blockers ?? const <BlockerTask>[],
       succeeded: false,
       cancelled: cancelled,
       failureReason: reason,
@@ -496,6 +570,49 @@ class MicroWpRunner {
     for (final id in contract.requirementIds) {
       final q = micro.requirementById(id);
       if (q != null && q.isMust) out.add(q.id);
+    }
+    return out;
+  }
+
+  /// The stored equivalents of [proposed]: by id, else the open command task
+  /// with the same cwd + command the store kept instead of a duplicate, else
+  /// the proposal itself.
+  static List<BlockerTask> _storedEquivalents(List<BlockerTask> proposed, List<BlockerTask> stored) {
+    final byId = <String, BlockerTask>{for (final t in stored) t.id: t};
+    final out = <BlockerTask>[];
+    for (final p in proposed) {
+      final hit = byId[p.id];
+      if (hit != null) {
+        out.add(hit);
+        continue;
+      }
+      BlockerTask? dup;
+      for (final t in stored) {
+        if (t.kind == BlockerKind.command && t.isOpen && t.dedupeKey == p.dedupeKey) {
+          dup = t;
+          break;
+        }
+      }
+      out.add(dup ?? p);
+    }
+    return out;
+  }
+
+  /// The package names an open dependency task keeps blocked: the packages of
+  /// its add/install command, or (manual task without a recipe) the declared
+  /// packages of its project.
+  static List<String> _blockedPackagesOf(
+    BlockerTask t,
+    List<WpDependency> declared,
+    ProjectConfigSnapshot snapshot,
+  ) {
+    if (t.hasCommand) return DependencyReconciler.packagesInCommand(t.command);
+    final root = _normalizePath(t.projectRoot);
+    final out = <String>[];
+    for (final d in declared) {
+      if (_normalizePath(DependencyReconciler.projectRootFor(d.project, snapshot)) != root) continue;
+      final p = d.package.trim();
+      if (p.isNotEmpty && !out.contains(p)) out.add(p);
     }
     return out;
   }
@@ -520,5 +637,13 @@ class MicroWpRunner {
   static String _dirname(String p) {
     final idx = p.lastIndexOf('/');
     return idx == -1 ? '' : p.substring(0, idx);
+  }
+
+  static String _normalizePath(String path) {
+    var p = path.replaceAll('\\', '/').trim();
+    while (p.endsWith('/') && p.length > 1) {
+      p = p.substring(0, p.length - 1);
+    }
+    return p;
   }
 }
