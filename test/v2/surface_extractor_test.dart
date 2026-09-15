@@ -183,7 +183,9 @@ void main() {
       ]);
       final text = map.render(excludePaths: {'lib/a.dart'});
       expect(text, startsWith(SurfaceMap.header));
-      expect(text, contains('## lib/b.dart (1 lines, RO)'));
+      // 'class B {}\n' is 2 physical lines — the same split('\n') convention as
+      // GeneratedFile.lineCount and WpVerifyPart.lineCountOf.
+      expect(text, contains('## lib/b.dart (2 lines, RO)'));
       expect(text, isNot(contains('## lib/a.dart')));
       expect(text, contains('- class B'));
       expect(map.render(excludePaths: {'lib/a.dart', 'lib/b.dart'}), '');

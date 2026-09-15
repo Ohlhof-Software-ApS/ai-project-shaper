@@ -12,8 +12,8 @@ import 'package:ai_project_shaper/v2/models/v2_json.dart';
 ///
 /// Dart: relative specifiers against the importing file's folder;
 /// `package:<pkg>/rest` → the scoped file whose path ends with `lib/rest`,
-/// preferring the importing file's own project (first path segment), then a
-/// project folder named like the package. TS/JS: relative, `@/` and `~/`
+/// preferring a project folder named like the package, then the importing
+/// file's own project (first path segment). TS/JS: relative, `@/` and `~/`
 /// → the `src/` of the importing file's project; `.ts .tsx .js .jsx .mjs` and
 /// `/index.*` are tried.
 class ImportResolver {
@@ -106,12 +106,15 @@ class ImportResolver {
       final candidates = _content.keys.where((p) => p == target || p.endsWith('/$target')).toList()..sort();
       if (candidates.isEmpty) return null;
 
+      // (a) a project folder named like the package (workspace mode),
+      // (b) the importing file's own project (single-project snapshots where
+      //     the pubspec name is not a folder), (c) the first candidate.
+      for (final c in candidates) {
+        if (_firstSegment(c) == pkg) return c;
+      }
       final fromFirst = _firstSegment(from);
       for (final c in candidates) {
         if (_firstSegment(c) == fromFirst) return c;
-      }
-      for (final c in candidates) {
-        if (c.startsWith('$pkg/')) return c;
       }
       return candidates.first;
     }

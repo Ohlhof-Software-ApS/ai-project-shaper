@@ -77,8 +77,9 @@ class MicroCallLog {
 }
 
 /// Totals over a set of log entries (one bucket = whole run, one stage or one
-/// provider). Cost comes from the hardcoded [ModelPricing] map; calls with an
-/// unknown model are counted separately instead of priced at zero.
+/// provider). Cost comes from the hardcoded [ModelPricing] map; calls whose
+/// MODEL has no price are counted separately instead of priced at zero — a
+/// priced model with no reported usage simply costs 0.
 class MicroCallBucket {
   final int calls;
   final int inputTokens;
@@ -107,13 +108,11 @@ class MicroCallBucket {
       outTok += e.outputTokens;
       ms += e.durationMs;
       retries += e.retries;
-      final c = ModelPricing.estimateTextCostUsd(
-        StructuredCallUsage(inputTokens: e.inputTokens, outputTokens: e.outputTokens, model: e.model),
-      );
-      if (c == null) {
+      final price = ModelPricing.textPriceFor(e.model);
+      if (price == null) {
         unknown++;
       } else {
-        cost += c;
+        cost += e.inputTokens / 1e6 * price.inPerMTok + e.outputTokens / 1e6 * price.outPerMTok;
       }
     }
     return MicroCallBucket(

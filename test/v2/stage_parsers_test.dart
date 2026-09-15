@@ -324,14 +324,19 @@ void main() {
   });
 
   group('WpVerifyPart.parse', () {
-    test('passed as 1 / true / "1", rejects 0 and missing', () {
-      expect(WpVerifyPart.parse({'passed': 1}, attempt: 1).passed, isTrue);
-      expect(WpVerifyPart.parse({'passed': true}, attempt: 1).passed, isTrue);
-      expect(WpVerifyPart.parse({'passed': '1'}, attempt: 1).passed, isTrue);
-      expect(WpVerifyPart.parse({'passed': 0}, attempt: 1).passed, isFalse);
+    test('passed as 1 / true / "1" with a cited criterion, rejects 0, missing and no criteria', () {
+      const cited = [
+        {'criterion': 'A', 'status': 'pass', 'citation': 'src/a.ts:1'}
+      ];
+      expect(WpVerifyPart.parse({'passed': 1, 'criteria': cited}, attempt: 1).passed, isTrue);
+      expect(WpVerifyPart.parse({'passed': true, 'criteria': cited}, attempt: 1).passed, isTrue);
+      expect(WpVerifyPart.parse({'passed': '1', 'criteria': cited}, attempt: 1).passed, isTrue);
+      expect(WpVerifyPart.parse({'passed': 0, 'criteria': cited}, attempt: 1).passed, isFalse);
       expect(WpVerifyPart.parse({}, attempt: 3).passed, isFalse);
       expect(WpVerifyPart.parse({}, attempt: 3).attempt, 3);
       expect(WpVerifyPart.parse({}, attempt: 3).criteria, isEmpty);
+      expect(WpVerifyPart.parse({'passed': 1}, attempt: 1).passed, isFalse,
+          reason: 'no judged criterion — the verifier never passes on the flag alone');
     });
 
     test('rich: pass without citation downgraded, fail forces not passed, string ids tolerated', () {
