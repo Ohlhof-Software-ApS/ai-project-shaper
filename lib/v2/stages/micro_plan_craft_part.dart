@@ -9,7 +9,7 @@ import 'package:ai_project_shaper/v2/stages/v2_preamble.dart';
 const String _kMicroPlanCraftInstructions = '''
 $kV2Preamble
 [context]
-The prompt contains the plan header (name, goal), the SYSTEM SPEC with value and money moment, the REQUIREMENTS LEDGER, the assumptions (confirmed/adjusted ones are decisions, open ones: follow the recommendation), the planned assets and the projects. Attached as context is the SURFACE MAP of the code that exists today (empty = greenfield). The spec and the ledger were accepted by me - they are the truth, do not redesign them here.
+The prompt contains the plan header (name, goal), the SYSTEM SPEC with value and money moment, the REQUIREMENTS LEDGER, the assumptions (confirmed/adjusted ones are decisions, open ones: follow the recommendation), the planned assets and the projects. Attached as context is the SURFACE MAP of the code that exists today (empty = greenfield) and, where the config allows, the manifests (pubspec.yaml, package.json) READ-ONLY. The spec and the ledger were accepted by me - they are the truth, do not redesign them here.
 [/context]
 [goal]
 Turn spec + ledger into sequential work packages sized for an executor that sees only ITS slice: its own files in full, the surface map for everything else, the spec, the ledger and its contract. The executor never saw this plan, never saw the other packages and cannot ask. Every seam it must honour has to be spelled out in its contract.
@@ -26,18 +26,29 @@ Every package carries the v1 fields (index, title, goal, deliverable, files, hub
 - consumes: what it may assume exists, naming the package that provides it ("SlotsResponse from WP 2, src/api/types.ts"). Nothing else exists for the executor - if it is not in consumes and not in the surface map, the executor must not use it.
 - acceptanceCriteria: 3-8, each checkable by reading code and pointing at a place ("src/api/booking.ts maps HTTP 503 to state calendar_unavailable, not to a generic error", "BookingCard renders the inline callback form when the slots request failed"). No "works correctly", no "good UX".
 - contextFiles: files the executor must see in full beyond its own and the hub files (the one consumer that shows how a type is used, the strings map it must extend). Few - the surface map covers the rest.
+- dependencies: every third-party package this package's code imports that is NOT listed in the attached pubspec.yaml / package.json (they are attached read-only - read them). project = the project folder (first path segment in workspace configs), package = the exact pub.dev / npm name, scope = main|dev, reason = one clause. The tool turns missing ones into commands I run before execution - never plan an edit of a manifest, never invent a package.
 details: self-contained instructions for the executor - which classes/functions/components to add or change, the data flow, naming, what to reuse from the surface map, what NOT to touch, the exact planned assets the screens use, and the reminder that every public member it creates gets a one-line doc comment. Write it as if briefing a strong colleague who has ONLY this text, the spec, the ledger, the contract and a slice of the code.
-manualTasks: manual steps the package implies (parked). Do NOT repeat the asset manifest - the tool parks those itself.
+manualTasks: manual steps the package implies (parked). Do NOT repeat the asset manifest - the tool parks those itself. Do NOT put package installs here - they belong into dependencies.
 changeSummary: a short markdown list: how many packages, which one reaches the value moment, which must-requirements are covered where, anything you deferred.
-<important>The executor sees a slice, not the codebase - self-containment is not optional. Exclusive file ownership, hub files additive, seams in the contracts with signatures. Exact project-relative paths that fit the spec's folder layout and the write policy; in workspace configs the path starts with the project folder. Plan the change I described, not a bigger one.</important>
+<important>The executor sees a slice, not the codebase - self-containment is not optional. Exclusive file ownership, hub files additive, seams in the contracts with signatures. Exact project-relative paths that fit the spec's folder layout and the write policy; in workspace configs the path starts with the project folder. Manifests are read-only for everyone: packages are declared, never edited in. Plan the change I described, not a bigger one.</important>
 [/tasks]
 [output]
-workPackages => sequential, self-contained packages with exact file ownership, hub files, parked manual tasks and the five contract arrays (requirementIds, provides, consumes, acceptanceCriteria, contextFiles);
+workPackages => sequential, self-contained packages with exact file ownership, hub files, parked manual tasks and the six contract arrays (requirementIds, provides, consumes, acceptanceCriteria, contextFiles, dependencies);
 changeSummary => short markdown;
 [/output]
 ''';
 
-/// The v1 work-package item schema, plus the five contract arrays when
+/// The schema of one declared dependency (`project`, `package`, `scope`,
+/// `reason`) as used by the plan-craft `dependencies` and the executor's
+/// `newDependencies` arrays.
+Map<String, JsonPropery> v2DependencyItemProperties() => {
+      'project': StringPropery('project'),
+      'package': StringPropery('package'),
+      'scope': StringPropery('scope'),
+      'reason': StringPropery('reason'),
+    };
+
+/// The v1 work-package item schema, plus the six contract arrays when
 /// [withContract] is set. Shared by plan craft and the review reducer.
 Map<String, JsonPropery> microWorkPackageItemProperties({bool withContract = false}) => {
       'index': NumberPropery('index'),
@@ -54,6 +65,11 @@ Map<String, JsonPropery> microWorkPackageItemProperties({bool withContract = fal
         'consumes': ArrayPropery('consumes', itemsType: JsonPropertyType.string),
         'acceptanceCriteria': ArrayPropery('acceptanceCriteria', itemsType: JsonPropertyType.string),
         'contextFiles': ArrayPropery('contextFiles', itemsType: JsonPropertyType.string),
+        'dependencies': ArrayPropery(
+          'dependencies',
+          itemsType: JsonPropertyType.object,
+          objectProperties: v2DependencyItemProperties(),
+        ),
       },
     };
 
@@ -88,10 +104,16 @@ class MicroPlanDraft {
   bool get isEmpty => workPackages.isEmpty;
 
   WpContract? contractFor(int index) => contracts[index];
+
+  /// Every declared dependency of every contract, in WP order.
+  List<WpDependency> get allDependencies {
+    final keys = contracts.keys.toList()..sort();
+    return [for (final k in keys) ...contracts[k]!.dependencies];
+  }
 }
 
 /// Stage `plan_craft`: spec + ledger → sequential work packages with
-/// contracts. Context mode: surface.
+/// contracts (incl. declared dependencies). Context mode: surface.
 class MicroPlanCraftPart implements StructuredCallPart {
   const MicroPlanCraftPart();
 
@@ -113,7 +135,7 @@ class MicroPlanCraftPart implements StructuredCallPart {
 
   @override
   String get outputDescription =>
-      'Sequential work packages with exact file ownership and a contract (requirement ids, provides, consumes, acceptance criteria, context files) each, plus a change summary.';
+      'Sequential work packages with exact file ownership and a contract (requirement ids, provides, consumes, acceptance criteria, context files, declared dependencies) each, plus a change summary.';
 
   /// The plan-craft input: plan header, spec + ledger, projects, assumptions,
   /// planned assets, my note. The surface map travels as a context section.
@@ -174,7 +196,9 @@ class MicroPlanCraftPart implements StructuredCallPart {
       ..writeln()
       ..writeln('### EXISTING CODE ###')
       ..writeln(
-          'The SURFACE MAP attached as context (if any) is what exists today. Existing paths verbatim, new files next to their neighbours. Empty or missing map = greenfield: the folder layout of the spec is the layout.');
+          'The SURFACE MAP attached as context (if any) is what exists today. Existing paths verbatim, new files next to their neighbours. Empty or missing map = greenfield: the folder layout of the spec is the layout.')
+      ..writeln(
+          'Manifests (pubspec.yaml, package.json) are attached read-only where the config allows — dependencies not listed there must be declared per package.');
 
     final note = v2MyNoteBlock(myNote, title: 'MY NOTE FOR THE PLAN (highest priority — may override the text above)');
     if (note.isNotEmpty) {
@@ -201,9 +225,10 @@ class MicroPlanCraftPart implements StructuredCallPart {
     );
   }
 
-  /// Work packages (pending, source plan) and their contracts. Titleless
-  /// items are dropped; duplicate or non-positive indexes are renumbered in
-  /// list order like v1 — with the contracts following the new indexes.
+  /// Work packages (pending, source plan) and their contracts (incl.
+  /// `dependencies`, read by `WpContract.fromJson`). Titleless items are
+  /// dropped; duplicate or non-positive indexes are renumbered in list order
+  /// like v1 — with the contracts following the new indexes.
   static MicroPlanDraft parse(Map<String, dynamic> json) {
     final raw = json['workPackages'];
     final pairs = <(WorkPackage, WpContract)>[];

@@ -30,8 +30,23 @@ class MicroPlanServiceException implements Exception {
   String toString() => message;
 }
 
-/// The phases of a v2 run as shown by the Micro Shaper page.
-enum MicroRunPhase { idle, spec, checkpoint, planning, executing, gating, verifying, fixing, applying, reviewing, done }
+/// The phases of a v2 run as shown by the Micro Shaper page. `checkpoint`
+/// and `blocked` are the two pauses: the spec awaits acceptance, or open
+/// blocker tasks (v2.1) await the human before the run continues.
+enum MicroRunPhase {
+  idle,
+  spec,
+  checkpoint,
+  blocked,
+  planning,
+  executing,
+  gating,
+  verifying,
+  fixing,
+  applying,
+  reviewing,
+  done,
+}
 
 /// One progress update of a v2 run (phase, message, current WP/attempt).
 class MicroRunProgress {
@@ -49,12 +64,15 @@ class MicroRunProgress {
     this.attempt,
   });
 
-  /// The run waits for the human at the spec checkpoint.
-  bool get isPaused => phase == MicroRunPhase.checkpoint;
+  /// The run waits for the human: at the spec checkpoint or on open blockers.
+  bool get isPaused => phase == MicroRunPhase.checkpoint || phase == MicroRunPhase.blocked;
 
   /// A run is in flight (not idle, not done, not paused).
   bool get isActive =>
-      phase != MicroRunPhase.idle && phase != MicroRunPhase.done && phase != MicroRunPhase.checkpoint;
+      phase != MicroRunPhase.idle &&
+      phase != MicroRunPhase.done &&
+      phase != MicroRunPhase.checkpoint &&
+      phase != MicroRunPhase.blocked;
 
   /// `executing · WP 3 · attempt 2 — message`
   String get label {

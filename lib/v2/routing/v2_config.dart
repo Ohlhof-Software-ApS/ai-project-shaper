@@ -8,8 +8,10 @@ import 'package:flutter/foundation.dart';
 
 /// Micro Shaper v2: run configuration — the per-owner-project gate commands
 /// (key = project folder basename, value = shell command run in that project
-/// root), the fix-loop cap, the context budget, the checkpoint toggle and the
-/// gate timeout. Persisted in `<workspace meta root>/v2_config.json`:
+/// root), the fix-loop cap, the context budget, the checkpoint toggle, the
+/// gate timeout and (v2.1) the blocker settings: auto-run of safe blockers,
+/// the PATH entries prepended for blocker shells and the blocker timeout.
+/// Persisted in `<workspace meta root>/v2_config.json`:
 ///
 /// ```json
 /// {
@@ -17,7 +19,10 @@ import 'package:flutter/foundation.dart';
 ///   "fixLoopCap": 2,
 ///   "contextBudgetTokens": 150000,
 ///   "checkpointAfterSpec": true,
-///   "gateTimeoutSeconds": 600
+///   "gateTimeoutSeconds": 600,
+///   "autoRunSafeBlockers": false,
+///   "shellPathPrepend": ["/opt/homebrew/bin", "/usr/local/bin", "$HOME/.pub-cache/bin"],
+///   "blockerTimeoutSeconds": 900
 /// }
 /// ```
 class V2Config {
@@ -27,19 +32,44 @@ class V2Config {
   final bool checkpointAfterSpec;
   final int gateTimeoutSeconds;
 
+  /// Assumption a3: run bootstrap and dependency blockers that pass
+  /// [BlockerCommandPolicy] without a click. Off by default.
+  final bool autoRunSafeBlockers;
+
+  /// PATH entries prepended for blocker shells; `$HOME` is expanded at use
+  /// time, entries that are not directories are skipped (assumption a2).
+  final List<String> shellPathPrepend;
+
+  /// Timeout of one blocker command (SIGTERM → SIGKILL after it).
+  final int blockerTimeoutSeconds;
+
   const V2Config({
     this.verifyCommands = const <String, String>{},
     this.fixLoopCap = 2,
     this.contextBudgetTokens = 150000,
     this.checkpointAfterSpec = true,
     this.gateTimeoutSeconds = 600,
+    this.autoRunSafeBlockers = false,
+    this.shellPathPrepend = kDefaultShellPathPrepend,
+    this.blockerTimeoutSeconds = 900,
   });
 
   static const V2Config defaults = V2Config();
 
+  /// The house default of [shellPathPrepend]: Homebrew, /usr/local, the pub
+  /// cache, fvm and a plain `~/flutter` checkout.
+  static const List<String> kDefaultShellPathPrepend = <String>[
+    '/opt/homebrew/bin',
+    '/usr/local/bin',
+    '\$HOME/.pub-cache/bin',
+    '\$HOME/fvm/default/bin',
+    '\$HOME/flutter/bin',
+  ];
+
   /// Tolerant parse: `projects: {name: {verifyCommand}}` (concept-doc shape),
   /// `projects: {name: "cmd"}` and a flat `verifyCommands: {name: cmd}` are
-  /// all accepted; `budgetTokens` is an alias of `contextBudgetTokens`.
+  /// all accepted; `budgetTokens` is an alias of `contextBudgetTokens`. The
+  /// blocker fields fall back to their defaults when absent.
   factory V2Config.fromJson(Map<String, dynamic> json) {
     final cmds = <String, String>{};
 
@@ -57,6 +87,10 @@ class V2Config {
     final flat = json['verifyCommands'];
     if (flat is Map) flat.forEach((k, v) => take(k.toString(), v));
 
+    final List<String> prepend = json.containsKey('shellPathPrepend')
+        ? List.unmodifiable(v2StringList(json['shellPathPrepend']))
+        : defaults.shellPathPrepend;
+
     return V2Config(
       verifyCommands: Map.unmodifiable(cmds),
       fixLoopCap: math.max(0, v2IntOf(json['fixLoopCap'], defaults.fixLoopCap)),
@@ -64,6 +98,10 @@ class V2Config {
           1000, v2IntOf(json['contextBudgetTokens'] ?? json['budgetTokens'], defaults.contextBudgetTokens)),
       checkpointAfterSpec: v2Bool(json['checkpointAfterSpec'], defaults.checkpointAfterSpec),
       gateTimeoutSeconds: math.max(1, v2IntOf(json['gateTimeoutSeconds'], defaults.gateTimeoutSeconds)),
+      autoRunSafeBlockers: v2Bool(json['autoRunSafeBlockers'], defaults.autoRunSafeBlockers),
+      shellPathPrepend: prepend,
+      blockerTimeoutSeconds:
+          math.max(1, v2IntOf(json['blockerTimeoutSeconds'], defaults.blockerTimeoutSeconds)),
     );
   }
 
@@ -75,12 +113,17 @@ class V2Config {
       'contextBudgetTokens': contextBudgetTokens,
       'checkpointAfterSpec': checkpointAfterSpec,
       'gateTimeoutSeconds': gateTimeoutSeconds,
+      'autoRunSafeBlockers': autoRunSafeBlockers,
+      'shellPathPrepend': shellPathPrepend,
+      'blockerTimeoutSeconds': blockerTimeoutSeconds,
     };
   }
 
   String toPrettyJson() => v2Pretty.convert(toJson());
 
   Duration get gateTimeout => Duration(seconds: gateTimeoutSeconds);
+
+  Duration get blockerTimeout => Duration(seconds: blockerTimeoutSeconds);
 
   /// Gate command for the project whose root folder is [absProjectRoot]
   /// (basename lookup, exact first, then case-insensitive); null when none.
@@ -101,12 +144,54 @@ class V2Config {
     return null;
   }
 
+  /// [shellPathPrepend] with `$HOME` / `~` expanded from the environment,
+  /// normalized, deduped and limited to entries that exist as directories.
+  List<String> expandedShellPathPrepend() {
+    final home = _normalizePath(Platform.environment['HOME'] ?? '');
+    final out = <String>[];
+    for (final raw in shellPathPrepend) {
+      var p = raw.trim();
+      if (p.isEmpty) continue;
+      final needsHome = p.contains('\$HOME') || p.contains('\${HOME}') || p.startsWith('~');
+      if (needsHome && home.isEmpty) continue;
+      p = p.replaceAll('\${HOME}', home).replaceAll('\$HOME', home);
+      if (p.startsWith('~')) p = '$home${p.substring(1)}';
+      p = _normalizePath(p);
+      if (p.isEmpty || out.contains(p)) continue;
+      try {
+        if (!Directory(p).existsSync()) continue;
+      } catch (_) {
+        continue;
+      }
+      out.add(p);
+    }
+    return out;
+  }
+
+  /// The environment of a blocker shell: `Platform.environment` with the
+  /// expanded [shellPathPrepend] entries in front of PATH, `CI=true` and
+  /// `npm_config_yes=true` so CLIs never wait for a prompt (assumption a2).
+  Map<String, String> blockerEnvironment() {
+    final env = Map<String, String>.from(Platform.environment);
+    final pathKey = env.keys.firstWhere((k) => k.toUpperCase() == 'PATH', orElse: () => 'PATH');
+    final current = (env[pathKey] ?? '').split(':').where((s) => s.trim().isNotEmpty).toList();
+    final prepend = expandedShellPathPrepend();
+    final merged = <String>[...prepend, ...current.where((c) => !prepend.contains(c))];
+    env[pathKey] = merged.join(':');
+    env['CI'] = 'true';
+    env['npm_config_yes'] = 'true';
+    return env;
+  }
+
   V2Config copyWith({
     Map<String, String>? verifyCommands,
     int? fixLoopCap,
     int? contextBudgetTokens,
     bool? checkpointAfterSpec,
     int? gateTimeoutSeconds,
+    bool? autoRunSafeBlockers,
+    List<String>? shellPathPrepend,
+    int? blockerTimeoutSeconds,
   }) {
     return V2Config(
       verifyCommands: verifyCommands == null ? this.verifyCommands : Map.unmodifiable(verifyCommands),
@@ -114,6 +199,9 @@ class V2Config {
       contextBudgetTokens: contextBudgetTokens ?? this.contextBudgetTokens,
       checkpointAfterSpec: checkpointAfterSpec ?? this.checkpointAfterSpec,
       gateTimeoutSeconds: gateTimeoutSeconds ?? this.gateTimeoutSeconds,
+      autoRunSafeBlockers: autoRunSafeBlockers ?? this.autoRunSafeBlockers,
+      shellPathPrepend: shellPathPrepend == null ? this.shellPathPrepend : List.unmodifiable(shellPathPrepend),
+      blockerTimeoutSeconds: blockerTimeoutSeconds ?? this.blockerTimeoutSeconds,
     );
   }
 
@@ -132,12 +220,17 @@ class V2Config {
   }
 
   static String _basename(String path) {
+    final p = _normalizePath(path);
+    final idx = p.lastIndexOf('/');
+    return idx == -1 ? p : p.substring(idx + 1);
+  }
+
+  static String _normalizePath(String path) {
     var p = path.replaceAll('\\', '/').trim();
     while (p.endsWith('/') && p.length > 1) {
       p = p.substring(0, p.length - 1);
     }
-    final idx = p.lastIndexOf('/');
-    return idx == -1 ? p : p.substring(idx + 1);
+    return p;
   }
 }
 
