@@ -19,12 +19,15 @@ import 'package:ai_project_shaper/modules/code_assistant_page/widgets/latest_scr
 import 'package:ai_project_shaper/modules/code_assistant_page/widgets/markdown_util.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/widgets/work_plan_view_support.dart';
 import 'package:ai_project_shaper/v2/gate/verify_command_runner.dart';
+import 'package:ai_project_shaper/v2/models/blocker_task.dart';
 import 'package:ai_project_shaper/v2/models/micro_plan.dart';
 import 'package:ai_project_shaper/v2/routing/stage_router.dart';
 import 'package:ai_project_shaper/v2/routing/v2_config.dart';
 import 'package:ai_project_shaper/v2/services/micro_plan_service.dart';
 import 'package:ai_project_shaper/v2/stages/v2_stages.dart';
+import 'package:ai_project_shaper/v2/store/blocker_store.dart';
 import 'package:ai_project_shaper/v2/store/micro_plan_store.dart';
+import 'package:ai_project_shaper/v2/ui/blocker_sheet.dart';
 import 'package:ai_project_shaper/v2/ui/micro_plan_detail_view.dart';
 import 'package:ai_project_shaper/v2/ui/micro_shaper_dialogs.dart';
 import 'package:ai_project_shaper/v2/ui/routing_editor_sheet.dart';
@@ -41,8 +44,9 @@ import 'package:flutter/services.dart';
 /// the shared v1 [JobList] — every v2 stage is a normal job there.
 ///
 /// v2 adds only what v1 does not have (spec checkpoint, contracts, ledger
-/// matrix, rounds, routing, calibration); assumptions, manual tasks, assets
-/// and generated-file inspection are the v1 widgets on the same plan.
+/// matrix, rounds, routing, calibration, v2.1 blockers); assumptions, manual
+/// tasks, assets and generated-file inspection are the v1 widgets on the
+/// same plan.
 class MicroShaperPage extends StatefulWidget {
   const MicroShaperPage({super.key, required this.rootPath});
 
@@ -84,6 +88,7 @@ class _MicroShaperPageState extends State<MicroShaperPage> {
       await V2ConfigStore.load();
       await WorkPlanStore.instance.loadActive(_root);
       await MicroPlanStore.instance.refreshActive();
+      await BlockerStore.instance.track(_root);
     } catch (e) {
       print('MicroShaperPage init: $e');
     }
@@ -96,49 +101,71 @@ class _MicroShaperPageState extends State<MicroShaperPage> {
     await V2ConfigStore.load();
     await WorkPlanStore.instance.loadActive(_root);
     await MicroPlanStore.instance.refreshActive();
-    _snack('Plan, sidecar, routing and config reloaded.');
+    await BlockerStore.instance.track(_root);
+    _snack('Plan, sidecar, blockers, routing and config reloaded.');
   }
 
   // ---------------------------------------------------------------------
   // Guards
   // ---------------------------------------------------------------------
 
-  Future<void> _guard(Future<void> Function() action) async {
+  static bool _mentionsBlockers(String message) => message.toLowerCase().contains('blocker');
+
+  /// [blockerPlan]: when the service refuses with a 'blockers open' message,
+  /// the blocker sheet opens for that plan after the snack.
+  Future<void> _guard(Future<void> Function() action, {WorkPlan? blockerPlan}) async {
     if (_busy) return;
     setState(() => _busy = true);
+    WorkPlan? openSheetFor;
     try {
       await action();
     } on MicroPlanServiceException catch (e) {
       _snack(e.message, error: true);
+      if (blockerPlan != null && _mentionsBlockers(e.message)) openSheetFor = blockerPlan;
     } catch (e) {
       _snack('$e', error: true);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+    if (openSheetFor != null && mounted) await _openBlockerSheet(openSheetFor);
   }
 
   /// A run that lives for minutes: the page stays usable, the progress strip
-  /// shows the phases, the summary dialog appears at the end.
-  Future<void> _longRun(Future<MicroRunSummary> Function() run) async {
+  /// shows the phases, the summary dialog appears at the end — or the
+  /// blocker sheet when the run paused on open blocker tasks.
+  Future<void> _longRun(Future<MicroRunSummary> Function() run, {WorkPlan? blockerPlan}) async {
     if (_runInFlight) {
       _snack('A v2 run is already in flight — cancel it first.', error: true);
       return;
     }
     setState(() => _runInFlight = true);
+    MicroRunSummary? summary;
+    var blocked = false;
     try {
-      final summary = await run();
-      if (!mounted) return;
-      if (summary.pausedAtCheckpoint) {
-        _snack('Spec + ledger await your acceptance — read, edit, then Accept.');
-      } else {
-        await _showMarkdown('v2 run — ${summary.resultLabel}', summary.toMarkdown());
-      }
+      summary = await run();
     } on MicroPlanServiceException catch (e) {
       _snack(e.message, error: true);
+      blocked = _mentionsBlockers(e.message);
     } catch (e) {
       _snack('$e', error: true);
     } finally {
       if (mounted) setState(() => _runInFlight = false);
+    }
+    if (!mounted) return;
+
+    if (summary == null) {
+      if (blocked && blockerPlan != null) await _openBlockerSheet(blockerPlan);
+      return;
+    }
+
+    if (summary.pausedAtCheckpoint) {
+      _snack('Spec + ledger await your acceptance — read, edit, then Accept.');
+    } else if (summary.pausedForBlockers) {
+      _snack('${summary.openBlockers} blocker task(s) open — run them, then Continue run');
+      final plan = await _planForBlockers(summary.planId, fallback: blockerPlan);
+      if (mounted) await _openBlockerSheet(plan);
+    } else {
+      await _showMarkdown('v2 run — ${summary.resultLabel}', summary.toMarkdown());
     }
   }
 
@@ -190,6 +217,37 @@ class _MicroShaperPageState extends State<MicroShaperPage> {
     } catch (_) {
       return const <String>[];
     }
+  }
+
+  // ---------------------------------------------------------------------
+  // Blockers (v2.1)
+  // ---------------------------------------------------------------------
+
+  /// The plan a blocked run belongs to: the active plan when its id matches,
+  /// else the plan loaded by id, else [fallback] / the active plan.
+  Future<WorkPlan?> _planForBlockers(String planId, {WorkPlan? fallback}) async {
+    final active = WorkPlanStore.instance.activePlan;
+    if (active != null && (planId.isEmpty || active.id == planId)) return active;
+    if (planId.isNotEmpty) {
+      final loaded = await WorkPlanStore.instance.load(_root, planId);
+      if (loaded != null) return loaded;
+    }
+    return fallback ?? active;
+  }
+
+  /// Opens the blocker sheet for [plan]; Continue run resumes that plan.
+  Future<void> _openBlockerSheet(WorkPlan? plan) {
+    return BlockerSheet.show(
+      context,
+      anchorRoot: _root,
+      planId: plan?.id,
+      onContinueRun: plan == null ? null : () => _continueRun(plan),
+    );
+  }
+
+  Future<void> _openBlockersForProgress(MicroRunProgress p) async {
+    final plan = await _planForBlockers(p.planId);
+    if (mounted) await _openBlockerSheet(plan);
   }
 
   // ---------------------------------------------------------------------
@@ -250,7 +308,7 @@ class _MicroShaperPageState extends State<MicroShaperPage> {
     await _longRun(() async {
       final (accepted, _) = await _service.acceptSpec(plan, editedSpec: spec, editedRequirements: reqs);
       return _service.continueAfterCheckpoint(accepted);
-    });
+    }, blockerPlan: plan);
   }
 
   Future<void> _recraftSpec(WorkPlan plan, String notes) => _guard(() async {
@@ -308,11 +366,11 @@ class _MicroShaperPageState extends State<MicroShaperPage> {
         }, onError: (Object e) {
           if (mounted) _snack('WP tracking failed: $e', error: true);
         });
-      });
+      }, blockerPlan: plan);
 
   Future<void> _continueRun(WorkPlan plan, {String focus = ''}) async {
     if (!await _preflight()) return;
-    await _longRun(() => _service.continueAfterCheckpoint(plan, reviewFocus: focus));
+    await _longRun(() => _service.continueAfterCheckpoint(plan, reviewFocus: focus), blockerPlan: plan);
   }
 
   Future<void> _review(WorkPlan plan, String focus) => _guard(() async {
@@ -506,6 +564,7 @@ class _MicroShaperPageState extends State<MicroShaperPage> {
         backgroundColor: Theme.of(context).colorScheme.secondaryContainer,
         title: Text('Micro Shaper v2 · ${_basename(_root)}'),
         actions: [
+          _BlockerBadgeButton(onTap: () => _openBlockerSheet(WorkPlanStore.instance.activePlan)),
           _RoutingChip(onTap: () => RoutingEditorSheet.show(context)),
           IconButton(
             tooltip: 'Gates & run config (v2_config.json)',
@@ -530,7 +589,7 @@ class _MicroShaperPageState extends State<MicroShaperPage> {
             onPressed: _openCalibration,
           ),
           IconButton(
-              tooltip: 'Reload plan, sidecar, routing, config',
+              tooltip: 'Reload plan, sidecar, blockers, routing, config',
               icon: const Icon(Icons.refresh),
               onPressed: _reload),
           const SizedBox(width: 8),
@@ -695,6 +754,7 @@ class _MicroShaperPageState extends State<MicroShaperPage> {
         final cs = Theme.of(context).colorScheme;
         final active = p.isActive;
         final paused = p.isPaused;
+        final blocked = p.phase == MicroRunPhase.blocked;
         final color = paused ? Colors.amber.shade800 : (active ? cs.primary : cs.onSurfaceVariant);
 
         return Container(
@@ -711,7 +771,13 @@ class _MicroShaperPageState extends State<MicroShaperPage> {
                 SizedBox(
                     width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: color))
               else
-                Icon(paused ? Icons.back_hand_outlined : Icons.check_circle_outline, size: 18, color: color),
+                Icon(
+                  blocked
+                      ? Icons.block_flipped
+                      : (paused ? Icons.back_hand_outlined : Icons.check_circle_outline),
+                  size: 18,
+                  color: color,
+                ),
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
@@ -720,6 +786,12 @@ class _MicroShaperPageState extends State<MicroShaperPage> {
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
+              if (blocked)
+                TextButton.icon(
+                  onPressed: () => _openBlockersForProgress(p),
+                  icon: const Icon(Icons.checklist_rtl, size: 18),
+                  label: const Text('Open blockers'),
+                ),
               if (active)
                 TextButton.icon(
                   onPressed: _cancelRun,
@@ -760,18 +832,69 @@ class _MicroShaperPageState extends State<MicroShaperPage> {
     }
 
     final hasSidecar = micro != null && micro.workPlanId == plan.id;
-    return MicroPlanDetailView(
-      rootPath: _root,
-      plan: plan,
-      micro: hasSidecar ? micro : MicroPlan.forPlan(plan).acceptSpec(),
-      hasSidecar: hasSidecar,
-      busy: _busy,
-      runInFlight: _runInFlight,
-      onCraftPlan: ({String? hint}) => _craftPlan(plan, hint: hint),
-      onNextWp: ({String? hint}) => _nextWp(plan, hint: hint),
-      onContinueRun: ({String focus = ''}) => _continueRun(plan, focus: focus),
-      onReview: (focus) => _review(plan, focus),
-      onCancel: _cancelRun,
+    return ValueListenableBuilder<List<BlockerTask>>(
+      valueListenable: BlockerStore.instance.tasksNotifier,
+      builder: (context, tasks, _) => MicroPlanDetailView(
+        rootPath: _root,
+        plan: plan,
+        micro: hasSidecar ? micro : MicroPlan.forPlan(plan).acceptSpec(),
+        hasSidecar: hasSidecar,
+        busy: _busy,
+        runInFlight: _runInFlight,
+        openBlockerCount: BlockerStore.openOf(tasks, planId: plan.id).length,
+        onOpenBlockers: () => _openBlockerSheet(plan),
+        onCraftPlan: ({String? hint}) => _craftPlan(plan, hint: hint),
+        onNextWp: ({String? hint}) => _nextWp(plan, hint: hint),
+        onContinueRun: ({String focus = ''}) => _continueRun(plan, focus: focus),
+        onReview: (focus) => _review(plan, focus),
+        onCancel: _cancelRun,
+      ),
+    );
+  }
+}
+
+/// AppBar button with the open-blocker count as a badge (amber when > 0);
+/// tap opens the blocker sheet.
+class _BlockerBadgeButton extends StatelessWidget {
+  const _BlockerBadgeButton({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<List<BlockerTask>>(
+      valueListenable: BlockerStore.instance.tasksNotifier,
+      builder: (context, tasks, _) {
+        final open = tasks.where((t) => t.isOpen).length;
+        return IconButton(
+          tooltip: open == 0
+              ? 'Blockers (none open)'
+              : 'Blockers: $open open task(s) — the run pauses until they are done or skipped',
+          onPressed: onTap,
+          icon: Stack(
+            clipBehavior: Clip.none,
+            children: [
+              Icon(Icons.checklist_rtl, color: open > 0 ? Colors.amber.shade900 : null),
+              if (open > 0)
+                Positioned(
+                  right: -8,
+                  top: -6,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                    decoration: BoxDecoration(
+                      color: Colors.amber.shade800,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text(
+                      '$open',
+                      style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
     );
   }
 }

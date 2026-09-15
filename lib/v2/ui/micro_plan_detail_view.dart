@@ -10,9 +10,11 @@ import 'package:ai_project_shaper/modules/code_assistant_page/widgets/work_plan_
 import 'package:ai_project_shaper/modules/code_assistant_page/widgets/work_plan_view_support.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/widgets/wp_execution_result_view.dart';
 import 'package:ai_project_shaper/v2/log/micro_call_log.dart';
+import 'package:ai_project_shaper/v2/models/blocker_task.dart';
 import 'package:ai_project_shaper/v2/models/micro_plan.dart';
 import 'package:ai_project_shaper/v2/models/wp_contract.dart';
 import 'package:ai_project_shaper/v2/services/micro_results.dart';
+import 'package:ai_project_shaper/v2/store/blocker_store.dart';
 import 'package:ai_project_shaper/v2/store/micro_plan_store.dart';
 import 'package:ai_project_shaper/v2/ui/ledger_matrix_view.dart';
 import 'package:ai_project_shaper/v2/ui/micro_shaper_dialogs.dart';
@@ -21,11 +23,12 @@ import 'package:flutter/material.dart';
 /// Micro Shaper v2: the plan after the checkpoint — what v2 adds on top of
 /// the v1 plan view.
 ///
-/// Header: chips + the run actions (craft plan, next WP, continue run, review,
-/// re-plan, cancel) and doors into the v1 widgets (manual tasks, assets/v1
-/// view). Tabs: Spec & ledger (matrix) · Work packages (contract + rounds +
-/// v1 file viewer + context preview) · Reports (persisted review/run/round
-/// markdown) · Calls & cost.
+/// Header: chips (incl. the open-blocker count, v2.1) + the run actions
+/// (craft plan, next WP, continue run, review, re-plan, cancel) and doors
+/// into the v1 widgets (manual tasks, assets/v1 view). Tabs: Spec & ledger
+/// (matrix) · Work packages (contract + rounds + blockers + v1 file viewer +
+/// context preview) · Reports (persisted review/run/round markdown) · Calls &
+/// cost.
 class MicroPlanDetailView extends StatefulWidget {
   const MicroPlanDetailView({
     super.key,
@@ -35,6 +38,8 @@ class MicroPlanDetailView extends StatefulWidget {
     required this.hasSidecar,
     required this.busy,
     required this.runInFlight,
+    required this.openBlockerCount,
+    required this.onOpenBlockers,
     required this.onCraftPlan,
     required this.onNextWp,
     required this.onContinueRun,
@@ -48,6 +53,10 @@ class MicroPlanDetailView extends StatefulWidget {
   final bool hasSidecar;
   final bool busy;
   final bool runInFlight;
+
+  /// Open (open | failed) blocker tasks of this plan plus the plan-less ones.
+  final int openBlockerCount;
+  final VoidCallback onOpenBlockers;
   final Future<void> Function({String? hint}) onCraftPlan;
   final Future<void> Function({String? hint}) onNextWp;
   final Future<void> Function({String focus}) onContinueRun;
@@ -171,6 +180,13 @@ class _MicroPlanDetailViewState extends State<MicroPlanDetailView> {
   void _openV1() =>
       WorkPlanResultView.open(context, projectRoot: widget.rootPath, planId: _plan.id, fallbackPlan: _plan);
 
+  /// Next WP / Continue run stay enabled while blockers are open (the
+  /// service refuses with a clear message); the tooltip says why it will.
+  Widget _blockedTooltip(Widget child) {
+    if (widget.openBlockerCount == 0) return child;
+    return Tooltip(message: 'blocked: run the blockers first', child: child);
+  }
+
   // ---------------------------------------------------------------------
   // Build
   // ---------------------------------------------------------------------
@@ -216,6 +232,7 @@ class _MicroPlanDetailViewState extends State<MicroPlanDetailView> {
         plan.workPackages
             .every((w) => w.status == WorkPackageStatus.pending || w.status == WorkPackageStatus.failed);
     final preset = (micro.routingSnapshot['preset'] ?? '').toString();
+    final blockers = widget.openBlockerCount;
 
     return Container(
       color: theme.colorScheme.surfaceVariant.withOpacity(0.35),
@@ -244,6 +261,13 @@ class _MicroPlanDetailViewState extends State<MicroPlanDetailView> {
             children: [
               WorkPlanUi.chip(context, plan.status.name, color: WorkPlanUi.planStatusColor(plan.status)),
               WorkPlanUi.chip(context, plan.progressLabel),
+              if (blockers > 0)
+                InkWell(
+                  borderRadius: BorderRadius.circular(999),
+                  onTap: widget.onOpenBlockers,
+                  child: WorkPlanUi.chip(context, '$blockers blocker(s) open',
+                      color: Colors.amber.shade800, icon: Icons.checklist_rtl),
+                ),
               if (micro.requirements.isNotEmpty)
                 WorkPlanUi.chip(context, 'R ${micro.satisfiedCount}/${micro.requirements.length} satisfied',
                     color: Colors.green.shade700, icon: Icons.checklist),
@@ -283,22 +307,28 @@ class _MicroPlanDetailViewState extends State<MicroPlanDetailView> {
                   label: const Text('Craft plan (WPs + contracts)'),
                 ),
               if (next != null)
-                ElevatedButton.icon(
-                  onPressed: _disabled ? null : _nextWp,
-                  icon: const Icon(Icons.play_arrow, size: 18),
-                  label: Text('Next WP (${next.index}) — ${next.title}', overflow: TextOverflow.ellipsis),
+                _blockedTooltip(
+                  ElevatedButton.icon(
+                    onPressed: _disabled ? null : _nextWp,
+                    icon: const Icon(Icons.play_arrow, size: 18),
+                    label: Text('Next WP (${next.index}) — ${next.title}', overflow: TextOverflow.ellipsis),
+                  ),
                 ),
               if (plan.workPackages.isNotEmpty && plan.pendingCount > 0)
-                ElevatedButton.icon(
-                  onPressed: _disabled ? null : _continue,
-                  icon: const Icon(Icons.fast_forward, size: 18),
-                  label: Text('Continue run (${plan.pendingCount} WP(s) → gates → review)'),
+                _blockedTooltip(
+                  ElevatedButton.icon(
+                    onPressed: _disabled ? null : _continue,
+                    icon: const Icon(Icons.fast_forward, size: 18),
+                    label: Text('Continue run (${plan.pendingCount} WP(s) → gates → review)'),
+                  ),
                 ),
               if (plan.workPackages.isEmpty && micro.specAccepted && widget.hasSidecar)
-                OutlinedButton.icon(
-                  onPressed: _disabled ? null : _continue,
-                  icon: const Icon(Icons.fast_forward, size: 18),
-                  label: const Text('Continue run (plan → WPs → review)'),
+                _blockedTooltip(
+                  OutlinedButton.icon(
+                    onPressed: _disabled ? null : _continue,
+                    icon: const Icon(Icons.fast_forward, size: 18),
+                    label: const Text('Continue run (plan → WPs → review)'),
+                  ),
                 ),
               if (canReplan)
                 OutlinedButton.icon(
@@ -318,6 +348,11 @@ class _MicroPlanDetailViewState extends State<MicroPlanDetailView> {
                   icon: const Icon(Icons.stop, size: 18),
                   label: const Text('Cancel run'),
                 ),
+              OutlinedButton.icon(
+                onPressed: widget.onOpenBlockers,
+                icon: Icon(Icons.checklist_rtl, size: 18, color: blockers > 0 ? Colors.amber.shade800 : null),
+                label: Text('Blockers ($blockers open)'),
+              ),
               OutlinedButton.icon(
                 onPressed: () => ManualTasksSheet.show(context, plan),
                 icon: const Icon(Icons.checklist, size: 18),
@@ -405,6 +440,9 @@ class _MicroPlanDetailViewState extends State<MicroPlanDetailView> {
       );
     }
 
+    // Read once per build: the blocker tasks of this workspace (v2.1).
+    final allBlockers = BlockerStore.instance.tasksNotifier.value;
+
     return ListView.builder(
       padding: const EdgeInsets.fromLTRB(24, 16, 24, 40),
       itemCount: plan.workPackages.length,
@@ -418,6 +456,10 @@ class _MicroPlanDetailViewState extends State<MicroPlanDetailView> {
         final hasOutput = wp.outputFile != null ||
             wp.status == WorkPackageStatus.generated ||
             wp.status == WorkPackageStatus.applied;
+        final wpBlockers = allBlockers
+            .where((t) => t.wpIndex == wp.index && (t.planId == null || t.planId == plan.id))
+            .toList(growable: false);
+        final openWpBlockers = wpBlockers.where((t) => t.isOpen).length;
 
         return Card(
           margin: const EdgeInsets.only(bottom: 10),
@@ -439,6 +481,15 @@ class _MicroPlanDetailViewState extends State<MicroPlanDetailView> {
                       color: latestVerify.passed ? Colors.green.shade700 : Colors.orange.shade800),
                 if (contract != null && contract.requirementIds.isNotEmpty)
                   WorkPlanUi.chip(context, contract.requirementIds.join(' '), icon: Icons.checklist),
+                if (wpBlockers.isNotEmpty)
+                  WorkPlanUi.chip(
+                    context,
+                    openWpBlockers > 0
+                        ? '${wpBlockers.length} blocker(s), $openWpBlockers open'
+                        : '${wpBlockers.length} blocker(s)',
+                    color: openWpBlockers > 0 ? Colors.amber.shade800 : Colors.grey,
+                    icon: Icons.checklist_rtl,
+                  ),
               ],
             ),
             childrenPadding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
@@ -464,6 +515,28 @@ class _MicroPlanDetailViewState extends State<MicroPlanDetailView> {
                   style: theme.textTheme.bodySmall?.copyWith(fontFamily: 'monospace', height: 1.35),
                 ),
               ),
+              if (wpBlockers.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Text('Blockers of this WP ($openWpBlockers open)', style: theme.textTheme.labelLarge),
+                const SizedBox(height: 4),
+                for (final t in wpBlockers)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 2),
+                    child: Text(
+                      '• ${t.projectName.trim().isEmpty ? '' : '${t.projectName.trim()} · '}${t.title} · ${t.status.label}'
+                      '${t.command.trim().isEmpty ? '' : ' · `${t.command.trim()}`'}',
+                      style: theme.textTheme.bodySmall,
+                    ),
+                  ),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    onPressed: widget.onOpenBlockers,
+                    icon: const Icon(Icons.checklist_rtl, size: 18),
+                    label: const Text('Open blockers'),
+                  ),
+                ),
+              ],
               if (wp.details.trim().isNotEmpty) ...[
                 const SizedBox(height: 8),
                 Text('Details', style: theme.textTheme.labelLarge),
