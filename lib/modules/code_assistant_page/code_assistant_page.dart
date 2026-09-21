@@ -393,11 +393,15 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
           IconButton(
             icon: const Icon(Icons.hub_outlined),
             tooltip: 'Micro Shaper v2',
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute(
-                builder: (_) => MicroShaperPage(rootPath: currentGlobalEditorRootPath),
-              ),
-            ),
+            onPressed: () async {
+              final before = currentGlobalEditorRootPath;
+              await Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => MicroShaperPage(rootPath: currentGlobalEditorRootPath)),
+              );
+              if (mounted && currentGlobalEditorRootPath != before) {
+                _onProjectSelected(currentGlobalEditorRootPath);
+              }
+            },
           ),
           _buildProviderMenu(),
           _buildLyceumModelMenu(),

@@ -326,7 +326,7 @@ class MicroPlanService {
           prompt: (hint ?? '').trim(),
           summary: draft.changeSummary.trim().isEmpty
               ? 'v2 plan crafted with ${draft.workPackages.length} work package(s) and ${draft.contracts.length} contract(s) · ${run.label}$blockerNote'
-              : '${draft.changeSummary.trim()}\n\n_AI call: ${run.label}$blockerNote_',
+              : '${draft.changeSummary.trim()}\n\n_AI call: ${run.label}${blockerNote}_',
         );
 
         final warnings = <String>[
@@ -598,7 +598,8 @@ class MicroPlanService {
           summary.pausedForBlockers = true;
           summary.openBlockers = open.length;
           summary.blockerTitles = open.map((t) => t.label).toList(growable: false);
-          summary.notes.add('Run paused before the next WP: ${open.length} blocker task(s) open — ${_titlesOf(open)}');
+          summary.notes
+              .add('Run paused before the next WP: ${open.length} blocker task(s) open — ${_titlesOf(open)}');
           break;
         }
 
@@ -707,7 +708,8 @@ class MicroPlanService {
     } finally {
       if (summary.pausedForBlockers) {
         _setProgress(current.id, MicroRunPhase.blocked,
-            message: '${summary.openBlockers} blocker task(s) open — run them from the sheet, then Continue run');
+            message:
+                '${summary.openBlockers} blocker task(s) open — run them from the sheet, then Continue run');
       } else {
         _setProgress(current.id, MicroRunPhase.done, message: summary.resultLabel);
       }

@@ -56,7 +56,7 @@ class _ProjectPickerButtonState extends State<ProjectPickerButton> {
         builder: (_) => ProjectListPage(
           rootPath: widget.rootPath,
           title: title,
-          selectedProjectPath: _selected?.path,
+          selectedProjectPath: currentGlobalEditorRootPath,
           onSelected: (p) => Navigator.of(context).pop(p),
         ),
       ),
@@ -70,7 +70,8 @@ class _ProjectPickerButtonState extends State<ProjectPickerButton> {
 
   @override
   Widget build(BuildContext context) {
-    final label = _selected == null ? 'Pick Project' : 'Project: ${_selected!.name}';
+    final root = currentGlobalEditorRootPath.trim();
+    final label = root.isEmpty ? 'Pick Project' : 'Project: ${root.replaceAll('\\', '/').split('/').last}';
     return ElevatedButton.icon(
       icon: const Icon(Icons.change_circle_outlined),
       label: Text(label),

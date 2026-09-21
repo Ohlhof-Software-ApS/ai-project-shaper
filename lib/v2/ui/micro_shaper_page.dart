@@ -35,6 +35,10 @@ import 'package:ai_project_shaper/v2/ui/spec_checkpoint_view.dart';
 import 'package:ai_project_shaper/v2/ui/workspace_create_view.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:ai_project_shaper/constants.dart';
+import 'package:ai_project_shaper/v2/models/workspace.dart';
+import 'package:ai_project_shaper/v2/store/workspace_store.dart';
+import 'package:ai_project_shaper/v2/ui/workspace_picker_sheet.dart';
 
 /// Micro Shaper v2: the page — a thin controller over the v2 services and the
 /// v1 widgets.
@@ -67,6 +71,7 @@ class _MicroShaperPageState extends State<MicroShaperPage> {
   final List<ContextImage> _images = <ContextImage>[];
 
   ConversationSummary? _conversation;
+  Workspace? _ws;
   bool _busy = false;
   bool _runInFlight = false;
   bool _intentExpanded = true;
@@ -90,18 +95,30 @@ class _MicroShaperPageState extends State<MicroShaperPage> {
   }
 
   Future<void> _init() async {
+    Workspace? ws;
     try {
       await StageRouter.instance.load();
       await V2ConfigStore.load();
       await WorkPlanStore.instance.loadActive(_root);
       await MicroPlanStore.instance.refreshActive();
       await BlockerStore.instance.track(_root);
+      ws = await WorkspaceStore.instance.load(_root);
     } catch (e) {
       print('MicroShaperPage init: $e');
     }
     if (!mounted) return;
-    setState(() =>
-        _intentExpanded = WorkPlanStore.instance.activePlan == null || _intentCtrl.text.trim().isNotEmpty);
+    setState(() {
+      _ws = ws;
+      // A workspace's blueprint seed is prefilled while no plan exists — a
+      // re-opened workspace looks exactly like a freshly created one.
+      if (_intentCtrl.text.trim().isEmpty &&
+          ws != null &&
+          ws.hasBlueprint &&
+          WorkPlanStore.instance.activePlan == null) {
+        _intentCtrl.text = ws.intentSeed;
+      }
+      _intentExpanded = WorkPlanStore.instance.activePlan == null || _intentCtrl.text.trim().isNotEmpty;
+    });
   }
 
   Future<void> _reload() async {
@@ -110,7 +127,9 @@ class _MicroShaperPageState extends State<MicroShaperPage> {
     await WorkPlanStore.instance.loadActive(_root);
     await MicroPlanStore.instance.refreshActive();
     await BlockerStore.instance.track(_root);
-    _snack('Plan, sidecar, blockers, routing and config reloaded.');
+    _ws = await WorkspaceStore.instance.load(_root);
+    if (mounted) setState(() {});
+    _snack('Plan, sidecar, blockers, routing, workspace and config reloaded.');
   }
 
   // ---------------------------------------------------------------------
@@ -428,8 +447,27 @@ class _MicroShaperPageState extends State<MicroShaperPage> {
   }
 
   Future<void> _openCreateWorkspace() {
-    return Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => const WorkspaceCreateView()),
+    return Navigator.of(context).push(MaterialPageRoute(builder: (_) => const WorkspaceCreateView()));
+  }
+
+  /// The Workspaces sheet: pick → switch this page to that anchor.
+  Future<void> _openWorkspaces() async {
+    final picked = await WorkspacePickerSheet.show(
+      context,
+      currentAnchorRoot: _root,
+      onCreate: _openCreateWorkspace,
+    );
+    if (picked == null || !mounted) return;
+    _switchTo(picked);
+  }
+
+  /// Makes [ws] the global root (the main page follows on pop) and re-opens
+  /// this page on its anchor; the seed is prefilled by _init when no plan exists.
+  void _switchTo(Workspace ws) {
+    currentGlobalEditorRootPath = ws.anchorRoot;
+    BlockerStore.instance.untrack();
+    Navigator.of(context).pushReplacement(
+      MaterialPageRoute(builder: (_) => MicroShaperPage(rootPath: ws.anchorRoot)),
     );
   }
 
@@ -576,8 +614,18 @@ class _MicroShaperPageState extends State<MicroShaperPage> {
     return Scaffold(
       appBar: AppBar(
         backgroundColor: Theme.of(context).colorScheme.secondaryContainer,
-        title: Text('Micro Shaper v2 · ${_basename(_root)}'),
+        title: Text(
+            'Micro Shaper v2 · ${_basename(_root)}${_ws == null ? '' : ' · workspace, ${_ws!.projects.length} project(s)'}'),
         actions: [
+          TextButton.icon(
+            onPressed: _openWorkspaces,
+            icon: const Icon(Icons.folder_special_outlined),
+            label: Text(_ws == null ? 'Workspaces' : _ws!.name),
+            style: TextButton.styleFrom(
+              foregroundColor:
+                  Theme.of(context).appBarTheme.iconTheme?.color ?? Theme.of(context).colorScheme.onSurface,
+            ),
+          ),
           IconButton(
             tooltip: 'Create workspace…',
             icon: const Icon(Icons.create_new_folder_outlined),
@@ -661,10 +709,45 @@ class _MicroShaperPageState extends State<MicroShaperPage> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _intentCard(context, plan),
+        _workspaceStrip(context),
         _progressStrip(context),
         const Divider(height: 1),
         Expanded(child: _planArea(context, plan, micro)),
       ],
+    );
+  }
+
+  /// The projects of the anchor's workspace at a glance, with a switch link.
+  Widget _workspaceStrip(BuildContext context) {
+    final ws = _ws;
+    if (ws == null) return const SizedBox.shrink();
+    final theme = Theme.of(context);
+    return Container(
+      margin: const EdgeInsets.fromLTRB(12, 0, 12, 6),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surfaceVariant.withOpacity(0.35),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: theme.colorScheme.outlineVariant),
+      ),
+      child: Wrap(
+        spacing: 6,
+        runSpacing: 6,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          WorkPlanUi.chip(context, 'workspace ${ws.name}', icon: Icons.folder_special_outlined),
+          for (final p in ws.projects)
+            WorkPlanUi.chip(context, '${p.folder} · ${p.kind.label}${p.isExisting ? ' · existing' : ''}',
+                icon: Icons.folder_outlined),
+          if (ws.hasBlueprint)
+            WorkPlanUi.chip(context, 'blueprint (${ws.blueprintSource})', icon: Icons.description_outlined),
+          TextButton.icon(
+            onPressed: _openWorkspaces,
+            icon: const Icon(Icons.swap_horiz, size: 16),
+            label: const Text('Switch…'),
+          ),
+        ],
+      ),
     );
   }
 
@@ -850,13 +933,16 @@ class _MicroShaperPageState extends State<MicroShaperPage> {
       );
     }
 
-    final hasSidecar = micro != null && micro.workPlanId == plan.id;
+    // Promote in a conditional expression (Dart promotes there), not through a bool local.
+    final MicroPlan? sidecar = (micro != null && micro.workPlanId == plan.id) ? micro : null;
+    final MicroPlan effectiveMicro = sidecar ?? MicroPlan.forPlan(plan).acceptSpec();
+    final hasSidecar = sidecar != null;
     return ValueListenableBuilder<List<BlockerTask>>(
       valueListenable: BlockerStore.instance.tasksNotifier,
       builder: (context, tasks, _) => MicroPlanDetailView(
         rootPath: _root,
         plan: plan,
-        micro: hasSidecar ? micro : MicroPlan.forPlan(plan).acceptSpec(),
+        micro: effectiveMicro,
         hasSidecar: hasSidecar,
         busy: _busy,
         runInFlight: _runInFlight,

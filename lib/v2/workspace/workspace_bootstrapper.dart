@@ -95,6 +95,8 @@ class WorkspaceBootstrapper {
       try {
         if (anchor.existsSync() && anchor.listSync(followLinks: false).isNotEmpty) {
           out.add('Anchor folder ${anchor.path} exists and is not empty - pick another name or empty it.');
+          out.add('Anchor folder ${anchor.path} exists and is not empty - this workspace already exists: '
+              'open it from the Workspaces list instead of creating it again, or pick another name.');
         }
       } catch (e) {
         out.add('Anchor folder ${anchor.path} cannot be inspected: $e');
@@ -134,7 +136,8 @@ class WorkspaceBootstrapper {
         exists = false;
       }
       if (p.isExisting && !exists) {
-        out.add('Existing project "$folder" was not found at $path - it must live directly under the workspace root.');
+        out.add(
+            'Existing project "$folder" was not found at $path - it must live directly under the workspace root.');
       }
       if (!p.isExisting && exists) {
         out.add('New project "$folder" already exists at $path - mark it existing or choose another folder.');

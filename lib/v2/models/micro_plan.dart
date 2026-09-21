@@ -90,7 +90,7 @@ class Requirement {
       source: v2Str(json['source']),
       status: v2EnumByName(RequirementStatus.values, json['status'], RequirementStatus.open),
       citations: v2StringList(json['citations']),
-      wpIndexes: List.unmodifiable(v2IntList(json['wpIndexes'])..sort()),
+      wpIndexes: List.unmodifiable(List<int>.from(v2IntList(json['wpIndexes']))..sort()),
     );
   }
 

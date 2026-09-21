@@ -4,6 +4,10 @@ import 'dart:convert';
 /// forgiving style as the private helpers in `models/work_plan.dart`
 /// (`_str`, `_intOf`, `_enumByName`), made public here so every v2 artifact
 /// parses AI output and persisted files identically.
+///
+/// List helpers return GROWABLE lists on every path (also the empty one): a
+/// caller may `..sort()` or `..add()` the result. Callers that want an
+/// immutable list wrap it in `List.unmodifiable` themselves.
 const JsonEncoder v2Pretty = JsonEncoder.withIndent('  ');
 
 /// Trimmed string of anything (null → '').
@@ -26,24 +30,26 @@ bool v2Bool(dynamic raw, bool fallback) {
   return fallback;
 }
 
-/// List of non-empty trimmed strings; a single string becomes a one-item list.
+/// Growable list of non-empty trimmed strings; a single string becomes a
+/// one-item list, anything else an empty list.
 List<String> v2StringList(dynamic raw) {
   if (raw is String) {
     final t = raw.trim();
-    return t.isEmpty ? const <String>[] : <String>[t];
+    return t.isEmpty ? <String>[] : <String>[t];
   }
-  if (raw is! List) return const <String>[];
-  return raw.map((e) => e.toString().trim()).where((e) => e.isNotEmpty).toList(growable: false);
+  if (raw is! List) return <String>[];
+  return raw.map((e) => e.toString().trim()).where((e) => e.isNotEmpty).toList();
 }
 
-/// List of ints; numbers and numeric strings accepted, garbage dropped.
+/// Growable list of ints; numbers and numeric strings accepted, garbage
+/// dropped.
 List<int> v2IntList(dynamic raw) {
   if (raw is num) return <int>[raw.toInt()];
   if (raw is String) {
     final v = int.tryParse(raw.trim());
-    return v == null ? const <int>[] : <int>[v];
+    return v == null ? <int>[] : <int>[v];
   }
-  if (raw is! List) return const <int>[];
+  if (raw is! List) return <int>[];
   final out = <int>[];
   for (final e in raw) {
     if (e is num) {
