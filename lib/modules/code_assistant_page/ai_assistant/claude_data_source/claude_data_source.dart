@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:ai_project_shaper/constants.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_data_source.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_exceptions.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/artwork_description_result.dart';
@@ -21,7 +22,8 @@ class ClaudeDataSource extends AiDataSource {
     required this.projectRoot,
     required this.additionalInstructions,
     required this.apiKey,
-    String model = 'claude-fable-5-1',
+    // String model = 'claude-fable-5-1',
+    String model = 'claude-opus-5-5',
     ClaudeApiClient? apiClient,
   })  : _client = apiClient ?? ClaudeApiClient(apiKey: apiKey),
         _model = model;
@@ -155,7 +157,7 @@ class ClaudeDataSource extends AiDataSource {
     if (contextImages == null || contextImages.isEmpty) return [];
 
     final parts = <Map<String, dynamic>>[];
-    final limit = contextImages.length > 20 ? 20 : contextImages.length;
+    final limit = contextImages.length > kMaxContextImages ? kMaxContextImages : contextImages.length;
 
     for (var i = 0; i < limit; i++) {
       final img = contextImages[i];

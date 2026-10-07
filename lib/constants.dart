@@ -19,3 +19,5 @@ const String kLyceumApiKey = String.fromEnvironment('LYCEUM_API_KEY', defaultVal
 /// Centralized folder name for planning/meta files (conversations, work
 /// plans, results). Lives in the workspace meta store, never inside repos.
 const String kPlanningMetaDir = '_ai_planning_meta_files';
+
+const kMaxContextImages = 2000;

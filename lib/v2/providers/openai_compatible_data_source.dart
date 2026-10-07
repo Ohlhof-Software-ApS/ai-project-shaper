@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:ai_project_shaper/constants.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_data_source.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_exceptions.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/artwork_description_result.dart';
@@ -45,7 +46,6 @@ class OpenAiCompatibleDataSource extends AiDataSource {
 
   static const int kDefaultMaxTokens = 32000;
   static const double kTemperature = 0.2;
-  static const int kMaxContextImages = 20;
 
   @override
   final String projectRoot;
@@ -531,13 +531,15 @@ class OpenAiCompatibleDataSource extends AiDataSource {
     final msg = _safeError(body);
 
     if (statusCode == 401 || statusCode == 403) {
-      throw UnauthorizedException(msg, rawResponse: body, phase: phase, detailsCode: 'OPENAI_COMPAT_UNAUTHORIZED');
+      throw UnauthorizedException(msg,
+          rawResponse: body, phase: phase, detailsCode: 'OPENAI_COMPAT_UNAUTHORIZED');
     }
     if (statusCode == 429) {
       throw RateLimitException(msg, rawResponse: body, phase: phase, detailsCode: 'OPENAI_COMPAT_RATE_LIMIT');
     }
     if (statusCode == 400) {
-      throw BadRequestException(msg, rawResponse: body, phase: phase, detailsCode: 'OPENAI_COMPAT_BAD_REQUEST');
+      throw BadRequestException(msg,
+          rawResponse: body, phase: phase, detailsCode: 'OPENAI_COMPAT_BAD_REQUEST');
     }
     if (statusCode == 408) {
       throw UnexpectedResponseException(

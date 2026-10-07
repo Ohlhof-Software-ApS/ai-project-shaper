@@ -150,7 +150,7 @@ class _ConversationViewModalState extends State<ConversationViewModal> {
 
   void _addContextImages(List<String> paths) async {
     for (var p in paths) {
-      if (_contextImages.length >= 16) break;
+      // if (_contextImages.length >= 16) break;
       try {
         final file = File(p);
         if (await file.exists()) {

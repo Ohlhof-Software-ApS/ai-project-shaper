@@ -22,6 +22,7 @@ class ModelPricing {
     'gemini': TokenPrice(1.5, 7.50),
     // Anthropic
     'claude-fable-5-1': TokenPrice(10.00, 50.00),
+    'claude-opus-5-5': TokenPrice(4.0, 20.0),
     'claude': TokenPrice(3.00, 15.00),
     // OpenAI
     'gpt-6-astra': TokenPrice(10.00, 50.00),

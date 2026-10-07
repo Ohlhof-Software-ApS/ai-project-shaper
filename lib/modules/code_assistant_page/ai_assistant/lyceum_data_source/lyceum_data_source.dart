@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:ai_project_shaper/constants.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_data_source.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_exceptions.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/artwork_description_result.dart';
@@ -16,6 +17,7 @@ import 'package:ai_project_shaper/modules/code_assistant_page/models/context_ima
 import 'package:ai_project_shaper/modules/code_assistant_page/models/project_file.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/utils/conversation_parser.dart';
 import 'package:http/http.dart' as http;
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/lyceum_data_source/chat_completions_stream.dart';
 
 /// Data source connecting to Lyceum Technology (EU-hosted serverless inference)
 /// via its OpenAI-compatible /chat/completions endpoint.
@@ -32,6 +34,7 @@ class LyceumDataSource implements AiDataSource {
   final int maxOutputTokens;
   final Duration requestTimeout;
   final http.Client _http;
+  final bool useStreaming;
 
   LyceumDataSource({
     required this.projectRoot,
@@ -41,8 +44,9 @@ class LyceumDataSource implements AiDataSource {
     String? model,
     this.maxOutputTokens = 65536,
     this.requestTimeout = const Duration(minutes: 60),
+    this.useStreaming = true,
     http.Client? httpClient,
-  })  : baseUrl = _normalizeBaseUrl(baseUrl ?? 'https://api.lyceum.technology/v1'),
+  })  : baseUrl = _normalizeBaseUrl(baseUrl ?? 'https://api.lyceum.technology/openai/v1'),
         model = (model != null && model.trim().isNotEmpty) ? model.trim() : LyceumModels.defaultModel,
         _http = httpClient ?? http.Client();
 
@@ -94,6 +98,16 @@ class LyceumDataSource implements AiDataSource {
     final text = _extractContentText(resp);
     if (text == null || text.trim().isEmpty) {
       throw _parseFailure('Empty assistant content in Lyceum response.', resp);
+    }
+
+    final finish = ((resp['choices'] as List?)?.firstOrNull as Map?)?['finish_reason'];
+    if (finish == 'length') {
+      throw ResponseParseException(
+        'Lyceum output hit max_tokens ($maxOutputTokens) — JSON truncated. Shrink the WP or raise the cap.',
+        rawResponse: jsonEncode(resp),
+        retryable: false,
+        detailsCode: 'LYCEUM_OUTPUT_TRUNCATED',
+      );
     }
 
     final json = _extractJsonObject(text);
@@ -355,7 +369,7 @@ class LyceumDataSource implements AiDataSource {
     if (contextImages == null || contextImages.isEmpty) return const <Map<String, dynamic>>[];
 
     final parts = <Map<String, dynamic>>[];
-    final limit = contextImages.length > 20 ? 20 : contextImages.length;
+    final limit = contextImages.length > kMaxContextImages ? kMaxContextImages : contextImages.length;
 
     for (var i = 0; i < limit; i++) {
       final img = contextImages[i];
@@ -397,6 +411,18 @@ class LyceumDataSource implements AiDataSource {
   // ---------------------------------------------------------------------
 
   Future<Map<String, dynamic>> _post(Map<String, dynamic> payload) async {
+    if (useStreaming) {
+      return ChatCompletionsStream.post(
+        client: _http,
+        uri: _chatCompletionsUri,
+        headers: {'Authorization': 'Bearer $apiKey', 'Content-Type': 'application/json'},
+        payload: payload,
+        totalTimeout: requestTimeout,
+        providerLabel: 'Lyceum ($model)',
+        detailsPrefix: 'LYCEUM',
+        onHttpError: (status, body) => _throwOnHttpError(status, body, phase: 'request'),
+      );
+    }
     http.Response res;
     try {
       res = await _http

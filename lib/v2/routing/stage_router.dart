@@ -70,7 +70,8 @@ V2Provider? v2ProviderOf(dynamic raw) {
 const String kV2FlashModel = 'gemini-3.8-flash';
 
 /// The Claude model of the Claude presets.
-const String kV2ClaudeModel = 'claude-fable-5-1';
+// const String kV2ClaudeModel = 'claude-fable-5-1';
+const String kV2ClaudeModel = 'claude-opus-5-5';
 
 /// The Lyceum model of the `lyceum-executes` preset.
 const String kV2LyceumModel = LyceumModels.defaultModel;
