@@ -1,18 +1,17 @@
-# ai_project_shaper ("Mega Shaper") — Gen 1 AI Coding Harness Archive
+# ai_project_shaper ("Mega Shaper") — Gen 1 AI Coding Harness (`v1` + `v2`)
 
-> **Historical Archive (`git init`: September 27, 2025 – February 20, 2026 · 405 commits · ~17.5k LOC Flutter/Dart)**
+> **Historical Archive (`git init`: September 27, 2025 – October 7, 2026 · 666 commits · ~47k LOC Flutter/Dart · 16 test files)**
 >
-> Built months before mainstream agentic coding harnesses stabilized, `ai_project_shaper` was Generation 1 of Ohlhof Software's AI development tooling — and the direct ancestor of `ohlhof_software_ai_core` and `ohlhof_software_gantry`.
+> Built months before mainstream agentic coding harnesses stabilized, `ai_project_shaper` was Generation 1 of Ohlhof Software's AI development tooling — evolving across a full year (from v1 single-project loops to the `lib/v2/` multi-project `MicroPlanService` + Lyceum/Claude stage router) right up to October 7, 2026, the exact day before **`ohlhof_software_ai_core`** and **`ohlhof_software_gantry`** spun out on October 8, 2026.
 
 ---
 
-## What It Built (Autumn 2025 – Early 2026)
+## What It Built (Sept 2025 – Oct 2026)
 
-In September 2025, standard LLM chat interfaces still required tedious manual copy-pasting across files and had no structured verification loop. `ai_project_shaper` explored end-to-end automated software delivery inside a Flutter desktop workspace:
+In September 2025, standard LLM chat interfaces required manual copy-pasting across files and had no structured verification loop. Over 12 months and 666 commits, `ai_project_shaper` grew through two internal milestones inside a Flutter desktop workspace:
 
-- **Plan → Implement → Verify → Screenshot Vision-QA → Squash-Merge:** Generates structured plans and acceptance criteria, writes code across project modules, runs local git workflows (`lib/modules/git/*`), captures UI screenshots, rates/reviews visual output via multimodal APIs, and summarizes iterations into clean git commits.
-- **Multi-Provider Routing & Image Pipelines:** Supports runtime switching and fallback across OpenAI and Gemini structured APIs (`AiSourceFactory`) plus Black Forest Labs (Flux) image generation/rating flows (`lib/modules/code_assistant_page/data/*`).
-- **Workspace & Module Browser (`lib/modules/editor_browser/*`):** Visual tree navigation, per-project configuration, and batch job runner (`GlobalJobStarter`) across local codebases.
+- **`v1` (Sept 2025 – Summer 2026) — End-to-End Plan → Code → Vision-QA → Git:** Generates structured plans and acceptance criteria, applies scoped edits across project modules (`.ai_shaper.json` / `.example.ai_shaper.txt` multi-repo read-only `@project` vs. opt-in `@rw:project` scopes), runs local git workflows (`lib/modules/git/*`), captures rendered UI screenshots, rates visual output via multimodal APIs, and supports OpenAI, Gemini, Claude, and Black Forest Labs (Flux) pipelines.
+- **`v2` (`lib/v2/`, ~19k LOC · Sept – Oct 2026) — Unattended Micro-Plans, Blockers & Open-Weight Routing:** Introduced `MicroPlanService` (`craft → checkpoint → plan → WP loop → review`), `StageRouter`, OpenAI-compatible provider support (**Lyceum** EU open-weight models), `BlockerRunner` / dependency reconciler, workspace recipes, and a 16-file unit test suite (`test/v2/*`).
 
 ---
 
@@ -24,12 +23,10 @@ Even though daily autonomous coding has moved on to modern harnesses inside a ha
 
 ## What Worked, What Broke & How It Evolved
 
-Building and running 405 commits of Gen 1 taught the exact architectural lessons that shaped Generations 2 and 3:
+Running 666 commits across real projects produced the exact architectural lessons behind Generations 2 and 3:
 
-1. **What worked → extracted into [`ohlhof_software_ai_core`](https://github.com/Ohlhof-Software-ApS/ohlhof_software_ai_core):** The battle-tested wire formats for Claude/Gemini/OpenAI structured output, strict schema dialect handling, and retry/usage accounting were ported directly from Shaper into a clean, dependency-free pure-Dart library (110 tests).
-2. **What broke → solved in Gen 2 ([`ohlhof_software_gantry`](https://github.com/Ohlhof-Software-ApS/ohlhof_software_gantry) + [`ohlhof_software_gantry_web`](https://github.com/Ohlhof-Software-ApS/ohlhof_software_gantry_web)):** Embedding prompts, UI state, and execution loops tightly inside one desktop app made multi-repo contracts, baseline-aware test gates, isolated git worktrees, and open-weight model benchmarking hard to reason about. Gen 2 separated everything into JSON-Schema-governed run contracts (`*.run.yaml`), explicit escalations, `CitationValidator`, and a TypeScript/React 19 Command Room.
-3. **Gen 3 (Q4 2026 — Hardened Linux Agent Sandbox):** Pragmatically stopped fighting the pace of frontier coding harnesses and instead wrapped state-of-the-art harnesses inside a root-isolated Linux sandbox layer (proxy-isolated API key vaults, fail-closed policy enforcement, deterministic `<30 ms` Playwright Visual UX-QA).
-
-> **Note on Archive Contents:** Root planning artifacts and `_ai_planning_meta_files/` iteration summaries are kept intact as authentic Gen-1 engineering history (scanned to confirm zero credentials or private client secrets).
+1. **What worked → extracted into [`ohlhof_software_ai_core`](https://github.com/Ohlhof-Software-ApS/ohlhof_software_ai_core) (`2026-10-08`):** The battle-tested wire formats for Claude/Gemini/OpenAI/Lyceum structured output, strict schema dialect handling, and retry/usage accounting were ported directly from Shaper into a clean, dependency-free pure-Dart library (123 passing tests).
+2. **What broke → solved in Gen 2 ([`ohlhof_software_gantry`](https://github.com/Ohlhof-Software-ApS/ohlhof_software_gantry) + [`ohlhof_software_gantry_web`](https://github.com/Ohlhof-Software-ApS/ohlhof_software_gantry_web)):** Embedding prompts, desktop UI state, and execution loops inside a single Flutter app made multi-repo contracts, baseline-aware test gates, isolated git worktrees, and reproducible open-weight benchmarks hard to govern. Gen 2 cleanly separated JSON-Schema run contracts (`*.run.yaml`), explicit escalations, `CitationValidator`, and a TypeScript/React 19 Command Room.
+3. **Gen 3 (Q4 2026 — Hardened Linux Agent Sandbox):** Pragmatically stopped fighting the pace of frontier coding harnesses and instead wrapped interchangeable SOTA harnesses inside a root-isolated Linux sandbox layer (proxy-isolated API key vaults, fail-closed policy enforcement, deterministic `<30 ms` Playwright Visual UX-QA in [`visual-ux-qa-tool`](https://github.com/Ohlhof-Software-ApS/visual-ux-qa-tool)).
 
 MIT License · Frank Ole Ohlhof / Ohlhof Software ApS
