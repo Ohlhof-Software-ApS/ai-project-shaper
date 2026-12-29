@@ -3,9 +3,9 @@ class LyceumModels {
   LyceumModels._();
 
   static const String deepseekV4Pro = 'deepseek/deepseek-v4-pro';
-  static const String deepseekV4Flash = 'deepseek/deepseek-v4-flash';
+  static const String deepseekV4Flash = 'deepseek/deepseek-v4-flash-0731';
   static const String kimiK27Code = 'moonshotai/kimi-k2.7-code';
-  static const String kimiK3 = 'moonshotai/kimi-k3';
+  static const String kimiK31Pro = 'moonshotai/kimi-k3.1-pro';
   static const String kimiK26 = 'moonshotai/kimi-k2.6';
   static const String glm53 = 'z-ai/glm-5.3';
   static const String glm53Flash = 'z-ai/glm-5.3-flash';
@@ -15,15 +15,15 @@ class LyceumModels {
   static const String defaultModel = deepseekV4Pro;
 
   static const List<String> all = [
-    deepseekV4Pro,
+    // deepseekV4Pro,
     deepseekV4Flash,
-    kimiK27Code,
-    kimiK3,
-    kimiK26,
+    // kimiK27Code,
+    kimiK31Pro,
+    // kimiK26,
     glm53,
     glm53Flash,
     qwen35_397b,
-    minimaxM3,
+    // minimaxM3,
   ];
 
   static String label(String modelId) {
@@ -31,11 +31,11 @@ class LyceumModels {
       case deepseekV4Pro:
         return 'DeepSeek V4 Pro (1M context)';
       case deepseekV4Flash:
-        return 'DeepSeek V4 Flash (Fast / Low-cost)';
+        return 'DeepSeek V4 Flash 0731 (Fast / Low-cost)';
       case kimiK27Code:
         return 'Kimi K2.7 Code (256K context)';
-      case kimiK3:
-        return 'Kimi K3 (Reasoning · 1M)';
+      case kimiK31Pro:
+        return 'Kimi K3.1 Pro';
       case kimiK26:
         return 'Kimi K2.6 (Multimodal · 256K)';
       case glm53:

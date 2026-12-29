@@ -37,6 +37,15 @@ class GeminiRequestPayload implements BaseRequestPayload {
 
   final bool enforceJson;
 
+  /// Total cumulative output + thinking token budget across all long-decode
+  /// continuation hops. On Gemini 4 Carbon, input + thinking + output share a
+  /// unified 1,048,576 window; if input + maxOutputTokens exceeds 1,048,576,
+  /// the API automatically caps output to (1,048,576 - inputTokens).
+  final int maxOutputTokens;
+
+  /// Gemini 4 Carbon thinking level: 'LOW', 'MEDIUM' (model default), or 'HIGH'.
+  final String thinkingLevel;
+
   GeminiRequestPayload({
     required this.instructions,
     required this.inputText,
@@ -48,6 +57,8 @@ class GeminiRequestPayload implements BaseRequestPayload {
     this.projectFiles,
     this.contextSections,
     this.enforceJson = true,
+    this.maxOutputTokens = 1048576,
+    this.thinkingLevel = 'XHIGH',
   }) : extraParts = extraParts ?? const [];
 
   @override
@@ -107,26 +118,6 @@ class GeminiRequestPayload implements BaseRequestPayload {
       'parts': currentUserParts,
     });
 
-    // final payload = <String, dynamic>{
-    //   'system_instruction': {
-    //     'parts': [
-    //       {'text': mergedInstruction}
-    //     ]
-    //   },
-    //   'contents': contents,
-    //   'generationConfig': {
-    //     'responseMimeType': 'application/json',
-    //     'responseJsonSchema': _buildResponseSchema(properties),
-    //     'maxOutputTokens': 65536,
-    //   },
-    // };
-
-    // if (tools != null && tools!.isNotEmpty) {
-    //   payload['tools'] = tools;
-    // }
-
-    // return payload;
-
     final payload = <String, dynamic>{
       'system_instruction': {
         'parts': [
@@ -136,10 +127,8 @@ class GeminiRequestPayload implements BaseRequestPayload {
       'contents': contents,
     };
 
-    // NEW: Conditionally apply JSON enforcement
     final generationConfig = <String, dynamic>{
-      'maxOutputTokens': 65536,
-      // 'thinking_level': 'high',
+      'maxOutputTokens': maxOutputTokens,
     };
 
     if (enforceJson) {
@@ -147,15 +136,11 @@ class GeminiRequestPayload implements BaseRequestPayload {
       generationConfig['responseJsonSchema'] = _buildResponseSchema(properties);
     }
 
-    // NEW: Build and append the thinkingConfig object
-    // final thinkingConfigMap = <String, dynamic>{};
-
-    // thinkingConfigMap['thinkingLevel'] = enforceJson ? 'MEDIUM' : 'HIGH';
-
-    // if (thinkingConfigMap.isNotEmpty) {
-    //   // thinkingConfigMap['includeThoughts'] = true;
-    //   generationConfig['thinkingConfig'] = thinkingConfigMap;
-    // }
+    if (thinkingLevel.isNotEmpty) {
+      generationConfig['thinkingConfig'] = <String, dynamic>{
+        'thinkingLevel': thinkingLevel,
+      };
+    }
 
     payload['generationConfig'] = generationConfig;
 
@@ -194,9 +179,6 @@ class GeminiRequestPayload implements BaseRequestPayload {
       final role = (roleRaw == 'assistant' || roleRaw == 'model') ? 'model' : 'user';
       final isUser = role == 'user';
       final timestamp = raw['timestamp'] != null ? ' (timestamp: ${raw['timestamp']})' : '';
-
-      //CHECK could be wrong role as sometimes AI thinks their past answers are my answers
-      //CHECK for dates and order
 
       final prefix = isUser
           ? '### ATTACHED USER PROMPT PART OF THE PAST CONVERSATIONS. THIS is (from oldest to newest) part $index of $total of the attached conversation history$timestamp ###\n\n'

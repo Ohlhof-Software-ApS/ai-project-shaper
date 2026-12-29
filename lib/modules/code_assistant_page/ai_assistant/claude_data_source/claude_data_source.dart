@@ -23,7 +23,7 @@ class ClaudeDataSource extends AiDataSource {
     required this.additionalInstructions,
     required this.apiKey,
     // String model = 'claude-fable-5-1',
-    String model = 'claude-opus-5-5',
+    String model = 'claude-fable-5-2',
     ClaudeApiClient? apiClient,
   })  : _client = apiClient ?? ClaudeApiClient(apiKey: apiKey),
         _model = model;

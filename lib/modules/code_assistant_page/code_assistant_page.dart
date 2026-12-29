@@ -608,7 +608,7 @@ class _AiCodeAssistantPageState extends State<AiCodeAssistantPage> {
           hintText:
               'Ask, discuss, or describe what to build. Build panel reads this field as intent / notes / WP hint / review focus…',
           minLines: 6,
-          maxHeight: 250,
+          maxHeight: 150,
         ),
         Padding(
           padding: const EdgeInsets.symmetric(vertical: 8.0),

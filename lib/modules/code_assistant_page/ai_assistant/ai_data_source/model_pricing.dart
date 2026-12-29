@@ -16,22 +16,30 @@ class ModelPricing {
 
   static const Map<String, TokenPrice> textPrices = {
     // Gemini
+    // Gemini-4-argon price increases to 4/20 on dec 1st
+    'gemini-4-argon': TokenPrice(4.0, 20.0),
+    'gemini-4-carbon': TokenPrice(4.0, 20.0),
+    'gemini-4-neon': TokenPrice(3.0, 15.0),
     'gemini-3.8-flash': TokenPrice(0.75, 3.75),
     'gemini-3.5-flash-lite': TokenPrice(0.30, 2.50),
     'gemini-3.1-pro': TokenPrice(2.00, 12.00),
     'gemini': TokenPrice(1.5, 7.50),
     // Anthropic
     'claude-fable-5-1': TokenPrice(10.00, 50.00),
+    'claude-fable-5-2': TokenPrice(8.00, 40.00),
     'claude-opus-5-5': TokenPrice(4.0, 20.0),
     'claude': TokenPrice(3.00, 15.00),
     // OpenAI
     'gpt-6-astra': TokenPrice(10.00, 50.00),
     'gpt': TokenPrice(2.00, 8.00),
     // Lyceum / Open-weight Models
-    'deepseek/deepseek-v4-pro': TokenPrice(1.75, 3.50),
+    'deepseek/deepseek-v4-pro-0813': TokenPrice(2.0, 4.0),
+    'deepseek/deepseek-v4-pro': TokenPrice(2.0, 4.0),
+    'deepseek/deepseek-v4-flash-0731': TokenPrice(0.25, 0.30),
     'deepseek/deepseek-v4-flash': TokenPrice(0.15, 0.30),
+    'deepseek/deepseek-v4.1-flash': TokenPrice(0.5, 1.5),
     'deepseek': TokenPrice(1.75, 3.50),
-    'moonshotai/kimi-k3': TokenPrice(3.00, 15.00),
+    'moonshotai/kimi-k3.1-pro': TokenPrice(2.00, 10.00),
     'moonshotai/kimi-k2.7': TokenPrice(1.25, 4.50),
     'moonshotai/kimi-k2.6': TokenPrice(1.00, 4.00),
     'kimi': TokenPrice(1.00, 4.00),

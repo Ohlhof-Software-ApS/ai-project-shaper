@@ -21,7 +21,7 @@ class GeminiDataSource extends AiDataSource {
     required this.projectRoot,
     required this.additionalInstructions,
     required this.apiKey,
-    String model = 'gemini-3.8-flash',
+    String model = 'gemini-4-neon',
     String imageModel = 'gemini-3.1-flash-image',
     GeminiApiClient? apiClient,
   })  : _client = apiClient ?? GeminiApiClient(apiKey: apiKey),
