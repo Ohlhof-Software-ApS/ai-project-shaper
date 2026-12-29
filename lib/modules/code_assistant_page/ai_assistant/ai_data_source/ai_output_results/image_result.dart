@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:ai_project_shaper/constants.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistable_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistant_file_helper.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/utils/project_config.dart';
 
 /// Persistable result for generated images. Accepts a list of base64 PNGs
 /// and saves them into {projectRootPath}/assets/generated/{timestamp}.png
@@ -30,11 +31,11 @@ class ImageResult extends PersistableResult {
   List<String>? savedFilePaths;
   String? savedDirPath;
 
-  ImageResult(this.images, {required super.commitMessage});
+  ImageResult(this.images, {required super.commitMessage, super.rawJson});
 
-  factory ImageResult.fromBase64List(List<String> b64) {
+  factory ImageResult.fromBase64List(List<String> b64, {String? rawJson}) {
     final bytes = b64.map((s) => base64Decode(s)).toList();
-    return ImageResult(bytes, commitMessage: kEmptyCm);
+    return ImageResult(bytes, commitMessage: kEmptyCm, rawJson: rawJson);
   }
 
   @override
@@ -44,13 +45,19 @@ class ImageResult extends PersistableResult {
   }
 
   @override
-  Future<String> saveToDisk({required String basePath, bool treatBaseAsProjectRoot = true}) async {
-    // Save into project assets directory as required.
+  Future<String> saveToDisk({
+    required String basePath,
+    bool treatBaseAsProjectRoot = true,
+    List<String>? scopeFolderPaths,
+    ProjectConfigSnapshot? configSnapshot,
+  }) async {
+    // Image generation intentionally writes to the project asset area, not to
+    // selected code scopes. The config snapshot parameter is accepted for API
+    // compatibility with PersistableResult.
     final ts = PersistantFileHelper.timestampYYYYMMddHHmmsss(DateTime.now());
     final reverseTimestamp = ts.split('').reversed.join();
     final tsJustDate = ts.substring(0, 8);
 
-    // Build style segment
     String styleSegment = styleFolderName?.trim() ?? '';
     if (styleSegment.isNotEmpty) {
       styleSegment = PersistantFileHelper.toSnakeSlug('like $styleSegment');
@@ -62,19 +69,20 @@ class ImageResult extends PersistableResult {
     await outDir.create(recursive: true);
 
     final written = <String>[];
+
     for (int i = 0; i < images.length; i++) {
       String fileBase;
+
       if ((baseFileName ?? '').trim().isNotEmpty) {
         final slug = PersistantFileHelper.toSnakeSlug(baseFileName!.trim());
         fileBase = '${slug}_$reverseTimestamp';
-        // prefer explicit batch suffix if provided
+
         if ((batchSize ?? 0) > 1 && (batchIndex ?? 0) > 0) {
-          fileBase = '${fileBase}_${batchIndex}';
+          fileBase = '${fileBase}_$batchIndex';
         } else if (images.length > 1) {
           fileBase = '${fileBase}_${i + 1}';
         }
       } else {
-        // legacy timestamp-based naming
         final suffix = images.length > 1 ? '_$i' : '';
         fileBase = '$ts$suffix';
       }
@@ -82,15 +90,13 @@ class ImageResult extends PersistableResult {
       final pngFile = File('${outDir.path}/$fileBase.png').absolute;
       await pngFile.writeAsBytes(images[i]);
       written.add(pngFile.path);
-      // ignore: avoid_print
+
       print('saved image: ${pngFile.path}');
 
-      // Optional: paired markdown next to image
       final text = pairedText;
       if (text != null && text.trim().isNotEmpty) {
         final mdFile = File('${outDir.path}/$fileBase.md').absolute;
         await mdFile.writeAsString(text);
-        // ignore: avoid_print
         print('saved paired text: ${mdFile.path}');
       }
     }
@@ -98,7 +104,6 @@ class ImageResult extends PersistableResult {
     savedFilePaths = written;
     savedDirPath = outDir.path;
 
-    // ignore: avoid_print
     print('output dir: ${outDir.path}');
     return outDir.path;
   }

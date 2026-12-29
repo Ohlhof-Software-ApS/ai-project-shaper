@@ -9,19 +9,44 @@ class EditorFilePickerButton extends StatelessWidget {
   final String label;
   final IconData iconData;
 
-  const EditorFilePickerButton(
-      {super.key,
-      required this.onFilesPicked,
-      this.label = 'Pick Files to update',
-      this.isGenerating = false,
-      this.iconData = Icons.auto_awesome});
+  /// Optional maximum number of files that can be selected.
+  /// - null => unlimited (default / legacy behavior)
+  final int? maxSelectableFiles;
+
+  /// When true, only files matching [allowedFileExtensions] are selectable.
+  /// Defaults to false (legacy behavior).
+  final bool onlyFromAllowedFileExtensions;
+
+  /// Optional allowed file extensions (e.g. ['.dart', '.md']).
+  /// Used only when [onlyFromAllowedFileExtensions] is true.
+  final List<String>? allowedFileExtensions;
+
+  final bool pickDirectory;
+
+  const EditorFilePickerButton({
+    super.key,
+    required this.onFilesPicked,
+    this.label = 'Pick Files to update',
+    this.isGenerating = false,
+    this.iconData = Icons.auto_awesome,
+    this.maxSelectableFiles,
+    this.onlyFromAllowedFileExtensions = false,
+    this.allowedFileExtensions,
+    this.pickDirectory = false,
+  });
 
   @override
   Widget build(BuildContext context) {
     return ElevatedButton.icon(
       onPressed: () async {
-        final result =
-            await EditorFilePickerModalPage.show(context, selectedProjectRoot: currentGlobalEditorRootPath);
+        final result = await EditorFilePickerModalPage.show(
+          context,
+          selectedProjectRoot: currentGlobalEditorRootPath,
+          maxSelectableFiles: maxSelectableFiles,
+          onlyFromAllowedFileExtensions: onlyFromAllowedFileExtensions,
+          allowedFileExtensions: allowedFileExtensions,
+          pickDirectory: pickDirectory,
+        );
         if (result != null && result.isNotEmpty) {
           onFilesPicked(result);
         }

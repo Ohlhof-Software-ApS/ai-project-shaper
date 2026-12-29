@@ -1,53 +1,306 @@
 import 'dart:convert';
+import 'dart:io';
 
+import 'package:ai_project_shaper/constants.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_data_source.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_exceptions.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/artwork_description_result.dart';
-import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/artwork_prompt_result.dart';
-import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_evaluation_result.dart';
-import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_plan_result.dart';
-import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_result.dart';
-import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/code_update_result.dart';
-import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/image_rating_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/image_result.dart';
-import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/screenshot_review_result.dart';
-import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/project_brainstorming/rating.dart';
-import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/project_brainstorming/summary.dart';
-import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/open_ai_json_property.dart';
-import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/legacy_ai_requests_payloads.dart';
-import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/imagine_artwork_request_payload.dart';
-import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/bf_artwork_prompt_request_payload.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/simple_text_result.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/image_generation_options.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/shared_instructions.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/structured_call.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/gemini_data_source_impl/gemini_api_client.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/gemini_data_source_impl/gemini_request_payload.dart';
-import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/gemini_data_source_impl/gemini_payloads.dart';
-import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/gemini_data_source_impl/gemini_image_payloads.dart';
-import '../../utils/project_config.dart';
-import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/simple_text_result.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/models/context_image.dart';
-
-import 'dart:io';
+import 'package:ai_project_shaper/modules/code_assistant_page/models/project_file.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/utils/conversation_parser.dart';
 
 class GeminiDataSource extends AiDataSource {
-  GeminiDataSource({required this.apiKey, String model = 'gemini-3-pro-preview'}) // Updated model default
-      : _client = GeminiApiClient(apiKey: apiKey),
-        _model = model;
+  GeminiDataSource({
+    required this.projectRoot,
+    required this.additionalInstructions,
+    required this.apiKey,
+    String model = 'gemini-4-neon',
+    String imageModel = 'gemini-3.1-flash-image',
+    GeminiApiClient? apiClient,
+  })  : _client = apiClient ?? GeminiApiClient(apiKey: apiKey),
+        _model = model,
+        _imageModel = imageModel;
+
+  @override
+  final String projectRoot;
+
+  @override
+  final String additionalInstructions;
 
   final String apiKey;
   final GeminiApiClient _client;
   final String _model;
+  final String _imageModel;
 
-  String get _addIns => ProjectConfigProvider.currentAdditional;
+  // ---------------------------------------------------------------------
+  // Build: structured stages
+  // ---------------------------------------------------------------------
 
-  /// Helper to convert context images into payload parts. Loads base64 from file if not already present.
+  @override
+  Future<StructuredCallResult> executeStructured(
+    StructuredCallPart part, {
+    required String input,
+    List<ProjectFile>? projectFiles,
+    List<String>? contextSections,
+    List<ContextImage>? contextImages,
+    String? conversationHistoryJson,
+  }) async {
+    final payload = GeminiRequestPayload(
+      instructions: part.systemInstructions,
+      inputText: input,
+      properties: part.properties,
+      additionalInstructions: additionalInstructions,
+      extraParts: await _buildContextParts(contextImages),
+      projectFiles: projectFiles,
+      contextSections: contextSections,
+      conversationHistory: ConversationParser.parseConversationHistory(conversationHistoryJson),
+    );
+
+    final resp = await _client.generateContent(
+      model: _model,
+      payload: payload.toJson(),
+    );
+
+    return StructuredCallResult(
+      json: _requireJson(resp),
+      rawResponseJson: jsonEncode(resp),
+    );
+  }
+
+  // ---------------------------------------------------------------------
+  // Images
+  // ---------------------------------------------------------------------
+
+  @override
+  Future<ArtworkDescriptionResult> imagineArtwork({
+    required String input,
+    List<ContextImage>? contextImages,
+  }) async {
+    final payload = GeminiRequestPayload(
+      instructions: SharedInstructions.imagineArtwork,
+      inputText: input.trim(),
+      properties: SharedInstructions.imagineArtworkProperties(),
+      extraParts: await _buildContextParts(contextImages),
+    );
+
+    final resp = await _client.generateContent(
+      model: _model,
+      payload: payload.toJson(),
+    );
+
+    final result = ArtworkDescriptionResult.fromJson(_requireJson(resp));
+    result.rawJson = jsonEncode(resp);
+    return result;
+  }
+
+  /// Gemini reads aspectRatio + imageSize from [options]; the OpenAI-only
+  /// fields (model/quality/background/count) are ignored here.
+  @override
+  Future<ImageResult> createImage(
+    String input, {
+    ImageGenerationOptions options = const ImageGenerationOptions(),
+    List<ContextImage>? contextImages,
+  }) async {
+    final extraParts = await _buildContextParts(contextImages);
+
+    final contentParts = <Map<String, dynamic>>[
+      ...extraParts,
+      {'text': input},
+    ];
+
+    final payload = {
+      'contents': [
+        {'parts': contentParts}
+      ],
+      'generationConfig': {
+        'candidateCount': 1,
+        'imageConfig': {
+          'aspectRatio': ImageAspectRatios.normalize(options.aspectRatio),
+          'imageSize': ImageResolutions.normalize(options.resolution),
+        }
+      }
+    };
+
+    final resp = await _client.generateContent(
+      model: _imageModel,
+      payload: payload,
+    );
+
+    final candidates = resp['candidates'];
+
+    if (candidates is! List) {
+      if (resp['promptFeedback'] != null) {
+        throw UnexpectedResponseException(
+          400,
+          'Image generation blocked: ${resp['promptFeedback']}',
+        );
+      }
+
+      throw UnexpectedResponseException(
+        200,
+        'Image response missing candidates array',
+      );
+    }
+
+    final b64s = <String>[];
+
+    for (final candidate in candidates) {
+      if (candidate is Map<String, dynamic>) {
+        final content = candidate['content'];
+        if (content != null && content['parts'] is List) {
+          for (final part in content['parts']) {
+            if (part['inlineData'] != null && part['inlineData']['data'] is String) {
+              b64s.add(part['inlineData']['data']);
+            }
+          }
+        }
+      }
+    }
+
+    if (b64s.isEmpty) {
+      throw UnexpectedResponseException(
+        200,
+        'No images found in response',
+      );
+    }
+
+    final result = ImageResult.fromBase64List(
+      b64s,
+      rawJson: jsonEncode(resp),
+    );
+    result.rawJson = jsonEncode(resp);
+    return result;
+  }
+
+  // ---------------------------------------------------------------------
+  // Ask
+  // ---------------------------------------------------------------------
+
+  @override
+  Future<SimpleTextResult> genericPrompt(
+    String prompt, {
+    List<ContextImage>? contextImages,
+    bool useGoogleSearch = false,
+    String? conversationHistoryJson,
+    List<ProjectFile>? projectFiles,
+    List<String>? contextSections,
+    String? instructionAddendum,
+  }) async {
+    final instr = SharedInstructions.genericPrompt(
+      additionalInstructions,
+      instructionAddendum: instructionAddendum,
+    );
+    final extraParts = await _buildContextParts(contextImages);
+
+    final tools = useGoogleSearch
+        ? <Map<String, dynamic>>[
+            {'google_search': {}},
+            {'url_context': {}},
+          ]
+        : null;
+
+    final payload = GeminiRequestPayload(
+      instructions: instr,
+      inputText: '### THE CURRENT USER PROMPT from ${DateTime.now()} $prompt ###END OF CURRENT USER PROMPT',
+      properties: SimpleTextResult.payloadProperties(),
+      extraParts: extraParts,
+      tools: tools,
+      projectFiles: projectFiles,
+      contextSections: contextSections,
+      conversationHistory: ConversationParser.parseConversationHistory(conversationHistoryJson),
+      enforceJson: false,
+    );
+
+    final resp = await _client.generateContent(
+      model: _model,
+      payload: payload.toJson(),
+    );
+
+    String sourcesText = '';
+
+    final candidates = resp['candidates'] as List?;
+    if (candidates != null && candidates.isNotEmpty) {
+      final candidate = candidates[0] as Map<String, dynamic>;
+      final metadata = candidate['groundingMetadata'];
+
+      if (metadata != null && metadata is Map<String, dynamic>) {
+        final chunks = metadata['groundingChunks'] as List?;
+
+        if (chunks != null && chunks.isNotEmpty) {
+          final sb = StringBuffer();
+          sb.writeln('\n\n## Sources');
+
+          bool hasSources = false;
+
+          for (final c in chunks) {
+            if (c is Map && c['web'] != null) {
+              final web = c['web'];
+              final title = web['title']?.toString() ?? 'Source';
+              final uri = web['uri']?.toString() ?? '#';
+
+              sb.writeln('- [$title]($uri)');
+              hasSources = true;
+            }
+          }
+
+          if (hasSources) {
+            sourcesText = sb.toString();
+          }
+        }
+      }
+    }
+
+    final jsonOut = GeminiApiClient.extractFirstJson(resp);
+    SimpleTextResult baseResult;
+
+    if (jsonOut != null && jsonOut.containsKey('content')) {
+      baseResult = SimpleTextResult.fromJson(
+        jsonOut,
+        rawJson: jsonEncode(resp),
+      );
+    } else {
+      final rawText = GeminiApiClient.extractRawText(resp) ?? '';
+
+      baseResult = SimpleTextResult(
+        fileName: 'answer.md',
+        content: rawText,
+        commitMessage: 'Generic assistant answer',
+        rawJson: jsonEncode(resp),
+      );
+    }
+
+    final result = SimpleTextResult(
+      fileName: baseResult.fileName,
+      content: baseResult.content + sourcesText,
+      commitMessage: baseResult.commitMessage,
+      rawJson: jsonEncode(resp),
+    );
+
+    result.rawJson = jsonEncode(resp);
+    return result;
+  }
+
+  // ---------------------------------------------------------------------
+  // Helpers
+  // ---------------------------------------------------------------------
+
   Future<List<Map<String, dynamic>>> _buildContextParts(List<ContextImage>? contextImages) async {
-    if (contextImages == null || contextImages.isEmpty) return const [];
-    final parts = <Map<String, dynamic>>[];
+    if (contextImages == null || contextImages.isEmpty) {
+      return List<Map<String, dynamic>>.empty(growable: true);
+    }
 
-    final limit = contextImages.length > 20 ? 20 : contextImages.length;
+    final parts = List<Map<String, dynamic>>.empty(growable: true);
+    final limit = contextImages.length > kMaxContextImages ? kMaxContextImages : contextImages.length;
 
     for (var i = 0; i < limit; i++) {
       final img = contextImages[i];
-
       String? b64 = img.base64;
 
       if (b64 == null) {
@@ -67,567 +320,34 @@ class GeminiDataSource extends AiDataSource {
       }
 
       if (b64 != null) {
-        // Text description
         parts.add(
-            GeminiRequestPayload.textPart('Context information about the next image: ${img.description}'));
-        // Inline image
-        parts.add(GeminiRequestPayload.inlineImagePart(base64: b64, mimeType: img.mimeType));
+          GeminiRequestPayload.textPart(
+            'Context information about the next image: ${img.description}',
+          ),
+        );
+        parts.add(
+          GeminiRequestPayload.inlineImagePart(
+            base64: b64,
+            mimeType: img.mimeType,
+          ),
+        );
       }
     }
+
     return parts;
   }
 
-  // ---------- Coding ----------
-  @override
-  Future<CodeUpdateResult> continueCode(String input, {List<ContextImage>? contextImages}) async {
-    final (instr, props) = GeminiPayloads.continueCoding(_addIns);
-    final extraParts = await _buildContextParts(contextImages);
-    final payload = GeminiRequestPayload(
-        instructions: instr, inputText: input, properties: props, extraParts: extraParts);
-    final resp = await _client.generateContent(model: _model, payload: payload.toJson());
+  Map<String, dynamic> _requireJson(Map<String, dynamic> resp) {
     final jsonOut = GeminiApiClient.extractFirstJson(resp);
+
     if (jsonOut == null) {
-      throw UnexpectedResponseException(200, 'Structured JSON not found in Gemini response.');
-    }
-    return CodeUpdateResult.fromJson(jsonOut);
-  }
-
-  @override
-  Future<CodeUpdateResult> askForRefactoring(String prompt, {List<ContextImage>? contextImages}) =>
-      continueCode(prompt, contextImages: contextImages);
-
-  @override
-  Future<CodeUpdateResult> codeAllInOne(String input, {List<ContextImage>? contextImages}) =>
-      continueCode(input, contextImages: contextImages);
-
-  @override
-  Future<CodeUpdateResult> codeAllInOneGame(String input, {List<ContextImage>? contextImages}) async {
-    final (instr, props) = GeminiPayloads.codeAllInOneGame(_addIns);
-    final extraParts = await _buildContextParts(contextImages);
-    final payload = GeminiRequestPayload(
-        instructions: instr, inputText: input, properties: props, extraParts: extraParts);
-    final resp = await _client.generateContent(model: _model, payload: payload.toJson());
-    final jsonOut = GeminiApiClient.extractFirstJson(resp);
-    if (jsonOut == null) {
-      throw UnexpectedResponseException(200, 'Structured JSON not found in Gemini response.');
-    }
-    return CodeUpdateResult.fromJson(jsonOut);
-  }
-
-  @override
-  Future<CodeUpdateResult> codeAllInOneWeb(String input, {List<ContextImage>? contextImages}) async {
-    final (instr, props) = GeminiPayloads.codeAllInOneWeb(_addIns);
-    final extraParts = await _buildContextParts(contextImages);
-    final payload = GeminiRequestPayload(
-        instructions: instr, inputText: input, properties: props, extraParts: extraParts);
-    final resp = await _client.generateContent(model: _model, payload: payload.toJson());
-    final jsonOut = GeminiApiClient.extractFirstJson(resp);
-    if (jsonOut == null) {
-      throw UnexpectedResponseException(200, 'Structured JSON not found in Gemini response.');
-    }
-    return CodeUpdateResult.fromJson(jsonOut);
-  }
-
-  @override
-  Future<CodeResult> codeFunctionality(String prompt, {List<ContextImage>? contextImages}) async {
-    final (instr, props) = GeminiPayloads.codeFunctionalityInOneFile(_addIns);
-    final extraParts = await _buildContextParts(contextImages);
-    final payload = GeminiRequestPayload(
-        instructions: instr, inputText: prompt, properties: props, extraParts: extraParts);
-    final resp = await _client.generateContent(model: _model, payload: payload.toJson());
-    final jsonOut = GeminiApiClient.extractFirstJson(resp);
-    if (jsonOut == null) {
-      throw UnexpectedResponseException(200, 'Structured JSON not found in Gemini response.');
-    }
-    return CodeResult.fromJson(jsonOut);
-  }
-
-  @override
-  Future<CodeResult> codeUi(String prompt, {List<ContextImage>? contextImages}) async {
-    final (instr, props) = GeminiPayloads.codeUiInOneFile(_addIns);
-    final extraParts = await _buildContextParts(contextImages);
-    final payload = GeminiRequestPayload(
-        instructions: instr, inputText: prompt, properties: props, extraParts: extraParts);
-    final resp = await _client.generateContent(model: _model, payload: payload.toJson());
-    final jsonOut = GeminiApiClient.extractFirstJson(resp);
-    if (jsonOut == null) {
-      throw UnexpectedResponseException(200, 'Structured JSON not found in Gemini response.');
-    }
-    return CodeResult.fromJson(jsonOut);
-  }
-
-  @override
-  Future<CodeEvaluationResult> evaluateCode(String input, {List<ContextImage>? contextImages}) async {
-    final (instr, props) = GeminiPayloads.evaluateCurrentState(_addIns);
-    final extraParts = await _buildContextParts(contextImages);
-    final payload = GeminiRequestPayload(
-        instructions: instr, inputText: input, properties: props, extraParts: extraParts);
-    final resp = await _client.generateContent(model: _model, payload: payload.toJson());
-    final jsonOut = GeminiApiClient.extractFirstJson(resp);
-    if (jsonOut == null) {
-      throw UnexpectedResponseException(200, 'Structured JSON not found in Gemini response.');
-    }
-    return CodeEvaluationResult.fromJson(jsonOut);
-  }
-
-  @override
-  Future<CodePlanResult> planImplementation(String input, {List<ContextImage>? contextImages}) async {
-    final (instr, props) = GeminiPayloads.createImplementationPlan(_addIns);
-    final extraParts = await _buildContextParts(contextImages);
-    final payload = GeminiRequestPayload(
-        instructions: instr, inputText: input, properties: props, extraParts: extraParts);
-    final resp = await _client.generateContent(model: _model, payload: payload.toJson());
-    final jsonOut = GeminiApiClient.extractFirstJson(resp);
-    if (jsonOut == null) {
-      throw UnexpectedResponseException(200, 'Structured JSON not found in Gemini response.');
-    }
-    return CodePlanResult.fromJson(jsonOut);
-  }
-
-  @override
-  Future<CodePlanResult> reviewImplementation(
-      {required String input, required String acceptanceCriteria, List<ContextImage>? contextImages}) async {
-    final (instr, props) = GeminiPayloads.reviewImplementation(_addIns, acceptanceCriteria);
-    final extraParts = await _buildContextParts(contextImages);
-    final payload = GeminiRequestPayload(
-        instructions: instr, inputText: input, properties: props, extraParts: extraParts);
-    final resp = await _client.generateContent(model: _model, payload: payload.toJson());
-    final jsonOut = GeminiApiClient.extractFirstJson(resp);
-    if (jsonOut == null) {
-      throw UnexpectedResponseException(200, 'Structured JSON not found in Gemini response.');
-    }
-    return CodePlanResult.fromJson(jsonOut);
-  }
-
-  // ---------- QA Flow ----------
-
-  @override
-  Future<CodePlanResult> reviewTests(String input, String qaInstructions, {List<ContextImage>? contextImages}) async {
-    final (instr, props) = GeminiPayloads.reviewTests(_addIns, qaInstructions);
-    final extraParts = await _buildContextParts(contextImages);
-    final payload = GeminiRequestPayload(
-        instructions: instr, inputText: input, properties: props, extraParts: extraParts);
-    final resp = await _client.generateContent(model: _model, payload: payload.toJson());
-    final jsonOut = GeminiApiClient.extractFirstJson(resp);
-    if (jsonOut == null) {
-      throw UnexpectedResponseException(200, 'Structured JSON not found in Gemini response.');
-    }
-    return CodePlanResult.fromJson(jsonOut);
-  }
-
-  @override
-  Future<CodeUpdateResult> implementTests(String input, {List<ContextImage>? contextImages}) async {
-    final (instr, props) = GeminiPayloads.implementTests(_addIns);
-    final extraParts = await _buildContextParts(contextImages);
-    final payload = GeminiRequestPayload(
-        instructions: instr, inputText: input, properties: props, extraParts: extraParts);
-    final resp = await _client.generateContent(model: _model, payload: payload.toJson());
-    final jsonOut = GeminiApiClient.extractFirstJson(resp);
-    if (jsonOut == null) {
-      throw UnexpectedResponseException(200, 'Structured JSON not found in Gemini response.');
-    }
-    return CodeUpdateResult.fromJson(jsonOut);
-  }
-
-  @override
-  Future<ScreenshotReviewResult> reviewScreenshot(String base64Image, String contextArgs) async {
-    final (instr, props) = GeminiPayloads.reviewScreenshot(_addIns, contextArgs);
-    // Construct a specific payload for just this screenshot + args
-    final imagePart = GeminiRequestPayload.inlineImagePart(base64: base64Image, mimeType: 'image/png');
-    final payload = GeminiRequestPayload(
-        instructions: instr,
-        inputText: 'Review the attached screenshot.',
-        properties: props,
-        extraParts: [imagePart]);
-    
-    final resp = await _client.generateContent(model: _model, payload: payload.toJson());
-    final jsonOut = GeminiApiClient.extractFirstJson(resp);
-    if (jsonOut == null) {
-      throw UnexpectedResponseException(200, 'Structured JSON not found in Gemini response.');
-    }
-    final result = ScreenshotReviewResult.fromJson(jsonOut);
-    return result.copyWith(originalImageBase64: base64Image);
-  }
-
-  @override
-  Future<SimpleTextResult> summarizeQa(String executionLog, {String? desiredFileName}) async {
-    final (instr, props) = GeminiPayloads.summarizeQa(_addIns, desiredFileName: desiredFileName);
-    // Log text might be long, but usually fits context window
-    final payload = GeminiRequestPayload(
-        instructions: instr, inputText: executionLog, properties: props);
-    final resp = await _client.generateContent(model: _model, payload: payload.toJson());
-    final jsonOut = GeminiApiClient.extractFirstJson(resp);
-    if (jsonOut == null) {
-      throw UnexpectedResponseException(200, 'Structured JSON not found in Gemini response.');
-    }
-    return SimpleTextResult.fromJson(jsonOut);
-  }
-
-  @override
-  Future<SimpleTextResult> summarizeQaUpdate(String updateLog, {String? desiredFileName}) async {
-    final (instr, props) = GeminiPayloads.summarizeQaUpdate(_addIns, desiredFileName: desiredFileName);
-    // Log text might be long, but usually fits context window
-    final payload = GeminiRequestPayload(
-        instructions: instr, inputText: updateLog, properties: props);
-    final resp = await _client.generateContent(model: _model, payload: payload.toJson());
-    final jsonOut = GeminiApiClient.extractFirstJson(resp);
-    if (jsonOut == null) {
-      throw UnexpectedResponseException(200, 'Structured JSON not found in Gemini response.');
-    }
-    return SimpleTextResult.fromJson(jsonOut);
-  }
-
-  @override
-  Future<CodePlanResult> planQaUpdates(String input, String qaInstructions, {List<ContextImage>? contextImages}) async {
-    final (instr, props) = GeminiPayloads.planQaUpdates(_addIns, qaInstructions);
-    final extraParts = await _buildContextParts(contextImages);
-    final payload = GeminiRequestPayload(
-        instructions: instr, inputText: input, properties: props, extraParts: extraParts);
-    final resp = await _client.generateContent(model: _model, payload: payload.toJson());
-    final jsonOut = GeminiApiClient.extractFirstJson(resp);
-    if (jsonOut == null) {
-      throw UnexpectedResponseException(200, 'Structured JSON not found in Gemini response.');
-    }
-    return CodePlanResult.fromJson(jsonOut);
-  }
-
-  @override
-  Future<CodePlanResult> reviewTestImplementation(String input, String acceptanceCriteria, {List<ContextImage>? contextImages}) async {
-    final (instr, props) = GeminiPayloads.reviewTestImplementation(_addIns, acceptanceCriteria);
-    final extraParts = await _buildContextParts(contextImages);
-    final payload = GeminiRequestPayload(
-        instructions: instr, inputText: input, properties: props, extraParts: extraParts);
-    final resp = await _client.generateContent(model: _model, payload: payload.toJson());
-    final jsonOut = GeminiApiClient.extractFirstJson(resp);
-    if (jsonOut == null) {
-      throw UnexpectedResponseException(200, 'Structured JSON not found in Gemini response.');
-    }
-    return CodePlanResult.fromJson(jsonOut);
-  }
-
-  // ---------- Product ideation ----------
-  @override
-  Future<Rating> rateInput(String prompt, {List<ContextImage>? contextImages}) async {
-    final instr =
-        'You are a precise advisor. Rate clarity/readiness of the project description and provide concise feedback and questions. Keep outputs actionable and within limits.';
-    final props = <JsonPropery>[
-      NumberPropery('score', minimum: 0.0, maximum: 10.0),
-      StringPropery('reasoning', maxLength: 1250),
-      ArrayPropery('feedback', itemsType: JsonPropertyType.string, maxItems: 5),
-      ArrayPropery('questions', itemsType: JsonPropertyType.string, maxItems: 3),
-    ];
-    final extraParts = await _buildContextParts(contextImages);
-    final payload = GeminiRequestPayload(
-        instructions: instr, inputText: prompt, properties: props, extraParts: extraParts);
-    final resp = await _client.generateContent(model: _model, payload: payload.toJson());
-    final jsonOut = GeminiApiClient.extractFirstJson(resp);
-    if (jsonOut == null) {
-      throw UnexpectedResponseException(200, 'Structured JSON not found in Gemini response.');
-    }
-    return Rating.fromJson(jsonOut);
-  }
-
-  @override
-  Future<Summary> createSummary(
-      {required String newPrompt, String? existingSummary, List<ContextImage>? contextImages}) async {
-    final openAiCompat = CreateSummaryRequestPayload(
-        input: _mergeSummaryInput(newPrompt: newPrompt, existingSummary: existingSummary));
-    final props = openAiCompat.properties;
-    final instr = openAiCompat.instructions;
-    final extraParts = await _buildContextParts(contextImages);
-    final payload = GeminiRequestPayload(
-        instructions: instr, inputText: openAiCompat.input, properties: props, extraParts: extraParts);
-    final resp = await _client.generateContent(model: _model, payload: payload.toJson());
-    final jsonOut = GeminiApiClient.extractFirstJson(resp);
-    if (jsonOut == null) {
-      throw UnexpectedResponseException(200, 'Structured JSON not found in Gemini response.');
-    }
-    return Summary.fromJson(jsonOut);
-  }
-
-  String _mergeSummaryInput({required String newPrompt, String? existingSummary}) {
-    if ((existingSummary ?? '').trim().isEmpty) return newPrompt.trim();
-    return 'Existing summary (context, may be outdated):\n$existingSummary\n\nNew user prompt to integrate and improve upon:\n$newPrompt';
-  }
-
-  @override
-  Future<List<String>> searchForInspiration(String description, {List<ContextImage>? contextImages}) async {
-    final instr =
-        'Act as a creative product researcher. List inspiring, diverse app/product examples or patterns. Keep each item specific and concise.';
-    final props = <JsonPropery>[
-      ArrayPropery('ideas', itemsType: JsonPropertyType.string, maxItems: 10, itemsMaxLength: 300),
-    ];
-    final extraParts = await _buildContextParts(contextImages);
-    final payload = GeminiRequestPayload(
-        instructions: instr, inputText: description, properties: props, extraParts: extraParts);
-    final resp = await _client.generateContent(model: _model, payload: payload.toJson());
-    final jsonOut = GeminiApiClient.extractFirstJson(resp);
-    if (jsonOut == null) {
-      throw UnexpectedResponseException(200, 'Structured JSON not found in Gemini response.');
-    }
-    final list =
-        (jsonOut['ideas'] as List?)?.map((e) => e.toString()).toList(growable: false) ?? const <String>[];
-    return list;
-  }
-
-  // ---------- Artwork pipeline helpers ----------
-  @override
-  Future<ArtworkDescriptionResult> imagineArtwork(
-      {required String input, String? context, List<ContextImage>? contextImages}) async {
-    final (instr, props) = GeminiPayloads.imagineArtwork();
-    final merged = _mergeImagineInput(input: input, context: context);
-    final extraParts = await _buildContextParts(contextImages);
-    final payload = GeminiRequestPayload(
-        instructions: instr, inputText: merged, properties: props, extraParts: extraParts);
-    final resp = await _client.generateContent(model: _model, payload: payload.toJson());
-    final jsonOut = GeminiApiClient.extractFirstJson(resp);
-    if (jsonOut == null) {
-      throw UnexpectedResponseException(200, 'Structured JSON not found in Gemini response.');
-    }
-    return ArtworkDescriptionResult.fromJson(jsonOut);
-  }
-
-  @override
-  Future<ArtworkPromptResult> createArtworkPrompt(
-      {required String input,
-      required String artworkPresetInstructions,
-      List<ContextImage>? contextImages}) async {
-    final openAiCompat = CreateBfArtworkPromptRequestPayload(
-        input: input, artworkPresetInstructions: artworkPresetInstructions);
-    final instr = openAiCompat.instructions;
-    final props = openAiCompat.properties;
-    final extraParts = await _buildContextParts(contextImages);
-    final payload = GeminiRequestPayload(
-        instructions: instr,
-        inputText: input + '\n\nPreset/Context:\n$artworkPresetInstructions',
-        properties: props,
-        extraParts: extraParts);
-    final resp = await _client.generateContent(model: _model, payload: payload.toJson());
-    final jsonOut = GeminiApiClient.extractFirstJson(resp);
-    if (jsonOut == null) {
-      throw UnexpectedResponseException(200, 'Structured JSON not found in Gemini response.');
-    }
-    return ArtworkPromptResult.fromJson(jsonOut);
-  }
-
-  String _mergeImagineInput({required String input, String? context}) {
-    final i = input.trim();
-    final c = (context ?? '').trim();
-    if (c.isEmpty) return i;
-    return 'User input:\n$i\n\nContext/preset (optional):\n$c';
-  }
-
-  // ---------- Images ----------
-  @override
-  Future<ImageRatingResult> rateImage(
-      {required String imageBase64, required String requirements, List<ContextImage>? contextImages}) async {
-    final payload = GeminiImagePayloads.rateImage(base64: imageBase64, requirements: requirements);
-    final contextParts = await _buildContextParts(contextImages);
-    if (contextParts.isNotEmpty) {
-      payload.extraParts.insertAll(0, contextParts);
-    }
-    final resp = await _client.generateContent(model: _model, payload: payload.toJson());
-    final jsonOut = GeminiApiClient.extractFirstJson(resp);
-    if (jsonOut == null) {
-      throw UnexpectedResponseException(200, 'Structured JSON not found in Gemini response.');
-    }
-    return ImageRatingResult.fromJson(jsonOut);
-  }
-
-  @override
-  Future<ImageResult> createImage(
-    String input, {
-    int n = 3,
-    String background = 'auto',
-    List<ContextImage>? contextImages,
-    ImageGenerationAspectRatio aspectRatio = ImageGenerationAspectRatio.square,
-  }) async {
-    final extraParts = await _buildContextParts(contextImages);
-
-    final List<Map<String, dynamic>> contentParts = [
-      ...extraParts,
-      {'text': input}
-    ];
-
-    final payload = {
-      'contents': [
-        {'parts': contentParts}
-      ],
-      'generationConfig': {
-        'candidateCount': 1,
-        'imageConfig': {'aspectRatio': aspectRatioToString(aspectRatio), 'imageSize': '2K'}
-      }
-    };
-
-    final resp = await _client.generateContent(
-      model: 'gemini-3-pro-image-preview',
-      payload: payload,
-    );
-
-    final candidates = resp['candidates'];
-
-    if (candidates is! List) {
-      if (resp['promptFeedback'] != null) {
-        throw UnexpectedResponseException(400, 'Image generation blocked: ${resp['promptFeedback']}');
-      }
-      throw UnexpectedResponseException(200, 'Image response missing candidates array');
+      throw UnexpectedResponseException(
+        200,
+        'Structured JSON not found in Gemini response.',
+        rawResponse: jsonEncode(resp),
+      );
     }
 
-    final List<String> b64s = [];
-
-    for (final candidate in candidates) {
-      if (candidate is Map<String, dynamic>) {
-        final content = candidate['content'];
-        if (content != null && content['parts'] is List) {
-          for (final part in content['parts']) {
-            if (part['inlineData'] != null && part['inlineData']['data'] is String) {
-              b64s.add(part['inlineData']['data']);
-            }
-          }
-        }
-      }
-    }
-
-    if (b64s.isEmpty) {
-      throw UnexpectedResponseException(200, 'No images found in response');
-    }
-
-    return ImageResult.fromBase64List(b64s);
-  }
-
-  String aspectRatioToString(ImageGenerationAspectRatio aspectRatio) {
-    switch (aspectRatio) {
-      case ImageGenerationAspectRatio.square:
-        return '1:1';
-      case ImageGenerationAspectRatio.landscape:
-        return '16:9';
-      case ImageGenerationAspectRatio.portrait:
-        return '9:16';
-    }
-  }
-
-  @override
-  Future<ImageResult> createImageFromImage(String prompt, String imagePromptBase64,
-      {double imagePromptStrength = 0.1, List<ContextImage>? contextImages}) async {
-    return _generateMultimodal(prompt, imagePromptBase64);
-  }
-
-  @override
-  Future<ImageResult> updateImage(
-      {required String prompt, required String imagePromptBase64, List<ContextImage>? contextImages}) async {
-    return _generateMultimodal(prompt, imagePromptBase64);
-  }
-
-  Future<ImageResult> _generateMultimodal(String prompt, String base64Image) async {
-    String cleanBase64 = base64Image;
-    String mimeType = 'image/jpeg';
-
-    if (base64Image.contains(',') && base64Image.contains(';base64')) {
-      final parts = base64Image.split(',');
-      cleanBase64 = parts.last;
-      final header = parts.first;
-      if (header.contains(':') && header.contains(';')) {
-        mimeType = header.split(':')[1].split(';')[0];
-      }
-    }
-
-    final payload = {
-      'contents': [
-        {
-          'parts': [
-            {'text': prompt},
-            {
-              'inlineData': {'mimeType': mimeType, 'data': cleanBase64}
-            }
-          ]
-        }
-      ],
-      'generationConfig': {
-        'candidateCount': 1,
-      }
-    };
-
-    final resp = await _client.generateContent(
-      model: 'gemini-3-pro-image-preview',
-      payload: payload,
-    );
-
-    final candidates = resp['candidates'];
-
-    if (candidates is! List) {
-      if (resp['promptFeedback'] != null) {
-        throw UnexpectedResponseException(400, 'Image generation blocked: ${resp['promptFeedback']}');
-      }
-      throw UnexpectedResponseException(200, 'Image response missing candidates array');
-    }
-
-    final List<String> b64s = [];
-    for (final candidate in candidates) {
-      if (candidate is Map<String, dynamic>) {
-        final content = candidate['content'];
-        if (content != null && content['parts'] is List) {
-          for (final part in content['parts']) {
-            if (part['inlineData'] != null && part['inlineData']['data'] is String) {
-              b64s.add(part['inlineData']['data']);
-            }
-          }
-        }
-      }
-    }
-
-    if (b64s.isEmpty) {
-      throw UnexpectedResponseException(200, 'No images found in response');
-    }
-
-    return ImageResult.fromBase64List(b64s);
-  }
-
-  @override
-  Future<SimpleTextResult> genericPrompt(String prompt, {List<ContextImage>? contextImages, bool useGoogleSearch = false}) async {
-    final (instr, props) = GeminiPayloads.genericPrompt(_addIns);
-    final extraParts = await _buildContextParts(contextImages);
-    
-    final List<Map<String, dynamic>>? tools = useGoogleSearch ? [{'google_search': {}}] : null;
-
-    final payload = GeminiRequestPayload(
-        instructions: instr, inputText: prompt, properties: props, extraParts: extraParts, tools: tools);
-        
-    final resp = await _client.generateContent(model: _model, payload: payload.toJson());
-    
-    String sourcesText = '';
-    // Parse grounding metadata for sources
-    final candidates = resp['candidates'] as List?;
-    if (candidates != null && candidates.isNotEmpty) {
-      final candidate = candidates[0] as Map<String, dynamic>;
-      final metadata = candidate['groundingMetadata'];
-      if (metadata != null && metadata is Map<String, dynamic>) {
-        final chunks = metadata['groundingChunks'] as List?;
-        if (chunks != null && chunks.isNotEmpty) {
-           final sb = StringBuffer();
-           sb.writeln('\n\n## Sources');
-           bool hasSources = false;
-           for (var c in chunks) {
-             if (c is Map && c['web'] != null) {
-               final web = c['web'];
-               final title = web['title']?.toString() ?? 'Source';
-               final uri = web['uri']?.toString() ?? '#';
-               sb.writeln('- [$title]($uri)');
-               hasSources = true;
-             }
-           }
-           if (hasSources) {
-             sourcesText = sb.toString();
-           }
-        }
-      }
-    }
-
-    final jsonOut = GeminiApiClient.extractFirstJson(resp);
-    if (jsonOut == null) {
-      throw UnexpectedResponseException(200, 'Structured JSON not found in Gemini response.');
-    }
-    
-    final baseResult = SimpleTextResult.fromJson(jsonOut);
-    return SimpleTextResult(fileName: baseResult.fileName, content: baseResult.content + sourcesText, commitMessage: baseResult.commitMessage);
+    return jsonOut;
   }
 }

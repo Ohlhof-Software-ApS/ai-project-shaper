@@ -50,3 +50,5 @@ secrets.env
 /assets/generated/
 
 .fvm/
+
+/_ai_planning_meta_files/

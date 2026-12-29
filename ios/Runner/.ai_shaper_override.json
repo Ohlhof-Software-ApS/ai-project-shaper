@@ -1,0 +1,8 @@
+{
+  "overrideAdditionalAiInstructions": false,
+  "additionalAiInstructions": "",
+  "overrideAllowedFileExtensions": true,
+  "allowedFileExtensions": [
+    ".swift"
+  ]
+}

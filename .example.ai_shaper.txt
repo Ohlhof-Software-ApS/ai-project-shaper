@@ -1,0 +1,30 @@
+{
+  "projectName": "cool_app",          // display only
+  "projectKind": "Flutter",           // display only
+  "additionalAiInstructions": "",     // appended to every system prompt (overridable per folder via .ai_shaper_override.json)
+  "allowedFileExtensions": [".dart", ".yaml", ".md"],   // GLOBAL default extension policy — inherited by every scope that doesn't override it
+  "coreProjectFolderNames": [
+
+    // FORM 1: plain string = local scope, WRITABLE, inherits global extensions.
+    "lib",                            // reads+writes cool_app/lib/**/*.{dart,yaml,md}
+
+    // FORM 2: object = full control.
+    {
+      "path": "",                     // "" = whole project root ("lib" would also be valid here)
+      "readOnly": true,               // context only; REQUIRED to be true for local empty path
+      "allowedFileExtensions": [],    // per-scope OVERRIDE: [] = match NO extensions (names-only scope).
+                                      // Omit the key entirely to inherit the global [".dart",".yaml",".md"]
+                                      // (which here would attach every .md/.yaml in the whole project!)
+      "allowedFileNames": ["Dockerfile", "docker-compose.yml", ".gitignore", ".env.example"]
+                                      // exact names (case-insensitive), matched ANYWHERE inside this scope
+    }
+
+    // FORM 3: compact cross-project strings (the "@" syntax you missed):
+    // "@project_c"          -> whole sibling ai_projects/project_c, READ-ONLY
+    // "@project_c/lib"      -> only its lib folder, READ-ONLY
+    // "@rw:project_c/lib"   -> same but WRITABLE (deliberate opt-in; extends git branching/commits into project_c's repo)
+    // Object equivalent: { "project": "project_c", "path": "lib", "readOnly": false }
+    // Any "@" entry switches the config into WORKSPACE MODE (effective root = ai_projects,
+    // all paths prefixed: "cool_app/lib/...", "project_c/lib/...").
+  ]
+}

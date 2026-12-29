@@ -1,61 +1,59 @@
-import 'dart:io';
+import 'package:ai_project_shaper/modules/code_assistant_page/utils/meta_store.dart';
 
-import '../../../utils/project_config.dart';
-import 'persistant_file_helper.dart';
-
-/// Base class that provides a uniform, clean way to persist result objects
-/// to disk. Subclasses only need to implement [filesToPersist] to declare
-/// which files should be written and with what contents.
+/// Shaper 2.0 / WP3: results persist META ONLY.
+///
+/// Every file of [filesToPersistWithRaw] is written into the workspace meta
+/// store of the anchor project (`{workspace}/_ai_planning_meta_files/<project>/`).
+/// A leading `_ai_planning_meta_files/` prefix in a key is tolerated and
+/// stripped. Nothing here ever targets code scopes — generated code reaches
+/// disk exclusively through WorkPlanFileApplier.
+///
+/// ImageResult overrides [saveToDisk] to write into the anchor project's
+/// asset area.
 abstract class PersistableResult {
   final String commitMessage;
-  const PersistableResult({required this.commitMessage});
+  String? rawJson;
 
-  /// Subclasses declare the files to write: key = relative or logical path
-  /// (can include subfolders), value = contents.
+  PersistableResult({
+    required this.commitMessage,
+    this.rawJson,
+  });
+
   Map<String, String> filesToPersist();
 
-  /// Saves all files returned by [filesToPersist] into [basePath].
-  ///
-  /// When [treatBaseAsProjectRoot] is true (default), [basePath] is assumed
-  /// to be the root of a real project (Flutter, React, etc.) and
-  /// [PersistantFileHelper.ensureProjectRelative] is used to normalize
-  /// AI-generated paths so that:
-  ///
-  /// - Root files like `pubspec.yaml`, `analysis_options.yaml`, `package.json`
-  ///   stay at project root.
-  /// - Dart files default under `lib/`.
-  /// - Assets remain under `assets/`.
-  ///
-  /// When false, [basePath] is treated as a generic AI output directory and
-  /// the legacy lib/src-focused behavior is used instead.
-  Future<String> saveToDisk({
-    required String basePath,
-    bool treatBaseAsProjectRoot = true,
-  }) async {
-    final outDir = Directory(basePath);
-    final files = filesToPersist();
+  Map<String, String> filesToPersistWithRaw() {
+    final map = Map<String, String>.from(filesToPersist());
 
-    for (final entry in files.entries) {
-      if (treatBaseAsProjectRoot) {
-        // Optional extension gating via project config
-        final allowed = await ProjectConfigProvider.isAllowedExtension(basePath, entry.key);
-        if (!allowed) {
-          // skip writing this file
-          continue;
-        }
-        await PersistantFileHelper.writeFile(
-          outDir,
-          entry.key,
-          entry.value,
-          projectRoot: basePath,
-        );
-      } else {
-        await PersistantFileHelper.writeFile(outDir, entry.key, entry.value);
-      }
+    final raw = rawJson;
+    if (raw != null && raw.trim().isNotEmpty) {
+      map[rawFileNameFor(map.keys)] = raw;
     }
 
-    // ignore: avoid_print
-    print('output dir: ${outDir.path}');
-    return outDir.path;
+    return map;
+  }
+
+  /// `_raw.json` next to the first persisted file (or at the meta root).
+  static String rawFileNameFor(Iterable<String> keys) {
+    if (keys.isEmpty) return '_raw.json';
+    final first = keys.first.replaceAll('\\', '/');
+    final idx = first.lastIndexOf('/');
+    if (idx <= 0) return '_raw.json';
+    return '${first.substring(0, idx)}/_raw.json';
+  }
+
+  /// [basePath] is the ANCHOR project root (meta-store key).
+  /// Returns the meta root directory the files were written to.
+  Future<String> saveToDisk({required String basePath}) async {
+    final files = filesToPersistWithRaw();
+
+    for (final entry in files.entries) {
+      final rel = MetaStore.stripPlanningMetaPrefix(entry.key);
+      if (rel.trim().isEmpty) continue;
+      await MetaStore.writeMetaFile(basePath, rel, entry.value);
+    }
+
+    final out = MetaStore.metaRootFor(basePath);
+    print('output dir (meta): $out');
+    return out;
   }
 }

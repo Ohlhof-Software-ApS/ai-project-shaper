@@ -1,23 +1,17 @@
-import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_data_source.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/image_generation_options.dart';
 import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/open_ai_impl/base_request_payload.dart';
 
-/// Image generation payload that targets the images/generations endpoint.
-/// Parameters:
-/// - prompt: textual description
-/// - background: guidance string, e.g., 'transparent' (passed through)
-/// - n: number of images to generate
+/// Image generation payload for `images/generations` (gpt-image-2.5).
+///
+/// `size` is computed from the shared aspect-ratio + resolution vocabulary
+/// (see OpenAiImageSize) — the API accepts any WIDTHxHEIGHT inside its
+/// constraints, so no fixed-set mapping anymore. quality / background / model
+/// come straight from the options (defaults auto/auto/sunburst).
 class ImageRequestPayload implements BaseRequestPayload {
   final String prompt;
-  final String background;
-  final int n;
-  final ImageGenerationAspectRatio aspectRatio;
+  final ImageGenerationOptions options;
 
-  ImageRequestPayload({
-    required this.prompt,
-    this.background = 'auto',
-    this.n = 1,
-    required this.aspectRatio,
-  });
+  ImageRequestPayload({required this.prompt, this.options = const ImageGenerationOptions()});
 
   @override
   String get endpointUrl => 'https://api.openai.com/v1/images/generations';
@@ -25,22 +19,13 @@ class ImageRequestPayload implements BaseRequestPayload {
   @override
   Map<String, dynamic> toJson() {
     return {
-      'model': 'gpt-image-1.5',
+      'model': options.openAiModel,
       'prompt': prompt,
-      'n': n,
-      'size': aspectRatioToString(aspectRatio),
-      'background': 'transparent',
+      'n': options.count.clamp(1, 4),
+      'size': options.openAiSize.sizeString,
+      'quality': options.quality,
+      'background': options.background,
+      'output_format': 'png',
     };
-  }
-
-  String aspectRatioToString(ImageGenerationAspectRatio aspectRatio) {
-    switch (aspectRatio) {
-      case ImageGenerationAspectRatio.square:
-        return '1024x1024';
-      case ImageGenerationAspectRatio.landscape:
-        return '1536x1024';
-      case ImageGenerationAspectRatio.portrait:
-        return '1024x1536';
-    }
   }
 }
