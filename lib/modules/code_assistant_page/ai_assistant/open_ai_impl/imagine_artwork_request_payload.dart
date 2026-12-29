@@ -14,7 +14,7 @@ class ImagineArtworkRequestPayload extends OpenAiRequestPayload {
           outputName: 'artwork_imagination',
           outputObjectDescription: 'Imagined artwork description',
           properties: [
-            StringPropery('description', maxLength: 16000),
+            StringPropery('description'),
           ],
         );
 

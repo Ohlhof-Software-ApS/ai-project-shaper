@@ -1,13 +1,28 @@
-import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistable_result.dart';
-import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/image_result.dart';
-import 'package:ai_project_shaper/modules/code_assistant_page/models/context_image.dart';
-import 'package:ai_project_shaper/modules/code_assistant_page/utils/job_models.dart';
-import 'package:ai_project_shaper/modules/git/git_client.dart';
-import 'package:ai_project_shaper/modules/git/git_workflow_context.dart';
-import 'package:flutter/material.dart';
+import 'dart:async';
+import 'dart:io';
 
-/// Manages AI code generation jobs. Supports running multiple jobs in parallel.
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_exceptions.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/failed_job_result.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistable_result.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/utils/job_models.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/utils/project_config.dart';
+import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
+
+/// Manages AI jobs. Multiple jobs run in parallel.
+///
+/// Shaper 2.0 semantics:
+/// - `job.basePathSnapshot` is the ANCHOR project root (meta-store key).
+/// - Results persist META ONLY via `PersistableResult.saveToDisk(basePath)`
+///   (images override this and write into the anchor project's asset area).
+/// - No git, no group snapshots, no orchestration: generated code reaches
+///   disk exclusively through WorkPlanService.applyWp.
+/// - Every terminal transition stamps `finishedAt` (elapsed time in the tile).
 class AiCodeJobManager extends ChangeNotifier {
+  AiCodeJobManager._internal();
+
+  static final AiCodeJobManager instance = AiCodeJobManager._internal();
+
   final List<GenerationJob> _jobs = <GenerationJob>[];
 
   List<GenerationJob> get jobs => List.unmodifiable(_jobs);
@@ -17,8 +32,14 @@ class AiCodeJobManager extends ChangeNotifier {
   int get runningCount =>
       _jobs.where((j) => j.status == JobStatus.running || j.status == JobStatus.saving).length;
 
-  /// Starts a job immediately. Multiple jobs can run in parallel.
-  /// [generator] returns either a CodeResult or a CodeUpdateResult that supports saveToDisk.
+  GenerationJob? jobById(String id) {
+    for (final j in _jobs) {
+      if (j.id == id) return j;
+    }
+    return null;
+  }
+
+  /// Starts a job immediately.
   GenerationJob startJob({
     required JobType type,
     required String prompt,
@@ -28,6 +49,12 @@ class AiCodeJobManager extends ChangeNotifier {
     String? parentId,
     String? groupId,
     int? iteration,
+    String? conversationId,
+    String? conversationAnswerId,
+    String? workPlanId,
+    int? workPackageIndex,
+    bool autoCommitEnabled = false,
+    ProjectConfigSnapshot? configSnapshot,
   }) {
     final job = GenerationJob(
       id: DateTime.now().microsecondsSinceEpoch.toString(),
@@ -39,20 +66,41 @@ class AiCodeJobManager extends ChangeNotifier {
       parentId: parentId,
       groupId: groupId,
       iteration: iteration,
+      conversationId: conversationId,
+      conversationAnswerId: conversationAnswerId,
+      workPlanId: workPlanId,
+      workPackageIndex: workPackageIndex,
+      autoCommitEnabled: autoCommitEnabled,
+      configSnapshot: configSnapshot,
     );
-    _jobs.insert(0, job); // newest first
+
+    _jobs.insert(0, job);
     notifyListeners();
 
-    // unawaited(_run(job));
-    // In this updated manager for QA flow support, we start it inside the manager logic usually,
-    // but for simplicity and backwards compat we expose _run or caller calls run.
-    // Actually, original implementation called run here. Let's restore that pattern.
     _run(job);
     return job;
   }
 
-  /// Re-run a previously created job with exactly the same inputs and generator.
-  GenerationJob rerunJob(GenerationJob source) {
+  /// Immediately shows a job that failed during pre-flight (config errors...).
+  GenerationJob startFailedJob({
+    required JobType type,
+    required String prompt,
+    required String basePathSnapshot,
+    required String errorMessage,
+  }) {
+    return startJob(
+      type: type,
+      prompt: prompt,
+      basePathSnapshot: basePathSnapshot,
+      generator: (_) async => FailedJobResult(
+        errorMessage: errorMessage,
+        failureCategory: JobOutcomeCategory.unknownFailure.name,
+      ),
+    );
+  }
+
+  /// Re-runs a job with exactly the same inputs and generator.
+  GenerationJob rerunJob(GenerationJob source, {ProjectConfigSnapshot? configSnapshot}) {
     final newJob = GenerationJob(
       id: DateTime.now().microsecondsSinceEpoch.toString(),
       type: source.type,
@@ -63,7 +111,14 @@ class AiCodeJobManager extends ChangeNotifier {
       parentId: source.parentId,
       groupId: source.groupId,
       iteration: source.iteration,
+      conversationId: source.conversationId,
+      conversationAnswerId: source.conversationAnswerId,
+      workPlanId: source.workPlanId,
+      workPackageIndex: source.workPackageIndex,
+      autoCommitEnabled: source.autoCommitEnabled,
+      configSnapshot: configSnapshot ?? source.configSnapshot,
     );
+
     _jobs.insert(0, newJob);
     notifyListeners();
 
@@ -71,14 +126,13 @@ class AiCodeJobManager extends ChangeNotifier {
     return newJob;
   }
 
-  /// Convenience helper to rerun by job id. Returns null if not found.
   GenerationJob? rerunJobById(String id) {
-    final src = _jobs.firstWhere((j) => j.id == id, orElse: () => null as GenerationJob);
-    if (src == null) return null;
-    return rerunJob(src);
+    final source = jobById(id);
+    if (source == null) return null;
+    return rerunJob(source);
   }
 
-  /// Updates the result of an existing job by ID. Used for manual edits to plans etc.
+  /// Replaces a job's result (e.g. after the UI enriched it).
   void updateJobResult(String jobId, PersistableResult newResult) {
     final idx = _jobs.indexWhere((j) => j.id == jobId);
     if (idx != -1) {
@@ -88,9 +142,8 @@ class AiCodeJobManager extends ChangeNotifier {
   }
 
   Future<void> _run(GenerationJob job) async {
-    // If the job was cancelled before it even started, bail early
     if (job.isCancelled) {
-      job.status = JobStatus.cancelled;
+      _markCancelled(job, reason: 'User cancelled before start');
       notifyListeners();
       return;
     }
@@ -98,102 +151,248 @@ class AiCodeJobManager extends ChangeNotifier {
     try {
       job.status = JobStatus.running;
       job.progress = null;
+      job.outcome = null;
+      job.finishedAt = null;
       notifyListeners();
 
       final res = await job.generator(job.prompt);
 
-      // If cancelled while the network call was inflight, stop here and do not persist anything.
       if (job.isCancelled) {
-        job.status = JobStatus.cancelled;
+        _markCancelled(job, reason: 'User cancelled while request was running');
         notifyListeners();
         return;
       }
 
       job.result = res;
-
       job.status = JobStatus.saving;
       notifyListeners();
 
       if (job.isCancelled) {
-        job.status = JobStatus.cancelled;
+        _markCancelled(job, reason: 'User cancelled before persistence');
         notifyListeners();
         return;
       }
 
-      // --- Git branch safety & auto-commit (C2/C4) ---
-      // Determine desired branch for this project root, if any.
-      final String? desiredBranch = GitWorkflowContext.instance.getBranchForRoot(job.basePathSnapshot);
-      GitClient? git;
-      bool onBranchBefore = false;
-
-      try {
-        if (desiredBranch != null && desiredBranch.trim().isNotEmpty) {
-          git = const GitClient();
-          onBranchBefore =
-              await GitWorkflowContext.instance.ensureOnBranch(client: git, root: job.basePathSnapshot);
-          // If ensure fails, we continue and still save files, but might skip commit later.
-        }
-      } catch (_) {
-        // Ignore failures before saving.
-      }
-
-      // Always save files regardless of git state (branch switch may fail but saving must not).
-
       await res.saveToDisk(basePath: job.basePathSnapshot);
 
-      // If no branch was chosen, skip committing entirely as per spec.
-      if (desiredBranch != null && desiredBranch.trim().isNotEmpty && git != null) {
-        try {
-          final onBranchNow =
-              await GitWorkflowContext.instance.ensureOnBranch(client: git, root: job.basePathSnapshot);
-          if (onBranchBefore && onBranchNow) {
-            await git.run(['add', '-A'], workingDirectory: job.basePathSnapshot);
-            final msg = ((res.commitMessage ?? '').trim().isNotEmpty) ? res.commitMessage!.trim() : null;
-            if (msg != null) {
-              await git.run(['commit', '-m', msg], workingDirectory: job.basePathSnapshot);
-            }
-          }
-        } catch (_) {
-          // Swallow git errors; do not fail the job because of git issues.
-        }
-      }
-
       if (job.isCancelled) {
-        job.status = JobStatus.cancelled;
+        _markCancelled(job, reason: 'User cancelled after persistence');
         notifyListeners();
         return;
       }
 
       job.status = JobStatus.success;
       job.progress = 1.0;
+      job.outcome = const JobOutcomeDetails.success();
+      job.finishedAt = DateTime.now();
       notifyListeners();
-    } catch (e) {
-      // If we errored but the job had been cancelled meanwhile, prefer cancelled state.
+    } catch (e, st) {
       if (job.isCancelled) {
-        job.status = JobStatus.cancelled;
+        _markCancelled(job, reason: 'User cancelled');
         notifyListeners();
         return;
       }
 
+      final outcome = _buildOutcomeFromThrown(e, st);
+      job.outcome = outcome;
+
+      String? rawJson;
+      int? statusCode;
+
+      if (e is AiApiException) {
+        rawJson = e.rawResponse;
+        statusCode = e.statusCode > 0 ? e.statusCode : null;
+      }
+
+      final failedResult = FailedJobResult(
+        errorMessage: e.toString(),
+        statusCode: statusCode ?? outcome.statusCode,
+        failureCategory: outcome.category.name,
+        retryable: outcome.retryable,
+        phase: outcome.phase,
+        detailsCode: outcome.detailsCode,
+        diagnostics: {
+          'reasonLabel': outcome.reasonLabel,
+          if ((outcome.message ?? '').trim().isNotEmpty) 'message': outcome.message,
+          if (outcome.diagnostics != null) 'outcomeDiagnostics': outcome.diagnostics,
+        },
+        rawJson: rawJson,
+      );
+
+      job.result = failedResult;
+
+      try {
+        await failedResult.saveToDisk(basePath: job.basePathSnapshot);
+      } catch (_) {
+        // Never throw on failed persistence paths.
+      }
+
       job.status = JobStatus.error;
       job.error = e.toString();
+      job.finishedAt = DateTime.now();
       notifyListeners();
     }
   }
 
-  /// Cancels a job if it is running/queued/saving and removes it from the list.
+  JobOutcomeDetails _buildOutcomeFromThrown(Object error, StackTrace stackTrace) {
+    if (error is AiApiException) {
+      final category = _mapAiFailureCategory(error.failureCategory);
+      final status = error.statusCode > 0 ? error.statusCode : null;
+
+      return JobOutcomeDetails(
+        category: category,
+        terminal: true,
+        retryable: error.retryable,
+        statusCode: status,
+        reasonLabel: _reasonLabelFromAiException(error),
+        detailsCode: (error.detailsCode ?? '').trim().isEmpty ? null : error.detailsCode,
+        phase: error.phase,
+        message: error.message,
+        diagnostics: {
+          'exceptionType': error.runtimeType.toString(),
+          if ((error.rawResponse ?? '').trim().isNotEmpty)
+            'rawResponsePreview': _truncate(error.rawResponse!),
+        },
+      );
+    }
+
+    if (error is TimeoutException) {
+      return JobOutcomeDetails(
+        category: JobOutcomeCategory.networkFailure,
+        terminal: true,
+        retryable: true,
+        statusCode: 408,
+        reasonLabel: 'HTTP 408',
+        detailsCode: 'TIMEOUT',
+        phase: 'request_start',
+        message: error.message,
+      );
+    }
+
+    if (error is SocketException) {
+      return JobOutcomeDetails(
+        category: JobOutcomeCategory.networkFailure,
+        terminal: true,
+        retryable: true,
+        reasonLabel: 'Network error',
+        detailsCode: 'SOCKET_EXCEPTION',
+        phase: 'request_start',
+        message: error.message,
+      );
+    }
+
+    if (error is http.ClientException) {
+      return JobOutcomeDetails(
+        category: JobOutcomeCategory.networkFailure,
+        terminal: true,
+        retryable: true,
+        reasonLabel: 'Network client error',
+        detailsCode: 'HTTP_CLIENT_EXCEPTION',
+        phase: 'request_start',
+        message: error.message,
+      );
+    }
+
+    if (error is FormatException) {
+      return JobOutcomeDetails(
+        category: JobOutcomeCategory.parseFailure,
+        terminal: true,
+        retryable: true,
+        statusCode: 200,
+        reasonLabel: 'HTTP 200 - invalid JSON',
+        detailsCode: 'FORMAT_EXCEPTION_PARSE',
+        phase: 'response_parse',
+        message: error.message,
+      );
+    }
+
+    return JobOutcomeDetails(
+      category: JobOutcomeCategory.unknownFailure,
+      terminal: true,
+      retryable: false,
+      reasonLabel: 'Unknown failure',
+      detailsCode: 'UNKNOWN_FAILURE',
+      phase: 'request',
+      message: error.toString(),
+      diagnostics: {
+        'exceptionType': error.runtimeType.toString(),
+        'stackTrace': _truncate(stackTrace.toString()),
+      },
+    );
+  }
+
+  JobOutcomeCategory _mapAiFailureCategory(AiFailureCategory c) {
+    switch (c) {
+      case AiFailureCategory.httpFailure:
+        return JobOutcomeCategory.httpFailure;
+      case AiFailureCategory.parseFailure:
+        return JobOutcomeCategory.parseFailure;
+      case AiFailureCategory.networkFailure:
+        return JobOutcomeCategory.networkFailure;
+      case AiFailureCategory.unknownFailure:
+        return JobOutcomeCategory.unknownFailure;
+    }
+  }
+
+  String _reasonLabelFromAiException(AiApiException e) {
+    if (e.failureCategory == AiFailureCategory.parseFailure && e.statusCode == 200) {
+      return 'HTTP 200 - invalid JSON';
+    }
+
+    if (e.statusCode > 0) {
+      return 'HTTP ${e.statusCode}';
+    }
+
+    switch (e.failureCategory) {
+      case AiFailureCategory.networkFailure:
+        return 'Network error';
+      case AiFailureCategory.parseFailure:
+        return 'Parse failure';
+      case AiFailureCategory.httpFailure:
+        return 'HTTP error';
+      case AiFailureCategory.unknownFailure:
+        return 'Unknown failure';
+    }
+  }
+
+  String _truncate(String value, {int maxChars = 800}) {
+    final t = value.trim();
+    if (t.length <= maxChars) return t;
+    return '${t.substring(0, maxChars)}...';
+  }
+
+  void _markCancelled(GenerationJob job, {String reason = 'User cancelled'}) {
+    job.status = JobStatus.cancelled;
+    job.progress = null;
+    job.error = null;
+    job.outcome = JobOutcomeDetails.userCancelled(reason: reason);
+    job.finishedAt ??= DateTime.now();
+  }
+
+  /// Cancels a job if active and removes it from the list. Active siblings of
+  /// the same group (artwork pipeline) are cancelled too.
   void removeJob(String id) {
     final idx = _jobs.indexWhere((j) => j.id == id);
     if (idx == -1) return;
 
     final job = _jobs[idx];
+    final groupKey = (job.groupId ?? job.id).trim();
 
-    // If still active, mark as cancelled so _run() cooperates and stops before saving.
-    if (job.status == JobStatus.queued || job.status == JobStatus.running || job.status == JobStatus.saving) {
-      job.isCancelled = true;
-      job.status = JobStatus.cancelled;
-      job.progress = null;
-      job.error = null;
+    if (groupKey.isNotEmpty) {
+      for (final sibling in _jobs) {
+        final siblingGroup = (sibling.groupId ?? sibling.id).trim();
+        if (siblingGroup != groupKey) continue;
+        if (!sibling.isActive) continue;
+
+        sibling.isCancelled = true;
+
+        _markCancelled(
+          sibling,
+          reason: sibling.id == job.id
+              ? 'Cancelled by user'
+              : 'Cancelled because grouped run was cancelled by user',
+        );
+      }
     }
 
     _jobs.removeAt(idx);
@@ -201,8 +400,7 @@ class AiCodeJobManager extends ChangeNotifier {
   }
 
   void clearFinished() {
-    _jobs.removeWhere((j) =>
-        j.status == JobStatus.success || j.status == JobStatus.error || j.status == JobStatus.cancelled);
+    _jobs.removeWhere((j) => j.isTerminal);
     notifyListeners();
   }
 }

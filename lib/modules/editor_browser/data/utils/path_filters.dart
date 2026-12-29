@@ -10,6 +10,12 @@
 ///   or Podfile.lock.
 /// - Exclude a few known noisy file names (case-insensitive), such as DS_Store,
 ///   Thumbs.db, .packages, .metadata.
+///
+/// WP7 exception: exact FILE names registered via
+/// [registerSessionAllowedFileNames] bypass the dot-prefix and noisy-name
+/// exclusions for the LAST path segment only. Parent segments always follow
+/// the normal rules (a Dockerfile inside .git/ or node_modules/ stays hidden),
+/// dot-DIRECTORIES stay excluded, and `.lock` files can never be allowlisted.
 class DevPathFilter {
   DevPathFilter._();
 
@@ -27,39 +33,61 @@ class DevPathFilter {
     '.metadata',
   };
 
+  /// WP7: session-wide, additive registry of allowlisted exact file names
+  /// (lowercase). Populated on every project config resolution.
+  static final Set<String> _sessionAllowedFileNames = <String>{};
+
+  /// WP7: registers file names that should stay visible despite the
+  /// dot-prefix/noisy-name rules. Additive for the app session.
+  static void registerSessionAllowedFileNames(Iterable<String> names) {
+    for (final raw in names) {
+      final n = raw.trim().toLowerCase();
+      if (n.isEmpty) continue;
+      if (n.endsWith('.lock')) continue; // .lock stays excluded, always
+      _sessionAllowedFileNames.add(n);
+    }
+  }
+
+  /// WP7: test/maintenance helper.
+  static void clearSessionAllowedFileNames() => _sessionAllowedFileNames.clear();
+
+  /// WP7: query used by helpers like the marker cleaner.
+  static bool isSessionAllowedFileName(String fileName) {
+    return _sessionAllowedFileNames.contains(fileName.trim().toLowerCase());
+  }
+
   /// Returns true if [path] should be excluded based on the rules above.
-  /// If [isDirectory] is provided, certain rules (like excluding `build`) can be
-  /// narrowed specifically to directories, but in practice we exclude them even
-  /// if the type is unknown for simplicity and safety.
   static bool shouldExcludePath(String path, {bool? isDirectory}) {
     if (path.isEmpty) return false;
 
     final segments = _splitSegments(path);
     if (segments.isEmpty) return false;
 
-    // Exclude anything with a hidden segment (starts with '.')
-    for (final s in segments) {
+    // Parent segments ALWAYS follow the normal rules (never allowlisted).
+    for (var i = 0; i < segments.length - 1; i++) {
+      final s = segments[i];
       if (s.isNotEmpty && s[0] == '.') return true;
-    }
-
-    // Exclude if any segment matches common excluded directory names
-    for (final s in segments) {
       if (_excludedDirNames.contains(s.toLowerCase())) return true;
     }
 
-    // File-specific exclusions
-    final nameLower = segments.last.toLowerCase();
+    final last = segments.last;
+    final lastLower = last.toLowerCase();
 
-    // .lock files (e.g., pubspec.lock, Podfile.lock)
-    if (nameLower.endsWith('.lock')) return true;
+    // WP7 allowlist exception: only for non-directory entries.
+    if (isDirectory != true && _sessionAllowedFileNames.contains(lastLower) && !lastLower.endsWith('.lock')) {
+      return false;
+    }
 
-    if (_excludedFileNames.contains(nameLower)) return true;
+    // Normal rules for the last segment.
+    if (last.isNotEmpty && last[0] == '.') return true;
+    if (_excludedDirNames.contains(lastLower)) return true;
+    if (lastLower.endsWith('.lock')) return true;
+    if (_excludedFileNames.contains(lastLower)) return true;
 
     return false;
   }
 
   static List<String> _splitSegments(String path) {
-    // Normalize separators to '/'
     final normalized = path.replaceAll('\\', '/');
     return normalized.split('/').where((s) => s.isNotEmpty).toList(growable: false);
   }

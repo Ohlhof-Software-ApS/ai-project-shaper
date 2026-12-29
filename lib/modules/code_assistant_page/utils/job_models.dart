@@ -1,35 +1,28 @@
-import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistable_result.dart';
 import 'package:flutter/material.dart';
+
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/image_result.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/ai_output_results/persistable_result.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/model_pricing.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/ai_assistant/ai_data_source/structured_call.dart';
+import 'package:ai_project_shaper/modules/code_assistant_page/utils/project_config.dart';
 
 /// Represents a generator function used to produce a job's result.
 typedef JobGenerator = Future<PersistableResult> Function(String prompt);
 
-/// Types of AI code generation jobs supported by the page.
+/// Shaper 2.0: the job kinds of the three core functions.
+///
+/// Ask:    generic
+/// Images: imageCreate, artworkPipeline, artworkImagine
+/// Build:  planCraft, planRevise, wpExecute, planReview
 enum JobType {
-  ui,
-  functionality,
-  refactor,
-  update,
-  allInOne,
-  allInOneGame,
-  allInOneWeb,
-  evaluate,
-  plan,
-  review,
-  taskApply,
-  imageCreate,
-  imageRate,
-  imageFinetune,
-  artworkPipeline,
-  artworkPrompt,
-  artworkImagine,
-  imageBatch,
-  gitSummary,
   generic,
-  visualReview,
-  qaFlow, // Deprecated/Legacy, kept if needed or removed if unused. Refactored into update/run.
-  qaUpdate,
-  qaRun,
+  imageCreate,
+  artworkPipeline,
+  artworkImagine,
+  planCraft,
+  planRevise,
+  wpExecute,
+  planReview,
 }
 
 /// Status of a job in the job manager.
@@ -40,7 +33,104 @@ enum JobStatus {
   success,
   error,
   cancelled,
-  waiting,
+}
+
+/// High-level terminal outcome category used for deterministic tile rendering
+/// and retry decisions.
+enum JobOutcomeCategory {
+  success,
+  userCancelled,
+  httpFailure,
+  networkFailure,
+  parseFailure,
+  unknownFailure,
+}
+
+extension JobOutcomeCategoryX on JobOutcomeCategory {
+  String get label {
+    switch (this) {
+      case JobOutcomeCategory.success:
+        return 'SUCCESS';
+      case JobOutcomeCategory.userCancelled:
+        return 'USER_CANCELLED';
+      case JobOutcomeCategory.httpFailure:
+        return 'HTTP_FAILURE';
+      case JobOutcomeCategory.networkFailure:
+        return 'NETWORK_FAILURE';
+      case JobOutcomeCategory.parseFailure:
+        return 'PARSE_FAILURE';
+      case JobOutcomeCategory.unknownFailure:
+        return 'UNKNOWN_FAILURE';
+    }
+  }
+
+  bool get isFailure {
+    return this == JobOutcomeCategory.httpFailure ||
+        this == JobOutcomeCategory.networkFailure ||
+        this == JobOutcomeCategory.parseFailure ||
+        this == JobOutcomeCategory.unknownFailure;
+  }
+}
+
+/// Structured terminal outcome metadata for a job.
+class JobOutcomeDetails {
+  final JobOutcomeCategory category;
+  final bool terminal;
+  final bool retryable;
+  final int? statusCode;
+  final String reasonLabel;
+  final String? detailsCode;
+  final String? phase;
+  final String? message;
+  final Map<String, dynamic>? diagnostics;
+
+  const JobOutcomeDetails({
+    required this.category,
+    required this.terminal,
+    required this.retryable,
+    required this.reasonLabel,
+    this.statusCode,
+    this.detailsCode,
+    this.phase,
+    this.message,
+    this.diagnostics,
+  });
+
+  const JobOutcomeDetails.success()
+      : category = JobOutcomeCategory.success,
+        terminal = true,
+        retryable = false,
+        statusCode = null,
+        reasonLabel = 'Success',
+        detailsCode = 'SUCCESS',
+        phase = 'complete',
+        message = null,
+        diagnostics = null;
+
+  const JobOutcomeDetails.userCancelled({String reason = 'User cancelled'})
+      : category = JobOutcomeCategory.userCancelled,
+        terminal = true,
+        retryable = false,
+        statusCode = null,
+        reasonLabel = reason,
+        detailsCode = 'USER_CANCELLED',
+        phase = 'cancel',
+        message = null,
+        diagnostics = null;
+
+  bool get isFailure => category.isFailure;
+
+  Map<String, dynamic> toJson() => {
+        'category': category.name,
+        'terminal': terminal,
+        'retryable': retryable,
+        'statusCode': statusCode,
+        'reasonLabel': reasonLabel,
+        'detailsCode': detailsCode,
+        'phase': phase,
+        'message': message,
+        'diagnostics': diagnostics,
+      };
 }
 
 /// Immutable snapshot for display + mutable fields updated by the manager.
@@ -55,34 +145,88 @@ class GenerationJob {
     this.parentId,
     this.groupId,
     this.iteration,
+    this.conversationId,
+    this.conversationAnswerId,
+    this.workPlanId,
+    this.workPackageIndex,
+    this.autoCommitEnabled = false,
+    this.configSnapshot,
   })  : createdAt = DateTime.now(),
         status = JobStatus.queued;
 
   final String id;
   final JobType type;
   final String prompt;
-  final String basePathSnapshot; // snapshot of the selected path when the job started
+
+  /// Anchor project root when the job started (meta-store key).
+  final String basePathSnapshot;
   final DateTime createdAt;
 
-  // Optional style/context suffix for display in queues (e.g., selected artwork style)
+  /// Optional display suffix (e.g. "scene 2 • image 1", "WP 3").
   final String? titleSuffix;
 
-  // Grouping metadata
+  /// Grouping metadata (artwork pipeline, auto-run batches).
   final String? parentId;
   final String? groupId;
   final int? iteration;
 
-  // The generator function captured at job creation time, enabling re-run.
+  /// Conversation metadata for generic assistant responses.
+  final String? conversationId;
+  final String? conversationAnswerId;
+
+  /// Work-plan metadata for build stage jobs.
+  final String? workPlanId;
+  final int? workPackageIndex;
+
+  /// Whether the manager may commit after this job's files were applied.
+  /// Default false; auto-run sets it per applied WP.
+  final bool autoCommitEnabled;
+
+  /// Immutable config snapshot captured at job creation time.
+  final ProjectConfigSnapshot? configSnapshot;
+
+  /// The generator function captured at job creation time, enabling re-run.
   final JobGenerator generator;
 
   // Mutable fields managed by AiCodeJobManager
   JobStatus status;
-  double? progress; // 0..1 when known. Null if not available.
+  double? progress;
   String? error;
-  PersistableResult? result; // CodeResult or CodeUpdateResult
+  PersistableResult? result;
 
-  // Cooperative cancellation flag. When true, _run() will stop and skip saving results.
+  /// Set by the manager when the job reaches a terminal state.
+  DateTime? finishedAt;
+
+  /// Structured terminal outcome metadata (success/cancel/failure details).
+  JobOutcomeDetails? outcome;
+
+  /// Cooperative cancellation flag.
   bool isCancelled = false;
+
+  bool get isTerminal =>
+      status == JobStatus.success || status == JobStatus.error || status == JobStatus.cancelled;
+
+  bool get isActive =>
+      status == JobStatus.queued || status == JobStatus.running || status == JobStatus.saving;
+
+  bool get isBuildStage => type.isBuildStage;
+
+  /// Wall time so far (live while running, frozen when terminal).
+  Duration get elapsed => (finishedAt ?? DateTime.now()).difference(createdAt);
+
+  /// Token usage read from the raw provider response (all providers).
+  StructuredCallUsage get usage => StructuredCallUsage.fromRawResponse(result?.rawJson);
+
+  /// Estimated cost from the hardcoded price list; null when unknown.
+  double? get estimatedCostUsd {
+    final res = result;
+    if (res == null) return null;
+    if (res is ImageResult) {
+      if (res.images.isEmpty) return null;
+      return ModelPricing.imageCostUsd(usage.model, res.images.length);
+    }
+    return ModelPricing.estimateTextCostUsd(usage);
+  }
 
   @override
   String toString() => 'GenerationJob(id: $id, type: $type, status: $status)';
@@ -91,107 +235,88 @@ class GenerationJob {
 extension JobTypeX on JobType {
   String get label {
     switch (this) {
-      case JobType.ui:
-        return 'Generate UI';
-      case JobType.functionality:
-        return 'Generate Functionality';
-      case JobType.refactor:
-        return 'Ask for Refactoring';
-      case JobType.update:
-        return 'Continue Implementation';
-      case JobType.allInOne:
-        return 'All in One';
-      case JobType.allInOneGame:
-        return 'All in One - Game';
-      case JobType.allInOneWeb:
-        return 'All in One - Web';
-      case JobType.evaluate:
-        return 'Generate Evaluation';
-      case JobType.plan:
-        return 'Plan Implementation';
-      case JobType.review:
-        return 'Review';
-      case JobType.taskApply:
-        return 'Apply Tasks';
+      case JobType.generic:
+        return 'Assistant';
       case JobType.imageCreate:
         return 'Create Image';
-      case JobType.imageRate:
-        return 'Rate Image';
-      case JobType.imageFinetune:
-        return 'Finetune Image';
       case JobType.artworkPipeline:
         return 'Artwork Pipeline';
-      case JobType.artworkPrompt:
-        return 'Artwork Prompt';
       case JobType.artworkImagine:
         return 'Imagine Artwork';
-      case JobType.imageBatch:
-        return 'Image Batch';
-      case JobType.gitSummary:
-        return 'Git Summary';
-      case JobType.generic:
-        return 'Generic Assistant';
-      case JobType.visualReview:
-        return 'Visual Review';
-      case JobType.qaFlow:
-        return 'QA Flow';
-      case JobType.qaUpdate:
-        return 'Run Update Tests';
-      case JobType.qaRun:
-        return 'Run Tests';
+      case JobType.planCraft:
+        return 'Craft Plan';
+      case JobType.planRevise:
+        return 'Revise Plan';
+      case JobType.wpExecute:
+        return 'Execute WP';
+      case JobType.planReview:
+        return 'Review Plan';
     }
   }
 
   IconData get icon {
     switch (this) {
-      case JobType.ui:
-        return Icons.auto_awesome;
-      case JobType.functionality:
-        return Icons.extension;
-      case JobType.refactor:
-        return Icons.build_circle;
-      case JobType.update:
-        return Icons.playlist_add;
-      case JobType.allInOne:
-        return Icons.all_inclusive;
-      case JobType.allInOneGame:
-        return Icons.sports_esports;
-      case JobType.allInOneWeb:
-        return Icons.language;
-      case JobType.evaluate:
-        return Icons.checklist_rtl;
-      case JobType.plan:
-        return Icons.rule_folder_outlined;
-      case JobType.review:
-        return Icons.rate_review_outlined;
-      case JobType.taskApply:
-        return Icons.task_alt;
-      case JobType.imageCreate:
-        return Icons.image_outlined;
-      case JobType.imageRate:
-        return Icons.rate_review_outlined;
-      case JobType.imageFinetune:
-        return Icons.brush_outlined;
-      case JobType.artworkPipeline:
-        return Icons.hub;
-      case JobType.artworkPrompt:
-        return Icons.image_search;
-      case JobType.artworkImagine:
-        return Icons.auto_stories;
-      case JobType.imageBatch:
-        return Icons.collections;
-      case JobType.gitSummary:
-        return Icons.history;
       case JobType.generic:
         return Icons.assistant;
-      case JobType.visualReview:
-        return Icons.visibility;
-      case JobType.qaFlow:
-        return Icons.fact_check;
-      case JobType.qaUpdate:
-        return Icons.update;
-      case JobType.qaRun:
-        return Icons.play_arrow;
+      case JobType.imageCreate:
+        return Icons.image_outlined;
+      case JobType.artworkPipeline:
+        return Icons.hub;
+      case JobType.artworkImagine:
+        return Icons.auto_stories;
+      case JobType.planCraft:
+        return Icons.architecture;
+      case JobType.planRevise:
+        return Icons.edit_note;
+      case JobType.wpExecute:
+        return Icons.build_circle_outlined;
+      case JobType.planReview:
+        return Icons.fact_check_outlined;
+    }
+  }
+
+  bool get isBuildStage =>
+      this == JobType.planCraft ||
+      this == JobType.planRevise ||
+      this == JobType.wpExecute ||
+      this == JobType.planReview;
+
+  bool get isImageJob =>
+      this == JobType.imageCreate || this == JobType.artworkPipeline || this == JobType.artworkImagine;
+}
+
+extension JobStatusX on JobStatus {
+  String get label {
+    switch (this) {
+      case JobStatus.queued:
+        return 'Queued';
+      case JobStatus.running:
+        return 'Running';
+      case JobStatus.saving:
+        return 'Saving';
+      case JobStatus.success:
+        return 'Success';
+      case JobStatus.error:
+        return 'Error';
+      case JobStatus.cancelled:
+        return 'Cancelled';
+    }
+  }
+
+  IconData get icon {
+    switch (this) {
+      case JobStatus.queued:
+        return Icons.schedule;
+      case JobStatus.running:
+        return Icons.autorenew;
+      case JobStatus.saving:
+        return Icons.save;
+      case JobStatus.success:
+        return Icons.check_circle;
+      case JobStatus.error:
+        return Icons.error_outline;
+      case JobStatus.cancelled:
+        return Icons.cancel;
     }
   }
 }
